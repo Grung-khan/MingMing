@@ -1,0 +1,1857 @@
+var e = Object.defineProperty, t = (t, s, r) => ((t, s, r) => s in t ? e(t, s, {
+    enumerable: !0,
+    configurable: !0,
+    writable: !0,
+    value: r
+}) : t[s] = r)(t, "symbol" != typeof s ? s + "" : s, r);
+
+// ----------------------------------------------------------------
+// ArticleMode.js — Medical article reader
+// ----------------------------------------------------------------
+// Renders medical article content (UpToDate-style). Handles section
+// navigation, HTML content rendering, image loading, and article
+// metadata display.
+//
+// Major sections:
+//   Imports & vendor aliases
+//   Article section definitions (Synopsis, Look For, etc.)
+//   ArticleMode component — main article reader
+//   Article section navigation
+//   Article content renderer
+//   Image handling within articles
+//
+// Imports: vendor.js, DatabaseReaderAdapter.js, index.js,
+//          LexiDrugsDatabaseAdapter.js, ImageViewer.js
+// Used by: ui-components.js (lazy import)
+// ----------------------------------------------------------------
+
+import { r as s, b as r, aX as a, b2 as o, X as n, aQ as l, C as i, b3 as c, b4 as d, an as u, b5 as x, b6 as m, _ as h, b7 as p, b8 as g, aR as f, z as y, b9 as b, ba as v, R as j, aC as w, a9 as N, y as k, aA as S, aZ as I } from "./vendor.js";
+
+import { readerService as D, getCachedCatalogItems as L, buildCatalogItems as E, IsDatabaseItem as T, GetItemDatabaseConfig as R, ArticleReader as M, invalidateCatalogCache as A, DatabaseReaderAdapter as F } from "./DatabaseReaderAdapter.js";
+
+import { resolveReaderCapabilities, READER_CAPABILITY } from "./reader-capabilities.js";
+
+import { unifiedResourceManager as z, logger as B, resolveErrorKind as O, toastApi as U, resourceEventEmitter as P, useDeviceViewport as _, LoadingScreen as V, platformDetector as H, unifiedDatabaseService as Me } from "./index.js";
+
+import { LexiDrugsDatabaseAdapter as G } from "./LexiDrugsDatabaseAdapter.js";
+
+import { SafeHtml as J, ImageViewer as Y } from "./ImageViewer.js";
+
+import { VisualDxWorkflowScreen } from "./VisualDxWorkflow.js";
+
+import { TabPageHeader, TabCountLine, TabSearchBar, TabEmptyState, LibraryBookIcon } from "./shared-components.js";
+
+import "./button.js";
+
+import "./geminiService.js";
+
+import "./FlashcardViewer.js";
+
+import "./flashcardProgressService.js";
+
+import "./dropdown-menu.js";
+
+import "./imageInterceptor.js";
+
+import "./ImageCacheService.js";
+
+import "./switch.js";
+
+const ANSWER_LETTERS = [ "#", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z" ];
+const LEXI_BROWSE_LETTERS = [ "All", ...ANSWER_LETTERS ];
+
+function LexiDrugSearchScreen({config: e, onBack: t, onDrugSelect: i}) {
+    const {isMobile: c} = _({
+        listenForResize: !0,
+        componentName: "LexiDrugsBrowser"
+    }), [d, u] = s.useState("All"), [x, m] = s.useState(""), [h, p] = s.useState([]), [g, f] = s.useState([]), [y, b] = s.useState(2), [v, j] = s.useState(!0), w = s.useRef(null), N = s.useRef(null), C = s.useRef(null);
+    s.useEffect(() => {
+        let t = !1;
+        return async function() {
+            try {
+                j(!0);
+                const s = await H.getEngine(), r = new G(s);
+                w.current = r;
+                const a = await r.getChapters(e);
+                if (t) return;
+                f(a);
+                const _pc = a.find(c => c.documentCount > 0)?.id ?? a[0]?.id ?? 2;
+                b(_pc);
+                u("All");
+                const o = await r.getAllDrugs(e, _pc);
+                if (t) return;
+                p(o);
+            } catch (s) {
+                B.error("[LexiDrugsBrowser] Failed to initialize:", s);
+            } finally {
+                t || j(!1);
+            }
+        }(), () => {
+            t = !0;
+            try { Me.closeDatabase(e.id); } catch (_) {}
+            try { Me.clearArticleCache(e.id); } catch (_) {}
+        };
+    }, [ e ]);
+    const k = s.useCallback(async (t, s) => {
+        const r = w.current;
+        if (r) try {
+            j(!0);
+            const a = "All" === t ? await r.getAllDrugs(e, s) : await r.getDrugsByLetter(e, t, s);
+            p(a);
+        } catch (a) {
+            B.error("[LexiDrugsBrowser] Failed to load drugs:", t, a), p([]);
+        } finally {
+            j(!1);
+        }
+    }, [ e ]), S = s.useCallback(e => {
+        u(e), m(""), C.current && (C.current.value = ""), k(e, y);
+    }, [ y, k ]), I = s.useCallback(e => {
+        const t = Number(e.target.value);
+        b(t), x.length >= 2 || k(d, t);
+    }, [ d, x, k ]), D = s.useCallback(t => {
+        const s = t.target.value;
+        m(s), N.current && (clearTimeout(N.current), N.current = null), s.length < 2 ? 0 === s.length && k(d, y) : N.current = setTimeout(async () => {
+            const t = w.current;
+            if (t) try {
+                j(!0);
+                const r = (await t.search(e, s, 100)).map(e => ({
+                    id: e.id,
+                    title: e.title,
+                    globalId: 0,
+                    chapterId: 0
+                }));
+                p(r);
+            } catch (r) {
+                B.error("[LexiDrugsBrowser] Search failed:", r), p([]);
+            } finally {
+                j(!1);
+            }
+        }, 300);
+    }, [ e, d, y, k ]), L = s.useCallback(() => {
+        m(""), C.current && (C.current.value = "", C.current.focus()), k(d, y);
+    }, [ d, y, k ]);
+    return s.useEffect(() => () => {
+        N.current && clearTimeout(N.current);
+    }, []), r.jsxs("div", {
+        className: "flex flex-col h-full lexi-browser",
+        style: {
+            backgroundColor: "var(--bg-primary)",
+            color: "var(--text-primary)"
+        },
+        children: [ r.jsxs("div", {
+            className: "flex items-center gap-2 shrink-0",
+            style: {
+                position: "relative",
+                backgroundColor: "var(--bg-primary)",
+                borderBottom: "1px solid var(--border-color)",
+                padding: c ? "8px 12px" : "10px 16px",
+                minHeight: c ? "48px" : "52px"
+            },
+            children: [ r.jsx("button", {
+                onClick: t,
+                className: "flex items-center justify-center shrink-0 rounded-lg transition-colors",
+                style: {
+                    width: "36px",
+                    height: "36px",
+                    color: "var(--text-primary)",
+                    zIndex: 1
+                },
+                "aria-label": "Go back",
+                children: r.jsx(a, {
+                    size: 20
+                })
+            }), r.jsxs("div", {
+                style: {
+                    position: "absolute",
+                    left: "50%",
+                    transform: "translateX(-50%)",
+                    maxWidth: c ? "calc(100% - 120px)" : "calc(100% - 220px)",
+                    textAlign: "center",
+                    pointerEvents: "none",
+                    lineHeight: 1.15
+                },
+                children: [ r.jsx("div", {
+                    className: "truncate",
+                    style: {
+                        fontFamily: "var(--font-serif, 'Merriweather', Georgia, serif)",
+                        fontSize: c ? "14px" : "16px",
+                        fontWeight: 700,
+                        color: "var(--accent-primary)",
+                        letterSpacing: "-0.01em"
+                    },
+                    children: "Lexi Browser"
+                }), r.jsx("div", {
+                    className: "truncate",
+                    style: {
+                        fontSize: c ? "10px" : "11px",
+                        fontWeight: 500,
+                        color: "var(--text-secondary)",
+                        marginTop: "1px",
+                        opacity: .85
+                    },
+                    children: (e && e.manifest && e.manifest.displayName) || (e && (e.display_name || e.name)) || ""
+                }) ]
+            }), r.jsx("select", {
+                value: y,
+                onChange: I,
+                className: "shrink-0 rounded-lg text-sm font-medium transition-colors",
+                style: {
+                    marginLeft: "auto",
+                    zIndex: 1,
+                    backgroundColor: "var(--bg-tertiary)",
+                    color: "var(--text-primary)",
+                    border: "1px solid var(--border-color)",
+                    padding: c ? "4px 6px" : "5px 10px",
+                    maxWidth: c ? "100px" : "160px",
+                    fontSize: c ? "11px" : "13px",
+                    outline: "none"
+                },
+                "aria-label": "Select chapter",
+                children: g.map(e => r.jsxs("option", {
+                    value: e.id,
+                    children: [ e.title, e.documentCount ? ` (${e.documentCount})` : "" ]
+                }, e.id))
+            }) ]
+        }), r.jsx("div", {
+            className: "shrink-0",
+            style: {
+                padding: c ? "8px 12px" : "10px 16px",
+                borderBottom: "1px solid var(--border-color)"
+            },
+            children: r.jsxs("div", {
+                className: "flex items-center gap-2 rounded-xl",
+                style: {
+                    backgroundColor: "var(--bg-tertiary)",
+                    height: c ? "38px" : "40px",
+                    padding: "0 12px"
+                },
+                children: [ r.jsx(o, {
+                    size: 17,
+                    style: {
+                        color: "var(--text-secondary)",
+                        flexShrink: 0
+                    }
+                }), r.jsx("input", {
+                    ref: C,
+                    type: "text",
+                    placeholder: "Search drugs...",
+                    value: x,
+                    onChange: D,
+                    className: "flex-1 bg-transparent border-none outline-none",
+                    style: {
+                        color: "var(--text-primary)",
+                        caretColor: "var(--accent-primary)",
+                        fontSize: "14px"
+                    },
+                    "aria-label": "Search drugs"
+                }), x.length > 0 && r.jsx("button", {
+                    onClick: L,
+                    className: "flex items-center justify-center shrink-0 rounded-full transition-colors",
+                    style: {
+                        width: "24px",
+                        height: "24px",
+                        color: "var(--text-secondary)"
+                    },
+                    "aria-label": "Clear search",
+                    children: r.jsx(n, {
+                        size: 16
+                    })
+                }) ]
+            })
+        }), !x && r.jsx("div", {
+            className: "shrink-0",
+            style: {
+                borderBottom: "1px solid var(--border-color)",
+                padding: c ? "6px 8px" : "8px 12px"
+            },
+            children: r.jsx("div", {
+                className: "flex flex-wrap gap-0.5 justify-center",
+                children: LEXI_BROWSE_LETTERS.map(e => {
+                    const t = d === e;
+                    return r.jsx("button", {
+                        onClick: () => S(e),
+                        className: "flex items-center justify-center rounded-lg font-semibold transition-all",
+                        style: {
+                            minWidth: "All" === e ? (c ? "38px" : "46px") : (c ? "30px" : "36px"),
+                            height: c ? "30px" : "36px",
+                            fontSize: c ? "12px" : "13px",
+                            backgroundColor: t ? "var(--accent-primary)" : "transparent",
+                            color: t ? "#ffffff" : "var(--text-secondary)",
+                            border: "none",
+                            boxShadow: t ? "0 2px 8px rgba(0,0,0,0.15)" : "none"
+                        },
+                        "aria-label": `Browse letter ${e}`,
+                        "aria-pressed": t,
+                        children: e
+                    }, e);
+                })
+            })
+        }), !v && r.jsxs("div", {
+            className: "shrink-0",
+            style: {
+                color: "var(--text-secondary)",
+                fontSize: "12px",
+                borderBottom: "1px solid var(--border-color)",
+                padding: c ? "4px 12px" : "5px 16px"
+            },
+            children: [ r.jsx("span", {
+                style: {
+                    fontWeight: 600
+                },
+                children: h.length
+            }), " ", 1 === h.length ? "drug" : "drugs", x.length >= 2 ? ` matching "${x}"` : "All" === d ? "" : ` starting with "${d}"` ]
+        }), r.jsxs("div", {
+            className: "flex-1 overflow-y-auto",
+            style: {
+                backgroundColor: "var(--bg-primary)"
+            },
+            children: [ v ? r.jsx("div", {
+                className: "flex items-center justify-center py-12",
+                children: null
+            }) : 0 === h.length ? r.jsxs("div", {
+                className: "flex flex-col items-center justify-center py-12 px-4 text-center",
+                style: {
+                    color: "var(--text-secondary)"
+                },
+                children: [ r.jsx(o, {
+                    size: 40,
+                    style: {
+                        opacity: .3,
+                        marginBottom: "12px"
+                    }
+                }), r.jsx("p", {
+                    className: "text-base font-medium",
+                    style: {
+                        marginBottom: "4px"
+                    },
+                    children: "No drugs found"
+                }), r.jsx("p", {
+                    className: "text-sm",
+                    children: x.length >= 2 ? `No results for "${x}". Try a different search term.` : "All" === d ? "No drugs found in this chapter." : `No drugs found starting with "${d}" in this chapter.`
+                }) ]
+            }) : h.map(e => r.jsxs("button", {
+                onClick: () => i(e.id, e.title),
+                className: "lexi-drug-item w-full flex items-center justify-between text-left transition-colors",
+                style: {
+                    minHeight: c ? "46px" : "48px",
+                    backgroundColor: "var(--bg-primary)",
+                    color: "var(--text-primary)",
+                    borderBottom: "1px solid var(--border-color)",
+                    padding: c ? "0 12px" : "0 16px"
+                },
+                children: [ r.jsx("span", {
+                    className: "flex-1 truncate",
+                    style: {
+                        paddingRight: "8px",
+                        fontSize: c ? "14px" : "14.5px",
+                        fontFamily: "var(--font-sans, 'Inter', sans-serif)"
+                    },
+                    children: e.title
+                }), r.jsx(l, {
+                    size: 16,
+                    className: "shrink-0",
+                    style: {
+                        color: "var(--text-secondary)",
+                        opacity: .6
+                    }
+                }) ]
+            }, e.id)), r.jsx("div", {
+                style: {
+                    height: c ? "100px" : "80px"
+                }
+            }) ]
+        }) ]
+    });
+}
+
+const AudioPlayerManager = new class {
+    constructor() {
+        t(this, "audioElement", null), t(this, "audioUrlCache", new Map), t(this, "adapter", null), 
+        t(this, "isNative", i.isNativePlatform()), t(this, "audioContext", null);
+    }
+    setAdapter(e) {
+        this.adapter = e;
+    }
+    getAudioContext() {
+        return this.audioContext || (this.audioContext = new (window.AudioContext || window.webkitAudioContext)), 
+        "suspended" === this.audioContext.state && this.audioContext.resume(), this.audioContext;
+    }
+    async playPronunciation(e, t) {
+        const s = `${t}.mp3`, r = `${e.id}:${s}`;
+        if (this.isNative) {
+            const t = this.getAudioContext();
+            if (this.stopCurrentSource(), !this.adapter) return void console.warn("[LexiAudio] No adapter set");
+            const r = await this.adapter.getMediaBlob(e, s);
+            if (!r) return void console.warn(`[LexiAudio] Audio not found: ${s}`);
+            try {
+                const e = r.buffer.slice(r.byteOffset, r.byteOffset + r.byteLength), s = await t.decodeAudioData(e), a = t.createBufferSource();
+                a.buffer = s, a.connect(t.destination), a.start(0), this._currentSource = a;
+            } catch (a) {
+                console.error("[LexiAudio] Web Audio playback failed:", a);
+            }
+        } else {
+            let t = this.audioUrlCache.get(r);
+            if (!t) {
+                if (!this.adapter) return void console.warn("[LexiAudio] No adapter set");
+                const a = await this.adapter.getMediaBlob(e, s);
+                if (!a) return void console.warn(`[LexiAudio] Audio not found: ${s}`);
+                const o = new Blob([ a ], {
+                    type: "audio/mpeg"
+                });
+                t = URL.createObjectURL(o), this.audioUrlCache.set(r, t);
+            }
+            this.audioElement && (this.audioElement.pause(), this.audioElement.currentTime = 0), 
+            this.audioElement = new Audio(t);
+            try {
+                await this.audioElement.play();
+            } catch (o) {
+                console.error("[LexiAudio] <audio> playback failed:", o);
+            }
+        }
+    }
+    stop() {
+        this.stopCurrentSource(), this.audioElement && (this.audioElement.pause(), this.audioElement.currentTime = 0);
+    }
+    stopCurrentSource() {
+        const e = this._currentSource;
+        if (e) {
+            try {
+                e.stop();
+            } catch {}
+            this._currentSource = void 0;
+        }
+    }
+    dispose() {
+        this.stop(), this.audioElement = null, this.audioContext && (this.audioContext.close().catch(() => {}), 
+        this.audioContext = null);
+        for (const [, e] of this.audioUrlCache.entries()) e.startsWith("blob:") && URL.revokeObjectURL(e);
+        this.audioUrlCache.clear();
+    }
+}, ee = new Set([ "nam", "use", "doa" ]), te = new Set([ "internal-comment" ]), se = new Set([ "black-box-warn", "spa", "mst", "war" ]);
+
+function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNavigate: n}) {
+    const {isMobile: l} = _({
+        listenForResize: !0,
+        componentName: "LexiDrugsViewer"
+    }), [i, x] = s.useState(new Set(ee)), [m, h] = s.useState(!1), [p, g] = s.useState(!1), f = s.useRef(null), y = s.useMemo(() => e.sections.filter(e => !te.has(e.divId)), [ e.sections ]);
+    s.useEffect(() => {
+        x(new Set(ee)), h(!1), f.current?.scrollTo(0, 0);
+    }, [ e.documentId ]);
+    const b = s.useCallback(e => {
+        x(t => {
+            const s = new Set(t);
+            return s.has(e) ? s.delete(e) : s.add(e), s;
+        });
+    }, []), v = s.useCallback(() => {
+        if (m) x(new Set), h(!1); else {
+            const e = y.map(e => e.divId);
+            x(new Set(e)), h(!0);
+        }
+    }, [ m, y ]), j = s.useCallback(async () => {
+        if (!p && e.hasAudio) {
+            g(!0);
+            try {
+                await AudioPlayerManager.playPronunciation(t, e.globalId);
+            } finally {
+                g(!1);
+            }
+        }
+    }, [ p, e.hasAudio, e.globalId, t ]), w = s.useCallback(e => {
+        e.target.closest("a") && e.preventDefault();
+    }, []), N = l ? "px-3 pb-3 pt-1" : "px-5 pb-5 pt-2", C = l ? "px-3" : "px-5";
+    return r.jsxs("div", {
+        className: "flex flex-col h-full lexi-drugs-viewer",
+        style: {
+            backgroundColor: "var(--bg-primary)",
+            color: "var(--text-primary)"
+        },
+        children: [ r.jsxs("div", {
+            className: "flex items-center gap-2 shrink-0",
+            style: {
+                backgroundColor: "var(--bg-primary)",
+                borderBottom: "1px solid var(--border-color)",
+                padding: l ? "8px 12px" : "10px 16px",
+                minHeight: l ? "48px" : "52px"
+            },
+            children: [ r.jsx("button", {
+                onClick: o,
+                className: "flex items-center justify-center shrink-0 rounded-lg transition-colors",
+                style: {
+                    width: "36px",
+                    height: "36px",
+                    color: "var(--text-primary)"
+                },
+                "aria-label": "Go back",
+                children: r.jsx(a, {
+                    size: 20
+                })
+            }), r.jsxs("div", {
+                className: "flex-1 min-w-0",
+                children: [ r.jsx("h1", {
+                    className: "font-semibold truncate",
+                    style: {
+                        fontFamily: "var(--font-serif, 'Merriweather', Georgia, serif)",
+                        fontSize: l ? "14px" : "16px",
+                        color: "var(--text-primary)",
+                        lineHeight: "1.3",
+                        letterSpacing: "-0.01em"
+                    },
+                    title: e.title,
+                    children: e.title
+                }), e.pronunciation && r.jsx("p", {
+                    className: "truncate",
+                    style: {
+                        fontSize: "12px",
+                        color: "var(--text-secondary)",
+                        lineHeight: "1.3",
+                        marginTop: "1px",
+                        fontStyle: "italic"
+                    },
+                    children: e.pronunciation
+                }) ]
+            }), e.hasAudio && r.jsx("button", {
+                onClick: j,
+                disabled: p,
+                className: "flex items-center justify-center shrink-0 rounded-lg transition-colors",
+                style: {
+                    width: "36px",
+                    height: "36px",
+                    color: p ? "var(--accent-primary)" : "var(--text-secondary)",
+                    opacity: p ? .7 : 1
+                },
+                "aria-label": "Play pronunciation",
+                children: r.jsx(c, {
+                    size: 20,
+                    className: p ? "animate-pulse" : ""
+                })
+            }), r.jsx("span", {
+                className: "font-medium rounded-full",
+                style: {
+                    fontSize: l ? "10px" : "11px",
+                    padding: l ? "3px 8px" : "4px 12px",
+                    backgroundColor: "color-mix(in srgb, var(--accent-primary) 12%, transparent)",
+                    color: "var(--accent-primary)",
+                    letterSpacing: "0.03em",
+                    textTransform: "uppercase",
+                    flexShrink: 0,
+                    maxWidth: l ? "120px" : "180px",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap"
+                },
+                title: e.chapterName,
+                children: e.chapterName
+            }) ]
+        }), r.jsxs("div", {
+            className: "flex items-center justify-between shrink-0",
+            style: {
+                borderBottom: "1px solid var(--border-color)",
+                backgroundColor: "var(--bg-primary)",
+                padding: l ? "6px 12px" : "6px 16px"
+            },
+            children: [ r.jsxs("button", {
+                onClick: v,
+                className: "flex items-center gap-1.5 text-sm font-medium rounded-md px-2.5 py-1.5 transition-colors",
+                style: {
+                    color: "var(--accent-primary)",
+                    backgroundColor: "transparent"
+                },
+                children: [ r.jsx(d, {
+                    size: 16
+                }), m ? "Collapse All" : "Expand All" ]
+            }), r.jsxs("span", {
+                style: {
+                    fontSize: "12px",
+                    color: "var(--text-secondary)"
+                },
+                children: [ y.length, " sections" ]
+            }) ]
+        }), r.jsxs("div", {
+            ref: f,
+            className: "flex-1 overflow-y-auto",
+            style: {
+                backgroundColor: "var(--bg-primary)"
+            },
+            onClick: w,
+            children: [ y.map(e => {
+                const t = i.has(e.divId), s = se.has(e.divId);
+                return r.jsxs("div", {
+                    style: {
+                        borderBottom: "1px solid var(--border-color)"
+                    },
+                    children: [ r.jsxs("button", {
+                        onClick: () => b(e.divId),
+                        className: `lexi-section-header w-full flex items-center justify-between ${C} transition-colors`,
+                        style: {
+                            minHeight: l ? "44px" : "48px",
+                            backgroundColor: "var(--bg-primary)",
+                            color: "var(--text-primary)",
+                            borderLeft: t ? "3px solid var(--accent-primary)" : "3px solid transparent"
+                        },
+                        "aria-expanded": t,
+                        "aria-controls": `lexi-section-${e.divId}`,
+                        children: [ r.jsxs("span", {
+                            className: "text-left",
+                            style: {
+                                fontFamily: "var(--font-serif, Georgia, serif)",
+                                fontWeight: 600,
+                                fontSize: l ? "13px" : "14px",
+                                color: s ? "var(--error-color, #ef4444)" : "var(--text-primary)",
+                                letterSpacing: "-0.005em"
+                            },
+                            children: [ s && "⚠ ", e.label ]
+                        }), r.jsx(u, {
+                            size: 18,
+                            className: "shrink-0 transition-transform duration-200",
+                            style: {
+                                color: "var(--text-secondary)",
+                                transform: t ? "rotate(180deg)" : "rotate(0deg)",
+                                marginLeft: "8px"
+                            }
+                        }) ]
+                    }), r.jsx("div", {
+                        id: `lexi-section-${e.divId}`,
+                        className: "lexi-section-content " + (t ? "expanded" : "collapsed"),
+                        children: t && r.jsx("div", {
+                            className: N,
+                            style: {
+                                color: "var(--text-primary)",
+                                borderLeft: "3px solid var(--accent-primary)"
+                            },
+                            children: s ? r.jsx("div", {
+                                style: {
+                                    backgroundColor: "color-mix(in srgb, var(--error-color, #ef4444) 8%, transparent)",
+                                    borderRadius: "8px",
+                                    padding: l ? "10px 12px" : "12px 16px",
+                                    marginBottom: "8px",
+                                    borderLeft: "3px solid var(--error-color, #ef4444)"
+                                },
+                                children: r.jsx(J, {
+                                    html: e.htmlContent,
+                                    sanitizeLevel: "MEDICAL_NO_COLORS",
+                                    className: "lexi-drug-content",
+                                    style: {
+                                        color: "var(--text-primary)"
+                                    }
+                                })
+                            }) : r.jsx(J, {
+                                html: e.htmlContent,
+                                sanitizeLevel: "MEDICAL_NO_COLORS",
+                                className: "lexi-drug-content",
+                                style: {
+                                    color: "var(--text-primary)"
+                                }
+                            })
+                        })
+                    }) ]
+                }, e.divId);
+            }), r.jsx("div", {
+                style: {
+                    height: l ? "100px" : "80px"
+                }
+            }) ]
+        }) ]
+    });
+}
+
+const LEXI_IMG_REGEX = /lexi-img:([^\s"'<>]+)/g;
+
+function LexiDocumentReader({config: e, documentId: t, onBack: a}) {
+    const [o, n] = s.useState(null), [l, i] = s.useState(!0), [c, d] = s.useState(null), [u, x] = s.useState(t), m = s.useRef(null), h = s.useRef([]), p = s.useCallback(() => {
+        for (const e of h.current) try {
+            URL.revokeObjectURL(e);
+        } catch {}
+        h.current = [];
+    }, []), g = s.useCallback(async (t, s) => {
+        const r = new Set;
+        for (const e of t.sections) {
+            let t;
+            const s = new RegExp(LEXI_IMG_REGEX.source, "g");
+            for (;null !== (t = s.exec(e.htmlContent)); ) r.add(t[1]);
+        }
+        if (0 === r.size) return t;
+        B.debug("Processing lexi-img references", { count: r.size }, "LexiDrugsReaderAdapter");
+        const a = new Map;
+        const BATCH_SIZE = 5;
+        const imgArray = Array.from(r);
+        for (let i = 0; i < imgArray.length; i += BATCH_SIZE) {
+            const batch = imgArray.slice(i, i + BATCH_SIZE);
+            await Promise.all(batch.map(async t => {
+                try {
+                    const r = await s.getMediaBlob(e, t);
+                    if (r) {
+                        const e = t.split(".").pop()?.toLowerCase() || "jpg";
+                        const data = (r && r.type === "Buffer" && Array.isArray(r.data)) ? new Uint8Array(r.data) : (Array.isArray(r) ? new Uint8Array(r) : r);
+                        const s = new Blob([ data ], {
+                            type: "png" === e ? "image/png" : "gif" === e ? "image/gif" : "webp" === e ? "image/webp" : "image/jpeg"
+                        }), o = URL.createObjectURL(s);
+                        h.current.push(o), a.set(t, o);
+                    } else B.warn("LexiDrugsReaderAdapter", `Image not found in media table: ${t}`);
+                } catch (r) {
+                    B.error("Failed to load image blob", r, "LexiDrugsReaderAdapter");
+                }
+            }));
+        }
+        const o = t.sections.map(e => {
+            let t = e.htmlContent;
+            for (const [s, r] of a) t = t.split(`lexi-img:${s}`).join(r);
+            return { ...e, htmlContent: t };
+        });
+        return { ...t, sections: o };
+    }, [ e ]), f = s.useCallback(async t => {
+        i(!0), d(null), n(null), p();
+        try {
+            if (!m.current) {
+                B.debug("Initializing database engine", {
+                    configId: e.id
+                }, "LexiDrugsReaderAdapter");
+                const t = await H.getEngine();
+                m.current = new G(t);
+            }
+            const s = m.current;
+            AudioPlayerManager.setAdapter(s), B.debug("Loading drug detail", {
+                documentId: t
+            }, "LexiDrugsReaderAdapter");
+            const r = await s.getDrugDetail(e, t);
+            if (!r) return void d(`Drug document not found (ID: ${t})`);
+            const a = await g(r, s);
+            B.debug("Drug detail loaded successfully", {
+                title: a.title,
+                sectionCount: a.sections.length
+            }, "LexiDrugsReaderAdapter"), n(a);
+        } catch (s) {
+            const e = s instanceof Error ? s.message : String(s);
+            B.error("Failed to load drug detail", s, "LexiDrugsReaderAdapter"), d(`Failed to load drug information: ${e}`);
+        } finally {
+            i(!1);
+        }
+    }, [ e, g, p ]);
+    s.useEffect(() => {
+        x(t);
+    }, [ t ]), s.useEffect(() => {
+        f(u);
+    }, [ u, f ]),     s.useEffect(() => () => {
+        AudioPlayerManager.dispose(), p();
+        try { Me.closeDatabase(e.id); } catch (_) {}
+        try { Me.clearArticleCache(e.id); } catch (_) {}
+    }, [ p ]);
+    const y = s.useCallback(e => {
+        x(e);
+    }, []), b = s.useCallback(() => {
+        f(u);
+    }, [ u, f ]);
+    return l ? r.jsx("div", {
+        className: "flex items-center justify-center h-screen",
+        style: {
+            backgroundColor: "var(--bg-primary)"
+        },
+        children: null
+    }) : c ? r.jsx("div", {
+        className: "flex flex-col items-center justify-center h-screen gap-4",
+        style: {
+            backgroundColor: "var(--bg-primary)"
+        },
+        children: r.jsxs("div", {
+            className: "text-center max-w-md px-4",
+            children: [ r.jsx("h2", {
+                className: "text-xl font-semibold mb-2",
+                style: {
+                    color: "var(--error-color, #ef4444)"
+                },
+                children: "Error"
+            }), r.jsx("p", {
+                className: "mb-6 text-sm leading-relaxed",
+                style: {
+                    color: "var(--text-secondary)"
+                },
+                children: c
+            }), r.jsxs("div", {
+                className: "flex gap-3 justify-center",
+                children: [ r.jsx("button", {
+                    onClick: b,
+                    className: "px-5 py-2 rounded-lg text-sm font-medium transition-colors",
+                    style: {
+                        backgroundColor: "var(--accent-primary)",
+                        color: "white"
+                    },
+                    onMouseEnter: e => e.currentTarget.style.opacity = "0.9",
+                    onMouseLeave: e => e.currentTarget.style.opacity = "1",
+                    children: "Retry"
+                }), r.jsx("button", {
+                    onClick: a,
+                    className: "px-5 py-2 rounded-lg text-sm font-medium transition-colors",
+                    style: {
+                        backgroundColor: "var(--bg-tertiary, #374151)",
+                        color: "var(--text-primary)"
+                    },
+                    onMouseEnter: e => e.currentTarget.style.opacity = "0.9",
+                    onMouseLeave: e => e.currentTarget.style.opacity = "1",
+                    children: "Go Back"
+                }) ]
+            }) ]
+        })
+    }) : o ? r.jsx(LexiDrugDetailScreen, {
+        drugDetail: o,
+        config: e,
+        onBack: a,
+        onDrugNavigate: y
+    }) : r.jsxs("div", {
+        className: "flex flex-col items-center justify-center h-screen",
+        style: {
+            backgroundColor: "var(--bg-primary)"
+        },
+        children: [ r.jsx("p", {
+            style: {
+                color: "var(--text-secondary)"
+            },
+            children: "No drug information available"
+        }), r.jsx("button", {
+            onClick: a,
+            className: "mt-4 px-5 py-2 rounded-lg text-sm font-medium transition-colors",
+            style: {
+                backgroundColor: "var(--accent-primary)",
+                color: "white"
+            },
+            onMouseEnter: e => e.currentTarget.style.opacity = "0.9",
+            onMouseLeave: e => e.currentTarget.style.opacity = "1",
+            children: "Go Back"
+        }) ]
+    });
+}
+
+function LexiTopicListScreen({config: e, onBack: t, onTopicSelect: n}) {
+    const [i, c] = s.useState(!0), [d, u] = s.useState(null), [x, m] = s.useState([]), [h, p] = s.useState([]), [g, f] = s.useState(""), [y, b] = s.useState(0), [j, w] = s.useState([]), [N, C] = s.useState(!1);
+    s.useEffect(() => {
+        return () => {
+            try { Me.closeDatabase(e.id); } catch (_) {}
+            try { Me.clearArticleCache(e.id); } catch (_) {}
+        };
+    }, [ e ]), s.useEffect(() => {
+        v();
+    }, [ e ]);
+    const v = async (t, s = !1) => {
+        c(!0), s || (u(null), b(0));
+        let r = null;
+        for (let o = 0; o < 3; o++) try {
+            const s = t ? await D.getTOCChildren(e, t) : await D.getRootTOC(e);
+            return m(s), b(0), void c(!1);
+        } catch (a) {
+            r = a, B.warn(`TOC load attempt ${o + 1} failed`, {
+                error: r.message
+            }, "TOCBrowser"), b(o + 1), o < 2 && await new Promise(e => setTimeout(e, 1e3 * Math.pow(2, o)));
+        }
+        B.error("Failed to load TOC after all retries", r, "TOCBrowser"), u(`Failed to load table of contents. ${r?.message || "Please try again."}`), 
+        c(!1);
+    };
+    s.useEffect(() => {
+        if (!g.trim()) return w([]), C(!1), void 0;
+        C(!0);
+        const t = setTimeout(async () => {
+            try {
+                const t = await D.searchTOC(e, g.trim());
+                w(t);
+            } catch (r) {
+                B.warn("Search failed", { error: r }, "TOCBrowser"), w([]);
+            }
+        }, 300);
+        return () => clearTimeout(t);
+    }, [ g, e ]);
+    let A;
+    A = N ? j : (g ? x.filter(e => e.name.toLowerCase().includes(g.toLowerCase())) : x);
+    return i && 0 === x.length ? r.jsx("div", {
+        className: "h-screen",
+        style: {
+            background: "var(--bg-primary)"
+        },
+        children: r.jsx(V, {
+            text: "Loading table of contents",
+            size: "md",
+            fullScreen: !0,
+            spinnerStyle: "custom"
+        })
+    }) : d ? r.jsx("div", {
+        className: "flex flex-col items-center justify-center h-screen",
+        style: {
+            background: "var(--bg-primary)"
+        },
+        children: r.jsxs("div", {
+            className: "text-center",
+            children: [ r.jsx("h2", {
+                className: "text-2xl font-bold text-red-600 mb-2",
+                children: "Error"
+            }), r.jsx("p", {
+                className: "mb-4",
+                style: {
+                    color: "var(--text-secondary)"
+                },
+                children: d
+            }), r.jsxs("div", {
+                className: "flex gap-3 justify-center",
+                children: [ r.jsxs("button", {
+                    onClick: () => v(void 0, !0),
+                    className: "px-4 py-2 rounded",
+                    style: {
+                        background: "var(--accent-primary)",
+                        color: "white"
+                    },
+                    children: [ "Retry ", y > 0 && `(${y})` ]
+                }), r.jsx("button", {
+                    onClick: t,
+                    className: "px-4 py-2 rounded border",
+                    style: {
+                        borderColor: "var(--border-color)",
+                        color: "var(--text-primary)"
+                    },
+                    children: "Go Back"
+                }) ]
+            }) ]
+        })
+    }) : r.jsxs("div", {
+        className: "flex flex-col h-screen",
+        style: {
+            background: "var(--bg-primary)"
+        },
+        children: [ r.jsxs("div", {
+            className: "flex items-center gap-4 px-4 py-3 border-b flex-shrink-0 z-10",
+            style: {
+                background: "var(--accent-primary)",
+                borderColor: "var(--border-color)",
+                color: "white"
+            },
+            children: [ r.jsx("button", {
+                onClick: () => {
+                    if (0 === h.length) return void t();
+                    const e = h.slice(0, -1);
+                    p(e);
+                    const s = e.length > 0 ? e[e.length - 1].id : void 0;
+                    v(s);
+                },
+                className: "p-2 rounded hover:bg-white/10 transition-colors",
+                children: r.jsx(a, {
+                    size: 24
+                })
+            }), r.jsxs("div", {
+                className: "flex-1",
+                children: [ r.jsx("h1", {
+                    className: "text-lg font-semibold",
+                    children: h.length > 0 ? h[h.length - 1].name : e.name
+                }), h.length > 0 && r.jsx("p", {
+                    className: "text-sm opacity-90",
+                    children: e.name
+                }) ]
+            }) ]
+        }), r.jsx("div", {
+            className: "px-4 py-3 border-b flex-shrink-0",
+            style: {
+                borderColor: "var(--border-color)"
+            },
+            children: r.jsxs("div", {
+                className: "flex items-center gap-2 px-3 py-2 rounded-lg",
+                style: {
+                    background: "var(--bg-secondary)"
+                },
+                children: [ r.jsx(o, {
+                    size: 20,
+                    style: {
+                        color: "var(--text-secondary)"
+                    }
+                }), r.jsx("input", {
+                    type: "text",
+                    placeholder: "Search topics...",
+                    value: g,
+                    onChange: e => f(e.target.value),
+                    className: "flex-1 bg-transparent outline-none",
+                    style: {
+                        color: "var(--text-primary)"
+                    }
+                }) ]
+            })
+        }), h.length > 0 && r.jsx("div", {
+            className: "px-4 py-2 text-sm border-b flex-shrink-0",
+            style: {
+                background: "var(--bg-secondary)",
+                borderColor: "var(--border-color)",
+                color: "var(--text-secondary)"
+            },
+            children: N ? "Search results" : "Table of Contents"
+        }), r.jsx("div", {
+            className: "flex-1 overflow-y-auto",
+            children: 0 === A.length ? r.jsx("div", {
+                className: "flex flex-col items-center justify-center h-full",
+                children: r.jsx("p", {
+                    style: {
+                        color: "var(--text-secondary)"
+                    },
+                    children: "No topics found"
+                })
+            }) : r.jsx("div", {
+                className: "divide-y",
+                style: {
+                    borderColor: "var(--border-color)"
+                },
+                children: A.map(e => r.jsxs("button", {
+                    onClick: () => {
+                        if (N && e.docId) {
+                            n(e.docId, e.name);
+                            return;
+                        }
+                        return (async e => {
+                            "group" === e.kind ? (p([ ...h, e ]), await v(e.id)) : e.docKey ? n(e.docKey, e.name) : null;
+                        })(e);
+                    },
+                    className: "w-full flex items-center justify-between px-4 py-4 hover:bg-opacity-50 transition-colors text-left",
+                    style: {
+                        background: "transparent",
+                        color: "var(--text-primary)"
+                    },
+                    onMouseEnter: e => {
+                        e.currentTarget.style.background = "var(--bg-secondary)";
+                    },
+                    onMouseLeave: e => {
+                        e.currentTarget.style.background = "transparent";
+                    },
+                    children: [ r.jsx(J, {
+                        html: e.name,
+                        tag: "span",
+                        className: "flex-1 font-medium",
+                        sanitizeLevel: "MEDICAL"
+                    }), r.jsx(l, {
+                        size: 20,
+                        style: {
+                            color: "var(--text-secondary)"
+                        }
+                    }) ]
+                }, e.id))
+            })
+        }) ]
+    });
+}
+
+const TOPIC_FILTER_OPTIONS = [ {
+    key: "all",
+    label: "ALL"
+}, {
+    key: "adult",
+    label: "ADULT"
+}, {
+    key: "pediatric",
+    label: "PEDIATRIC"
+}, {
+    key: "patient",
+    label: "PATIENT"
+} ];
+
+function LexiTopicSearchScreen({config: e, onBack: t, onTopicSelect: i}) {
+    const [c, d] = s.useState(!0), [u, h] = s.useState(null), [p, g] = s.useState([]), [f, y] = s.useState("all"), [b, v] = s.useState(""), [j, w] = s.useState([]), [N, C] = s.useState(!1), k = p.length > 0 ? p[p.length - 1] : null, S = s.useMemo(() => k?.entries ?? [], [ k ]), I = k?.entry?.name ?? e.name, L = p.length <= 1, E = s.useCallback(async t => {
+        let s = null;
+        for (let a = 0; a < 3; a++) try {
+            // The root of a large library is paged - it can hold tens of
+            // thousands of top level entries. A child level is complete.
+            // One shape everywhere: { nodes, nextCursor } - the same one the
+            // adapter returns.
+            return null != t ? { nodes: await D.getTOCChildren(e, t), nextCursor: null } : await D.getRootTOCPage(e);
+        } catch (r) {
+            s = r, B.warn(`TOC load attempt ${a + 1} failed`, {
+                error: s.message
+            }, "UpToDateTOC"), a < 2 && await new Promise(e => setTimeout(e, 1e3 * Math.pow(2, a)));
+        }
+        throw s || new Error("Failed to load TOC");
+    }, [ e ]);
+    s.useEffect(() => {
+        let cancelled = !1;
+        return (async () => {
+            d(!0), h(null);
+            try {
+                const t = await E();
+                if (cancelled) return;
+                g([ {
+                    entry: null,
+                    entries: t.nodes,
+                    cursor: t.nextCursor
+                } ]);
+            } catch (t) {
+                if (cancelled) return;
+                h(t.message || "Failed to load table of contents");
+            } finally {
+                cancelled || d(!1);
+            }
+        })(), () => {
+            cancelled = !0;
+            try { Me.closeDatabase(e.id); } catch (_) {}
+            try { Me.clearArticleCache(e.id); } catch (_) {}
+        };
+    }, [ e, E ]);
+    const T = s.useCallback(async e => {
+        if ("group" === e.kind) {
+            d(!0), h(null);
+            try {
+                const t = await E(e.id);
+                g(s => [ ...s, {
+                    entry: e,
+                    entries: t.nodes,
+                    cursor: t.nextCursor
+                } ]), v("");
+            } catch (t) {
+                h(t.message || "Failed to load topics");
+            } finally {
+                d(!1);
+            }
+        } else e.docKey && i(e.docKey, e.name);
+    }, [ E, i ]),
+    // The root level of a large library is paged: "Load more" appends the
+    // next page of top level articles.
+    loadMore = s.useCallback(async () => {
+        const t = p[p.length - 1];
+        if (!t || !t.cursor) return;
+        d(!0);
+        try {
+            const r = await D.getRootTOCPage(e, t.cursor);
+            g(s => s.map((e, i) => i === s.length - 1 ? {
+                ...e,
+                entries: [ ...e.entries, ...r.nodes ],
+                cursor: r.nextCursor
+            } : e));
+        } catch (r) {
+            B.warn("Failed to load more topics", {
+                error: r
+            }, "UpToDateTOC");
+        } finally {
+            d(!1);
+        }
+    }, [ e, p ]), R = s.useCallback(() => {
+        if (N) return C(!1), v(""), w([]);
+        L ? t() : (g(e => e.slice(0, -1)), v(""));
+    }, [ L, t, N ]), M = s.useMemo(() => "all" === f ? S : S.filter(e => "group" === e.kind || e.audience === f), [ S, f ]);
+    const [se, le] = s.useState(!1), ae = s.useRef(null);
+    s.useEffect(() => {
+        if (!b.trim()) return w([]), C(!1), clearTimeout(ae.current), void le(!1);
+        C(!0), le(!0);
+        const t = setTimeout(async () => {
+            try {
+                const t = await D.searchTOC(e, b.trim());
+                w(t);
+            } catch (e) {
+                B.warn("Search failed", { error: e }, "UpToDateTOC"), w([]);
+            } finally {
+                le(!1);
+            }
+        }, 300);
+        return () => clearTimeout(t);
+    }, [ b, e ]);
+    let A;
+    A = N ? (b.trim() ? j : []) : (b.trim() ? M.filter(e => e.name.toLowerCase().includes(b.toLowerCase())) : M);
+    const F = s.useMemo(() => {
+        const e = {
+            all: 0,
+            adult: 0,
+            pediatric: 0,
+            patient: 0
+        };
+        for (const t of S) if ("article" === t.kind) {
+            e.all++;
+            const s = t.audience;
+            s && s in e && e[s]++;
+        }
+        return e;
+    }, [ S ]), O = !N && (S.some(e => "article" === e.kind) || L);
+    return c && 0 === p.length ? r.jsx("div", {
+        className: "h-screen",
+        style: {
+            background: "var(--bg-primary)"
+        },
+        children: r.jsx(V, {
+            text: "Loading UpToDate Library",
+            size: "md",
+            fullScreen: !0,
+            spinnerStyle: "custom"
+        })
+    }) : u && 0 === p.length ? r.jsx("div", {
+        className: "flex flex-col items-center justify-center h-screen",
+        style: {
+            background: "var(--bg-primary)"
+        },
+        children: r.jsxs("div", {
+            className: "text-center",
+            children: [ r.jsx("h2", {
+                className: "text-2xl font-bold text-red-600 mb-2",
+                children: "Error"
+            }), r.jsx("p", {
+                className: "mb-4",
+                style: {
+                    color: "var(--text-secondary)"
+                },
+                children: u
+            }), r.jsxs("div", {
+                className: "flex gap-3 justify-center",
+                children: [ r.jsx("button", {
+                    onClick: () => window.location.reload(),
+                    className: "px-4 py-2 rounded",
+                    style: {
+                        background: "var(--accent-primary)",
+                        color: "white"
+                    },
+                    children: "Retry"
+                }), r.jsx("button", {
+                    onClick: t,
+                    className: "px-4 py-2 rounded border",
+                    style: {
+                        borderColor: "var(--border-color)",
+                        color: "var(--text-primary)"
+                    },
+                    children: "Go Back"
+                }) ]
+            }) ]
+        })
+    }) : r.jsxs("div", {
+        className: "flex flex-col h-screen",
+        style: {
+            background: "var(--bg-primary)"
+        },
+        children: [ r.jsxs("div", {
+            className: "flex items-center gap-3 px-4 py-3 border-b flex-shrink-0",
+            style: {
+                background: "#0057B8",
+                borderColor: "var(--border-color)",
+                color: "white"
+            },
+            children: [ r.jsx("button", {
+                onClick: R,
+                className: "p-2 rounded hover:bg-white/10 transition-colors",
+                children: r.jsx(a, {
+                    size: 22
+                })
+            }), r.jsxs("div", {
+                className: "flex-1 min-w-0",
+                children: [ r.jsx("h1", {
+                    className: "text-lg font-semibold truncate",
+                    children: N ? "Search" : I
+                }), !L && !N && r.jsx("p", {
+                    className: "text-sm opacity-80 truncate",
+                    children: e.name
+                }) ]
+            }), !c && !N && r.jsxs("span", {
+                className: "text-sm opacity-80 flex-shrink-0",
+                children: [ M.length, " ", 1 === M.length ? "item" : "items", " displayed" ]
+            }) ]
+        }), r.jsx("div", {
+            className: "px-4 py-3 border-b flex-shrink-0",
+            style: {
+                borderColor: "var(--border-color)"
+            },
+            children: r.jsxs("div", {
+                className: "flex items-center gap-2 px-3 py-2 rounded-lg",
+                style: {
+                    background: "var(--bg-secondary)"
+                },
+                children: [ r.jsx(o, {
+                    size: 18,
+                    style: {
+                        color: "var(--text-secondary)"
+                    }
+                }), r.jsx("input", {
+                    type: "text",
+                    placeholder: "Search all topics...",
+                    value: b,
+                    onChange: e => v(e.target.value),
+                    className: "flex-1 bg-transparent outline-none text-sm",
+                    style: {
+                        color: "var(--text-primary)"
+                    }
+                }), b && r.jsx("button", {
+                    onClick: () => v(""),
+                    className: "p-0.5",
+                    children: r.jsx(n, {
+                        size: 16,
+                        style: {
+                            color: "var(--text-secondary)"
+                        }
+                    })
+                }) ]
+            })
+        }), O && r.jsx("div", {
+            className: "flex border-b flex-shrink-0 px-2 gap-1",
+            style: {
+                borderColor: "var(--border-color)",
+                background: "var(--bg-secondary)"
+            },
+            children: TOPIC_FILTER_OPTIONS.map(e => {
+                const t = f === e.key, s = F[e.key];
+                return r.jsxs("button", {
+                    onClick: () => y(e.key),
+                    className: "flex items-center gap-1.5 px-3 py-2.5 text-xs font-semibold tracking-wide transition-colors relative",
+                    style: {
+                        color: t ? "#0057B8" : "var(--text-secondary)",
+                        background: "transparent"
+                    },
+                    children: [ e.label, s > 0 && r.jsx("span", {
+                        className: "text-[10px] px-1.5 py-0.5 rounded-full",
+                        style: {
+                            background: t ? "#0057B8" : "var(--bg-tertiary, var(--bg-secondary))",
+                            color: t ? "white" : "var(--text-secondary)"
+                        },
+                        children: s
+                    }), t && r.jsx("span", {
+                        className: "absolute bottom-0 left-2 right-2 h-0.5 rounded-t",
+                        style: {
+                            background: "#0057B8"
+                        }
+                    }) ]
+                }, e.key);
+            })
+        }), c && p.length > 0 && r.jsx("div", {
+            className: "px-4 py-8 text-center",
+            children: r.jsx(V, {
+                text: "Loading...",
+                size: "sm",
+                spinnerStyle: "custom"
+            })
+        }), se && b.trim() && r.jsx("div", {
+            className: "px-4 py-4 text-center",
+            children: r.jsx(V, {
+                text: "Searching...",
+                size: "sm",
+                spinnerStyle: "custom"
+            })
+        }), !c && r.jsx("div", {
+            className: "flex-1 overflow-y-auto",
+            children: N && !b.trim() ? r.jsxs("div", {
+                className: "flex flex-col items-center justify-center h-full px-4",
+                children: [ r.jsx(o, {
+                    size: 48,
+                    className: "mb-4 opacity-20",
+                    style: {
+                        color: "var(--text-secondary)"
+                    }
+                }), r.jsxs("p", {
+                    className: "text-center",
+                    style: {
+                        color: "var(--text-secondary)"
+                    },
+                    children: [ "Type to search across all topics" ]
+                }) ]
+            }) : 0 === A.length ? r.jsx("div", {
+                className: "flex flex-col items-center justify-center h-full px-4",
+                children: r.jsx("p", {
+                    style: {
+                        color: "var(--text-secondary)"
+                    },
+                    children: b ? "No topics match your search" : "No topics found"
+                })
+            }) : r.jsxs("div", {
+                className: "divide-y",
+                style: {
+                    borderColor: "var(--border-color)"
+                },
+                children: [ A.map(e => r.jsxs("button", {
+                    onClick: () => T(e),
+                    className: "w-full flex items-center gap-3 px-4 py-3.5 transition-colors text-left group",
+                    style: {
+                        background: "transparent",
+                        color: "var(--text-primary)"
+                    },
+                    onMouseEnter: e => {
+                        e.currentTarget.style.background = "var(--bg-secondary)";
+                    },
+                    onMouseLeave: e => {
+                        e.currentTarget.style.background = "transparent";
+                    },
+                    children: [ "article" === e.kind ? r.jsx(x, {
+                        size: 18,
+                        className: "flex-shrink-0 opacity-40",
+                        style: {
+                            color: "#0057B8"
+                        }
+                    }) : r.jsx(m, {
+                        size: 18,
+                        className: "flex-shrink-0 opacity-50",
+                        style: {
+                            color: "var(--text-secondary)"
+                        }
+                    }), r.jsx(J, {
+                        html: e.name,
+                        tag: "span",
+                        className: "flex-1 text-sm font-medium",
+                        sanitizeLevel: "MEDICAL"
+                    }), "article" === e.kind && e.audience && "adult" !== e.audience && r.jsx("span", {
+                        className: "text-[10px] px-1.5 py-0.5 rounded-full flex-shrink-0 uppercase font-semibold",
+                        style: {
+                            background: "patient" === e.audience ? "#F59E0B20" : "#8B5CF620",
+                            color: "patient" === e.audience ? "#D97706" : "#7C3AED"
+                        },
+                        children: e.audience
+                    }), "group" === e.kind && r.jsx(l, {
+                        size: 18,
+                        className: "flex-shrink-0 opacity-40",
+                        style: {
+                            color: "var(--text-secondary)"
+                        }
+                    }) ]
+                }, e.id)), k?.cursor && !b.trim() ? r.jsx("button", {
+                    key: "load-more",
+                    onClick: loadMore,
+                    disabled: c,
+                    className: "w-full flex items-center justify-center px-4 py-3.5 text-sm hover:bg-opacity-50 transition-colors disabled:opacity-50",
+                    style: {
+                        background: "transparent",
+                        color: "var(--text-secondary)"
+                    },
+                    children: c ? "Loading..." : "Load more articles"
+                }) : null ]
+            })
+        }) ]
+    });
+}
+
+
+function extractResourceId(e) {
+    const t = e.replace("local:", ""), s = t.indexOf("/");
+    return s >= 0 ? t.substring(0, s) : t;
+}
+
+const readerContentTypeLabel = e => {
+    switch (e) {
+      case "article":
+      default:
+        return r.jsx(x, {
+            className: "w-5 h-5"
+        });
+
+      case "book":
+        return r.jsx(w, {
+            className: "w-5 h-5"
+        });
+
+      case "library":
+        return r.jsx(LibraryBookIcon, {
+            className: "w-5 h-5"
+        });
+    }
+}, buildLibBadges = (version, tags) => {
+    const out = [];
+    const v = version && !["local", "offline", "unknown", ""].includes(String(version).toLowerCase()) ? version : null;
+    if (v) out.push(r.jsx("span", {
+        className: "mm-tab-badge",
+        children: v
+    }, "v"));
+    const list = Array.isArray(tags) ? tags : [];
+    for (const t of list) {
+        if (!t) continue;
+        out.push(r.jsx("span", {
+            className: "mm-tab-badge",
+            children: String(t)
+        }, "t:" + t));
+    }
+    return out;
+}, We = ({item: e, onOpen: n}) => {
+    // A manifest may declare an `icon` whose file never made it into the
+    // folder, which used to leave the browser's broken-image glyph in the
+    // card. Any load failure now falls back to the library mark instead.
+    const badges = buildLibBadges(e.manifestVersion, e.manifestTags), [iconFailed, setIconFailed] = s.useState(!1), showIcon = !!e.icon && !iconFailed;
+    return r.jsxs("div", {
+        className: "mm-tab-card",
+        onClick: () => n(e),
+        role: "button",
+        tabIndex: 0,
+        onKeyDown: t => {
+            "Enter" !== t.key && " " !== t.key || (t.preventDefault(), n(e));
+        },
+        children: [ r.jsxs("div", {
+            className: "mm-tab-card-top",
+            children: [ r.jsx("div", {
+                className: "mm-tab-card-icon",
+                children: showIcon ? r.jsx("img", {
+                    src: e.icon,
+                    alt: "",
+                    "data-no-intercept": "true",
+                    onError: () => setIconFailed(!0)
+                }) : r.jsx("div", {
+                    className: "mm-fallback-icon",
+                    style: {
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        width: "24px",
+                        height: "24px"
+                    },
+                    children: readerContentTypeLabel(e.type)
+                })
+            }), r.jsx("h3", {
+                className: "mm-tab-card-title",
+                children: e.title
+            }), badges.length > 0 && r.jsx("div", {
+                className: "mm-tab-card-badges mm-badge-lib",
+                children: badges
+            }) ]
+        }), r.jsx("p", {
+            className: "mm-tab-card-desc",
+            children: e.description
+        }), r.jsxs("div", {
+            className: "mm-tab-card-footer",
+            children: [ r.jsx("div", {
+                className: "mm-tab-card-info",
+                children: e.author
+            }) ]
+        }) ]
+    });
+}, ArticleMode = j.memo(({onBack: e}) => {
+    // 2026-10-30: the type-filter state ("All"/"Libraries"/"Books"/"Notes") and its
+    // single read in the catalog useMemo were removed — no control ever wrote it,
+    // so the filter evaluated to "All" on every render since the page shipped.
+    // If a type filter re-enters the UI, re-add the branch in the `pe` memo.
+    const [t, n] = s.useState(""), [l, i] = s.useState({}), [c, d] = s.useState("downloaded"), [m, h] = s.useState(!1), [p, g] = s.useState(!1), [f, y] = s.useState(null), [b, v] = s.useState(null), w = L(), [S, I] = s.useState(!w), [D, _] = s.useState(w ?? []), [W, H] = s.useState(!1), [Q, K] = s.useState(!1), [ee, te] = s.useState(null), [se, re] = s.useState(!1);
+    const ce = j.useCallback(async () => {
+        L() || I(!0);
+        try {
+            const e = await E();
+            _(e);
+        } catch (e) {
+            B.error("Failed to load databases", e, "ArticleMode"), _([]);
+        } finally {
+            I(!1);
+        }
+    }, []);
+    s.useEffect(() => {
+        ce();
+    }, [ ce ]);
+    const de = s.useMemo(() => D.map(e => e.id), [ D ]), {installedResources: ue, installationChecked: xe} = ((e = []) => {
+        const [a, o] = s.useState(new Set), [n, l] = s.useState(!1), i = s.useRef(e), c = s.useMemo(() => e.join(","), [ e ]);
+        s.useEffect(() => {
+            i.current = e;
+        }, [ e, c ]);
+        const d = s.useRef(0), u = s.useCallback(async () => {
+            const e = ++d.current, t = [ ...i.current ], s = await Promise.allSettled(t.map(e => z.isResourceInstalled(e)));
+            if (e !== d.current) return;
+            const r = new Set;
+            s.forEach((e, s) => {
+                "fulfilled" === e.status && e.value ? r.add(t[s]) : "rejected" === e.status && B.error("Failed to check installation", e.reason, "useResourceDownload");
+            }), o(r), l(!0);
+        }, []), x = s.useCallback(async e => {
+            try {
+                const t = await z.isResourceInstalled(e);
+                return o(s => {
+                    const r = new Set(s);
+                    return t ? r.add(e) : r.delete(e), r;
+                }), t;
+            } catch (t) {
+                return B.error("Failed to check installation", t, "useResourceDownload"), !1;
+            }
+        }, []);
+        return s.useEffect(() => {
+            i.current.length > 0 && u();
+        }, [ c, u ]), s.useEffect(() => {
+            const e = P.on("resourceDeleted", e => {
+                B.debug("Resource deleted event received", {
+                    resourceId: e.resourceId
+                }, "useResourceDownload"), o(t => {
+                    const s = new Set(t);
+                    return s.delete(e.resourceId), s;
+                });
+            });
+            return () => {
+                e();
+            };
+        }, []), {
+            installedResources: a,
+            installationChecked: n,
+            checkInstallation: x,
+            refreshInstallationStatus: u
+        };
+    })(de), he = s.useMemo(() => {
+        if (xe) return ue;
+        const e = new Set;
+        for (const t of D) if (t._isDatabaseItem && t._databaseConfig && t.tags?.includes("Downloaded")) {
+            const s = t._databaseConfig.path;
+            s.startsWith("local:") && e.add(extractResourceId(s));
+        }
+        return e;
+    }, [ D, xe, ue ]);
+    s.useEffect(() => {
+        i(() => {
+            const e = {};
+            return he.forEach(t => {
+                e[t] = {
+                    progress: 100,
+                    status: "completed"
+                };
+            }), e;
+        });
+    }, [ he ]);
+    const pe = s.useMemo(() => {
+        let e = D;
+        return "downloaded" === c && (e = e.filter(e => {
+            if (e._isDatabaseItem && e._databaseConfig) {
+                const t = e._databaseConfig.path;
+                if (t.startsWith("local:")) {
+                    const e = extractResourceId(t);
+                    return he.has(e);
+                }
+            }
+            return "completed" === l[e.id]?.status;
+        })), 
+        t && (e = e.filter(e => e.title.toLowerCase().includes(t.toLowerCase()) || e.author.toLowerCase().includes(t.toLowerCase()) || e.category.toLowerCase().includes(t.toLowerCase()) || e.description.toLowerCase().includes(t.toLowerCase()))), 
+        [ ...e ].sort((e, t) => t.popularity - e.popularity);
+    }, [ D, t, c, l, he, u ]), ge = e => {
+        if (y(e), e._isVisualDX) re(!0); else {
+            if (T(e) && e._databaseConfig) {
+                const t = e._databaseConfig;
+                const _adapter = (t.manifest && t.manifest.adapter) || t.platform;
+                if ("lexi-drugs" === _adapter) return void K(!0);
+                if ("uptodate" === _adapter) return void g(!0);
+            }
+            h(!0);
+        }
+    }, fe = (e, t) => {
+        v(e), g(!1), h(!0);
+    };
+    if (s.useEffect(() => {
+        if (m) return document.documentElement.style.overflow = "hidden", document.body.style.overflow = "hidden", 
+        () => {
+            document.documentElement.style.overflow = "", document.body.style.overflow = "";
+        };
+    }, [ m ]), s.useEffect(() => {
+        if (Q) return document.documentElement.style.overflow = "hidden", document.body.style.overflow = "hidden", 
+        () => {
+            document.documentElement.style.overflow = "", document.body.style.overflow = "";
+        };
+    }, [ Q ]), s.useEffect(() => {
+        if (se) return document.documentElement.style.overflow = "hidden", document.body.style.overflow = "hidden", 
+        () => {
+            document.documentElement.style.overflow = "", document.body.style.overflow = "";
+        };
+    }, [ se ]), se) {
+        const e = r.jsx("div", {
+            className: "fixed inset-0",
+            style: {
+                backgroundColor: "var(--bg-primary)",
+                zIndex: 9999,
+                position: "fixed",
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                width: "100%",
+                height: "100%"
+            },
+            children: r.jsx(VisualDxWorkflowScreen, {
+                onBack: () => {
+                    re(!1), y(null);
+                }
+            })
+        });
+        return N.createPortal(e, document.body);
+    }
+    if (null !== ee && f && T(f)) {
+        const e = R(f);
+        if (e) {
+            const t = {
+                id: e.id,
+                name: e.name,
+                path: e.path,
+                type: e.type,
+                platform: e.platform || "lexi-drugs",
+                author: e.author,
+                description: e.description,
+                publishedDate: e.publishedDate,
+                schema: {
+                    tables: e.tables,
+                    columns: e.columns
+                }
+            }, s = r.jsx("div", {
+                className: "fixed inset-0",
+                style: {
+                    backgroundColor: "var(--bg-primary)",
+                    zIndex: 9999,
+                    position: "fixed",
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    width: "100%",
+                    height: "100%"
+                },
+                children: r.jsx(LexiDocumentReader, {
+                    config: t,
+                    documentId: ee,
+                    onBack: () => {
+                        te(null);
+                    }
+                })
+            });
+            return N.createPortal(s, document.body);
+        }
+    }
+    if (Q && f && T(f)) {
+        const e = R(f);
+        if (e) {
+            const t = {
+                id: e.id,
+                name: e.name,
+                path: e.path,
+                type: e.type,
+                platform: e.platform || "lexi-drugs",
+                author: e.author,
+                description: e.description,
+                publishedDate: e.publishedDate,
+                schema: {
+                    tables: e.tables,
+                    columns: e.columns
+                }
+            }, s = r.jsx("div", {
+                className: "fixed inset-0",
+                style: {
+                    backgroundColor: "var(--bg-primary)",
+                    zIndex: 9999,
+                    position: "fixed",
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    width: "100%",
+                    height: "100%"
+                },
+                children: r.jsx(LexiDrugSearchScreen, {
+                    config: t,
+                    onBack: () => {
+                        K(!1), y(null);
+                    },
+                    onDrugSelect: (e, t) => {
+                        te(e);
+                    }
+                })
+            });
+            return N.createPortal(s, document.body);
+        }
+    }
+    if (p && f && T(f)) {
+        const e = R(f);
+        if (e) {
+            // Topic drilldown is a reader capability (TOC_DRILLDOWN), never a
+            // publisher identity: a library that navigates by topic opens the
+            // topic-search screen instead of the flat list.
+            const isUpToDateLib = resolveReaderCapabilities(e).has(READER_CAPABILITY.TOC_DRILLDOWN);
+            const t = isUpToDateLib ? LexiTopicSearchScreen : LexiTopicListScreen, s = r.jsx("div", {
+                className: "fixed inset-0",
+                style: {
+                    backgroundColor: "var(--bg-primary)",
+                    zIndex: 9999,
+                    position: "fixed",
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    width: "100%",
+                    height: "100%"
+                },
+                children: r.jsx(t, {
+                    config: e,
+                    onBack: () => {
+                        g(!1), y(null);
+                    },
+                    onTopicSelect: fe
+                })
+            });
+            return N.createPortal(s, document.body);
+        }
+    }
+    if (m && f) {
+        if (T(f)) {
+            const e = R(f);
+            if (e) {
+                const t = r.jsx("div", {
+                    className: "fixed inset-0",
+                    style: {
+                        backgroundColor: "var(--bg-primary)",
+                        zIndex: 9999,
+                        overflowY: "auto",
+                        overflowX: "hidden",
+                        maxWidth: "100vw",
+                        WebkitOverflowScrolling: "touch",
+                        position: "fixed",
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        width: "100%",
+                        height: "100%"
+                    },
+                    children: r.jsx(F, {
+                        config: e,
+                        initialDocId: b || void 0,
+                        libraryName: f?.title || f?.name || "",
+                        onBack: () => {
+                            h(!1), resolveReaderCapabilities(e).has(READER_CAPABILITY.TOC_DRILLDOWN) ? g(!0) : (y(null), v(null));
+                        }
+                    })
+                });
+                return N.createPortal(t, document.body);
+            }
+        }
+        return h(!1), y(null), null;
+    }
+    return r.jsxs("div", {
+        className: "h-full flex flex-col overflow-hidden mm-tab-root",
+        style: {
+            background: "var(--bg-primary)",
+            WebkitOverflowScrolling: "touch",
+            overscrollBehavior: "contain"
+        },
+        children: [ r.jsx(TabPageHeader, {
+            onBack: e,
+            icon: r.jsx(LibraryBookIcon, {}),
+            title: "Libraries",
+            subtitle: "Articles & Medical Libraries"
+        }), r.jsx("div", {
+            className: "flex-1 overflow-y-auto",
+            style: {
+                WebkitOverflowScrolling: "touch",
+                overscrollBehavior: "contain"
+            },
+            children: r.jsx("div", {
+                className: "max-w-6xl mx-auto py-8 pb-24",
+                children: S ? r.jsx("div", {
+                    className: "px-4 sm:px-6 lg:px-8",
+                    children: null
+                }) : r.jsxs("div", {
+                    className: "px-4 sm:px-6 lg:px-8",
+                    children: [ r.jsx("div", {
+                        className: "mb-6",
+                        children: r.jsx(TabSearchBar, {
+                            placeholder: "Search libraries...",
+                            value: t,
+                            onChange: e => n(e.target.value)
+                        })
+                    }), r.jsx("div", {
+                        className: "mb-6",
+                        children: r.jsx(TabCountLine, {
+                            count: pe.length,
+                            singular: "library",
+                            plural: "libraries"
+                        })
+                    }), 0 === pe.length ? r.jsx(TabEmptyState, {
+                        icon: r.jsx(o, {}),
+                        title: t ? "No Libraries Found" : "No libraries imported yet",
+                        message: t ? `No results for "${t}". Try a different search.` : "No libraries imported yet."
+                    }) : r.jsx("div", {
+                        className: "mm-tab-grid mm-tab-grid-library",
+                        children: pe.map(e => r.jsx(We, {
+                            item: e,
+                            onOpen: ge
+                        }, e.id))
+                    }) ]
+                })
+            })
+        }) ]
+    });
+});
+
+export { ArticleMode as default };
+// Merriweather is only needed by the article reader; keep it off the boot path
+// by injecting its @font-face stylesheet on first use instead of shipping it
+// in the globally loaded fonts.css.
+if (typeof document !== "undefined" && !document.querySelector('link[data-mm-serif-font]')) {
+  const l = document.createElement("link");
+  l.rel = "stylesheet";
+  l.href = "./assets/fonts-serif.css";
+  l.setAttribute("data-mm-serif-font", "1");
+  document.head.appendChild(l);
+}

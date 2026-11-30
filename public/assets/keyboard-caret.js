@@ -1,0 +1,1190 @@
+// ----------------------------------------------------------------
+// keyboard-caret.js — read-only keyboard cursor for reading surfaces
+// ----------------------------------------------------------------
+// Settings → Preferences → "Keyboard cursor" mounts a small overlay caret
+// over the article reader and every question-bank skin. The caret is a
+// normal DOM selection, so native clipboard copy, highlight storage and the
+// existing selection toolbar keep working unchanged.
+//
+// Keys: arrows = character / line (word / line when "Highlight full words"
+// is on — no Ctrl needed), Ctrl+arrows = word / paragraph,
+// Home/End = line start/end, Ctrl+Home/End = content start/end,
+// Shift = extend selection, Enter = highlight with the default colour,
+// "Select to highlight" auto-highlights a keyboard selection on Shift keyup,
+// Esc = clear selection. Alt+arrows are deliberately left alone so the
+// question-bank screens keep their previous/next-question shortcuts.
+//
+// Exports: initKeyboardCaret, readKeyboardCaretEnabled, writeKeyboardCaretEnabled,
+//          readSelectToHighlight, writeSelectToHighlight,
+//          readMulticolorCaret, writeMulticolorCaret
+// Used by: index.js (init once), UserSettings.js (Preferences card)
+// ----------------------------------------------------------------
+
+import { LS_KEYS } from "./constants.js";
+import { readHighlightFullWords } from "./highlight-word.js";
+
+const PREF_STORE_KEY = LS_KEYS.QBANK_QUIZ_SETTINGS;
+
+// Reading surfaces. Keep this in sync with the highlight selector list in
+// qbank.js `collectRangeTextNodes` — a caret is only placed where a
+// highlight can be created.
+const CONTENT_SELECTOR = [
+    ".article-content-area",
+    ".uworld-question-content",
+    ".uworld-answer-content",
+    ".uworld-explanation-content",
+    ".nbme-question-content",
+    ".nbme-answer-content",
+    ".nbme-explanation-content",
+    ".amboss-question-content",
+    ".amboss-explanation-content",
+    ".explanation-content",
+    ".prose"
+].join(", ");
+
+const FORM_CONTROL_SELECTOR = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
+
+// Widgets that own their own arrow-key behaviour. When one of these has
+// focus, the caret must not steal the keys.
+const WIDGET_SELECTOR = [
+    FORM_CONTROL_SELECTOR,
+    "[role='menu']",
+    "[role='menubar']",
+    "[role='listbox']",
+    "[role='tablist']",
+    "[role='radiogroup']",
+    "[role='separator']",
+    "[role='slider']",
+    "[role='spinbutton']",
+    "[role='textbox']",
+    "[role='combobox']"
+].join(", ");
+
+const NAV_KEYS = new Set([
+    "ArrowLeft",
+    "ArrowRight",
+    "ArrowUp",
+    "ArrowDown",
+    "Home",
+    "End",
+    "PageUp",
+    "PageDown"
+]);
+
+let started = false;
+let caretEl = null;
+let anchor = null;
+let goalX = null;
+let overlayFrame = 0;
+let movingTimer = 0;
+let mutationTimer = 0;
+let placementTimer = 0;
+let pointerDown = false;
+let observer = null;
+let keyboardSelecting = false;
+let shiftHeld = false;
+let blinkOn = true;
+let blinkTimer = 0;
+let caretColorIndex = 0;
+let restoreGeneration = 0;
+
+// Distinct, readable colours for the optional multicolor blink. The first is
+// always the shared bold-text token, so the default caret still matches text.
+const CARET_COLORS = [
+    "var(--content-bold, #a6530d)",
+    "#0d9488",
+    "#2563eb",
+    "#7c3aed",
+    "#e11d48",
+    "#16a34a"
+];
+
+// ---- Preference -------------------------------------------------
+
+export function readKeyboardCaretEnabled() {
+    try {
+        const raw = window.localStorage.getItem(PREF_STORE_KEY);
+        if (!raw) return false;
+        const parsed = JSON.parse(raw);
+        return !!(parsed && parsed.keyboardCaret === true);
+    } catch {
+        return false;
+    }
+}
+
+export function writeKeyboardCaretEnabled(value) {
+    try {
+        const store = {};
+        const raw = window.localStorage.getItem(PREF_STORE_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object") Object.assign(store, parsed);
+        }
+        store.keyboardCaret = !!value;
+        window.localStorage.setItem(PREF_STORE_KEY, JSON.stringify(store));
+    } catch {}
+}
+
+export function readSelectToHighlight() {
+    try {
+        const raw = window.localStorage.getItem(PREF_STORE_KEY);
+        if (!raw) return false;
+        const parsed = JSON.parse(raw);
+        return !!(parsed && parsed.selectToHighlight === true);
+    } catch {
+        return false;
+    }
+}
+
+export function writeSelectToHighlight(value) {
+    try {
+        const store = {};
+        const raw = window.localStorage.getItem(PREF_STORE_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object") Object.assign(store, parsed);
+        }
+        store.selectToHighlight = !!value;
+        window.localStorage.setItem(PREF_STORE_KEY, JSON.stringify(store));
+    } catch {}
+}
+
+export function readMulticolorCaret() {
+    try {
+        const raw = window.localStorage.getItem(PREF_STORE_KEY);
+        if (!raw) return false;
+        const parsed = JSON.parse(raw);
+        return !!(parsed && parsed.multicolorCaret === true);
+    } catch {
+        return false;
+    }
+}
+
+export function writeMulticolorCaret(value) {
+    try {
+        const store = {};
+        const raw = window.localStorage.getItem(PREF_STORE_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object") Object.assign(store, parsed);
+        }
+        store.multicolorCaret = !!value;
+        window.localStorage.setItem(PREF_STORE_KEY, JSON.stringify(store));
+    } catch {}
+}
+
+function isEnabled() {
+    return readKeyboardCaretEnabled();
+}
+
+// ---- Content roots ----------------------------------------------
+
+function isVisible(el) {
+    if (!el || !el.isConnected) return false;
+    if (el.closest("[aria-hidden='true'], [inert]")) return false;
+    const style = window.getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse") return false;
+    return el.getClientRects().length > 0;
+}
+
+function getRoots() {
+    if (typeof document === "undefined" || !document.body) return [];
+    const found = Array.from(document.querySelectorAll(CONTENT_SELECTOR));
+    const roots = [];
+    for (const el of found) {
+        if (!isVisible(el)) continue;
+        // querySelectorAll returns document order, so a parent is seen first.
+        // Nested matches (`.prose` inside a question-content wrapper) collapse
+        // into the outer root, which is the one that scrolls as a unit.
+        if (roots.some(root => root.contains(el))) continue;
+        roots.push(el);
+    }
+    return roots;
+}
+
+function rootFor(node) {
+    if (!node) return null;
+    const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+    if (!el || !el.isConnected || typeof el.closest !== "function") return null;
+    return el.closest(CONTENT_SELECTOR);
+}
+
+function nodeElement(node) {
+    if (!node) return null;
+    return node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+}
+
+// ---- Cursor geometry --------------------------------------------
+
+function clampOffset(node, offset) {
+    if (!node) return 0;
+    const max = node.nodeType === Node.TEXT_NODE ? (node.nodeValue || "").length : node.childNodes.length;
+    return Math.max(0, Math.min(Number(offset) || 0, max));
+}
+
+function selectionRect(selection) {
+    try {
+        const range = selection.getRangeAt(0).cloneRange();
+        let rect = range.getBoundingClientRect();
+        if (!rect || (0 === rect.width && 0 === rect.height)) {
+            const rects = range.getClientRects();
+            if (rects && rects.length) rect = rects[rects.length - 1];
+        }
+        return rect && rect.height ? rect : null;
+    } catch {
+        return null;
+    }
+}
+
+// Collapsed rect for the caret end only. `selectionRect` measures the whole
+// selection, which is the wrong box while Shift+Arrow is extending: the caret
+// sits at the focus end, not at the bounding box edge.
+//
+// WebKitGTK can report an empty rect for a collapsed range at a node boundary,
+// so fall back to the rect of a one-character probe, then to the element box.
+function caretRect(selection) {
+    if (!selection || !selection.focusNode) return null;
+    const node = selection.focusNode;
+    const offset = clampOffset(node, selection.focusOffset);
+    try {
+        const range = document.createRange();
+        range.setStart(node, offset);
+        range.collapse(true);
+        let rect = range.getBoundingClientRect();
+        if (rect && rect.height) return rect;
+        const rects = range.getClientRects();
+        if (rects) for (const r of rects) if (r && r.height) return r;
+
+        if (node.nodeType === Node.TEXT_NODE && node.nodeValue) {
+            const start = Math.max(0, offset - 1);
+            const end = Math.min(node.nodeValue.length, offset + 1);
+            if (end > start) {
+                const probe = document.createRange();
+                probe.setStart(node, start);
+                probe.setEnd(node, end);
+                rect = probe.getBoundingClientRect();
+                if (rect && rect.height) return rect;
+                const probes = probe.getClientRects();
+                if (probes) for (const r of probes) if (r && r.height) return r;
+            }
+        }
+
+        const el = nodeElement(node);
+        if (el) {
+            const box = el.getBoundingClientRect();
+            if (box && box.height) {
+                const height = Math.min(box.height, 24);
+                return { left: box.left, top: box.top, right: box.left + 1, bottom: box.top + height, width: 1, height };
+            }
+        }
+        return null;
+    } catch {
+        return null;
+    }
+}
+
+function samePosition(nodeA, offsetA, nodeB, offsetB) {
+    return nodeA === nodeB && clampOffset(nodeA, offsetA) === clampOffset(nodeB, offsetB);
+}
+
+function scrollParentFor(el) {
+    let node = el;
+    while (node && node !== document.body && node !== document.documentElement) {
+        const style = window.getComputedStyle(node);
+        if (/(auto|scroll|overlay)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 2) return node;
+        node = node.parentElement;
+    }
+    return null;
+}
+
+function visibleBox(el) {
+    const rect = el.getBoundingClientRect();
+    const scroller = scrollParentFor(el);
+    const bounds = scroller
+        ? scroller.getBoundingClientRect()
+        : { top: 0, left: 0, right: window.innerWidth, bottom: window.innerHeight };
+    const top = Math.max(rect.top, bounds.top, 0);
+    const left = Math.max(rect.left, bounds.left, 0);
+    const bottom = Math.min(rect.bottom, bounds.bottom, window.innerHeight);
+    const right = Math.min(rect.right, bounds.right, window.innerWidth);
+    if (bottom - top < 8 || right - left < 8) return null;
+    return { top, left, right, bottom, width: right - left, height: bottom - top };
+}
+
+function caretRangeFromPoint(x, y) {
+    if (typeof document.caretRangeFromPoint === "function") {
+        return document.caretRangeFromPoint(x, y) || null;
+    }
+    if (typeof document.caretPositionFromPoint === "function") {
+        const position = document.caretPositionFromPoint(x, y);
+        if (!position || !position.offsetNode) return null;
+        const range = document.createRange();
+        range.setStart(position.offsetNode, position.offset);
+        range.collapse(true);
+        return range;
+    }
+    return null;
+}
+
+function firstCaretInRoot(root, atEnd) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+            if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+            const parent = node.parentElement;
+            if (!parent || parent.closest("script, style, noscript, [aria-hidden='true']")) return NodeFilter.FILTER_REJECT;
+            return NodeFilter.FILTER_ACCEPT;
+        }
+    });
+    let first = null;
+    let last = null;
+    while (walker.nextNode()) {
+        if (!first) first = walker.currentNode;
+        last = walker.currentNode;
+    }
+    const node = atEnd ? last : first;
+    if (!node) return null;
+    return { node, offset: atEnd ? (node.nodeValue || "").length : 0 };
+}
+
+function placeAtPoint(x, y) {
+    const range = caretRangeFromPoint(x, y);
+    if (!range) return null;
+    return { node: range.startContainer, offset: range.startOffset };
+}
+
+// Map a DOM position to a character offset within its reading root, and back.
+// Highlight rendering wraps/unwraps marks and splits text nodes; a plain saved
+// node/offset can survive but point at the wrong character. The text offset is
+// stable across those rebuilds, so the caret returns to the exact same place.
+function textOffsetOf(root, node, offset) {
+    if (!root || !node) return null;
+    let total = 0;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    let text;
+    while ((text = walker.nextNode())) {
+        if (text === node) return total + clampOffset(node, offset);
+        total += text.nodeValue ? text.nodeValue.length : 0;
+    }
+    if (node.nodeType === Node.ELEMENT_NODE) {
+        const children = Array.from(node.childNodes);
+        for (let i = 0; i < Math.min(offset, children.length); i++) {
+            const child = children[i];
+            total += child.nodeType === Node.TEXT_NODE
+                ? (child.nodeValue || "").length
+                : (child.textContent || "").length;
+        }
+        return total;
+    }
+    return null;
+}
+
+function pointAtTextOffset(root, wanted) {
+    if (!root || wanted == null) return null;
+    let total = 0;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    let text;
+    while ((text = walker.nextNode())) {
+        const length = text.nodeValue ? text.nodeValue.length : 0;
+        if (total + length >= wanted) {
+            return { node: text, offset: Math.max(0, Math.min(length, wanted - total)) };
+        }
+        total += length;
+    }
+    return null;
+}
+
+// ---- Selection helpers ------------------------------------------
+
+function setCaret(node, offset, extend) {
+    if (!node) return false;
+    const selection = window.getSelection();
+    if (!selection) return false;
+    const focusOffset = clampOffset(node, offset);
+    if (extend) {
+        if (!anchor) anchor = { node, offset: focusOffset };
+        const baseOffset = clampOffset(anchor.node, anchor.offset);
+        selection.setBaseAndExtent(anchor.node, baseOffset, node, focusOffset);
+    } else {
+        selection.setBaseAndExtent(node, focusOffset, node, focusOffset);
+        anchor = { node, offset: focusOffset };
+    }
+    // Paint synchronously as well: WebKitGTK can delay requestAnimationFrame
+    // while the compositor is busy, and a caret that appears a frame late on
+    // every key press reads as "invisible".
+    updateOverlay();
+    scheduleOverlay();
+    return true;
+}
+
+function collapseSelection(selection, toStart) {
+    if (!selection || selection.rangeCount === 0) return;
+    const range = selection.getRangeAt(0);
+    const node = toStart ? range.startContainer : range.endContainer;
+    const offset = toStart ? range.startOffset : range.endOffset;
+    setCaret(node, offset, false);
+}
+
+function placeInitialCaret() {
+    const selection = window.getSelection();
+    if (selection && selection.rangeCount && rootFor(selection.focusNode)) return true;
+    const roots = getRoots();
+    for (const root of roots) {
+        const box = visibleBox(root);
+        if (!box) continue;
+        const point = placeAtPoint(
+            box.left + Math.min(28, Math.max(8, box.width * 0.06)),
+            box.top + Math.min(26, Math.max(10, box.height * 0.25))
+        );
+        if (point && root.contains(point.node)) {
+            return setCaret(point.node, point.offset, false);
+        }
+        const first = firstCaretInRoot(root, false);
+        if (first) return setCaret(first.node, first.offset, false);
+    }
+    return false;
+}
+
+function ensureCaret() {
+    const selection = window.getSelection();
+    if (selection && selection.rangeCount && rootFor(selection.focusNode)) return true;
+    return placeInitialCaret();
+}
+
+// ---- Movement ---------------------------------------------------
+
+function restoreRange(range) {
+    if (!range) return;
+    const selection = window.getSelection();
+    if (!selection) return;
+    try {
+        selection.removeAllRanges();
+        selection.addRange(range);
+    } catch {}
+    scheduleOverlay();
+}
+
+function moveLine(direction, extend) {
+    const selection = window.getSelection();
+    if (!selection || !selection.rangeCount) return false;
+    const rect = caretRect(selection);
+    if (!rect) return false;
+    const root = rootFor(selection.focusNode);
+    if (!root) return false;
+
+    if (null == goalX) goalX = rect.left;
+    const lineHeight = Math.max(rect.height || 0, 12);
+    const step = Math.max(lineHeight * 1.05, 14);
+    const x = Math.max(1, Math.min(goalX + 0.5, window.innerWidth - 2));
+    const edge = direction > 0 ? rect.bottom : rect.top;
+
+    for (let i = 0; i < 5; i++) {
+        const y = edge + direction * (2 + i * step);
+        if (y < 0 || y > window.innerHeight) break;
+        const point = placeAtPoint(x, y);
+        // Stay inside the surface the caret is already in. Cross-surface
+        // movement only happens below, on purpose, at the last line.
+        if (!point || !root.contains(point.node)) continue;
+        if (samePosition(point.node, point.offset, selection.focusNode, selection.focusOffset)) continue;
+        const hit = caretRangeFromPoint(x, y)?.getBoundingClientRect();
+        if (!hit || !hit.height) continue;
+        if (direction > 0 && hit.top <= rect.top + 1) continue;
+        if (direction < 0 && hit.bottom >= rect.bottom - 1) continue;
+        return setCaret(point.node, point.offset, extend);
+    }
+
+    // End of this root: continue in the next reading surface (stem →
+    // explanation, or the next pane in DOM order).
+    const roots = getRoots();
+    const index = roots.indexOf(root);
+    const nextRoot = roots[index + direction];
+    if (!nextRoot) return false;
+    const point = firstCaretInRoot(nextRoot, direction < 0);
+    if (!point) return false;
+    return setCaret(point.node, point.offset, extend);
+}
+
+function movePage(direction, extend) {
+    const selection = window.getSelection();
+    if (!selection || !selection.rangeCount) return false;
+    const rect = caretRect(selection);
+    if (!rect) return false;
+    const root = rootFor(selection.focusNode);
+    if (!root) return false;
+    const scroller = scrollParentFor(root);
+    const height = (scroller ? scroller.clientHeight : window.innerHeight) * 0.8;
+    const x = Math.max(1, Math.min((null == goalX ? rect.left : goalX) + 0.5, window.innerWidth - 2));
+    const point = placeAtPoint(x, rect.top + direction * height);
+    if (point && root.contains(point.node)) return setCaret(point.node, point.offset, extend);
+
+    const roots = getRoots();
+    const index = roots.indexOf(root);
+    const nextRoot = roots[index + direction];
+    if (!nextRoot) return false;
+    const edge = firstCaretInRoot(nextRoot, direction < 0);
+    return edge ? setCaret(edge.node, edge.offset, extend) : false;
+}
+
+function moveToEdge(selection, toEnd, extend) {
+    const root = rootFor(selection.focusNode);
+    if (!root) return false;
+    const point = firstCaretInRoot(root, toEnd);
+    return point ? setCaret(point.node, point.offset, extend) : false;
+}
+
+function moveVertical(direction, extend) {
+    const selection = window.getSelection();
+    if (!selection || !selection.rangeCount) return false;
+    const popped = moveLine(direction, extend);
+    if (!popped) return false;
+    ensureCaretVisible();
+    markMoving();
+    return true;
+}
+
+// ---- Overlay ----------------------------------------------------
+
+function ensureCaretEl() {
+    if (caretEl && caretEl.isConnected) return caretEl;
+    if (!document.body) return null;
+    caretEl = document.createElement("div");
+    caretEl.className = "mm-keyboard-caret";
+    caretEl.setAttribute("aria-hidden", "true");
+    // Critical geometry/colour is inline so a stale cached stylesheet (or a
+    // theme override) can never make the caret zero-width or transparent.
+    const style = caretEl.style;
+    style.position = "fixed";
+    // Slim text-like bar: no glow, just a soft rounded cap.
+    style.width = "2px";
+    style.minWidth = "2px";
+    style.borderRadius = "1px";
+    style.backgroundColor = "var(--content-bold, #a6530d)";
+    style.boxShadow = "none";
+    style.pointerEvents = "none";
+    style.zIndex = "10050";
+    // Hidden with `display`, not `opacity`. WebKitGTK can leave an
+    // opacity-animated fixed overlay composited at 0 and never repaint it;
+    // a display flip forces a real layout/paint on every engine.
+    style.display = "none";
+    style.margin = "0";
+    style.padding = "0";
+    document.body.appendChild(caretEl);
+    return caretEl;
+}
+
+function scheduleOverlay() {
+    if (overlayFrame) return;
+    overlayFrame = window.requestAnimationFrame(() => {
+        overlayFrame = 0;
+        updateOverlay();
+    });
+}
+
+function applyCaretColor(el) {
+    if (!el) return;
+    const palette = readMulticolorCaret() ? CARET_COLORS : [ CARET_COLORS[0] ];
+    el.style.backgroundColor = palette[caretColorIndex % palette.length];
+}
+
+function showOverlay(el) {
+    el.classList.add("is-visible");
+    // Blink with `display`, never `opacity`: an animated opacity on a fixed
+    // overlay stuck at 0 on WebKitGTK and made the caret disappear. A display
+    // flip is a real layout change and repaints reliably on every engine.
+    applyCaretColor(el);
+    el.style.display = blinkOn ? "block" : "none";
+}
+
+function startBlink() {
+    if (blinkTimer) return;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    blinkTimer = window.setInterval(() => {
+        // Holding Shift while extending/highlighting keeps the caret solid —
+        // a blinking caret during a selection gesture is distracting.
+        if (shiftHeld || keyboardSelecting) {
+            blinkOn = true;
+            if (caretEl && caretEl.classList.contains("is-visible")) {
+                caretEl.style.display = "block";
+                applyCaretColor(caretEl);
+            }
+            return;
+        }
+        blinkOn = !blinkOn;
+        if (caretEl && caretEl.classList.contains("is-visible")) {
+            if (blinkOn && readMulticolorCaret()) caretColorIndex = (caretColorIndex + 1) % CARET_COLORS.length;
+            caretEl.style.display = blinkOn ? "block" : "none";
+            if (blinkOn) applyCaretColor(caretEl);
+        }
+    }, 540);
+}
+
+function updateOverlay() {
+    const el = ensureCaretEl();
+    if (!el) return;
+    const bail = reason => {
+        el.dataset.mmCaretReason = reason;
+        el.style.display = "none";
+        el.classList.remove("is-visible", "is-moving");
+    };
+    if (!isEnabled()) return bail("disabled");
+    const selection = window.getSelection();
+    if (!selection || !selection.rangeCount) return bail("no-selection");
+    const root = rootFor(selection.focusNode);
+    if (!root) return bail("no-root");
+    // Position at the caret (focus) end: works whether the selection is
+    // collapsed (blinking cursor) or extended (show where Shift stopped).
+    const rect = caretRect(selection);
+    if (!rect) return bail("no-rect");
+    if (rect.bottom <= 0 || rect.top >= window.innerHeight || rect.right <= 0 || rect.left >= window.innerWidth) {
+        return bail("offscreen");
+    }
+    // A dialog/backdrop above the content owns the screen; never draw the
+    // caret through it.
+    if (caretIsCovered(root, rect)) return bail("covered");
+    el.dataset.mmCaretReason = "visible";
+    const lineHeight = rect.height || 16;
+    const inset = Math.min(3, Math.max(1, Math.round(lineHeight * 0.12)));
+    el.style.left = `${Math.round(rect.left) - 1}px`;
+    el.style.top = `${Math.round(rect.top) + inset}px`;
+    el.style.height = `${Math.max(10, Math.round(lineHeight) - inset * 2)}px`;
+    showOverlay(el);
+}
+
+function hideOverlay() {
+    if (!caretEl) return;
+    caretEl.style.display = "none";
+    caretEl.classList.remove("is-visible");
+}
+
+function markMoving() {
+    const el = ensureCaretEl();
+    if (!el) return;
+    // Any movement resurrects the caret at full opacity immediately; the
+    // blink restarts from its visible phase rather than waiting up to 540ms.
+    blinkOn = true;
+    if (el.classList.contains("is-visible")) {
+        applyCaretColor(el);
+        el.style.display = "block";
+    }
+    el.classList.add("is-moving");
+    window.clearTimeout(movingTimer);
+    movingTimer = window.setTimeout(() => {
+        if (caretEl) caretEl.classList.remove("is-moving");
+    }, 480);
+}
+
+function ensureCaretVisible() {
+    const selection = window.getSelection();
+    if (!selection || !selection.rangeCount) return;
+    const rect = selectionRect(selection);
+    const node = nodeElement(selection.focusNode);
+    if (!rect || !node) return;
+    const scroller = scrollParentFor(node);
+    if (scroller) {
+        const box = scroller.getBoundingClientRect();
+        const margin = Math.min(64, Math.max(16, box.height * 0.18));
+        if (rect.top < box.top + margin) {
+            scroller.scrollTop -= box.top + margin - rect.top;
+        } else if (rect.bottom > box.bottom - margin) {
+            scroller.scrollTop += rect.bottom - (box.bottom - margin);
+        }
+    } else {
+        const margin = Math.min(72, Math.max(24, window.innerHeight * 0.12));
+        if (rect.top < margin) {
+            window.scrollBy(0, rect.top - margin);
+        } else if (rect.bottom > window.innerHeight - margin) {
+            window.scrollBy(0, rect.bottom - (window.innerHeight - margin));
+        }
+    }
+    scheduleOverlay();
+}
+
+// ---- Highlight request ------------------------------------------
+
+function autoHighlightEnabled() {
+    try {
+        const quiz = JSON.parse(window.localStorage.getItem(LS_KEYS.QBANK_QUIZ_SETTINGS) || "{}");
+        if (quiz && quiz.autoHighlight) return true;
+        const reader = JSON.parse(window.localStorage.getItem("MM_reader_settings") || "{}");
+        return !!(reader && reader.autoHighlight);
+    } catch {
+        return false;
+    }
+}
+
+function cancelHighlightRestore() {
+    restoreGeneration += 1;
+}
+
+// Re-apply the restore a few frames later: the screens clear the selection and
+// rebuild marks asynchronously, so a single early restore can land in a text
+// node that is about to be replaced. Key/pointer input aborts the retries.
+function beginHighlightRestore(root, textOffset, savedNode, savedOffset) {
+    const generation = ++restoreGeneration;
+    const attempt = step => {
+        if (generation !== restoreGeneration || !isEnabled()) return;
+        const selection = window.getSelection();
+        if (selection && !selection.isCollapsed && selection.rangeCount && rootFor(selection.focusNode)) return;
+        const point = root && root.isConnected ? pointAtTextOffset(root, textOffset) : null;
+        if (point) setCaret(point.node, point.offset, false);
+        else if (savedNode && savedNode.isConnected && rootFor(savedNode)) {
+            setCaret(savedNode, clampOffset(savedNode, savedOffset), false);
+        }
+        if (step < 3) window.setTimeout(() => attempt(step + 1), step === 0 ? 70 : 140);
+    };
+    requestAnimationFrame(() => requestAnimationFrame(() => attempt(0)));
+}
+
+function highlightMarkAtCaret() {
+    const selection = window.getSelection();
+    if (!selection || !selection.rangeCount) return null;
+    const node = selection.focusNode;
+    const el = node && (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
+    return el?.closest?.("mark[data-highlight], .highlighted-text") || null;
+}
+
+// "Select to highlight" is scoped to selections made by the caret keys: a
+// mouse selection already has the screens' own toolbar / autoHighlight flow.
+// The highlight fires on Shift keyup — i.e. when the user stops extending and
+// releases the modifier — not on a timer while the selection is still moving.
+function cancelSelectToHighlight() {
+    keyboardSelecting = false;
+}
+
+function finishKeyboardSelection() {
+    if (!keyboardSelecting) return;
+    cancelSelectToHighlight();
+    if (!isEnabled() || !readSelectToHighlight()) return;
+    const selection = window.getSelection();
+    if (!selection || !selection.rangeCount || selection.isCollapsed) return;
+    const root = rootFor(selection.focusNode);
+    if (!root) return;
+    const rect = caretRect(selection);
+    if (rect && rect.bottom > 0 && rect.top < window.innerHeight && caretIsCovered(root, rect)) return;
+    requestHighlight();
+}
+
+function requestHighlight() {
+    cancelSelectToHighlight();
+    cancelHighlightRestore();
+    keyboardSelecting = false;
+    const selection = window.getSelection();
+    if (!selection || !selection.rangeCount || selection.isCollapsed) return;
+    const range = selection.getRangeAt(0).cloneRange();
+    // Remember the document-order end as a character offset in the reading
+    // root. Marks are rebuilt after highlighting, so node identity is not
+    // reliable; the text offset is.
+    const root = rootFor(range.endContainer);
+    const savedTextOffset = root ? textOffsetOf(root, range.endContainer, range.endOffset) : null;
+    const savedNode = range.endContainer;
+    const savedOffset = range.endOffset;
+    const detail = { handled: false };
+    let attempts = 0;
+    let autoTried = false;
+
+    const finish = () => beginHighlightRestore(root, savedTextOffset, savedNode, savedOffset);
+
+    // Every screen already listens to `selectionchange` and opens its toolbar
+    // when the selection is non-empty, so a keyboard selection gets the
+    // toolbar on its own after the screen's 100–150 ms debounce. Wait for the
+    // real component, then ask it to apply the default colour.
+    const tick = () => {
+        const current = window.getSelection();
+        if (!current || !current.rangeCount || current.isCollapsed) {
+            finish();
+            return;
+        }
+        if (document.querySelector(".highlighting-toolbar")) {
+            window.dispatchEvent(new CustomEvent("mm:default-highlight", { detail }));
+            if (detail.handled) finish();
+            return;
+        }
+        if (!autoTried && autoHighlightEnabled()) {
+            // Auto-highlight never opens the toolbar; it runs from the screens'
+            // mouseup handler, which checks the live selection.
+            autoTried = true;
+            document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, view: window }));
+            window.setTimeout(finish, 120);
+            return;
+        }
+        if (++attempts > 16) {
+            finish();
+            return;
+        }
+        window.setTimeout(tick, 40);
+    };
+
+    tick();
+}
+
+function requestHighlightRemoval() {
+    cancelSelectToHighlight();
+    cancelHighlightRestore();
+    keyboardSelecting = false;
+    const mark = highlightMarkAtCaret();
+    if (!mark) return false;
+    const selection = window.getSelection();
+    const savedNode = selection?.focusNode || null;
+    const savedOffset = selection?.focusOffset || 0;
+    const root = rootFor(savedNode);
+    const savedTextOffset = root ? textOffsetOf(root, savedNode, savedOffset) : null;
+    mark.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
+    beginHighlightRestore(root, savedTextOffset, savedNode, savedOffset);
+    return true;
+}
+
+// ---- Key handling -----------------------------------------------
+
+function hasOwnedWidgetFocus() {
+    const active = document.activeElement;
+    if (!active || active === document.body || active === document.documentElement) return false;
+    if (typeof active.closest !== "function") return false;
+    if (active.closest(WIDGET_SELECTOR)) return true;
+    if (active.closest("[role='dialog'], [aria-modal='true']")) return true;
+    return false;
+}
+
+function isTypingTarget(target) {
+    if (!target || target.nodeType !== Node.ELEMENT_NODE) return false;
+    if (typeof target.closest !== "function") return false;
+    return !!target.closest(FORM_CONTROL_SELECTOR);
+}
+
+// Only a real modal layer hides the caret. Overlapping chrome (sticky headers,
+// floating toolbars, a scrollbar gutter) must not, because the caret can sit at
+// the edge of a scroll pane and still be perfectly usable.
+function caretIsCovered(root, rect) {
+    if (!root) return true;
+    const layers = [];
+    for (const layer of document.querySelectorAll("[aria-modal='true'], [role='dialog'], .mm-about-overlay.mm-open, .mm-update-overlay")) {
+        if (!isVisible(layer)) continue;
+        if (layer === root || layer.contains(root) || root.contains(layer)) continue;
+        layers.push(layer);
+    }
+    if (!layers.length) return false;
+    // A dialog somewhere on the page is not enough: confirm that the caret's
+    // own point is no longer on top of the content. `elementFromPoint` (not
+    // `elementsFromPoint`) is the right probe — the latter also returns the
+    // content *behind* a translucent backdrop, which would defeat the check.
+    if (rect && typeof document.elementFromPoint === "function") {
+        const x = Math.min(window.innerWidth - 1, Math.max(1, rect.left + 1));
+        const y = Math.min(window.innerHeight - 1, Math.max(1, rect.top + Math.max(1, rect.height / 2)));
+        const top = document.elementFromPoint(x, y);
+        if (top && (top === root || root.contains(top) || top === caretEl)) return false;
+    }
+    return true;
+}
+
+function moveCaretCore(event) {
+    const key = event.key;
+    const shift = event.shiftKey;
+    const ctrl = event.ctrlKey;
+    const selection = window.getSelection();
+    if (!selection) return;
+
+    if (NAV_KEYS.has(key)) {
+        if (!ensureCaret()) return;
+        const current = window.getSelection();
+        if (!current || !current.rangeCount) return;
+        const rect = caretRect(current);
+        const root = rootFor(current.focusNode);
+        if (!root || !rect) return;
+        const onScreen = rect.bottom > 0 && rect.top < window.innerHeight;
+        if (onScreen && caretIsCovered(root, rect)) return;
+
+        event.preventDefault();
+        event.stopImmediatePropagation();
+
+        if (!shift && !current.isCollapsed) {
+            const toStart = key === "ArrowLeft" || key === "ArrowUp" || key === "Home" || key === "PageUp";
+            collapseSelection(current, toStart);
+            goalX = null;
+            markMoving();
+            return;
+        }
+
+        if (key === "ArrowLeft" || key === "ArrowRight") {
+            goalX = null;
+            // With "Highlight full words" on, plain arrows already move by
+            // word — no Ctrl needed. Ctrl always forces word granularity.
+            const granularity = readHighlightFullWords() || ctrl ? "word" : "character";
+            if (moveGranularity(granularity, key === "ArrowLeft" ? -1 : 1, shift)) {
+                ensureCaretVisible();
+                markMoving();
+            }
+            return;
+        }
+
+        if (key === "ArrowUp" || key === "ArrowDown") {
+            if (ctrl) {
+                if (moveGranularity("paragraph", key === "ArrowUp" ? -1 : 1, shift)) {
+                    goalX = null;
+                    ensureCaretVisible();
+                    markMoving();
+                }
+                return;
+            }
+            moveVertical(key === "ArrowUp" ? -1 : 1, shift);
+            return;
+        }
+
+        if (key === "Home" || key === "End") {
+            goalX = null;
+            if (ctrl) {
+                moveToEdge(current, key === "End", shift);
+            } else {
+                moveGranularity("lineboundary", key === "Home" ? -1 : 1, shift);
+            }
+            ensureCaretVisible();
+            markMoving();
+            return;
+        }
+
+        if (key === "PageUp" || key === "PageDown") {
+            movePage(key === "PageUp" ? -1 : 1, shift);
+            ensureCaretVisible();
+            markMoving();
+        }
+    }
+}
+
+// Tracks whether the current selection is being extended by caret keys, so
+// Shift keyup can apply "select to highlight" exactly once per gesture.
+function moveCaret(event) {
+    moveCaretCore(event);
+    if (!event.defaultPrevented) return;
+    cancelSelectToHighlight();
+    const selection = window.getSelection();
+    if (event.shiftKey && selection && selection.rangeCount && !selection.isCollapsed && rootFor(selection.focusNode)) {
+        keyboardSelecting = true;
+    }
+}
+
+function moveGranularity(granularity, direction, extend) {
+    const selection = window.getSelection();
+    if (!selection || !selection.rangeCount) return false;
+    const originRoot = rootFor(selection.focusNode);
+    if (!originRoot) return false;
+    const before = selection.getRangeAt(0).cloneRange();
+    if (!extend) {
+        selection.collapse(selection.focusNode, selection.focusOffset);
+        anchor = { node: selection.focusNode, offset: selection.focusOffset };
+    } else if (!anchor) {
+        anchor = { node: selection.anchorNode, offset: selection.anchorOffset };
+    }
+    try {
+        selection.modify(extend ? "extend" : "move", direction < 0 ? "backward" : "forward", granularity);
+    } catch {
+        restoreRange(extend ? before : null);
+        return false;
+    }
+    // Word/character movement that leaves the surface is reverted: the caret
+    // belongs to one pane at a time (line movement is the only cross-pane
+    // path, and it is explicit).
+    if (!originRoot.contains(selection.focusNode)) {
+        if (extend) {
+            restoreRange(before);
+        } else {
+            const collapsed = document.createRange();
+            collapsed.setStart(before.startContainer, before.startOffset);
+            collapsed.collapse(true);
+            restoreRange(collapsed);
+            anchor = { node: before.startContainer, offset: before.startOffset };
+        }
+        return false;
+    }
+    if (!extend) anchor = { node: selection.focusNode, offset: selection.focusOffset };
+    scheduleOverlay();
+    return true;
+}
+
+function onKeyDown(event) {
+    if (!isEnabled()) return;
+    if (event.key === "Shift") shiftHeld = true;
+    cancelHighlightRestore();
+    if (event.defaultPrevented || event.isComposing) return;
+    if (event.altKey || event.metaKey) return;
+    if (isTypingTarget(event.target) || hasOwnedWidgetFocus()) return;
+
+    if (event.key === "Enter") {
+        const selection = window.getSelection();
+        if (!selection || !selection.rangeCount || selection.isCollapsed) return;
+        const root = rootFor(selection.focusNode);
+        if (!root) return;
+        const rect = caretRect(selection);
+        const onScreen = rect && rect.bottom > 0 && rect.top < window.innerHeight;
+        if (rect && onScreen && caretIsCovered(root, rect)) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        cancelSelectToHighlight();
+        keyboardSelecting = false;
+        requestHighlight();
+        return;
+    }
+
+    if (event.key === "Escape") {
+        cancelSelectToHighlight();
+        keyboardSelecting = false;
+        const selection = window.getSelection();
+        if (!selection || selection.rangeCount === 0 || selection.isCollapsed || !rootFor(selection.focusNode)) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        collapseSelection(selection, false);
+        markMoving();
+        return;
+    }
+
+    if ((event.key === "Backspace" || event.key === "Delete") && !event.ctrlKey && !event.shiftKey) {
+        const selection = window.getSelection();
+        if (selection && selection.isCollapsed && rootFor(selection.focusNode) && highlightMarkAtCaret()) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            requestHighlightRemoval();
+            return;
+        }
+    }
+
+    if (NAV_KEYS.has(event.key)) moveCaret(event);
+}
+
+// Releasing Shift is the commit gesture for "select to highlight". Listening
+// in capture keeps it ahead of the screens' bubble handlers; the event is not
+// prevented or stopped, so nothing else loses its keyup.
+function onKeyUp(event) {
+    if (!isEnabled() || event.key !== "Shift") return;
+    shiftHeld = false;
+    blinkOn = true;
+    if (caretEl && caretEl.classList.contains("is-visible")) caretEl.style.display = "block";
+    if (!keyboardSelecting) return;
+    if (isTypingTarget(event.target) || hasOwnedWidgetFocus()) return;
+    finishKeyboardSelection();
+}
+
+// ---- Lifecycle --------------------------------------------------
+
+function schedulePlacement(delay) {
+    window.clearTimeout(placementTimer);
+    placementTimer = window.setTimeout(() => {
+        if (!isEnabled()) {
+            hideOverlay();
+            return;
+        }
+        const selection = window.getSelection();
+        if (!selection || !selection.rangeCount || !rootFor(selection.focusNode)) {
+            placeInitialCaret();
+        }
+        scheduleOverlay();
+    }, delay == null ? 180 : delay);
+}
+
+function syncFromPointer() {
+    cancelSelectToHighlight();
+    cancelHighlightRestore();
+    keyboardSelecting = false;
+    const selection = window.getSelection();
+    if (!selection || !selection.rangeCount || !rootFor(selection.focusNode)) return;
+    if (!selection.isCollapsed) {
+        anchor = { node: selection.anchorNode, offset: selection.anchorOffset };
+        goalX = null;
+    }
+    scheduleOverlay();
+}
+
+function onSelectionChange() {
+    if (!isEnabled()) return;
+    const selection = window.getSelection();
+    // A collapsed selection is the caret itself: keep the extend anchor on it
+    // so Shift+Arrow after a mouse click or a screen change extends from where
+    // the caret actually is. goalX is left alone — vertical movement sets it.
+    if (selection && selection.rangeCount && selection.isCollapsed) {
+        cancelSelectToHighlight();
+        keyboardSelecting = false;
+        if (rootFor(selection.focusNode)) {
+            anchor = { node: selection.focusNode, offset: selection.focusOffset };
+        }
+    }
+    scheduleOverlay();
+}
+
+function onMutation() {
+    if (!isEnabled()) return;
+    window.clearTimeout(mutationTimer);
+    mutationTimer = window.setTimeout(() => {
+        if (pointerDown) return;
+        const selection = window.getSelection();
+        const inside = selection && selection.rangeCount && rootFor(selection.focusNode);
+        // A screen change or a re-render detaches the caret's node, which makes
+        // `rootFor` fail. Only then is a full content-root scan worth doing.
+        if (!inside) schedulePlacement(0);
+        else scheduleOverlay();
+    }, 180);
+}
+
+function boot() {
+    ensureCaretEl();
+    startBlink();
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keyup", onKeyUp, true);
+    window.addEventListener("focus", () => {
+        if (isEnabled()) schedulePlacement(0);
+        else hideOverlay();
+    });
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) hideOverlay();
+        else if (isEnabled()) schedulePlacement(0);
+    });
+    document.addEventListener("selectionchange", onSelectionChange);
+    document.addEventListener("scroll", scheduleOverlay, true);
+    window.addEventListener("resize", scheduleOverlay);
+    document.addEventListener("pointerdown", () => {
+        pointerDown = true;
+        shiftHeld = false;
+        cancelSelectToHighlight();
+        cancelHighlightRestore();
+        keyboardSelecting = false;
+    }, true);
+    const releasePointer = () => {
+        pointerDown = false;
+        syncFromPointer();
+    };
+    document.addEventListener("pointerup", releasePointer, true);
+    document.addEventListener("pointercancel", () => {
+        pointerDown = false;
+    }, true);
+    document.addEventListener("mouseup", releasePointer, true);
+    window.addEventListener("blur", () => {
+        pointerDown = false;
+        // Do not hide on blur: WebKitGTK/Tauri reports spurious blurs and
+        // DevTools focus also blurs the webview. visibilitychange covers the
+        // real "tab hidden" case; a stale caret is harmless and the next
+        // selection/scroll/focus event repaints it.
+    });
+    window.addEventListener("storage", event => {
+        if (event.key !== PREF_STORE_KEY) return;
+        shiftHeld = false;
+        cancelSelectToHighlight();
+        cancelHighlightRestore();
+        keyboardSelecting = false;
+        if (isEnabled()) schedulePlacement(0);
+        else hideOverlay();
+    });
+    window.addEventListener("mm-keyboard-caret-changed", () => {
+        shiftHeld = false;
+        cancelSelectToHighlight();
+        cancelHighlightRestore();
+        keyboardSelecting = false;
+        if (isEnabled()) schedulePlacement(0);
+        else hideOverlay();
+    });
+    if (document.body && typeof MutationObserver === "function") {
+        observer = new MutationObserver(onMutation);
+        observer.observe(document.body, { childList: true, subtree: true });
+    }
+    if (isEnabled()) schedulePlacement(0);
+}
+
+export function initKeyboardCaret() {
+    if (started || typeof window === "undefined" || typeof document === "undefined") return;
+    started = true;
+    if (document.body) boot();
+    else document.addEventListener("DOMContentLoaded", boot, { once: true });
+}

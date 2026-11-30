@@ -1,0 +1,116 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist-electron/
+build/staging/
+build/temp/
+
+# Vite cache
+.vite/
+
+# Build artifacts
+*.apk
+*.exe
+
+# User data (excluded from packaged builds)
+public/local-databases/
+
+# Android generated files
+android/app/build/
+android/.gradle/
+android/local.properties
+
+# Tauri build artifacts
+src-tauri/target/
+src-tauri/gen/android/app/build/
+src-tauri/gen/android/.gradle/
+src-tauri/gen/android/build/
+src-tauri/gen/android/buildSrc/build/
+src-tauri/gen/android/app/src/main/jniLibs/
+src-tauri/gen/schemas/
+
+# SQLite temp files
+*.sqlite-shm
+*.sqlite-wal
+
+# OS files
+Thumbs.db
+.DS_Store
+
+# IDE
+.vscode/settings.json
+
+# Temporary session data
+.superpowers/brainstorm/
+
+dist/
+
+# Secrets & credentials — NEVER commit
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.crt
+*.key
+release-signing.properties
+google-services.json
+.env
+.env.*
+
+# Android signing material (kept on disk for Tauri AAB/APK release signing)
+android/release-key.jks
+android/release-signing.properties
+android/local.properties
+
+# Local scratch / test artifacts
+test-results/
+probe_cards.cjs
+.opencode/plans/
+tests/electron/fixtures/.generation
+
+# Agent memory (local-only, regenerable)
+.serena/
+
+# Generated knowledge graph (regenerable via graphify update .)
+graphify-out/
+
+# Tauri codegen output (regenerated on build)
+src-tauri/gen/
+
+# Generated vendor bundles (rebuilt via npm run build-vendor)
+public/assets/vendor.js
+public/assets/vendor-heavy.js
+public/assets/*-[A-Z0-9]*.js
+# Hand-written source, not a generated chunk (the glob above is broad).
+!public/assets/question-sets.js
+!public/assets/toc-classify.js
+!public/assets/reader-profile.js
+!public/assets/reader-capabilities.js
+!public/assets/page-themes.js
+!public/assets/highlight-word.js
+!public/assets/article-format-support.js
+!public/assets/article-table-links.js
+!public/assets/qbank-library-map.js
+!public/assets/qbank-appearance-map.js
+!public/assets/qbank-session-prefs.js
+.vendor-build/
+
+# Personal/machine-specific config
+.opencode/opencode.json
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Internal dev docs & tooling (not for public release)
+docs/ARCHITECTURE.md
+docs/DEAD_CODE_REMOVAL_PLAN.md
+docs/DEBUGGING_ENTRYPOINTS.md
+docs/HOT_FILES_SHORTLIST.md
+docs/Files/
+scripts/rename-symbol.cjs
+scripts/interior-rename.cjs
+scripts/dump-bindings.cjs
+scripts/prettify-css.cjs
+scripts/extract-vendor-map.cjs

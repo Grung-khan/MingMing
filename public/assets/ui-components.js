@@ -1,0 +1,2479 @@
+// ----------------------------------------------------------------
+// ui-components.js — Core UI component library (Card, Badge, Input, etc.)
+// ----------------------------------------------------------------
+// Extracted from index.js. Contains reusable React UI primitives:
+// Card (with Header, Title, Description, Content), Badge (with variant
+// styles), Input, and time-formatting helpers. All built on cva/shadcn.
+//
+// Exports: B (Badge), C (formatTimeHoursMinutes), I (Input),
+//          a/b (Card), c/d (CardContent, CardHeader), e (CardTitle),
+//          f (CardDescription), g/h/i (additional Card sub-components)
+// Imports: vendor.js (React, cva), index.js (cn utility)
+// Used by: AdminPage, UserSettings, SessionSetup, many others
+// ----------------------------------------------------------------
+
+/* eslint-disable */
+/* cSpell:disable */
+
+// ---- Vite module dependency map ----
+const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = [ "./vendor.js", "./ImageCacheService.js", "./deviceDisplay.js", "./ConfirmationModal.js", "./HomeScreen.js", "./SessionSetup.js", "./subjectDatabaseUtils.js", "./favoritesService.js", "./idUtils.js", "./questionAttemptsService.js", "./SessionSetupWrapper.js", "./imageInterceptor.js", "./ImageViewer.js", "./difficulty.js", "./progressService.js", "./ArticleMode.js", "./DatabaseReaderAdapter.js", "./shared-components.js", "./button.js", "./geminiService.js", "./FlashcardViewer.js", "./flashcardProgressService.js", "./dropdown-menu.js", "./switch.js", "./DatabaseReaderAdapter.css", "./LexiDrugsDatabaseAdapter.js", "./ArticleMode.css", "./UserSettings.js", "./qbank.js", "./qbankSessionService.js", "./crossBankAnalysisService.js", "./qbank.css", "./FlashcardModeWrapper.js" ])) => i.map(i => d[i]);
+
+// ---- Class field decorator ----
+var e = Object.defineProperty, t = (t, r, s) => ((t, r, s) => r in t ? e(t, r, {
+    enumerable: !0,
+    configurable: !0,
+    writable: !0,
+    value: s
+}) : t[r] = s)(t, "symbol" != typeof r ? r + "" : r, s);
+
+// ---- Module imports (matching original index.js) ----
+import { getRuntime } from "./runtime-bridge.js";
+import { t as r, r as s, b as a, T as n, C as w, p as v, D as _, _ as I, v as k, w as C, x as A, R as D, L as T, M as N, y as P, z as M, A as R, U as O, B as j, E as L, H as F, I as U, J as $, O as q, K as B, N as z, X as W, P as V, Q as G, V as H, W as K, Y, Z as J, $ as Q, a0 as X, a1 as Z, a2 as ee, a3 as te, a4 as re, a5 as se, a6 as ae, a7 as ne, a8 as oe, a9 as ie, aa as ce, ab as le, ac as de, ad as ue, ae as me, af as he, ag as pe, ah as ge, ak as we, al as ve, am as be, an as Se, ao as _e, ap as xe, aq as Ie, ar as Ee, as as ke, at as Ce, au as Ae, av as De, aw as Te, ax as Ne, ay as Pe, az as Me, aA as Re, aB as Oe, aC as je, aG as $e } from "./vendor.js";
+import { assetUrl, iconUrl, iconPath } from "./utils.js";
+
+import { LS_KEYS as He } from "./constants.js";
+
+import { loggerService as Qe, logger as Xe, loggerModule } from "./logger.js";
+import { safeAsyncTuple as et, logError as tt, safeLocalStorage as at } from "./helpers.js";
+import { userDataRepository as UdRepo } from "./user-data-repository.js";
+import { cacheService as Qr } from "./cache-service.js";
+import { questionBankProgressService as Hr } from "./index.js";
+import { CARD_ROW_PREFIX } from "./flashcardProgressService.js";
+
+// ---- Classname merge utility (da) ----
+function cn(...args) {
+  return args.filter(Boolean).join(' ');
+}
+
+// ---- Platform imports ----
+import { isElectron as Kr, getElectronAPI as Yr, isValidUserId as Wr } from "./platform.js";
+
+// ---- Theme enums (extracted from original index.js) ----
+const THEME_VALUES = {
+    Dark: "dark",
+    Light: "light",
+    SurgicalScrub: "surgical-scrub",
+    ChampionGold: "champion-gold"
+};
+
+// ---- Utility stubs (used throughout Ui component) ----
+const AppTopBar = ({setGameMode: e, onToggleSidebar: t}) => a.jsxs("header", { className: "safe-header fixed top-0 left-0 right-0 z-30 bg-[var(--bg-primary)] border-b border-[var(--border-color)]", style: { paddingTop: "env(safe-area-inset-top)" }, children: [ a.jsxs("div", { className: "flex items-center justify-between px-3 h-12", children: [ a.jsx("button", { onClick: t, className: "p-2 -ml-2 rounded-lg hover:bg-[var(--bg-tertiary)] transition-colors", "aria-label": "Menu", children: a.jsx("svg", { width: "22", height: "22", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", children: a.jsxs(a.Fragment, { children: [ a.jsx("line", { x1: "3", y1: "6", x2: "21", y2: "6" }), a.jsx("line", { x1: "3", y1: "12", x2: "21", y2: "12" }), a.jsx("line", { x1: "3", y1: "18", x2: "21", y2: "18" }) ] }) }) }), a.jsx("button", { onClick: () => e(0), className: "flex items-center gap-0.5 cursor-pointer bg-transparent border-none p-0", "aria-label": "Home", children: a.jsxs("span", { className: "text-3xl font-black tracking-tighter", style: { color: "var(--text-primary)" }, children: [ a.jsx("span", { style: { color: "var(--accent-primary)" }, children: "Ming" }), "Ming" ] }) }), a.jsx("button", { onClick: () => e(6), className: "p-2 rounded-lg hover:bg-[var(--bg-tertiary)] transition-colors", "aria-label": "Settings", children: a.jsx("svg", { width: "22", height: "22", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", children: a.jsxs(a.Fragment, { children: [ a.jsx("circle", { cx: "12", cy: "12", r: "3" }), a.jsx("path", { d: "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" }) ] }) }) }) ] }) ] });
+let goalCompletionCallback = null, profileRefreshCallback = null;
+
+const SessionServiceClass = class e {
+    constructor() {}
+    static getInstance() {
+        return this.instance || (this.instance = new e), this.instance;
+    }
+    static setGoalCompletionCallback(e) {
+        goalCompletionCallback = e;
+    }
+    static setProfileRefreshCallback(e) {
+        profileRefreshCallback = e;
+    }
+    static get goalCompletionCallback() {
+        return goalCompletionCallback;
+    }
+    static get profileRefreshCallback() {
+        return profileRefreshCallback;
+    }
+    async recordSession(e) {
+        try {
+            let t = {
+                score: 0
+            };
+            if (void 0 !== e.calculatedScore) t = {
+                score: e.calculatedScore
+            };
+            const r = {
+                success: !0,
+                scoreGained: t.score
+            };
+            return window.dispatchEvent(new CustomEvent("sessionRecorded", {
+                detail: {
+                    scoreGained: t.score
+                }
+            })), r;
+        } catch (t) {
+            return Xe.error("Error recording session", {
+                error: t,
+                mode: e.mode
+            }), {
+                success: !1,
+                scoreGained: 0,
+                error: t instanceof Error ? t.message : "Unknown error"
+            };
+        }
+    }
+    async getCompletedCases() { return []; }
+    validateSessionData(e) {
+        const t = [];
+        return e.mode && [ "flashcard" ].includes(e.mode) || t.push("Invalid or missing game mode"), 
+        e.correct_answers < 0 && t.push("Correct answers cannot be negative"), e.incorrect_answers < 0 && t.push("Incorrect answers cannot be negative"), 
+        e.total_answers !== e.correct_answers + e.incorrect_answers && t.push("Total answers must equal correct + incorrect answers"), 
+        e.session_time_seconds && e.session_time_seconds < 0 && t.push("Session time cannot be negative"), 
+        {
+            isValid: 0 === t.length,
+            errors: t
+        };
+    }
+};
+
+t(SessionServiceClass, "instance");
+
+let sessionServiceInstance = SessionServiceClass;
+
+sessionServiceInstance.getInstance();
+
+const drugCategoryList = e => [ "GIT Drugs", "CVS Drugs", "CNS Drugs", "Respiratory Drugs", "Endocrine Drugs", "AntimicroviPortalals", "Analgesics", "Immunosuppressants" ].includes(e) ? "Pharma" : "Bacteria" === e ? "Bacteria" : "Virus" === e ? "Virus" : "Fungus" === e || "Fungi" === e ? "Fungus" : "Parasite" === e ? "Parasite" : "Bacteria", Ko = e => "Pharma" === drugCategoryList(e) ? "Pharma" : "Micro", Yo = (e, t = null) => {
+    if (null == e) return t;
+    if ("string" != typeof e) return e;
+    try {
+        let t = JSON.parse(e);
+        for (;"string" == typeof t; ) t = JSON.parse(t);
+        return t;
+    } catch (r) {
+        return Xe.error("Failed to parse JSON data", r, "useGameLogic"), t;
+    }
+}, defaultUserProgress = {
+    score: 0,
+    lastLogin: (new Date).toISOString(),
+    unlockedThemes: [ THEME_VALUES.Dark, THEME_VALUES.Light ],
+    completedCaseIds: [],
+    articleStats: {
+        totalArticlesRead: 0,
+        totalReadingTime: 0,
+        articlesBookmarked: 0,
+        averageReadingSpeed: 0,
+        completionRate: 0
+    },
+    lastActivityDate: "",
+    championTitle: void 0,
+    qbankStats: {
+        totalCorrect: 0,
+        totalIncorrect: 0,
+        totalOmitted: 0,
+        totalSessions: 0,
+        totalScore: 0
+    },
+    flashcardStudyStats: {
+        totalCardsStudied: 0,
+        totalCardsReviewed: 0,
+        totalSessions: 0,
+        totalScore: 0
+    }
+}, useNativePerformanceHook = () => {
+    s.useEffect(() => {
+        w.isNativePlatform() && ((() => {
+            if ((() => {
+                let e = !1;
+                const t = () => {};
+                try {
+                    const r = {
+                        get passive() {
+                            return e = !0, !1;
+                        }
+                    };
+                    window.addEventListener("test", t, r), window.removeEventListener("test", t, r);
+                } catch (r) {
+                    e = !1;
+                }
+                return e;
+            })()) {
+                const e = EventTarget.prototype.addEventListener;
+                EventTarget.prototype.addEventListener = function(t, r, s) {
+                    if ("touchstart" === t || "touchmove" === t || "touchend" === t || "wheel" === t) {
+                        const a = "object" == typeof s ? {
+                            ...s
+                        } : {};
+                        return a.passive = !1 !== a.passive, e.call(this, t, r, a);
+                    }
+                    return e.call(this, t, r, s);
+                };
+            }
+        })(), (() => {
+            const e = document.createElement("style");
+            e.textContent = '\n        /* Hardware acceleration for smooth animations */\n        .animate-fade-in,\n        .animate-pop-in,\n        .animate-pageTransition,\n        [class*="transition"],\n        [class*="animate"] {\n          -webkit-transform: translateZ(0);\n          transform: translateZ(0);\n          -webkit-backface-visiviPortallity: hidden;\n          backface-visiviPortallity: hidden;\n          will-change: transform, opacity;\n        }\n\n        /* Smooth scrolling */\n        html, body, .scrollable {\n          -webkit-overflow-scrolling: touch;\n          overscroll-behavior: contain;\n        }\n\n        /* Optimize images */\n        img {\n          -webkit-user-drag: none;\n          user-select: none;\n        }\n\n        /* Prevent text selection during interactions */\n        button, a {\n          -webkit-tap-highlight-color: transparent;\n          -webkit-touch-callout: none;\n        }\n\n        /* Smooth transitions */\n        * {\n          -webkit-font-smoothing: antialiased;\n          -moz-osx-font-smoothing: grayscale;\n        }\n      ', 
+            document.head.appendChild(e);
+        })(), window.matchMedia("(prefers-reduced-motion: reduce)").matches && (document.documentElement.style.setProperty("--animation-duration", "0.01ms"), 
+        document.documentElement.style.setProperty("--transition-duration", "0.01ms")), 
+        (() => {
+            const e = window.fetch, t = new Map;
+            window.fetch = function(r, s) {
+                const a = "string" == typeof r ? r : r.toString(), n = `${s?.method || "GET"}-${a}`, o = (s?.method || "GET").toUpperCase(), i = a.includes("/api/"), c = a.includes("/proxy-download") || a.includes("/manifest.json") || a.includes("/chunk_"), l = "GET" === o && i && !c, d = t.get(n);
+                if (l && d) return Xe.debug("Reusing pending request", {
+                    key: n
+                }, "usePerformanceOptimizations"), d.then(({buffer: e, responseInit: t}) => new Response(e.slice(0), t));
+                if (!l) return e(r, s);
+                const u = e(r, s).then(async e => {
+                    const t = await e.arrayBuffer(), r = new Headers;
+                    return e.headers.forEach((e, t) => r.set(t, e)), {
+                        buffer: t,
+                        responseInit: {
+                            status: e.status,
+                            statusText: e.statusText,
+                            headers: r
+                        }
+                    };
+                });
+                return t.set(n, u), u.finally(() => {
+                    t.delete(n);
+                }), u.then(({buffer: e, responseInit: t}) => new Response(e.slice(0), t));
+            };
+        })());
+    }, []);
+}, themeServiceStub = {
+    async saveTheme(e) {},
+    async loadTheme() { return null; }
+}, darkThemeValues = [ THEME_VALUES.Dark, THEME_VALUES.SurgicalScrub, THEME_VALUES.ChampionGold ];
+
+function getCurrentThemeName() {
+    return "undefined" == typeof document ? THEME_VALUES.Light : document.documentElement.getAttribute("data-theme") || THEME_VALUES.Light;
+}
+
+function getCssVarValue(e) {
+    return "undefined" == typeof document ? "" : getComputedStyle(document.documentElement).getPropertyValue(e).trim();
+}
+
+function getThemeColors() {
+    return {
+        bgPrimary: getCssVarValue("--bg-primary"),
+        bgSecondary: getCssVarValue("--bg-secondary"),
+        bgTertiary: getCssVarValue("--bg-tertiary"),
+        textPrimary: getCssVarValue("--text-primary"),
+        textSecondary: getCssVarValue("--text-secondary"),
+        borderColor: getCssVarValue("--border-color"),
+        accentPrimary: getCssVarValue("--accent-primary")
+    };
+}
+
+function useTheme() {
+    const [e, t] = s.useState(getCurrentThemeName), [r, a] = s.useState(getThemeColors), n = s.useCallback(() => {
+        a(getThemeColors());
+    }, []);
+    s.useEffect(() => {
+        n();
+        const e = new MutationObserver(e => {
+            e.forEach(e => {
+                if ("attributes" === e.type && "data-theme" === e.attributeName) {
+                    const e = getCurrentThemeName();
+                    t(e), setTimeout(n, 10);
+                }
+            });
+        });
+        return e.observe(document.documentElement, {
+            attributes: !0,
+            attributeFilter: [ "data-theme" ]
+        }), () => e.disconnect();
+    }, [ n ]);
+    const o = darkThemeValues.includes(e), i = e === THEME_VALUES.Light;
+    let c;
+    return c = i ? "light" : e === THEME_VALUES.Dark ? "dark" : "custom", {
+        theme: e,
+        isDark: o,
+        isLight: i,
+        themeType: c,
+        cssVars: r
+    };
+}
+
+function themeFallbackStyles(e) {
+    return e === THEME_VALUES.Light ? {
+        bg: "#f5f7f7",
+        text: "#000000",
+        contentBg: "#ffffff",
+        contentText: "#202124",
+        border: "#dadce0",
+        hoverBg: "#f1f3f4",
+        accent: "#007D8A",
+        correctAnswerBg: "#E6F4EA",
+        wrongAnswerBg: "#FEEEEE",
+        selectedAnswerBg: "#e8f0fe",
+        hintBg: "#e8f0fe",
+        hintBorder: "#c6dafc"
+    } : e === THEME_VALUES.Dark ? {
+        bg: "#0d1117",
+        text: "#ffffff",
+        contentBg: "#161b22",
+        contentText: "#c9d1d9",
+        border: "#30363d",
+        hoverBg: "#21262d",
+        accent: "#58a6ff",
+        correctAnswerBg: "rgb(35, 68, 45)",
+        wrongAnswerBg: "rgb(68, 35, 35)",
+        selectedAnswerBg: "rgb(40, 45, 50)",
+        hintBg: "#1a2a3a",
+        hintBorder: "#2a3a4a"
+    } : {
+        bg: "var(--bg-primary)",
+        text: "var(--text-primary)",
+        contentBg: "var(--bg-secondary)",
+        contentText: "var(--text-secondary)",
+        border: "var(--border-color)",
+        hoverBg: "var(--bg-tertiary)",
+        accent: "var(--accent-primary)",
+        usesCssVars: !0,
+        correctAnswerBg: "var(--correct-answer-bg, rgba(0, 212, 170, 0.15))",
+        wrongAnswerBg: "var(--wrong-answer-bg, rgba(239, 68, 68, 0.15))",
+        selectedAnswerBg: "var(--selected-answer-bg, rgba(0, 212, 170, 0.1))",
+        hintBg: "var(--hint-bg, var(--bg-secondary))",
+        hintBorder: "var(--hint-border, var(--border-color))"
+    };
+}
+
+ const DialogRoot = G, DialogPortal = V, DialogOverlay = s.forwardRef(({className: e, ...t}, r) => a.jsx(q, {
+    ref: r,
+    "data-slot": "dialog-overlay",
+    className: cn("data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-black/60 backdrop-blur-sm", e),
+    ...t
+}));
+
+DialogOverlay.displayName = q.displayName;
+
+const DialogContent = s.forwardRef(({className: e, children: t, showCloseButton: r = !0, ...s}, n) => a.jsxs(DialogPortal, {
+    children: [ a.jsx(DialogOverlay, {}), a.jsxs(B, {
+        ref: n,
+        "aria-describedby": void 0,
+        "data-slot": "dialog-content",
+        className: cn("bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-2xl border p-6 shadow-lift duration-200 sm:max-w-lg", e),
+        ...s,
+        children: [ t, r && a.jsxs(z, {
+            "data-slot": "dialog-close",
+            className: "ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+            children: [ a.jsx(W, {}), a.jsx("span", {
+                className: "sr-only",
+                children: "Close"
+            }) ]
+        }) ]
+    }) ]
+}));
+
+function DialogHeader({className: e, ...t}) {
+    return a.jsx("div", {
+        "data-slot": "dialog-header",
+        className: cn("flex flex-col gap-2 text-center sm:text-left", e),
+        ...t
+    });
+}
+
+function DialogFooter({className: e, ...t}) {
+    return a.jsx("div", {
+        "data-slot": "dialog-footer",
+        className: cn("flex flex-col-reverse gap-2 sm:flex-row sm:justify-end", e),
+        ...t
+    });
+}
+
+DialogContent.displayName = B.displayName;
+
+const DialogTitle = s.forwardRef(({className: e, ...t}, r) => a.jsx(H, {
+    ref: r,
+    "data-slot": "dialog-title",
+    className: cn("text-lg leading-none font-semibold", e),
+    ...t
+}));
+
+DialogTitle.displayName = H.displayName;
+
+const DialogDescription = s.forwardRef(({className: e, ...t}, r) => a.jsx(K, {
+    ref: r,
+    "data-slot": "dialog-description",
+    className: cn("text-muted-foreground text-sm", e),
+    ...t
+}));
+
+DialogDescription.displayName = K.displayName;
+
+// Which user-data groups feed each exported category (ROADMAP §P2c item 7).
+// `dataExportService.exportExtras()` supplies the categories whose group has
+// NOT migrated, so the Rust export never silently drops data on a build where
+// a group is still on raw localStorage (web/PWA, a failed migration).
+const BACKUP_CATEGORY_GROUPS = {
+    flashcardProgress: [ "flashcards" ],
+    highlights: [ "highlights" ],
+    articleHighlights: [ "highlights" ],
+    articleProgress: [ "progress" ],
+    notes: [ "notebook" ],
+    qbankProgress: [ "answers", "flashcards", "highlights", "notebook", "progress", "sessions" ],
+    userFlashcards: [ "flashcards" ],
+    flashcardDecks: [ "flashcards" ],
+    dbFlashcardMarks: [ "flashcards" ],
+    userProgressData: [ "progress" ],
+    questionAttempts: [ "progress" ],
+    diagnosisStats: [ "progress" ],
+    gameState: [ "progress" ],
+    userProgress: [ "progress" ],
+    questionBankProgress: [ "progress" ],
+    interruptedSessions: [ "sessions" ]
+}, AI_WALKTHROUGHS_STORAGE_KEY = "MM_ai_walkthroughs", dataExportService = new class {
+    constructor() {
+        t(this, "EXPORT_VERSION", "2.0.0"), t(this, "STORAGE_KEYS", {
+            flashcardProgress: "flashcard_progress",
+            flashcardProgressPrefix: "flashcard_progress_",
+            highlightPrefix: "highlight_v1_",
+            articleHighlightPrefix: "article_highlights_",
+            notebookStore: "mingming_notebook",
+            qbankProgressPrefix: "qbank_",
+            articleProgressPrefix: "articleProgress_",
+            themeLegacy: "mingming_theme",
+            theme: He.THEME,
+            soundSettingsLegacy: "mingming_sound_settings",
+            soundSettings: He.SOUND_SETTINGS,
+            userFlashcards: "flashcards",
+            userFlashcardsModern: He.FLASHCARDS,
+            flashcardDecks: "flashcardDecks",
+            flashcardDecksModern: He.FLASHCARD_DECKS,
+            dbFlashcardMarks: "dbFlashcardMarks",
+            dbFlashcardMarksModern: He.DB_CARD_MARKS,
+            userProgressData: "userProgressData",
+            userProgressDataModern: He.USER_PROGRESS_DATA,
+            questionAttempts: "mingming_question_attempts",
+            diagnosisStats: "mingming_diagnosis_stats",
+            gameState: He.GAME_STATE,
+            userProgress: He.USER_PROGRESS,
+            userProgressLocal: He.USER_PROGRESS_LOCAL,
+            questionBankProgress: "qbank_progress",
+            interruptedSessions: He.INTERRUPTED_SESSIONS,
+            aiChatHistory: He.AI_CHAT_HISTORY,
+            filterPresets: He.FILTER_PRESETS,
+            qbankLibraryMap: He.QBANK_LIBRARY_MAP,
+            qbankAppearanceMap: He.QBANK_APPEARANCE_MAP,
+            viewerPrefPrefix: "viewer-pref-"
+        });
+    }
+    // Tauri invoke handle, or null on the web/PWA build.
+    get invoke() {
+        const apt = typeof window !== "undefined" ? window.__TAURI__ : null, fn = apt && (apt.core?.invoke || apt.invoke);
+        return fn ? fn.bind(apt.core || apt) : null;
+    }
+    /**
+     * Groups the backup may read/write through SQLite right now.
+     */
+    backupGroups() {
+        return UdRepo.batchableGroups ? UdRepo.batchableGroups() : [];
+    }
+    /**
+     * Categories only the renderer can supply: the raw-localStorage keys
+     * (theme, sound, AI data, filter presets, viewer prefs), plus every
+     * category whose backing group has not migrated. `ud_backup_export`
+     * takes a supplied value verbatim, so the exported shape never changes.
+     */
+    exportExtras() {
+        const batchable = new Set(this.backupGroups()), extras = {
+            themePreferences: {
+                theme: at.getItem(this.STORAGE_KEYS.theme) || at.getItem(this.STORAGE_KEYS.themeLegacy),
+                soundSettings: this.getSoundSettings()
+            },
+            aiWalkthroughs: this.getAIWalkthroughs(),
+            aiChatHistory: this.getAiChatHistory(),
+            filterPresets: this.getFilterPresets(),
+            qbankLibraryMap: this.getQbankLibraryMap(),
+            qbankAppearanceMap: this.getQbankAppearanceMap(),
+            viewerPreferences: this.getViewerPreferences(),
+            qbankSessionMaxQuestions: at.getItem(He.QBANK_SESSION_MAX_QUESTIONS),
+            highlightColorIndex: at.getItem(He.HIGHLIGHT_COLOR_INDEX),
+            backupReminderEnabled: at.getItem(He.BACKUP_REMINDER_ENABLED)
+        }, getters = {
+            flashcardProgress: () => this.getFlashcardProgress(),
+            highlights: () => this.getAllHighlights(),
+            articleHighlights: () => this.getAllArticleHighlights(),
+            articleProgress: () => this.getArticleProgress(),
+            notes: () => this.getNotebookData(),
+            qbankProgress: () => this.getQbankProgress(),
+            userFlashcards: () => this.getUserFlashcards(),
+            flashcardDecks: () => this.getFlashcardDecks(),
+            dbFlashcardMarks: () => this.getDbFlashcardMarks(),
+            userProgressData: () => this.getUserProgressData(),
+            questionAttempts: () => this.getQuestionAttempts(),
+            diagnosisStats: () => this.getDiagnosisStats(),
+            gameState: () => this.getGameState(),
+            userProgress: () => this.getUserProgress(),
+            questionBankProgress: () => this.getQuestionBankProgress(),
+            interruptedSessions: () => this.getInterruptedSessions()
+        };
+        for (const [category, groups] of Object.entries(BACKUP_CATEGORY_GROUPS)) {
+            if (!groups.every(group => batchable.has(group))) extras[category] = getters[category]();
+        }
+        // The legacy `userProgressData` spelling belongs to no group, so when
+        // the store holds no modern row the renderer must supply the value.
+        if (void 0 === extras.userProgressData && !UdRepo.get(He.USER_PROGRESS_DATA)) {
+            extras.userProgressData = this.getUserProgressData();
+        }
+        return extras;
+    }
+    /**
+     * ROADMAP §P2c item 7: the whole document is assembled and serialized in
+     * Rust, from one read of the migrated groups, so the renderer never
+     * builds (or stringifies) a multi-MB object tree. Falls back to the
+     * renderer export on the web/PWA build or a command failure.
+     */
+    async exportAllDataJson() {
+        const stamp = (new Date).toISOString(), invoke = this.invoke;
+        if (invoke) {
+            try {
+                const text = await invoke("ud_backup_export", {
+                    version: this.EXPORT_VERSION,
+                    stamp,
+                    uid: this.getCurrentUserId() || at.getItem("MM_user_id"),
+                    ns: UdRepo.namespace(),
+                    extras: this.exportExtras(),
+                    groups: this.backupGroups()
+                });
+                if ("string" == typeof text && text.length > 0) return text;
+            } catch (e) {
+                Xe.warn("Rust backup export unavailable — falling back to the renderer export", e, "DataExportService");
+            }
+        }
+        return JSON.stringify(this.exportAllData(stamp));
+    }
+    exportAllData(stamp) {
+        try {
+            const e = {
+                version: this.EXPORT_VERSION,
+                exportDate: stamp || (new Date).toISOString(),
+                data: {
+                    flashcardProgress: this.getFlashcardProgress(),
+                    highlights: this.getAllHighlights(),
+                    articleHighlights: this.getAllArticleHighlights(),
+                    articleProgress: this.getArticleProgress(),
+                    notes: this.getNotebookData(),
+                    qbankProgress: this.getQbankProgress(),
+                    themePreferences: {
+                        theme: at.getItem(this.STORAGE_KEYS.theme) || at.getItem(this.STORAGE_KEYS.themeLegacy),
+                        soundSettings: this.getSoundSettings()
+                    },
+                    aiWalkthroughs: this.getAIWalkthroughs(),
+                    userFlashcards: this.getUserFlashcards(),
+                    flashcardDecks: this.getFlashcardDecks(),
+                    dbFlashcardMarks: this.getDbFlashcardMarks(),
+                    userProgressData: this.getUserProgressData(),
+                    questionAttempts: this.getQuestionAttempts(),
+                    diagnosisStats: this.getDiagnosisStats(),
+                    gameState: this.getGameState(),
+                    userProgress: this.getUserProgress(),
+                    questionBankProgress: this.getQuestionBankProgress(),
+                    interruptedSessions: this.getInterruptedSessions(),
+                    aiChatHistory: this.getAiChatHistory(),
+                    filterPresets: this.getFilterPresets(),
+                    qbankLibraryMap: this.getQbankLibraryMap(),
+                    qbankAppearanceMap: this.getQbankAppearanceMap(),
+                    viewerPreferences: this.getViewerPreferences(),
+                    qbankSessionMaxQuestions: at.getItem(He.QBANK_SESSION_MAX_QUESTIONS),
+                    highlightColorIndex: at.getItem(He.HIGHLIGHT_COLOR_INDEX),
+                    backupReminderEnabled: at.getItem(He.BACKUP_REMINDER_ENABLED)
+                }
+            };
+            return Xe.info("Data exported successfully", {
+                highlightCount: Object.keys(e.data.highlights).length,
+                hasFlashcardProgress: !!e.data.flashcardProgress
+            }, "DataExportService"), e;
+        } catch (e) {
+            throw Xe.error("Failed to export data", e, "DataExportService"), new Error("Failed to export user data");
+        }
+    }
+    async downloadExport(e) {
+        const t = e || `MingMing-${(new Date).toISOString().split("T")[0]}.json`;
+        try {
+            const r = await this.exportAllDataJson();
+            const rt = typeof getRuntime === 'function' && getRuntime();
+            // Tauri Android: save to Downloads via the Kotlin FileSystemBridge.
+            // The capability flag matters - saveToDownloads exists on every
+            // platform and only throws when the bridge is absent, so testing the
+            // method itself sent desktop exports into a guaranteed failure.
+            if (rt?.name === 'tauri' && rt.hasDownloadsBridge) {
+                try {
+                    const base64 = btoa(unescape(encodeURIComponent(r)));
+                    const result = await rt.saveToDownloads(t, base64);
+                    return void Xe.info("Data exported to Downloads", {
+                        filename: t,
+                        uri: result.uri
+                    }, "DataExportService");
+                } catch (nativeErr) {
+                    Xe.warn("Tauri saveToDownloads failed, falling through to download", nativeErr, "DataExportService");
+                }
+            }
+            // Tauri desktop: native save dialog + Rust write. The webview has no
+            // download handler (vendored wry registers one only when a
+            // `download_started_handler` is set), so a blob anchor here is a
+            // silent no-op - the export used to "succeed" and write nothing.
+            // A cancelled dialog is not a failure, so it does not fall through.
+            if (rt?.name === 'tauri' && rt.hasSaveDialog) {
+                try {
+                    const saved = await rt.saveTextFile(t, r);
+                    if (!saved) return void Xe.info("Data export cancelled", {
+                        filename: t
+                    }, "DataExportService");
+                    return void Xe.info("Data exported", {
+                        filename: t,
+                        path: saved.path,
+                        size: saved.size
+                    }, "DataExportService");
+                } catch (saveErr) {
+                    Xe.warn("Tauri save dialog failed, falling through to download", saveErr, "DataExportService");
+                }
+            }
+            // Web/PWA only. Every Tauri platform returns above: Android through
+            // the Kotlin bridge, desktop through the save dialog. (The old
+            // Capacitor `MingMingExport` fallback here was deleted - the stub's
+            // `isNativePlatform()` is always false, so it could never run.)
+            const a = new Blob([ r ], {
+                type: "application/json"
+            }), n = URL.createObjectURL(a), o = document.createElement("a");
+            o.href = n, o.download = t, document.body.appendChild(o), o.click(), document.body.removeChild(o), 
+            URL.revokeObjectURL(n), Xe.info("Data downloaded successfully", {}, "DataExportService");
+        } catch (r) {
+            throw Xe.error("Failed to download export", r, "DataExportService"), r;
+        }
+    }
+    async importData(e) {
+        try {
+            const t = await e.text(), uid = at.getItem("MM_user_id") || at.getItem("mm_user_id") || "anonymous", invoke = this.invoke;
+            if (invoke) try {
+                // ROADMAP §P2c item 7 (Rust half): the document is parsed and
+                // routed in Rust, the migrated-group rows merge in ONE
+                // transaction, and only the raw-localStorage writes plus the
+                // merged rows to mirror into the caches come back.
+                const outcome = await invoke("ud_backup_import_json", {
+                    text: t,
+                    uid,
+                    ns: UdRepo.namespace(),
+                    groups: this.backupGroups()
+                });
+                if (outcome) {
+                    if (outcome.rows && outcome.rows.length) UdRepo.applyImportedRows(outcome.rows);
+                    for (const [key, value] of outcome.local || []) this.importOrMergeValue(key, value);
+                    for (const [key, value] of outcome.rawLocal || []) at.setItem(key, value);
+                    const imported = outcome.categories || [];
+                    if (imported.includes("Question Bank Progress")) try {
+                        Hr.invalidate && Hr.invalidate(), Hr.cache && Hr.cache.clear();
+                    } catch (_) {}
+                    Xe.info("Data imported successfully", { imported }, "DataExportService");
+                    return {
+                        success: !0,
+                        message: `Successfully imported ${imported.length} data categories`,
+                        imported
+                    };
+                }
+            } catch (r) {
+                Xe.warn("Rust backup import failed — falling back to the renderer import", r, "DataExportService");
+            }
+            return this.importDataInRenderer(t, uid);
+        } catch (t) {
+            return Xe.error("Failed to import data", t, "DataExportService"), {
+                success: !1,
+                message: t instanceof Error ? t.message : "Failed to import data",
+                imported: []
+            };
+        }
+    }
+    /**
+     * Web/PWA path, and the fallback when the Rust command is unavailable:
+     * parse in the renderer, rescope, route, then one batched
+     * ud_backup_import for the groups that live in SQLite.
+     */
+    async importDataInRenderer(t, uid) {
+        try {
+            const r = JSON.parse(t);
+            if (!r.version || !r.data) throw new Error("Invalid backup file format");
+            const s = [], d = r.data;
+            // ROADMAP §P2c item 7: collect the writes instead of merging key
+            // by key. Keys living in migrated SQLite groups go to
+            // ud_backup_import in one call (merge + upsert in Rust, one
+            // transaction); raw localStorage keys keep importOrMergeValue.
+            // The category list `s` is built exactly as before — nothing
+            // between two queued entries reads a value another entry writes.
+            const sqlitePlan = [], localPlan = [];
+            const planImport = (e, t) => {
+                const r = UdRepo.matchGroup(e);
+                if (r && UdRepo.batchable(r) && typeof window !== "undefined" && window.__TAURI__) {
+                    sqlitePlan.push([UdRepo.groupTarget(r), UdRepo.normalizeKey(e), t]);
+                    return;
+                }
+                localPlan.push([e, t]);
+            };
+            if (d.flashcardProgress && (planImport(this.STORAGE_KEYS.flashcardProgress, d.flashcardProgress),
+            s.push("Flashcard Progress")), d.highlights && Object.keys(d.highlights).length > 0) {
+                for (const [e, t] of Object.entries(d.highlights)) {
+                    const key = this.rescopeUserKey(e, uid);
+                    planImport(key, t && "object" == typeof t && !Array.isArray(t) ? { ...t, userId: uid } : t);
+                }
+                s.push("Highlights");
+            }
+            if (d.articleHighlights && Object.keys(d.articleHighlights).length > 0) {
+                for (const [e, t] of Object.entries(d.articleHighlights)) planImport(e, t);
+                s.push("Article Highlights");
+            }
+            if (d.articleProgress && Object.keys(d.articleProgress).length > 0) {
+                for (const [e, t] of Object.entries(d.articleProgress)) planImport(this.rescopeUserKey(e, uid), t);
+                s.push("Article Progress");
+            }
+            d.notes && (planImport(this.STORAGE_KEYS.notebookStore, d.notes), s.push("Notes"));
+            const qbankProgress = d.qbankProgress;
+            if (qbankProgress && Object.keys(qbankProgress).length > 0) {
+                // rescopeUserKey keeps the session id of every session-scoped
+                // key (answers rows, qorder, time). This fallback only rescopes;
+                // the Rust import additionally rebuilds answer rows a pre-0.13.8
+                // rescope had collapsed (backup.rs recover_collapsed_answer_key).
+                for (const [e, t] of Object.entries(qbankProgress)) planImport(this.rescopeUserKey(e, uid), t);
+                s.push("QBanks Progress");
+            }
+            if (d.themePreferences) {
+                d.themePreferences.theme && (at.setItem(this.STORAGE_KEYS.theme, d.themePreferences.theme),
+                at.setItem(this.STORAGE_KEYS.themeLegacy, d.themePreferences.theme), s.push("Theme"));
+                d.themePreferences.soundSettings && (planImport(this.STORAGE_KEYS.soundSettings, d.themePreferences.soundSettings),
+                planImport(this.STORAGE_KEYS.soundSettingsLegacy, d.themePreferences.soundSettings), s.push("Sound Settings"));
+            }
+            if (d.userFlashcards && Array.isArray(d.userFlashcards) && d.userFlashcards.length > 0 && (planImport(this.STORAGE_KEYS.userFlashcards, d.userFlashcards),
+            planImport(this.STORAGE_KEYS.userFlashcardsModern, d.userFlashcards), s.push("User Flashcards")),
+            d.userProgressData && (planImport(this.STORAGE_KEYS.userProgressData, d.userProgressData),
+            planImport(this.STORAGE_KEYS.userProgressDataModern, d.userProgressData), s.push("User Progress Data")),
+            d.flashcardDecks && Array.isArray(d.flashcardDecks) && d.flashcardDecks.length > 0 && (planImport(this.STORAGE_KEYS.flashcardDecks, d.flashcardDecks),
+            planImport(this.STORAGE_KEYS.flashcardDecksModern, d.flashcardDecks), s.push("Flashcard Decks")),
+            d.dbFlashcardMarks && Object.keys(d.dbFlashcardMarks).length > 0 && (planImport(this.STORAGE_KEYS.dbFlashcardMarks, d.dbFlashcardMarks),
+            planImport(this.STORAGE_KEYS.dbFlashcardMarksModern, d.dbFlashcardMarks), s.push("Flashcard Marks")),
+            d.questionAttempts && (planImport(this.STORAGE_KEYS.questionAttempts, d.questionAttempts), s.push("Question Attempts")),
+            d.diagnosisStats && (planImport(this.STORAGE_KEYS.diagnosisStats, d.diagnosisStats), s.push("Diagnosis Stats")),
+            d.gameState && (planImport(this.STORAGE_KEYS.gameState, d.gameState), s.push("Game State")),
+            d.userProgress && (planImport(this.STORAGE_KEYS.userProgress, d.userProgress),
+            planImport(this.STORAGE_KEYS.userProgressLocal, d.userProgress), s.push("User Progress")),
+            d.questionBankProgress) {
+                for (const [e, t] of Object.entries(d.questionBankProgress)) planImport(this.rescopeUserKey(e, uid), t);
+                try { Hr.invalidate && Hr.invalidate(); Hr.cache && Hr.cache.clear(); } catch (_) {}
+                s.push("Question Bank Progress");
+            }
+            if (d.interruptedSessions && (planImport(this.STORAGE_KEYS.interruptedSessions, d.interruptedSessions), s.push("Interrupted Sessions")),
+            d.filterPresets && (planImport(this.STORAGE_KEYS.filterPresets, d.filterPresets), s.push("Filter Presets")),
+            d.qbankLibraryMap && (planImport(this.STORAGE_KEYS.qbankLibraryMap, d.qbankLibraryMap), s.push("Reference Library Links")),
+            d.qbankAppearanceMap && (planImport(this.STORAGE_KEYS.qbankAppearanceMap, d.qbankAppearanceMap), s.push("Session Screen Defaults")),
+            d.viewerPreferences) {
+                for (const [e, t] of Object.entries(d.viewerPreferences)) planImport(this.rescopeUserKey(e, uid), t);
+                s.push("Viewer Preferences");
+            }
+            // Dispatch. SQLite plan first — one transactional ud_backup_import
+            // rounds the lot; any failure (invoke missing, command error)
+            // falls back to the per-key merge, which is outcome-identical
+            // because the command never partially commits.
+            if (sqlitePlan.length) {
+                let merged = null;
+                try {
+                    const apt = window.__TAURI__, invoke = apt && (apt.core?.invoke || apt.invoke);
+                    if (invoke) merged = await invoke("ud_backup_import", {
+                        entries: sqlitePlan
+                    });
+                } catch (r) {
+                    Xe.warn("Batched backup import failed, falling back to the per-key merge", r, "DataExportService"), merged = null;
+                }
+                if (merged) UdRepo.applyImportedRows(merged);
+                else for (const [, e, t] of sqlitePlan) this.importOrMergeValue(e, t);
+            }
+            for (const [e, t] of localPlan) this.importOrMergeValue(e, t);
+            return d.qbankSessionMaxQuestions && (at.setItem(He.QBANK_SESSION_MAX_QUESTIONS, d.qbankSessionMaxQuestions),
+            s.push("Session Question Limit")), d.highlightColorIndex && (at.setItem(He.HIGHLIGHT_COLOR_INDEX, d.highlightColorIndex),
+            s.push("Highlight Color")), d.backupReminderEnabled && (at.setItem(He.BACKUP_REMINDER_ENABLED, d.backupReminderEnabled),
+            s.push("Backup Reminder")), Xe.info("Data imported successfully", {
+                imported: s
+            }, "DataExportService"), {
+                success: !0,
+                message: `Successfully imported ${s.length} data categories`,
+                imported: s
+            };
+        } catch (t) {
+            return Xe.error("Failed to import data", t, "DataExportService"), {
+                success: !1,
+                message: t instanceof Error ? t.message : "Failed to import data",
+                imported: []
+            };
+        }
+    }
+    mergeStoreValues(current, incoming) {
+        const isObj = (v) => v && "object" == typeof v && !Array.isArray(v);
+        if (isObj(current) && isObj(incoming)) {
+            const out = { ...current };
+            for (const [k, v] of Object.entries(incoming)) {
+                out[k] = k in out ? this.mergeStoreValues(out[k], v) : v;
+            }
+            return out;
+        }
+        if (Array.isArray(current) && Array.isArray(incoming)) {
+            const idOf = (x) => x && "object" == typeof x ? x.id ?? x._id ?? x.cardId : undefined;
+            if (current.length && incoming.every((x) => x && "object" == typeof x) && incoming.some((x) => idOf(x) !== undefined)) {
+                const m = new Map();
+                for (const x of current) m.set(idOf(x), x);
+                for (const x of incoming) m.set(idOf(x), x);
+                return [ ...m.values() ];
+            }
+            const seen = new Set(), out = [];
+            for (const x of [ ...current, ...incoming ]) {
+                const k = JSON.stringify(x);
+                seen.has(k) || (seen.add(k), out.push(x));
+            }
+            return out;
+        }
+        return incoming;
+    }
+    importOrMergeValue(e, t) {
+        const r = at.getItem(e);
+        if (null === r) return void at.setItem(e, JSON.stringify(t));
+        try {
+            at.setItem(e, JSON.stringify(this.mergeStoreValues(JSON.parse(r), t)));
+        } catch {
+            at.setItem(e, JSON.stringify(t));
+        }
+    }
+    getFlashcardProgress() {
+        try {
+            // §P2c item 8: the service keeps one row per card; post-lift the
+            // rows hold everything the blob once did, so rows go first and
+            // the blob read stays only for a card that never lifted.
+            const e = this.getCurrentUserId() || at.getItem("MM_user_id"), t = e ? `${this.STORAGE_KEYS.flashcardProgressPrefix}${e}` : null, r = (t ? at.getItem(t) : null) || at.getItem(this.STORAGE_KEYS.flashcardProgress);
+            const rows = e ? at.entriesWithPrefixParsed(`${CARD_ROW_PREFIX}_${e}_`) : null;
+            const cards = {};
+            if (rows) {
+                for (const [cardId, row] of Object.entries(rows)) {
+                    if (row && "object" == typeof row) cards[cardId] = row;
+                }
+            }
+            if (Object.keys(cards).length > 0) return cards;
+            return r ? JSON.parse(r) : null;
+        } catch {
+            return null;
+        }
+    }
+    /**
+     * (§P2c follow-up, backup export) Rows for one group, already parsed:
+     * the Rust-parsed boot cache first — no JS JSON.parse loop at all —
+     * falling back to the raw text snapshot + per-row parse when that group
+     * has no parsed cache (web/PWA, boot not finished). Falsy rows and rows
+     * that fail to parse are skipped with the same warning the export used
+     * before, so the exported shape is unchanged.
+     */
+    snapshotParsedRows(group, prefix, label) {
+        const parsed = UdRepo.snapshotParsed(group, prefix);
+        const out = {};
+        if (parsed) {
+            for (const [s, t] of Object.entries(parsed)) {
+                // Only the empties the old raw-text check skipped; a parsed
+                // 0/false row is data and stays.
+                if (null == t || "" === t) continue;
+                if ("string" == typeof t) try {
+                    out[s] = JSON.parse(t);
+                } catch (r) {
+                    Xe.warn(`Failed to export ${label} key: ${s}`, r, "DataExportService");
+                } else out[s] = t;
+            }
+            return out;
+        }
+        for (const [s, t] of Object.entries(UdRepo.snapshot(group, prefix))) try {
+            t && (out[s] = JSON.parse(t));
+        } catch (r) {
+            Xe.warn(`Failed to export ${label} key: ${s}`, r, "DataExportService");
+        }
+        return out;
+    }
+    getArticleProgress() {
+        return this.snapshotParsedRows("progress", this.STORAGE_KEYS.articleProgressPrefix, "article progress");
+    }
+    getAllHighlights() {
+        return this.snapshotParsedRows("highlights", this.STORAGE_KEYS.highlightPrefix, "highlight");
+    }
+    getNotebookData() {
+        try {
+            const e = at.getItem(this.STORAGE_KEYS.notebookStore);
+            return e ? JSON.parse(e) : null;
+        } catch {
+            return null;
+        }
+    }
+    getQbankProgress() {
+        // §P2c follow-up: snapshotAllParsed hands back rows already parsed
+        // in Rust; a raw string can only come from a group without a parsed
+        // cache — parsed here with the old keep-the-raw-text fallback.
+        const e = {};
+        for (const [s, t] of Object.entries(UdRepo.snapshotAllParsed())) {
+            if (!s.startsWith("qbank_") || null == t || "" === t) continue;
+            if ("string" == typeof t) try {
+                e[s] = JSON.parse(t);
+            } catch {
+                e[s] = t;
+            } else e[s] = t;
+        }
+        return e;
+    }
+    getSoundSettings() {
+        try {
+            const e = at.getItem(this.STORAGE_KEYS.soundSettings) || at.getItem(this.STORAGE_KEYS.soundSettingsLegacy);
+            return e ? JSON.parse(e) : null;
+        } catch {
+            return null;
+        }
+    }
+    getAIWalkthroughs() {
+        try {
+            const e = at.getItem(AI_WALKTHROUGHS_STORAGE_KEY);
+            return e ? JSON.parse(e) : null;
+        } catch {
+            return null;
+        }
+    }
+    getAllArticleHighlights() {
+        return this.snapshotParsedRows("highlights", this.STORAGE_KEYS.articleHighlightPrefix, "article highlight");
+    }
+    getUserFlashcards() {
+        try {
+            const e = at.getItem(this.STORAGE_KEYS.userFlashcardsModern) || at.getItem(this.STORAGE_KEYS.userFlashcards);
+            return e ? JSON.parse(e) : null;
+        } catch {
+            return null;
+        }
+    }
+    getFlashcardDecks() {
+        try {
+            const e = at.getItem(this.STORAGE_KEYS.flashcardDecksModern) || at.getItem(this.STORAGE_KEYS.flashcardDecks);
+            return e ? JSON.parse(e) : null;
+        } catch {
+            return null;
+        }
+    }
+    getDbFlashcardMarks() {
+        try {
+            const e = at.getItem(this.STORAGE_KEYS.dbFlashcardMarksModern) || at.getItem(this.STORAGE_KEYS.dbFlashcardMarks);
+            return e ? JSON.parse(e) : null;
+        } catch {
+            return null;
+        }
+    }
+    getUserProgressData() {
+        try {
+            const e = at.getItem(this.STORAGE_KEYS.userProgressDataModern) || at.getItem(this.STORAGE_KEYS.userProgressData);
+            return e ? JSON.parse(e) : null;
+        } catch {
+            return null;
+        }
+    }
+    getQuestionAttempts() {
+        try {
+            const e = at.getItem(this.STORAGE_KEYS.questionAttempts);
+            return e ? JSON.parse(e) : null;
+        } catch {
+            return null;
+        }
+    }
+    getDiagnosisStats() {
+        try {
+            const e = at.getItem(this.STORAGE_KEYS.diagnosisStats);
+            return e ? JSON.parse(e) : null;
+        } catch {
+            return null;
+        }
+    }
+    getGameState() {
+        try {
+            const e = at.getItem(this.STORAGE_KEYS.gameState);
+            return e ? JSON.parse(e) : null;
+        } catch {
+            return null;
+        }
+    }
+    getUserProgress() {
+        try {
+            const e = at.getItem(this.STORAGE_KEYS.userProgress) || at.getItem(this.STORAGE_KEYS.userProgressLocal);
+            return e ? JSON.parse(e) : null;
+        } catch {
+            return null;
+        }
+    }
+    getQuestionBankProgress() {
+        try {
+            const e = at.getItem(this.STORAGE_KEYS.questionBankProgress);
+            if (e) {
+                const t = JSON.parse(e);
+                return t && "object" == typeof t && !Array.isArray(t) && (void 0 !== t.banks || void 0 !== t.version) ? { "qbank_progress": t } : t;
+            }
+            const t = {};
+            // §P2c follow-up: parsed boot cache first; the raw snapshot +
+            // per-row JSON.parse stays for a group without one. A row that
+            // fails to parse still throws to the outer catch (return null),
+            // exactly as the old loop did.
+            const parsed = UdRepo.snapshotParsed("progress", "qbank_progress");
+            for (const [e, r] of Object.entries(parsed || UdRepo.snapshot("progress", "qbank_progress"))) {
+                if (null == r || "" === r) continue;
+                t[e] = "string" == typeof r ? JSON.parse(r) : r;
+            }
+            return Object.keys(t).length > 0 ? t : null;
+        } catch {
+            return null;
+        }
+    }
+    getInterruptedSessions() {
+        try {
+            const e = at.getItem(this.STORAGE_KEYS.interruptedSessions);
+            return e ? JSON.parse(e) : null;
+        } catch {
+            return null;
+        }
+    }
+    getAiChatHistory() {
+        try {
+            const e = at.getItem(this.STORAGE_KEYS.aiChatHistory);
+            return e ? JSON.parse(e) : null;
+        } catch {
+            return null;
+        }
+    }
+    getFilterPresets() {
+        try {
+            const e = at.getItem(this.STORAGE_KEYS.filterPresets);
+            return e ? JSON.parse(e) : null;
+        } catch {
+            return null;
+        }
+    }
+    getQbankLibraryMap() {
+        try {
+            const e = at.getItem(this.STORAGE_KEYS.qbankLibraryMap);
+            return e ? JSON.parse(e) : null;
+        } catch {
+            return null;
+        }
+    }
+    getQbankAppearanceMap() {
+        try {
+            const e = at.getItem(this.STORAGE_KEYS.qbankAppearanceMap);
+            return e ? JSON.parse(e) : null;
+        } catch {
+            return null;
+        }
+    }
+    getViewerPreferences() {
+        const e = {};
+        for (let r = 0; r < localStorage.length; r++) {
+            const s = localStorage.key(r);
+            if (s && s.startsWith(this.STORAGE_KEYS.viewerPrefPrefix)) try {
+                const t = at.getItem(s);
+                t && (e[s] = JSON.parse(t));
+            } catch (t) {
+                Xe.warn(`Failed to export viewer preference key: ${s}`, t, "DataExportService");
+            }
+        }
+        return Object.keys(e).length > 0 ? e : null;
+    }
+    getCurrentUserId() {
+        try {
+            const e = at.getItem(He.USER_ID) || at.getItem("MM_user_id") || at.getItem("mm_user_id");
+            if (e && "anonymous" !== e) return e;
+            const t = at.getItem(He.USER_DATA) || at.getItem("MM_user_data");
+            if (t) {
+                const e = JSON.parse(t);
+                if (e?.id) return e.id;
+            }
+            const r = at.getItem("mingming_token");
+            if (!r) return null;
+            const s = r.split(".");
+            if (3 !== s.length) return null;
+            const a = JSON.parse(atob(s[1]));
+            return a.user_id || a.sub || null;
+        } catch {
+            return null;
+        }
+    }
+    rescopeUserKey(e, t) {
+        const r = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+        // Known prefix families FIRST: their first "_"-separated segment is
+        // the user id, so everything behind it survives — including the
+        // session uuid in qbank_answers_cache_<uid>_<sessionUuid>__<questionId>,
+        // qbank_session_qorder_<uid>_<sessionUuid> and
+        // qbank_session_time_<uid>_<sessionUuid>. The uuid rule used to run
+        // first and rewrote the SESSION id, collapsing every session onto
+        // "<uid>_<uid>" — the import wrote rows no per-session read could find,
+        // so restored sessions came back with no answer history.
+        const i = [ "qbank_session_cache_", "qbank_answers_cache_", "qbank_active_sessions_", "qbank_progress_cache_", "qbank_stats_cache_", "qbank_pending_answers_", "qbank_pending_progress_", "qbank_session_qorder_", "qbank_session_time_", "qbank_progress_", "qbank_scoped_migration_done_", "qbank_session_epc_impact_cache_", "qbank_subject_stats_", "highlight_v1_", "articleProgress_" ];
+        for (const a of i) if (e.startsWith(a)) {
+            const r = e.slice(a.length), s = r.indexOf("_");
+            return -1 === s ? a + t : a + t + r.slice(s);
+        }
+        // Outside those families the first uuid in the key IS the owner.
+        if (r.test(e)) return e.replace(r, t);
+        if (e.startsWith("qbank_")) {
+            const r = e.slice("qbank_".length), s = r.indexOf("_");
+            return s > 0 ? "qbank_" + t + r.slice(s) : "qbank_" + t;
+        }
+        return e;
+    }
+    getDataSummary() {
+        try {
+            const e = this.getFlashcardProgress(), t = this.getAllHighlights(), r = this.getNotebookData(), a = this.getQbankProgress();
+            return {
+                articleCount: 0,
+                flashcardCount: e ? Object.keys(e).length : 0,
+                highlightCount: Object.keys(t).length,
+                noteCount: r && "object" == typeof r && "notes" in r ? r.notes.length : 0,
+                qbankSessionCount: Object.keys(a).length
+            };
+        } catch {
+            return {
+                articleCount: 0,
+                flashcardCount: 0,
+                highlightCount: 0,
+                noteCount: 0,
+                hasStreakData: !1,
+                qbankSessionCount: 0
+            };
+        }
+    }
+};
+
+function useWhatsNewGate() {
+    const [e, t] = s.useState(!1), [r, n] = s.useState(!1), [o, i] = s.useState(!1);
+    s.useEffect(() => {
+        const e = setTimeout(() => {
+            if ("false" === at.getItem(He.BACKUP_REMINDER_ENABLED)) return;
+            const e = at.getItem(He.BACKUP_REMINDER_LAST_SHOWN);
+            e && Date.now() - new Date(e).getTime() < 6048e5 || t(!0);
+        }, 3e3);
+        return () => clearTimeout(e);
+    }, []);
+    const c = s.useCallback(() => {
+        at.setItem(He.BACKUP_REMINDER_LAST_SHOWN, (new Date).toISOString()), t(!1);
+    }, []), l = s.useCallback(async () => {
+        n(!0);
+        try {
+            await dataExportService.downloadExport(), i(!0), at.setItem(He.BACKUP_REMINDER_LAST_SHOWN, (new Date).toISOString()), 
+            setTimeout(() => t(!1), 1500);
+        } catch {
+            c();
+        } finally {
+            n(!1);
+        }
+    }, [ c ]);
+    return e ? a.jsx(DialogRoot, {
+        open: e,
+        onOpenChange: e => !e && c(),
+        children: a.jsx(DialogContent, {
+            className: "bg-[var(--bg-secondary)] border border-[var(--accent-primary)]/20 rounded-2xl shadow-lift animate-modal-in\r\n          left-3 right-3 bottom-3 top-auto w-auto\r\n          translate-x-0 translate-y-0\r\n          sm:left-[50%] sm:right-auto sm:bottom-auto sm:top-[50%] sm:w-full\r\n          sm:translate-x-[-50%] sm:translate-y-[-50%] sm:max-w-md\r\n          max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-4rem)]\r\n          overflow-y-auto overscroll-contain overflow-x-hidden\r\n          p-0",
+            showCloseButton: !1,
+            children: a.jsxs("div", {
+                className: "p-4 sm:p-6",
+                children: [ a.jsx(DialogHeader, {
+                    children: a.jsxs("div", {
+                        className: "flex items-start gap-3 sm:gap-4",
+                        children: [ a.jsx("div", {
+                            className: "flex h-10 w-10 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500/20 to-blue-400/5 text-blue-400",
+                            children: a.jsx(Me, {
+                                className: "h-5 w-5 sm:h-6 sm:w-6"
+                            })
+                        }), a.jsxs("div", {
+                            className: "min-w-0 text-left flex-1",
+                            children: [ a.jsx(DialogTitle, {
+                                className: "text-lg sm:text-xl font-bold text-[var(--text-primary)]",
+                                children: "Weekly Backup Reminder"
+                            }), a.jsx(DialogDescription, {
+                                className: "text-xs sm:text-sm mt-1 sm:mt-1.5 leading-snug text-[var(--text-secondary)]",
+                                children: "It's been a week since your last backup. Keep your progress safe by exporting a copy now."
+                            }) ]
+                        }) ]
+                    })
+                }), a.jsx("div", {
+                    className: "rounded-xl border border-[var(--border-color)]/50 bg-[var(--bg-tertiary)] p-3 sm:p-4 text-xs sm:text-sm leading-relaxed my-3 sm:my-4 break-words",
+                    children: a.jsx("p", {
+                        className: "text-[var(--text-secondary)]",
+                        children: "Your progress, highlights, notes, flashcards, and settings will be saved to a single JSON file you can import later on any device."
+                    })
+                }), a.jsxs(DialogFooter, {
+                    className: "mt-2 sm:mt-4 flex-col gap-2.5",
+                    children: [ o ? a.jsxs("div", {
+                        className: "w-full py-3 flex items-center justify-center gap-2 text-sm font-semibold text-emerald-400",
+                        children: [ a.jsx(Re, {
+                            className: "w-5 h-5"
+                        }), "Backup downloaded!" ]
+                    }) : a.jsx("button", {
+                        onClick: l,
+                        disabled: r,
+                        className: "w-full flex items-center justify-center gap-2 bg-[var(--accent-primary)] text-white font-bold py-3 rounded-xl hover:bg-[var(--accent-primary-hover)] transition-all duration-200 hover:shadow-soft-lg hover:-translate-y-[1px] active:translate-y-0 disabled:opacity-60 disabled:pointer-events-none text-sm sm:text-base",
+                        children: r ? a.jsxs(a.Fragment, {
+                            children: [ a.jsx("div", {
+                                className: "w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"
+                            }), "Exporting..." ]
+                        }) : a.jsxs(a.Fragment, {
+                            children: [ a.jsx(be, {
+                                className: "w-4 h-4"
+                            }), "Export Backup Now" ]
+                        })
+                    }), a.jsx("button", {
+                        onClick: c,
+                        className: "w-full py-3 rounded-xl text-sm font-medium bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-color)]/50 hover:bg-[var(--bg-tertiary)]/80 hover:text-[var(--text-primary)] transition-all duration-200",
+                        children: "Remind Me Next Week"
+                    }) ]
+                }) ]
+            })
+        })
+    }) : null;
+}
+
+const WHATS_NEW_VERSION_KEY = "MM_whats_new_shown_version";
+
+function parseVersionString(e) {
+    if (!e) return null;
+    const t = e.match(/\d+(?:\.\d+)+/);
+    return t ? t[0] : null;
+}
+
+function useIndexedDBMigration() {
+    // Was: dynamic-import of IndexedDBMigrationService.js (Electron-only
+    // IndexedDB→disk migration) on mount. Electron and the download pipeline
+    // are gone; the hook keeps its rendering duties only.
+    s.useEffect(() => {}, []);
+    const i = (() => {
+        const getInitialGameMode = () => {
+            if (typeof window === "undefined") return SCREEN_INDEX_MAP.Home;
+            const path = window.location.pathname;
+            if (path === "/qbanks" || path === "/qbanks/") return SCREEN_INDEX_MAP.Qbanks;
+            if (path === "/libraries" || path === "/libraries/") return SCREEN_INDEX_MAP.ArticleReview;
+            if (path === "/flashcards" || path === "/flashcards/") return SCREEN_INDEX_MAP.Flashcards;
+            if (path === "/profile" || path === "/profile/") return SCREEN_INDEX_MAP.Profile;
+            if (path === "/session-setup" || path === "/session-setup/") return SCREEN_INDEX_MAP.SessionSetup;
+            return SCREEN_INDEX_MAP.Home;
+        };
+        const [e, t] = s.useState({
+            gameMode: getInitialGameMode(),
+            setupMode: null,
+            filterOptions: null,
+            sessionMode: "random",
+            returningFromSession: !1
+        }), {navigateTo: r, goBack: a, canGoBack: n, getPreviousMode: o, clearHistory: i} = ((e = SCREEN_INDEX_MAP.Home) => {
+            const [t, r] = s.useState([ {
+                gameMode: e,
+                timestamp: Date.now()
+            } ]), a = s.useRef(t), n = s.useCallback(e => {
+                a.current = e, r(e);
+            }, []), o = s.useCallback((e, t) => {
+                const r = a.current[a.current.length - 1];
+                if (r && r.gameMode === e) return;
+                const s = {
+                    gameMode: e,
+                    timestamp: Date.now(),
+                    metadata: t
+                };
+                n([ ...a.current, s ]);
+            }, [ n ]), i = s.useCallback((e, t) => {
+                const r = {
+                    gameMode: e,
+                    timestamp: Date.now(),
+                    metadata: t
+                }, s = [ ...a.current.slice(0, -1), r ];
+                n(s);
+            }, [ n ]), c = s.useCallback(() => a.current.length > 1, []), l = s.useCallback(() => a.current.length < 2 ? null : a.current[a.current.length - 2].gameMode, []);
+            return {
+                history: t,
+                navigateTo: o,
+                goBack: s.useCallback(() => {
+                    if (a.current.length <= 1) return !1;
+                    const e = a.current.slice(0, -1);
+                    return n(e), !0;
+                }, [ n ]),
+                canGoBack: c,
+                getPreviousMode: l,
+                clearHistory: s.useCallback(() => {
+                    n([ {
+                        gameMode: e,
+                        timestamp: Date.now()
+                    } ]);
+                }, [ e, n ]),
+                replace: i
+            };
+        })(SCREEN_INDEX_MAP.Home), c = s.useCallback(e => {
+            t(t => ({
+                ...t,
+                gameMode: e
+            })), r(e);
+        }, [ r ]), l = s.useCallback(e => {
+            e === SCREEN_INDEX_MAP.ArticleReview ? (t({
+                gameMode: SCREEN_INDEX_MAP.ArticleReview,
+                setupMode: null,
+                filterOptions: null,
+                sessionMode: "random",
+                returningFromSession: !1
+            }), r(SCREEN_INDEX_MAP.ArticleReview)) : e === SCREEN_INDEX_MAP.Qbanks ? (t({
+                gameMode: SCREEN_INDEX_MAP.Qbanks,
+                setupMode: null,
+                filterOptions: null,
+                sessionMode: "random",
+                returningFromSession: !1
+            }), r(SCREEN_INDEX_MAP.Qbanks)) : e === SCREEN_INDEX_MAP.Flashcards ? (t({
+                gameMode: SCREEN_INDEX_MAP.Flashcards,
+                setupMode: null,
+                filterOptions: null,
+                sessionMode: "random",
+                returningFromSession: !1
+            }), r(SCREEN_INDEX_MAP.Flashcards)) : (t({
+                gameMode: SCREEN_INDEX_MAP.SessionSetup,
+                setupMode: e,
+                filterOptions: null,
+                sessionMode: "random",
+                returningFromSession: !1
+            }), r(SCREEN_INDEX_MAP.SessionSetup));
+        }, [ r ]), d = s.useCallback((s, a = "random") => {
+            const n = SCREEN_INDEX_MAP.ArticleReview;
+            t(e => ({
+                ...e,
+                gameMode: n,
+                filterOptions: s,
+                sessionMode: a
+            })), r(n);
+        }, [ e.setupMode, r ]), u = s.useCallback(() => {
+            t({
+                gameMode: SCREEN_INDEX_MAP.Home,
+                setupMode: null,
+                filterOptions: null,
+                sessionMode: "random",
+                returningFromSession: !1
+            }), i(), r(SCREEN_INDEX_MAP.Home);
+        }, [ i, r ]), m = s.useCallback(() => {
+            t(e => ({
+                ...e,
+                gameMode: SCREEN_INDEX_MAP.SessionSetup,
+                returningFromSession: !1
+            })), r(SCREEN_INDEX_MAP.SessionSetup);
+        }, [ r ]), h = s.useCallback(() => {
+            if (n()) {
+                const e = o();
+                if (null !== e) return t(t => ({
+                    ...t,
+                    gameMode: e
+                })), a(), !0;
+            }
+            return !1;
+        }, [ n, o, a ]);
+        return {
+            ...e,
+            gameMode: e.gameMode,
+            setGameMode: c,
+            handleStartSetup: l,
+            handleStartSession: d,
+            handleSessionEnd: u,
+            handleReturnToSetup: m,
+            canGoBack: n,
+            handleBackNavigation: h,
+            getPreviousMode: o
+        };
+    })(), c = (() => {
+        const [e, t] = s.useState(!1);
+        return s.useEffect(() => {}, []), {
+            isVisible: e,
+            toggle: () => t(e => !e),
+            DevToolsComponent: no
+        };
+    })();
+    s.useEffect(() => {
+        if (!w.isNativePlatform()) return;
+        const e = async () => {
+            try {
+                await ke.hide({
+                    animation: Ce.Fade
+                }), await ke.setOverlaysWebView({
+                    overlay: !0
+                });
+                const e = "light" !== (document.documentElement.getAttribute("data-theme") || "dark");
+                await ke.setStyle({
+                    style: e ? Ae.Dark : Ae.Light
+                });
+            } catch (e) {
+                Xe.warn("useMoviPortalleOptimizations", "Status bar configuration failed");
+            }
+        };
+        (async () => {
+            try {
+                await Ie.setResizeMode({
+                    mode: Ee.Native
+                }), await Ie.setAccessoryBarVisible({
+                    isVisible: !0
+                }), await Ie.setScroll({
+                    isDisabled: !1
+                });
+            } catch (e) {
+                Xe.warn("useMoviPortalleOptimizations", "Keyboard configuration failed");
+            }
+        })(), e();
+        const t = new MutationObserver(() => {
+            e();
+        });
+        return t.observe(document.documentElement, {
+            attributes: !0,
+            attributeFilter: [ "data-theme" ]
+        }), () => {
+            t.disconnect();
+        };
+    }, []), useNativePerformanceHook(), (e => {
+        const r = s.useRef(e);
+        s.useEffect(() => {
+            if (w.isNativePlatform() && r.current !== e) {
+                Xe.debug("Page transition", {
+                    from: r.current,
+                    to: e
+                }, "useSmoothTransitions");
+                window.scrollTo({
+                    top: 0,
+                    behavior: "smooth"
+                }), r.current = e;
+            }
+        }, [ e, t ]);
+    })(i.gameMode.toString());
+    const [m, h] = s.useState(!1), [p, g] = s.useState(!1), [v, b] = s.useState("profile");
+    // Deep link to a Settings tab from anywhere in the app ("Open Preferences"
+    // on a session with no linked reference library, etc.).
+    s.useEffect(() => {
+        const openSettingsTab = event => {
+            const tab = event && event.detail && event.detail.tab;
+            "string" == typeof tab && b(tab), i.setGameMode(SCREEN_INDEX_MAP.Profile);
+        };
+        window.addEventListener("mm-open-settings", openSettingsTab);
+        return () => window.removeEventListener("mm-open-settings", openSettingsTab);
+    }, [ i.setGameMode ]);
+    s.useEffect(() => {
+        i.gameMode !== SCREEN_INDEX_MAP.Flashcards && h(!1);
+    }, [ i.gameMode ]), s.useEffect(() => {
+        g(!1);
+    }, [ i.gameMode ]);
+    const [S, _] = s.useState(() => at.getItem(He.THEME) || THEME_VALUES.Light), {devMode: x} = function(e) {
+        const [t, r] = s.useState(!1), [a, n] = s.useState(!1);
+        return s.useEffect(() => {
+            const t = new URLSearchParams(window.location.search);
+            "true" === t.get("dev") && r(!0);
+            const s = t.get("mode"), a = t.get("oobCode");
+            if (s && a) return void n(!0);
+            const o = t.get("payment_success"), i = t.get("payment_cancel");
+            "true" !== o && "true" !== i || (window.history.replaceState({}, document.title, window.location.pathname), 
+            e(SCREEN_INDEX_MAP.Home));
+        }, [ e ]), s.useEffect(() => {
+            (async () => {
+                try {
+                    Xe.debug("Initializing database services", {}, "useAppInitialization"), await async function() {
+                        try {
+                            const {localStorageService: e} = await I(async () => {
+                                const {localStorageService: e} = await Promise.resolve().then(() => localStorageServiceModule);
+                                return {
+                                    localStorageService: e
+                                };
+                            }, void 0, import.meta.url), {logger: t} = await I(async () => {
+                                const {logger: e} = await Promise.resolve().then(() => loggerModule);
+                                return {
+                                    logger: e
+                                };
+                            }, void 0, import.meta.url);
+                            await e.initialize();
+                        } catch (e) {
+                            const {logger: t} = await I(async () => {
+                                const {logger: e} = await Promise.resolve().then(() => loggerModule);
+                                return {
+                                    logger: e
+                                };
+                            }, void 0, import.meta.url);
+                            t.error("Failed to initialize core services", {
+                                error: e
+                            }), t.warn("Continuing without full service initialization");
+                        }
+                    }(), Xe.debug("Database services initialized", {}, "useAppInitialization");
+                } catch (e) {
+                    Xe.error("Failed to initialize database services", e, "useAppInitialization"), tt(e, "database_service_init", {
+                        severity: "medium"
+                    });
+                }
+            })();
+        }, []), {
+            devMode: t,
+            setDevMode: r,
+            showOfflineIdentityActionHandler: a,
+            setShowOfflineIdentityActionHandler: n
+        };
+    }(i.setGameMode), C = (e => {
+        const [t, r] = s.useState(defaultUserProgress), [a, n] = s.useState(!0), d = s.useRef(0), m = s.useCallback(async t => {
+            r(t);
+            try {
+                const r = {
+                    score: t.score,
+                    unlocked_themes: t.unlockedThemes,
+                    completed_case_ids: t.completedCaseIds,
+                    last_played_date: t.lastLogin,
+                    champion_title: t.championTitle,
+                };
+            } catch (s) {
+                Xe.error("Failed to save progress locally", s, "useGameLogic");
+            }
+        }, [ e ]), h = s.useCallback((e, t, s) => {
+            const o = { ...e };
+            return r(o), s?.skipSave || m(o), o;
+        }, [ m, r ]);
+        s.useEffect(() => {
+            const e = e => {
+                const {score: s} = e.detail;
+                Xe.info("GameLogic received progress update", {
+                    score: s
+                }, "useGameLogic"), r(e => ({
+                    ...e,
+                    score: void 0 !== s ? s : e.score
+                }));
+            };
+            return window.addEventListener("userProgressUpdated", e), () => {
+                window.removeEventListener("userProgressUpdated", e);
+            };
+        }, []), s.useEffect(() => {
+            (async () => {
+                if (!e) return at.removeItem("userProgressData"), r(defaultUserProgress), void n(!1);
+                try {
+                    n(!0);
+                    let s = at.getItem("userProgressData");
+                    if (s) try {
+                        const t = JSON.parse(s), a = {
+                            ...defaultUserProgress,
+                            score: t.score || 0,
+                            unlockedThemes: Yo(t.unlockedThemes, defaultUserProgress.unlockedThemes),
+                            completedCaseIds: Yo(t.completedCaseIds, defaultUserProgress.completedCaseIds),
+                            championTitle: t.champion_title || defaultUserProgress.championTitle,
+                            lastLogin: (new Date).toISOString()
+                        };
+                        return r(a), n(!1);
+                    } catch (t) {
+                        Xe.error("Error parsing stored progress data", t, "useGameLogic"), at.removeItem("userProgressData");
+                    }
+                    r(defaultUserProgress), n(!1);
+                } catch (s) {
+                    Xe.error("Error in loadUserProgress", s, "useGameLogic"), r(defaultUserProgress);
+                } finally {
+                    n(!1);
+                }
+            })();
+        }, [ e ])
+        const p = s.useCallback(async (s, a, n, o, i, c) => {
+            const b = "anonymous";
+            const x = {
+                ...t,
+                lastActivityDate: (new Date).toISOString(),
+                lastLogin: (new Date).toISOString()
+            };
+            try {
+                at.removeItem("analytics_cache"), at.removeItem("analytics_cache_timestamp"), at.removeItem("realtime_insights_cache"), 
+                at.removeItem("realtime_insights_cache_timestamp");
+            } catch (E) {
+                Xe.warn("useGameLogic", "Failed to clear analytics cache");
+            }
+            const I = h(x, void 0, {
+                skipSave: !0
+            });
+            return m(I), {
+                scoreGained: 0
+            };
+        }, [ t, h, e, r, m ]), g = s.useCallback(async (r, s, a, n, o = !1) => {
+            const c = a > 0 && 0 === s, l = t.completedCaseIds.includes(n);
+            let u = 0;
+            if (!o) {
+                u = r * (l ? 10 : 20);
+            }
+            const y = "anonymous";
+            const w = {
+                ...t,
+                score: t.score + u,
+                lastActivityDate: o ? t.lastActivityDate : (new Date).toISOString(),
+                completedCaseIds: c && !o ? [ ...new Set([ ...t.completedCaseIds, n ]) ] : t.completedCaseIds,
+                lastLogin: (new Date).toISOString()
+            }, v = h(w, void 0, {
+                skipSave: o
+            });
+            if (!o) try {
+                await m(v);
+            } catch (b) {
+                Xe.error("Failed to save state", b, "useGameLogic");
+            }
+        }, [ t, h, e, m ]), f = s.useCallback(async (s, a, n) => {
+            if (d.current = 0, 0 === s.length) return 0;
+            let o = 0, i = 0, c = 0, l = 0;
+            const u = [], p = [];
+            for (const e of s) {
+                const {caseId: r, correct: s, incorrect: a, totalQuestions: n, isPerfect: m, isSolved: h} = e;
+                p.push(r);
+                const g = void 0 !== h ? h : t.completedCaseIds.includes(r);
+                o += s, i += a, l++, m && !g && (u.push(r), c++), m && d.current++;
+            }
+            const y = "anonymous";
+            const v = [ ...new Set([ ...t.completedCaseIds, ...u ]) ], S = {
+                ...t,
+                lastActivityDate: (new Date).toISOString(),
+                completedCaseIds: v,
+                lastLogin: (new Date).toISOString()
+            };
+            let x = 0, I = S;
+            if (a) {
+                x = a.score;
+                const e = {
+                    ...S,
+                    score: t.score + x + 0
+                };
+                m(e), I = e;
+            } else m(S);
+            const E = h(I, void 0, {
+                skipSave: !0
+            });
+            try {
+                at.removeItem("analytics_cache"), at.removeItem("analytics_cache_timestamp"), at.removeItem("realtime_insights_cache"), 
+                at.removeItem("realtime_insights_cache_timestamp");
+            } catch (k) {
+                Xe.warn("useGameLogic", "Failed to clear analytics cache");
+            }
+            if (!e) return await m(E), {
+                score: 0
+            };
+            try {
+                await m(E);
+                return {
+                    score: x
+                };
+            } catch (k) {
+                return Xe.error("Failed to record session", k, "useGameLogic"), await m(E), {
+                    score: 0
+                };
+            }
+            return 0;
+        }, [ t, h, e, r, m ]), y = s.useCallback(async (r, s, a, n, o, i) => {
+            const y = "anonymous";
+            const w = t.qbankStats || {
+                totalCorrect: 0,
+                totalIncorrect: 0,
+                totalOmitted: 0,
+                totalSessions: 0,
+                totalScore: 0
+            }, v = {
+                ...t,
+                lastActivityDate: (new Date).toISOString(),
+                qbankStats: {
+                    totalCorrect: w.totalCorrect + r,
+                    totalIncorrect: w.totalIncorrect + s,
+                    totalOmitted: w.totalOmitted + a,
+                    totalSessions: w.totalSessions + 1,
+                    totalScore: w.totalScore
+                },
+                lastLogin: (new Date).toISOString()
+            };
+            const b = h(v, void 0, {});
+            try {
+                await m(b);
+            } catch (_) {
+                Xe.error("Failed to save qbank session stats", _, "useGameLogic");
+            }
+            if (e) try {
+                sessionServiceInstance.getInstance().recordSession({
+                    mode: "qbank",
+                    correct_answers: r,
+                    incorrect_answers: s,
+                    total_answers: n,
+                    session_time_seconds: o,
+                    calculatedScore: 0,
+                    questionData: {
+                        bankId: i,
+                        omitted: a
+                    }
+                }).catch(e => {
+                    Xe.error("Failed to record qbank session to backend", e, "useGameLogic");
+                });
+            } catch (_) {
+                Xe.error("Failed to record qbank session", _, "useGameLogic");
+            }
+            return {
+                scoreGained: 0
+            };
+        }, [ t, h, e, m ]), w = s.useCallback(async (r, s, a, n) => {
+            const g = "anonymous";
+            const f = t.flashcardStudyStats || {
+                totalCardsStudied: 0,
+                totalCardsReviewed: 0,
+                totalSessions: 0,
+                totalScore: 0
+            }, y = {
+                ...t,
+                lastActivityDate: (new Date).toISOString(),
+                flashcardStudyStats: {
+                    totalCardsStudied: f.totalCardsStudied + r,
+                    totalCardsReviewed: f.totalCardsReviewed + s,
+                    totalSessions: f.totalSessions + 1,
+                    totalScore: f.totalScore
+                },
+                lastLogin: (new Date).toISOString()
+            }, w = h(y, void 0, {});
+            try {
+                await m(w);
+            } catch (b) {
+                Xe.error("Failed to save Flashcard state", b, "useGameLogic");
+            }
+            if (e) try {
+                sessionServiceInstance.getInstance().recordSession({
+                    mode: "flashcard",
+                    correct_answers: r,
+                    incorrect_answers: s - r,
+                    total_answers: s,
+                    session_time_seconds: a,
+                    calculatedScore: 0,
+                    questionData: {
+                        deckName: n
+                    }
+                }).catch(e => {
+                    Xe.error("Failed to record Flashcard session to backend", e, "useGameLogic");
+                });
+            } catch (b) {
+                Xe.error("Failed to record Flashcard session", b, "useGameLogic");
+            }
+            return {
+                scoreGained: 0
+            };
+        }, [ t, h, e, m ]), x = s.useCallback(async () => {
+            try {
+                const t = Qr;
+                try {
+                    const {UnifiedProgressService: e} = await I(async () => {
+                        const {UnifiedProgressService: e} = await import("./progressService.js");
+                        return {
+                            UnifiedProgressService: e
+                        };
+                    }, __vite__mapDeps([ 17, 0 ]), import.meta.url);
+                    e.clearLocalStorageData();
+                } catch {
+                    Xe.warn("useGameLogic", "Failed to clear progress local storage");
+                }
+                try {
+                    Hr.resetAllProgress();
+                } catch {
+                    Xe.warn("useGameLogic", "Failed to clear QBanks local progress");
+                }
+                try {
+                    const e = await import("./qbankSessionService.js").then(e => e.qbankSessionService);
+                    e && e.clearAllLocalData && await e.clearAllLocalData();
+                } catch {
+                    Xe.warn("useGameLogic", "Failed to clear qbank local data");
+                }
+                try {
+                    const {flashcardProgressService: e} = await I(async () => {
+                        const {flashcardProgressService: e} = await import("./flashcardProgressService.js").then(e => e.flashcardProgressService);
+                        return {
+                            flashcardProgressService: e
+                        };
+                    }, __vite__mapDeps([ 25, 0 ]), import.meta.url);
+                    await e.clearAllProgress();
+                } catch {
+                    Xe.warn("useGameLogic", "Failed to clear flashcard progress");
+                }
+                try {
+                    const e = [ "qbank_session_cache", "qbank_answers_cache", "qbank_active_sessions", "qbank_progress_cache", "qbank_stats_cache", "qbank_pending_answers" ];
+                    e.forEach(e => at.removeItem(e));
+                } catch {
+                    Xe.warn("useGameLogic", "Failed to clear qbank session caches");
+                }
+                const a = new Set([ He.MIGRATION_COMPLETE, He.FIRST_LAUNCH, He.RESET_EPOCH ]), n = [ "progress", "analytics", "insight", "notebook", "challenge", "bookmark", "download", "resource", "flashcard", "article", "clinical", "case", "offline_queue", "qbank", "question_bank", "highlight_", "session" ], o = "string" == typeof e ? e.toLowerCase() : null;
+                // ROADMAP — Reset Progress: the wipe must be AWAITED and
+                // verified before the reload. clearGroupsForReset drops every
+                // pending repository write and wipes the SQLite groups in one
+                // Rust transaction; the old queued-microtask variant routinely
+                // lost the deletes to the alert+reload that follows, so every
+                // progress row resurfaced after the refresh. Failures are
+                // reported (no silent catch) but do not block the reset of
+                // the plain localStorage keys below.
+                try {
+                    await UdRepo.clearGroupsForReset([ "highlights", "progress", "answers", "sessions", "flashcards", "notebook" ]);
+                } catch (e) {
+                    Xe.error("Reset: SQLite group wipe failed", e, "useGameLogic");
+                }
+                Object.keys(localStorage).forEach(e => {
+                    if (a.has(e)) return;
+                    const t = e.toLowerCase(), r = t.startsWith("mm_") || t.startsWith("mingming_") || t.startsWith("mingming"), s = Boolean(o && t.includes(o)), i = n.some(e => t.includes(e));
+                    (r || s || i) && at.removeItem(e);
+                }), at.setItem(He.THEME, "light"), document.documentElement.setAttribute("data-theme", "light"), 
+                s && t.clearUserCache(s), t.clearAll(), at.removeItem("notebook-storage");
+                try {
+                    at.removeItem(He.SYNC_PENDING_WRITES), at.removeItem(He.SYNC_LAST_TIMESTAMP), at.removeItem("highlight_sync_pending_quiz"), 
+                    at.removeItem("highlight_sync_pending_article"), at.removeItem("notebook_sync_pending"), 
+                    at.removeItem("flashcard_content_sync_pending"), s && at.removeItem(`flashcard_progress_pending_sync_${s}`);
+                } catch {
+                    Xe.warn("useGameLogic", "Failed to clear sync pending flags");
+                }
+                r(defaultUserProgress), alert("Progress reset successfully! The page will now refresh."), window.location.reload();
+            } catch (t) {
+                const a = t;
+                Xe.error("Failed to reset progress", t, "useGameLogic");
+                let n = "Failed to reset progress. ";
+                if (a?.response ? (Xe.debug("Server error response", a.response.data, "useGameLogic"), 
+                n += a.response.data?.error || a.message) : n += a?.request ? "Server did not respond. Please check your connection." : a.message || "Unknown error occurred.", 
+                n.includes("Network Error") || n.includes("timeout") || !e) try {
+                    const e = Qr;
+                    e.clearAll(), r(defaultUserProgress), n += "\n\nLocal data has been cleared, but server data may not have been reset.";
+                } catch (s) {
+                    Xe.error("Failed to perform local cleanup", s, "useGameLogic");
+                }
+                alert(n);
+            }
+        }, [ e ]), E = s.useCallback(async (s, a) => {
+            if (!a?.scoreEarned || a.scoreEarned <= 0) return;
+            const o = a?.scoreEarned || 0;
+            const d = {
+                ...t,
+                score: t.score + o,
+                lastActivityDate: (new Date).toISOString(),
+                lastLogin: (new Date).toISOString()
+            };
+            r(d), a?.skipSave || h(d, void 0, a);
+        }, [ t, h, r, e ]);
+        return {
+            ...t,
+            loading: a,
+            recordQbankSession: y,
+            recordFlashcardSession: w,
+            resetProgress: x,
+            updateScore: E
+        };
+    })(r);
+    const [D, T] = s.useState(!1);
+    (({hasActiveModal: e = !1, onCloseModal: t, onNavigateBack: r, canNavigateBack: a, onExitRequest: n, currentGameMode: o}) => {
+        const c = s.useRef(t), l = s.useRef(r), d = s.useRef(a), u = s.useRef(n), m = s.useRef(e);
+        s.useEffect(() => {
+            c.current = t;
+        }, [ t ]), s.useEffect(() => {
+            l.current = r;
+        }, [ r ]), s.useEffect(() => {
+            d.current = a;
+        }, [ a ]), s.useEffect(() => {
+            u.current = n;
+        }, [ n ]), s.useEffect(() => {
+            m.current = e;
+        }, [ e ]);
+        const isTauriAndroid = () => !!window.__TAURI__ && /android/i.test(navigator.userAgent);
+        const exitApp = async () => {
+            try { if (window.__TAURI__?.process?.exit) return await window.__TAURI__.process.exit(0); } catch (_) {}
+            try { if (window.__TAURI__?.core?.invoke) return await window.__TAURI__.core.invoke("plugin:process|exit", { code: 0 }); } catch (_) {}
+            try { if (xe?.exitApp) return xe.exitApp(); } catch (_) {}
+        };
+        const h = s.useCallback(async e => {
+            if (!w.isNativePlatform() && !isTauriAndroid()) return;
+            const t = m.current, r = d.current?.() ?? !1;
+            if (Xe.debug("Back button pressed", {
+                hasActiveModal: t,
+                canNavigateBack: r
+            }, "useBackButton"), t && c.current) return Xe.debug("Back button: Closing modal", {}, "useBackButton"), 
+            void c.current();
+            if (r) {
+                Xe.debug("Back button: Navigating to previous screen", {}, "useBackButton");
+                const navResult = l.current?.();
+                if (navResult) return;
+            }
+            Xe.debug("Back button: At root, requesting exit confirmation", {}, "useBackButton"), 
+            u.current ? u.current() : await exitApp();
+        }, []);
+        s.useEffect(() => {
+            let e = null, t = !0;
+            let popHandler = null;
+            return (async () => {
+                if (w.isNativePlatform()) try {
+                    Xe.debug("Adding backButton listener...", {}, "useBackButton");
+                    const r = await xe.addListener("backButton", h);
+                    t ? (e = r, Xe.debug("Back button listener registered successfully", {}, "useBackButton")) : r.remove();
+                } catch (r) {
+                    Xe.error("Failed to register back button listener", r, "useBackButton");
+                } else if (isTauriAndroid()) {
+                    try {
+                        const stateKey = "__mm_back_guard";
+                        const ensureGuard = () => {
+                            try {
+                                const st = history.state || {};
+                                if (!st[stateKey]) history.pushState({ ...st, [stateKey]: true }, "");
+                            } catch (_) {}
+                        };
+                        ensureGuard();
+                        popHandler = () => {
+                            ensureGuard();
+                            h({ canGoBack: history.length > 1 });
+                        };
+                        window.addEventListener("popstate", popHandler);
+                        Xe.debug("Tauri Android back handler registered", {}, "useBackButton");
+                    } catch (r) {
+                        Xe.error("Failed to register Tauri back handler", r, "useBackButton");
+                    }
+                }
+            })(), () => {
+                t = !1;
+                if (e) { Xe.debug("Removing back button listener", {}, "useBackButton"); e.remove(); }
+                if (popHandler) window.removeEventListener("popstate", popHandler);
+            };
+        }, [ h ]);
+    })({
+        hasActiveModal: D,
+        currentGameMode: i.gameMode.toString(),
+        canNavigateBack: i.canGoBack,
+        onNavigateBack: i.handleBackNavigation,
+        onCloseModal: () => {
+            D && T(!1);
+        },
+        onExitRequest: () => T(!0)
+    }), s.useEffect(() => {
+        const e = async () => {
+            const e = at.getItem(He.THEME) || THEME_VALUES.Light;
+            if (document.documentElement.setAttribute("data-theme", e), _(e), r) {
+                const t = await themeServiceStub.loadTheme();
+                if (t && t !== e) document.documentElement.setAttribute("data-theme", t), _(t), 
+                at.setItem(He.THEME, t); else if (!t && !at.getItem(He.THEME)) {
+                    const e = THEME_VALUES.Light;
+                    document.documentElement.setAttribute("data-theme", e), _(e), at.setItem(He.THEME, e), 
+                    themeServiceStub.saveTheme(e);
+                }
+            }
+        };
+        e();
+        const t = () => {
+            r && e();
+        };
+        return window.addEventListener("deviceSessionRegistered", t), () => window.removeEventListener("deviceSessionRegistered", t);
+    }, [ r ]), s.useEffect(() => {
+        document.documentElement.setAttribute("data-theme", S), at.setItem(He.THEME, S), 
+        r && themeServiceStub.saveTheme(S);
+    }, [ S, r ]);
+    const N = () => {};
+    const P = m;
+    return a.jsxs("div", {
+        className: "app-root-container w-full min-h-screen h-[100dvh] bg-[var(--bg-primary)] text-[var(--text-primary)] flex flex-col overflow-hidden",
+        style: {
+            maxWidth: "100vw",
+            width: "100%"
+        },
+        children: [ !m && a.jsx(AppTopBar, {
+            setGameMode: i.setGameMode,
+            onToggleSidebar: () => g(e => !e)
+        }), a.jsx("main", {
+            className: "w-full flex-1 min-h-0 flex flex-col " + (P ? "overflow-hidden" : "overflow-y-auto overflow-x-hidden pt-[calc(4rem+env(safe-area-inset-top))]"),
+            style: {
+                WebkitOverflowScrolling: "touch",
+                overscrollBehavior: "contain",
+                maxWidth: "100vw",
+                width: "100%",
+                height: P ? "100%" : "auto"
+            },
+            children: a.jsx(Ga, {
+                gameMode: i.gameMode,
+                setupMode: i.setupMode,
+                filterOptions: i.filterOptions,
+                sessionMode: i.sessionMode,
+                returningFromSession: i.returningFromSession,
+                gameLogic: C,
+                theme: S,
+                onStartSetup: i.handleStartSetup,
+                onStartSession: i.handleStartSession,
+                onSessionEnd: () => {
+                    i.handleSessionEnd();
+                },
+                onReturnToSetup: i.handleReturnToSetup,
+                onLogout: N,
+                setGameMode: i.setGameMode,
+                setTheme: _,
+                onVideoPlayerStateChange: h,
+                onFooterVisiviPortallityChange: () => {},
+                profileInitialTab: v
+            })
+        }), a.jsx(AppSidebar, {
+            currentMode: i.gameMode,
+            setGameMode: i.setGameMode,
+            isOpen: p,
+            onClose: () => g(!1),
+            onLogout: N,
+            onProfileTabChange: b,
+            activeProfileTab: v
+        }), a.jsx(c.DevToolsComponent, {
+            isVisible: c.isVisible,
+            onToggle: c.toggle,
+            gameLogic: C
+        }), a.jsx(useWhatsNewGate, {}) ]
+    });
+}
+
+function passthroughProvider({children: e}) { return e; }
+
+// GameMode enum (mirrored from index.js)
+const SCREEN_INDEX_MAP = {
+    Home: 0,
+    ArticleReview: 3,
+    SessionSetup: 5,
+    Profile: 6,
+    Qbanks: 13,
+    Flashcards: 14
+};
+
+// DevTools component (stub — full impl was ~150 lines, unused in offline mode)
+const no = ({isVisible: e, onToggle: t, gameLogic: r}) => null;
+
+// useSessionProtection hook stub
+
+
+// localStorage service import
+import { localStorageServiceModule } from "./local-storage-service.js";
+import { unifiedResourceManager as bs } from "./unified-resource-manager.js";
+
+const AppSidebar = s.memo(({currentMode: e, setGameMode: t, isOpen: r, onClose: n, onLogout: o}) => {
+    const p = "Dr. MingMing";
+    const g = "";
+    const [c, d] = s.useState(false);
+    const TELEGRAM_URL = "https://t.me/mingming_khan";
+    const openTelegram = () => {
+        if (window.electronAPI && typeof window.electronAPI.openExternalUrl === "function") {
+            window.electronAPI.openExternalUrl(TELEGRAM_URL);
+        } else if (typeof window.getRuntime === "function" && window.getRuntime() && typeof window.getRuntime().openExternalUrl === "function") {
+            window.getRuntime().openExternalUrl(TELEGRAM_URL);
+        } else {
+            window.open(TELEGRAM_URL, "_blank", "noopener,noreferrer");
+        }
+        n();
+    };
+    const openExternal = (url) => {
+        if (window.electronAPI && typeof window.electronAPI.openExternalUrl === "function") {
+            window.electronAPI.openExternalUrl(url);
+        } else if (typeof window.getRuntime === "function" && window.getRuntime() && typeof window.getRuntime().openExternalUrl === "function") {
+            window.getRuntime().openExternalUrl(url);
+        } else {
+            window.open(url, "_blank", "noopener,noreferrer");
+        }
+    };
+    const [mounted, setMounted] = s.useState(r), sbRef = s.useRef(null), bdRef = s.useRef(null);
+    s.useEffect(() => {
+        if (r) {
+            if (!mounted) { setMounted(!0); return; }
+            if (sbRef.current) { sbRef.current.getAnimations().forEach(a => a.cancel()); sbRef.current.animate([{transform: "translateX(-100%)"}, {transform: "translateX(0)"}], {duration: 280, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "forwards"}); }
+            if (bdRef.current) { bdRef.current.getAnimations().forEach(a => a.cancel()); bdRef.current.animate([{opacity: 0}, {opacity: 1}], {duration: 220, easing: "ease", fill: "forwards"}); }
+        } else if (mounted) {
+            const t = setTimeout(() => setMounted(!1), 240);
+            if (sbRef.current) { sbRef.current.getAnimations().forEach(a => a.cancel()); sbRef.current.animate([{transform: "translateX(0)"}, {transform: "translateX(-100%)"}], {duration: 220, easing: "ease-in", fill: "forwards"}); }
+            if (bdRef.current) { bdRef.current.getAnimations().forEach(a => a.cancel()); bdRef.current.animate([{opacity: 1}, {opacity: 0}], {duration: 180, easing: "ease", fill: "forwards"}); }
+            return () => clearTimeout(t);
+        }
+    }, [ r, mounted ]);
+    if (!mounted) return null;
+    return a.jsxs(a.Fragment, { children: [
+        a.jsx("div", { className: "fixed inset-0 z-[100] flex", children: [
+            a.jsx("div", { className: "absolute inset-0 bg-black/50 mm-sidebar-backdrop", onClick: n, ref: bdRef, style: {opacity: 0} }),
+            a.jsxs("div", { className: "mm-app-sidebar", ref: sbRef, style: {transform: "translateX(-100%)"}, children: [
+                a.jsxs("div", { className: "p-5 pb-2", children: [
+                    a.jsxs("h2", { className: "text-xl font-black tracking-tighter text-center flex items-center justify-center", style: { color: "var(--text-primary)" }, children: [a.jsx("span", { style: { color: "var(--accent-primary)" }, children: "Ming" }), "Ming", a.jsx("span", { className: "text-xs font-medium ml-1", style: { color: "var(--text-secondary)", opacity: 0.7 }, children: "v" + (window.__APP_VERSION__ || "dev") }) ] })
+                ] }),
+                a.jsx("nav", { className: "flex-1 px-4 py-3", children: a.jsxs("div", { className: "flex h-full flex-col space-y-1.5", children: [
+                    a.jsxs("div", { className: "mm-nav-group", children: [
+                        [{mode: SCREEN_INDEX_MAP.Home, label: "Home"}, {mode: SCREEN_INDEX_MAP.ArticleReview, label: "Libraries"}, {mode: SCREEN_INDEX_MAP.Qbanks, label: "Qbanks"}, {mode: SCREEN_INDEX_MAP.Flashcards, label: "Flashcards"}, {mode: SCREEN_INDEX_MAP.Profile, label: "Settings"}].map(({mode: r, label: s}) => a.jsx("button", { onClick: () => { t(r); n(); }, className: "mm-nav-item w-full px-4 py-3 rounded-xl text-[15px] font-medium text-left " + (e === r ? "mm-nav-item-active" : ""), style: { color: e === r ? "var(--accent-primary)" : "var(--text-secondary)" }, children: s }, r))
+                    ] })
+                ] }) }),
+                a.jsxs("div", { className: "mx-4 mb-2 mm-nav-group", children: [
+                    a.jsx("button", { onClick: () => { d(true); }, className: "mm-nav-item w-full px-4 py-2.5 rounded-xl text-[14px] font-medium text-left", style: { color: "var(--text-secondary)" }, children: "About App" }),
+                    a.jsx("button", { onClick: openTelegram, className: "mm-nav-item w-full px-4 py-2.5 rounded-xl text-[14px] font-medium text-left", style: { color: "var(--text-secondary)" }, children: "Join Telegram Group" })
+                ] }),
+                a.jsx("div", { className: "mm-app-sidebar-footer mt-auto p-4 text-center", children: a.jsxs("p", { className: "mm-app-sidebar-credit", children: [ "Created with \u2764\uFE0F by ", a.jsx("a", { href: "https://buymeacoffee.com/mingmingapp", target: "_blank", rel: "noopener noreferrer", onClick: e => { e.preventDefault(); openExternal("https://buymeacoffee.com/mingmingapp"); }, children: "GulRungKhan" }) ] }) })
+            ] })
+        ] }),
+        c && a.jsxs(a.Fragment, { children: [
+            a.jsx("div", { onClick: () => d(false), className: "fixed inset-0 z-[9999]", style: { backgroundColor: "rgba(3,6,14,0.72)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)" } }),
+            a.jsxs("div", { className: "fixed z-[10000]", style: { top: "50%", left: "50%", transform: "translate(-50%, -50%)", maxWidth: "580px", width: "90vw", maxHeight: "85vh", overflowY: "auto", backgroundColor: "var(--bg-secondary)", border: "1px solid var(--border-color)", borderRadius: "16px", padding: "28px", boxShadow: "0 20px 60px rgba(0,0,0,0.4)" }, children: [
+                a.jsxs("div", { className: "flex items-start justify-between mb-4", children: [
+                    a.jsxs("div", { children: [
+                        a.jsx("h2", { className: "text-lg font-bold", style: { color: "var(--text-primary)" }, children: "About MingMing" }),
+                        a.jsx("p", { className: "text-sm", style: { color: "var(--text-secondary)" }, children: `v${window.__APP_VERSION__ || "dev"} \u00B7 Your study companion` })
+                    ] }),
+                    a.jsx("button", { onClick: () => d(false), className: "px-4 py-1.5 rounded-lg text-sm font-medium", style: { backgroundColor: "var(--bg-tertiary)", color: "var(--text-primary)" }, children: "Close" })
+                ] }),
+                a.jsx("div", { className: "space-y-4 text-sm leading-relaxed", style: { color: "var(--text-secondary)" }, children: [
+                    a.jsx("div", { children: a.jsxs("div", { children: [
+                        a.jsx("h3", { className: "text-base font-semibold mb-1", style: { color: "var(--text-primary)" }, children: "\uD83D\uDCD6 About" }),
+                        a.jsx("p", { children: "MingMing is a free, offline-first study companion designed for students of all medical and health sciences fields \u2014 whether preparing for MBBS, BDS, USMLE Step 1/2/3, MD, PLAB, UKMLA, AMC, SMLE, or studying Pharmacy, Medical Technician, or any allied health profession." }),
+                        a.jsx("p", { className: "mt-2", children: "Practice questions with any question bank you import \u2014 MingMing ships no content of its own." }),
+                        a.jsx("p", { className: "mt-2", children: "MingMing runs entirely on your device. All your data stays local \u2014 no account, no cloud, no tracking. Internet is only needed for AI features (Gemini integration with a free API key)." })
+                    ] }) }),
+                    a.jsx("div", { children: a.jsxs("div", { children: [
+                        a.jsx("h3", { className: "text-base font-semibold mb-1", style: { color: "var(--text-primary)" }, children: "\uD83D\uDCDA Content & Resources" }),
+                        a.jsx("ul", { className: "list-disc pl-5 space-y-0.5", children: [
+                            a.jsx("li", { children: a.jsxs("span", { children: ["\uD83D\uDCB0 ", a.jsx("strong", { children: "Question banks" }), " \u2014 any bank you import that matches the supported schema (Step 1/2/3 and other exam formats)"] }) }),
+                            a.jsx("li", { children: a.jsxs("span", { children: ["\uD83D\uDCD6 ", a.jsx("strong", { children: "Libraries" }), " \u2014 reference libraries you import that match the supported library schema"] }) }),
+                            a.jsx("li", { children: a.jsxs("span", { children: ["\uD83C\uDFB4 ", a.jsx("strong", { children: "Flashcards" }), " \u2014 decks you import yourself; nothing is bundled"] }) })
+                        ] })
+                    ] }) }),
+                    a.jsx("div", { children: a.jsxs("div", { children: [
+                        a.jsx("h3", { className: "text-base font-semibold mb-1", style: { color: "var(--text-primary)" }, children: "\uD83C\uDFA8 Beautiful, Polished UI" }),
+                        a.jsx("ul", { className: "list-disc pl-5 space-y-0.5", children: [
+                            a.jsx("li", { children: "Clean, intuitive interface" }),
+                            a.jsx("li", { children: "4 app themes: Light, Dark, Surgical Scrub, Champion Gold" }),
+                            a.jsx("li", { children: "Session page colors in MingMing and NBME modes (Paper, Sepia, Sage, Warm cream, Solarized light, dark options, and more)" })
+                        ] })
+                    ] }) }),
+                    a.jsx("div", { children: a.jsxs("div", { children: [
+                        a.jsx("h3", { className: "text-base font-semibold mb-1", style: { color: "var(--text-primary)" }, children: "\uD83D\uDEE0\uFE0F Customizable Study Sessions" }),
+                        a.jsx("ul", { className: "list-disc pl-5 space-y-0.5", children: [
+                            a.jsx("li", { children: "Build personalized sessions by discipline, system, and topic" }),
+                            a.jsx("li", { children: "Choose Study Mode or Exam Mode" }),
+                            a.jsx("li", { children: "Include previously incorrect questions for focused review" }),
+                            a.jsx("li", { children: "Flag any question for later review" }),
+                            a.jsx("li", { children: "Resume unfinished sessions" })
+                        ] })
+                    ] }) }),
+                    a.jsx("div", { children: a.jsxs("div", { children: [
+                        a.jsx("h3", { className: "text-base font-semibold mb-1", style: { color: "var(--text-primary)" }, children: "\uD83D\uDDA5\uFE0F Session Interface Styles" }),
+                        a.jsx("ul", { className: "list-disc pl-5 space-y-0.5", children: [
+                            a.jsx("li", { children: "Choose from NBME, Amboss, or MingMing interface styles" }),
+                            a.jsx("li", { children: "A bank opens in the interface style its manifest declares; otherwise the app picks a sensible default" }),
+                            a.jsx("li", { children: "Create timed simulation sessions from any question bank" })
+                        ] })
+                    ] }) }),
+                    a.jsx("div", { children: a.jsxs("div", { children: [
+                        a.jsx("h3", { className: "text-base font-semibold mb-1", style: { color: "var(--text-primary)" }, children: "\u270F\uFE0F During a Session" }),
+                        a.jsx("ul", { className: "list-disc pl-5 space-y-0.5", children: [
+                            a.jsx("li", { children: "Highlight text with various colors" }),
+                            a.jsx("li", { children: "Create custom flashcards on the fly" }),
+                            a.jsx("li", { children: "Write to your notebook from within a session" }),
+                            a.jsx("li", { children: "Open related topics in an imported library directly" }),
+                            a.jsx("li", { children: "Built-in timer tracks time per block" })
+                        ] })
+                    ] }) }),
+                    a.jsx("div", { children: a.jsxs("div", { children: [
+                        a.jsx("h3", { className: "text-base font-semibold mb-1", style: { color: "var(--text-primary)" }, children: "\uD83E\uDD16 AI Integration" }),
+                        a.jsx("ul", { className: "list-disc pl-5 space-y-0.5", children: [
+                            a.jsx("li", { children: "AI walkthroughs for any question" }),
+                            a.jsx("li", { children: "Chat with AI in the context of the question you just answered" }),
+                            a.jsx("li", { children: "Requires a free Google Gemini API key" })
+                        ] })
+                    ] }) }),
+                    a.jsx("div", { children: a.jsxs("div", { children: [
+                        a.jsx("h3", { className: "text-base font-semibold mb-1", style: { color: "var(--text-primary)" }, children: "\uD83D\uDCCA Progress & Analytics" }),
+                        a.jsx("ul", { className: "list-disc pl-5 space-y-0.5", children: [
+                            a.jsx("li", { children: "Track your progress in each Qbank" }),
+                            a.jsx("li", { children: "Detailed performance reports by discipline" }),
+                            a.jsx("li", { children: "Predict your exam score based on your performance" }),
+                            a.jsx("li", { children: "Apply filters and search through any Qbank" })
+                        ] })
+                    ] }) }),
+                    a.jsx("div", { children: a.jsxs("div", { children: [
+                        a.jsx("h3", { className: "text-base font-semibold mb-1", style: { color: "var(--text-primary)" }, children: "\uD83D\uDCBE Backup & Cross-Platform" }),
+                        a.jsx("ul", { className: "list-disc pl-5 space-y-0.5", children: [
+                            a.jsx("li", { children: "Export your settings as a JSON backup file" }),
+                            a.jsx("li", { children: "Import settings on any device \u2014 works cross-platform" })
+                        ] })
+                    ] }) })
+                ] })
+            ] })
+        ] })
+    ] });
+});
+
+
+// ---- ErrorBoundary (extracted from original index.js) ----
+const defineField = (obj, name, fn) => { obj[name] = fn; };
+class ErrorBoundary extends s.Component {
+    constructor(e) {
+        super(e);
+        defineField(this, "playClickSound", () => {});
+        defineField(this, "resetErrorBoundary", () => {
+            this.setState({ hasError: !1, error: null, errorInfo: null });
+        });
+        defineField(this, "renderDefaultFallback", () => a.jsx("div", {
+            className: "min-h-screen bg-[var(--bg-primary)] flex items-center justify-center p-4",
+            children: a.jsxs("div", {
+                className: "max-w-md w-full bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg p-6 shadow-lg",
+                children: [ a.jsx("h2", { className: "text-xl font-bold text-center text-[var(--text-primary)] mb-2", children: "Something went wrong" }),
+                    a.jsx("p", { className: "text-center text-[var(--text-secondary)] mb-4", children: "We encountered an unexpected error. Don't worry, your progress has been saved." }),
+                    a.jsxs("div", { className: "flex gap-3", children: [
+                        a.jsx("button", { onClick: this.resetErrorBoundary, className: "flex-1 px-4 py-2 bg-[var(--accent-primary)] text-white rounded-lg hover:bg-[var(--accent-primary)]/90 transition-colors font-medium", children: "Try Again" }),
+                        a.jsx("button", { onClick: () => { window.location.href = "/"; }, className: "flex-1 px-4 py-2 bg-[var(--bg-tertiary)] text-[var(--text-primary)] rounded-lg hover:bg-[var(--bg-tertiary)]/80 transition-colors font-medium border border-[var(--border-color)]", children: "Go Home" })
+                    ] })
+                ]
+            })
+        }));
+        this.state = { hasError: !1, error: null, errorInfo: null };
+    }
+    static getDerivedStateFromError(e) { return { hasError: !0, error: e }; }
+    componentDidCatch(e, t) {
+        Xe.error("ErrorBoundary caught an error", e, "ErrorBoundary");
+        try { tt(e, "ErrorBoundary", { componentStack: t.componentStack, severity: "high" }); } catch (r) {}
+        this.props.onError && this.props.onError(e, t), this.setState({ errorInfo: t });
+    }
+    render() {
+        if (this.state.hasError) { if (this.props.fallback) return this.props.fallback; return this.renderDefaultFallback(); }
+        return this.props.children;
+    }
+}
+
+// ---- Hs (ModeWrapper) ----
+const Hs = ({children: e, modeName: t, onReset: r, enableSound: s = !0}) => a.jsx(ErrorBoundary, {
+    mode: "game", modeName: t, onReset: r, enableSound: s, children: e
+});
+
+// ---- Da (FeatureWrapper) ----
+const Da = ({children: e, featureName: t, onError: r}) => a.jsx(ErrorBoundary, {
+    fallback: a.jsx("div", { style: { background: "var(--bg-secondary)", border: "1px solid var(--border-color)", borderRadius: "0.75rem", padding: "1.5rem", margin: "1rem 0" }, children: a.jsxs("div", { style: { display: "flex", alignItems: "flex-start", gap: "0.75rem" }, children: [a.jsx("div", { style: { width: "2.5rem", height: "2.5rem", background: "var(--accent-primary, #6366f1)", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }, children: a.jsx("svg", { width: "20", height: "20", fill: "none", strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: "2", viewBox: "0 0 24 24", stroke: "#fff", children: a.jsx("path", { d: "M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" }) }) }), a.jsxs("div", { style: { flex: 1 }, children: [a.jsxs("h3", { style: { color: "var(--text-primary)", fontWeight: 600, marginBottom: "0.25rem", fontSize: "1rem" }, children: [t, " Unavailable"] }), a.jsx("p", { style: { color: "var(--text-secondary)", fontSize: "0.875rem", marginBottom: "0.75rem", lineHeight: 1.5 }, children: "This feature encountered an error and couldn't load. The rest of the app should work normally." }), a.jsx("button", { onClick: () => window.location.reload(), style: { padding: "0.5rem 1rem", background: "var(--accent-primary, #6366f1)", color: "#fff", fontSize: "0.875rem", fontWeight: 500, borderRadius: "0.375rem", border: "none", cursor: "pointer" }, children: "Reload Page" })] })] }) }),
+    onError: e => { Xe.error(`Error in ${t}`, e, "FeatureErrorBoundary"); r?.(e); },
+    children: e
+});
+
+// ---- Ta (LazyImport) + Na (RetryLoader) ----
+function Na(e, t, r) {
+    return e().catch(s => {
+        if (t <= 0 || !navigator.onLine) throw s;
+        return new Promise((s, a) => { setTimeout(() => { Na(e, t - 1, r).then(s, a); }, r); });
+    });
+}
+function Ta(e, t = 2, r = 1500) { return s.lazy(() => Na(e, t, r)); }
+
+// ---- Pa (LoadingSpinner) ----
+const Pa = ({text: e = "Loading", subtitle: t, fullScreen: r = !1}) => a.jsx("div", {
+    className: r ? "min-h-screen flex items-center justify-center bg-[var(--bg-primary)]" : "flex items-center justify-center py-16",
+    children: a.jsxs("div", { className: "max-w-md px-4 text-center", children: [
+        a.jsx("div", { className: "w-10 h-10 rounded-full border-4 border-[var(--border-color)] border-t-[var(--accent-primary)] animate-spin mx-auto" }),
+        a.jsx("div", { className: "mt-5", style: { color: "var(--text-secondary)", fontSize: "16px", fontWeight: 700 }, children: e }),
+        t && a.jsx("p", { className: "text-sm mt-4", style: { color: "var(--text-secondary)" }, children: t })
+    ] })
+});
+
+// ---- Lazy route components ----
+const Ra = Ta(() => I(() => import("./HomeScreen.js"), __vite__mapDeps([ 8, 0 ]), import.meta.url));
+const Oa = Ta(() => I(() => import("./SessionSetup.js"), __vite__mapDeps([ 9, 0, 10, 11, 12 ]), import.meta.url));
+const ja = Ta(() => I(() => import("./SessionSetupWrapper.js"), __vite__mapDeps([ 13, 0, 9, 10, 11, 12 ]), import.meta.url));
+const La = () => null;
+const Fa = () => null;
+const Ua = Ta(() => I(() => import("./ArticleMode.js"), __vite__mapDeps([ 19, 0, 20, 21, 22, 23, 24, 25, 15, 26, 4, 27, 28, 29, 30 ]), import.meta.url));
+const qa = Ta(() => I(() => import("./UserSettings.js"), __vite__mapDeps([ 30, 0, 26, 22, 5 ]), import.meta.url));
+const Ba = () => null;
+const za = Ta(() => I(() => import("./qbank.js"), __vite__mapDeps([ 0, 19, 20, 21, 22, 23, 24, 14, 25, 4, 26, 27, 7 ]), import.meta.url));
+const Wa = Ta(() => I(() => import("./FlashcardModeWrapper.js"), __vite__mapDeps([ 0, 23, 24, 14, 21, 25, 26 ]), import.meta.url));
+const Va = () => null;
+
+// ---- Ga (AppContentRouter) ----
+const Ga = ({gameMode: e, setupMode: t, filterOptions: r, gameLogic: n, theme: o, onStartSetup: i, onStartSession: c, onSessionEnd: l, onReturnToSetup: d, onLogout: u, setGameMode: m, setTheme: h, onVideoPlayerStateChange: g, onFooterVisiviPortallityChange: f, profileInitialTab: y}) => {
+    const w = { username: "Dr. MingMing" };
+    return a.jsx(s.Suspense, {
+        fallback: null,
+        children: (() => {
+            switch (e) {
+              case SCREEN_INDEX_MAP.SessionSetup:
+                return a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Session Setup...", fullScreen: !0 }), children: a.jsx(Oa, { onStart: (e, t) => { c(e, t || "random"); }, onBack: l, baseMode: t, onLogout: u, completedCaseIds: n.completedCaseIds || [] }) });
+              case SCREEN_INDEX_MAP.ArticleReview:
+                return a.jsx(Hs, { modeName: "Study Articles", onReset: l, children: a.jsx(s.Suspense, { fallback: a.jsx("div", { className: "flex items-center justify-center h-screen", children: a.jsx(Pa, { text: "Loading Libraries", size: "md" }) }), children: a.jsx("div", { className: "h-full", children: a.jsx(Ua, { onBack: l }) }) }) });
+              case SCREEN_INDEX_MAP.Profile:
+                return a.jsx(Da, { featureName: "Profile", children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Profile...", fullScreen: !0 }), children: a.jsx(qa, { gameLogic: n, onLogout: u, username: w?.username || "User", currentTheme: o, setTheme: h, setGameMode: m, initialTab: y }) }) });
+              case SCREEN_INDEX_MAP.Qbanks:
+                return a.jsx(Hs, { modeName: "QBanks", onReset: () => m(SCREEN_INDEX_MAP.Home), children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Qbanks...", fullScreen: !0 }), children: a.jsx(za, { onBack: () => m(SCREEN_INDEX_MAP.Home), onNavigateToArticleMode: () => m(SCREEN_INDEX_MAP.ArticleReview), recordQbankSession: n.recordQbankSession }) }) });
+              case SCREEN_INDEX_MAP.Flashcards:
+                return a.jsx(Da, { featureName: "Flashcards", children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Flashcards...", fullScreen: !0 }), children: a.jsx(Wa, { onBack: () => m(SCREEN_INDEX_MAP.Home), onViewStateChange: g, recordFlashcardSession: n.recordFlashcardSession }) }) });
+              default:
+                return a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Home" }), children: a.jsx("div", { className: "w-full flex-1 flex flex-col", children: a.jsx(Ra, { onStartSetup: i }) }) });
+            }
+        })()
+    });
+};
+
+function AppBootstrap() {
+    return a.jsx(passthroughProvider, {
+        children: a.jsx(useIndexedDBMigration, {})
+    });
+}
+
+const APP_VERSION_STORAGE_KEY = He.APP_VERSION;
+
+// The running version comes from `window.__APP_VERSION__`, injected into
+// index.html by vite.config.js (dev) / scripts/prepare-tauri-build.cjs and
+// scripts/build-pwa.cjs (release). The old hardcoded literal ("0.12.3") never
+// changed, so the cache-bust branch below could never fire on a real upgrade.
+const APP_VERSION = (typeof window !== "undefined" && window.__APP_VERSION__) || "unknown";
+
+let chunkReloadAttempted = !1;
+
+window.addEventListener("error", e => {
+    if ((e.message?.includes("Failed to fetch dynamically imported module") || e.message?.includes("error loading dynamically imported module") || e.message?.includes("Importing a module script failed")) && !chunkReloadAttempted) {
+        if (!navigator.onLine) return void e.preventDefault();
+        Xe.error("Chunk load error detected, forcing reload to clear cache..."), chunkReloadAttempted = !0, 
+        "serviceworker" in navigator && navigator.serviceworker.getRegistrations().then(e => {
+            e.forEach(e => e.unregister());
+        }), window.location.reload(), e.preventDefault();
+    }
+}, !0);
+
+const rootContainer = document.getElementById("root");
+
+if (!rootContainer) throw new Error("Could not find root element to mount to");
+
+(async function() {
+    try {
+        const storedVersion = localStorage.getItem(APP_VERSION_STORAGE_KEY);
+        if (!storedVersion) return void localStorage.setItem(APP_VERSION_STORAGE_KEY, APP_VERSION);
+        if (storedVersion !== APP_VERSION) {
+            if (localStorage.setItem(APP_VERSION_STORAGE_KEY, APP_VERSION), 
+            "caches" in window) try {
+                const e = await caches.keys();
+                await Promise.all(e.map(e => caches.delete(e)));
+            } catch (t) {}
+            if ("serviceworker" in navigator) try {
+                const e = await navigator.serviceworker.getRegistrations();
+                for (const t of e) await t.unregister();
+            } catch (r) {}
+            await new Promise(e => setTimeout(e, 500)), window.location.reload();
+        }
+    } catch (e) {}
+})().catch(() => {}).finally(() => {
+
+// ErrorBoundary_BAK removed (was duplicate)
+
+    $e.createRoot(rootContainer).render(a.jsx(D.StrictMode, {
+        children: a.jsx(ErrorBoundary, {
+            children: a.jsx(AppBootstrap, {})
+        })
+    }));
+});
+
+
+const ImportProgressModal = ({ isOpen, phase, detail, done, total, currentFile, resourceName, onAbort, onClose }) => {
+    if (!isOpen) return null;
+    const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+    const fileName = currentFile ? currentFile.split("/").pop() : "";
+    const isActive = phase === "writing" || phase === "extracting" || phase === "validating" || phase === "promoting";
+    const phaseLabel = (() => {
+        switch (phase) {
+            case "writing": return "Preparing...";
+            case "extracting": return "Extracting files...";
+            case "validating": return "Validating database...";
+            case "promoting": return "Moving to final location...";
+            case "done": return "Import complete!";
+            case "error": return "Import failed";
+            default: return "Importing...";
+        }
+    })();
+    return (function (modal) {
+        // Portal to document.body: the modal must be viewport-fixed. Inside
+        // the page tree a transformed ancestor (the UserSettings root has
+        // .animate-fadeIn, whose keyframes animate translateY with
+        // fill-mode forwards) becomes the containing block for
+        // position:fixed, so the modal centered on the long scrolling page
+        // instead of the screen.
+        return "undefined" != typeof document ? ie.createPortal(modal, document.body) : modal;
+    })(a.jsxs(a.Fragment, { children: [
+        a.jsx("div", { className: "fixed inset-0 z-[9998]", style: { backgroundColor: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)", WebkitBackdropFilter: "blur(4px)" }, onClick: () => { if (typeof onClose === "function") onClose(); else if (typeof onAbort === "function") onAbort(); } }),
+        a.jsx("div", {
+            className: "fixed z-[9999] max-w-md w-full p-4",
+            style: { top: "50%", left: "50%", transform: "translate(-50%, -50%)" },
+            children: a.jsx("div", {
+                className: "bg-[var(--bg-secondary)] rounded-2xl shadow-lift w-full border border-[var(--border-color)]/50",
+                onClick: (e) => e.stopPropagation(),
+            children: a.jsxs("div", {
+                className: "p-6",
+                children: [
+                    a.jsxs("div", {
+                        className: "flex items-center gap-3 mb-4",
+                        children: [
+                            a.jsx("div", {
+                                className: phase === "done" || phase === "error" ? "text-2xl" : "text-2xl animate-spin",
+                                children: phase === "done" ? "\u2705" : phase === "error" ? "\u274C" : "\u23F3"
+                            }),
+                            a.jsx("h3", {
+                                className: "text-lg font-bold text-[var(--text-primary)]",
+                                children: resourceName ? `Importing: ${resourceName}` : "Importing Database"
+                            }),
+                            (phase === "done" || phase === "error") && (onClose || onAbort) ? a.jsx("button", {
+                                onClick: () => { if (typeof onClose === "function") onClose(); else if (typeof onAbort === "function") onAbort(); },
+                                className: "ml-auto w-8 h-8 flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors",
+                                "aria-label": "Close",
+                                children: "\u2715"
+                            }) : null
+                        ]
+                    }),
+                    a.jsxs("div", {
+                        className: "mb-4",
+                        children: [
+                            a.jsx("div", {
+                                className: "text-sm text-[var(--text-secondary)] mb-2",
+                                children: phaseLabel
+                            }),
+                            fileName && phase === "extracting" ? a.jsx("div", {
+                                className: "text-xs text-[var(--text-secondary)] mb-2 truncate",
+                                style: { opacity: 0.7 },
+                                children: fileName
+                            }) : null,
+                            (phase === "extracting" || phase === "writing") && total > 0 ? a.jsxs("div", {
+                                className: "text-xs text-[var(--text-secondary)] mb-2",
+                                children: ["Processing ", done, " of ", total, " files (", pct, "%)"]
+                            }) : null
+                        ]
+                    }),
+                    (phase === "extracting" || phase === "writing") && total > 0 ? a.jsx("div", {
+                        className: "w-full h-2 bg-[var(--bg-tertiary)] rounded-full overflow-hidden mb-4",
+                        children: a.jsx("div", {
+                            className: "h-full rounded-full transition-all duration-300",
+                            style: {
+                                width: pct + "%",
+                                backgroundColor: "var(--accent-primary)"
+                            }
+                        })
+                    }) : null,
+                    a.jsx("div", {
+                        className: "text-xs text-[var(--text-secondary)] p-3 rounded-lg mb-2",
+                        style: {
+                            backgroundColor: "color-mix(in srgb, var(--accent-primary) 8%, transparent)",
+                            border: "1px solid color-mix(in srgb, var(--accent-primary) 15%, transparent)"
+                        },
+                        children: "\u26A0\uFE0F Please do not close the app during import. This may take a few minutes for large databases."
+                    }),
+                    detail && phase === "error" ? a.jsx("div", {
+                        className: "text-xs text-red-500 mt-2 p-2 rounded-lg",
+                        style: { backgroundColor: "rgba(239,68,68,0.1)" },
+                        children: detail
+                    }) : null,
+                    isActive && typeof onAbort === "function" ? a.jsx("button", {
+                        onClick: onAbort,
+                        className: "mt-3 w-full py-2 px-4 rounded-xl text-sm font-medium transition-all duration-200 border",
+                        style: {
+                            color: "var(--text-secondary)",
+                            borderColor: "var(--border-color)",
+                            backgroundColor: "var(--bg-tertiary)"
+                        },
+                        onMouseEnter: (e) => { e.currentTarget.style.color = "var(--text-primary)"; e.currentTarget.style.borderColor = "var(--incorrect, #ef4444)"; },
+                        onMouseLeave: (e) => { e.currentTarget.style.color = "var(--text-secondary)"; e.currentTarget.style.borderColor = "var(--border-color)"; },
+                        children: "Cancel Import"
+                    }) : null
+                ]
+            })
+        })
+        })
+    ]}));
+};
+
+// ---- Named exports ----
+export {
+  // Services
+  dataExportService as dataExportService,
+
+  // Helpers
+  drugCategoryList as getCategoryGroup,
+  Ko as getScopeGroup,
+  Yo as safeParseJSON,
+  getCurrentThemeName as getCurrentTheme,
+  getCssVarValue as getCSSVariable,
+  getThemeColors as getCSSVariables,
+  themeFallbackStyles as getThemeColors,
+  parseVersionString as extractVersion,
+
+  // Constants
+  defaultUserProgress as defaultUserProgress,
+  darkThemeValues as darkThemes,
+  WHATS_NEW_VERSION_KEY as WHATS_NEW_SHOWN_KEY,
+  APP_VERSION_STORAGE_KEY as APP_VERSION_KEY,
+  APP_VERSION as APP_VERSION,
+
+  // React hooks
+  useTheme as useTheme,
+  useNativePerformanceHook as useNativePerformance,
+
+  // Dialog components
+  DialogRoot as Dialog,
+  DialogPortal as DialogPortal,
+  DialogOverlay as DialogOverlay,
+  DialogContent as DialogContent,
+  DialogHeader as DialogHeader,
+  DialogFooter as DialogFooter,
+  DialogTitle as DialogTitle,
+  DialogDescription as DialogDescription,
+
+  // React components
+  useWhatsNewGate as BackupReminder,
+  useIndexedDBMigration as App,
+  AppBootstrap as AppRoot,
+
+  // Import progress modal
+  ImportProgressModal as ImportProgressModal,
+};

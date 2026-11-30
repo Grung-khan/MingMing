@@ -1,0 +1,994 @@
+use serde_json::{json, Value};
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use tauri::Emitter;
+
+fn get_local_databases_dir() -> PathBuf {
+    let primary = dirs::data_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("MingMing")
+        .join("local-databases");
+    if primary.exists() {
+        return primary;
+    }
+    if let Some(local) = dirs::data_local_dir() {
+        let local_path = local.join("MingMing").join("local-databases");
+        if local_path.exists() {
+            return local_path;
+        }
+    }
+    #[cfg(target_os = "android")]
+    {
+        let candidates = [
+            "/storage/emulated/0/Android/data/com.mingming.app/files/local-databases",
+            "/sdcard/Android/data/com.mingming.app/files/local-databases",
+        ];
+        for c in &candidates {
+            let p = PathBuf::from(c);
+            if p.exists() {
+                return p;
+            }
+        }
+        if let Some(home) = dirs::home_dir() {
+            let ext = home.join("Android/data/com.mingming.app/files/local-databases");
+            if ext.exists() {
+                return ext;
+            }
+        }
+        // Default: create external (dirs::data_dir() returns .local/share on Android — wrong)
+        let external = PathBuf::from(
+            "/storage/emulated/0/Android/data/com.mingming.app/files/local-databases",
+        );
+        let _ = fs::create_dir_all(&external);
+        return external;
+    }
+    #[cfg(not(target_os = "android"))]
+    primary
+}
+
+/// The id a resource is stored under.
+///
+/// This MUST produce exactly what the renderer's `sanitizeResourceId`
+/// (unified-resource-manager.js) produces: the id is the name of the folder
+/// the bank is written to, and the renderer looks the database up by that
+/// id. The two used to disagree - this one kept underscores, the JS turned
+/// them into dashes - so a bank imported as `kmu_2nd_year_pulseprep` was
+/// stored in a folder the app then asked for as `kmu-2nd-year-pulseprep`,
+/// and could not be opened.
+pub fn safe_resource_id_for_test(value: &str) -> String {
+    safe_resource_id(value)
+}
+
+fn safe_resource_id(value: &str) -> String {
+    let lowered = value.to_lowercase();
+    // Strip a trailing archive/database extension, like the JS does.
+    let stem = lowered
+        .strip_suffix(".zip")
+        .or_else(|| lowered.strip_suffix(".sqlite3"))
+        .or_else(|| lowered.strip_suffix(".sqlite"))
+        .or_else(|| lowered.strip_suffix(".db"))
+        .or_else(|| lowered.strip_suffix(".bin"))
+        .unwrap_or(&lowered);
+    // Every run of characters that is not a letter or a digit becomes one
+    // dash - the same rule the JS applies with its `[^a-z0-9]+` replace.
+    let mut cleaned = String::new();
+    let mut prev_dash = false;
+    for c in stem.chars() {
+        if c.is_ascii_alphanumeric() {
+            cleaned.push(c);
+            prev_dash = false;
+        } else if !prev_dash {
+            cleaned.push('-');
+            prev_dash = true;
+        }
+    }
+    let trimmed = cleaned.trim_matches('-');
+    if trimmed.is_empty() {
+        format!(
+            "imported-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis()
+        )
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn pick_primary_db(files: &[String]) -> Option<String> {
+    let db_candidates: Vec<&String> = files
+        .iter()
+        .filter(|f| {
+            let lower = f.to_lowercase();
+            (lower.ends_with(".db") || lower.ends_with(".sqlite") || lower.ends_with(".sqlite3"))
+                && !lower.ends_with("-wal")
+                && !lower.ends_with("-shm")
+        })
+        .collect();
+    if let Some(first) = db_candidates.first() {
+        return Some(first.to_string());
+    }
+    files
+        .iter()
+        .find(|f| f.to_lowercase().ends_with(".bin"))
+        .cloned()
+}
+
+fn extract_zip_safe(
+    archive: &mut zip::ZipArchive<std::io::Cursor<&Vec<u8>>>,
+    dest: &Path,
+) -> Result<(), String> {
+    for i in 0..archive.len() {
+        let mut entry = archive
+            .by_index(i)
+            .map_err(|e| format!("entry read: {}", e))?;
+        let raw_path = entry.mangled_name();
+        // Normalize Windows-style backslash separators so zips created on
+        // Windows (which use '\' as the path separator) extract into a proper
+        // nested tree on Linux instead of files whose names contain backslashes.
+        let path_str = raw_path.to_string_lossy().replace('\\', "/");
+
+        if path_str.is_empty() {
+            continue;
+        }
+
+        let clean: String = path_str
+            .chars()
+            .filter(|c| {
+                *c != '\0'
+                    && *c != ':'
+                    && *c != '<'
+                    && *c != '>'
+                    && *c != '"'
+                    && *c != '|'
+                    && *c != '?'
+                    && *c != '*'
+            })
+            .collect();
+
+        let cleaned = clean.trim_start_matches('/');
+        if cleaned.is_empty() || cleaned.starts_with("__MACOSX") || cleaned.starts_with('.') {
+            continue;
+        }
+
+        let out_path = dest.join(cleaned);
+
+        if entry.is_dir() {
+            fs::create_dir_all(&out_path).map_err(|e| format!("dir create {}: {}", cleaned, e))?;
+        } else {
+            if let Some(parent) = out_path.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|e| format!("parent create {}: {}", cleaned, e))?;
+            }
+            let mut buf = Vec::with_capacity(entry.size() as usize);
+            entry
+                .read_to_end(&mut buf)
+                .map_err(|e| format!("read {}: {}", cleaned, e))?;
+            fs::write(&out_path, &buf).map_err(|e| format!("write {}: {}", cleaned, e))?;
+        }
+    }
+    Ok(())
+}
+
+fn title_from_id(id: &str) -> String {
+    id.replace('_', "-")
+        .split('-')
+        .filter(|s| !s.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                None => String::new(),
+                Some(first) => {
+                    let upper: String = first.to_uppercase().collect();
+                    upper + chars.as_str()
+                }
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// ROADMAP §P2c item 5: return the file's RAW bytes over the IPC channel
+/// (`tauri::ipc::Response`) — the invoke promise in the renderer resolves
+/// an ArrayBuffer directly. The old return carried one base64 string of the
+/// whole file plus its atob/per-char copy in JS; media reads now allocate
+/// once. Consumers detect the old JSON shape ({buffer, size, path,
+/// encoding}) as a fallback, so an older renderer against a newer binary
+/// (and vice versa) still decodes.
+#[tauri::command]
+pub async fn read_local_db_file(rel_path: String) -> Result<tauri::ipc::Response, String> {
+    let path = get_local_databases_dir().join(&rel_path);
+    let data = fs::read(&path).map_err(|e| e.to_string())?;
+    Ok(tauri::ipc::Response::new(data))
+}
+
+#[tauri::command]
+pub async fn write_zip_chunk(data: String, filename: String) -> Result<(), String> {
+    use base64::Engine;
+    use std::io::Write;
+
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(&data)
+        .map_err(|e| format!("Base64 decode error: {}", e))?;
+
+    let app_data = get_local_databases_dir();
+    let tmp_dir = app_data.join("tmp-imports");
+    fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
+    let path = tmp_dir.join(&filename);
+
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .map_err(|e| e.to_string())?;
+
+    file.write_all(&decoded).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn finalize_zip_chunks(filename: String) -> Result<String, String> {
+    let app_data = get_local_databases_dir();
+    let path = app_data.join("tmp-imports").join(&filename);
+    if !path.exists() {
+        return Err("TEMP_FILE_NOT_FOUND".to_string());
+    }
+    Ok(path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub async fn remove_temp_file(path: String) -> Result<(), String> {
+    if std::path::Path::new(&path).exists() {
+        fs::remove_file(&path).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Roadmap §P2c item 5 — raw bytes, see read_local_db_file.
+#[tauri::command]
+pub async fn read_bundled_file(rel_path: String) -> Result<tauri::ipc::Response, String> {
+    let path = std::env::current_exe()
+        .map_err(|e| e.to_string())?
+        .parent()
+        .unwrap_or(std::path::Path::new("."))
+        .join("public")
+        .join(&rel_path);
+
+    let data = fs::read(&path).map_err(|_| format!("File not found: {}", path.display()))?;
+    Ok(tauri::ipc::Response::new(data))
+}
+
+#[tauri::command]
+pub async fn list_local_databases() -> Result<Value, String> {
+    let db_base = get_local_databases_dir();
+    let mut resources = Vec::new();
+    let skip_dirs: &[&str] = &["tmp-imports", "__macosx", ".DS_Store"];
+
+    if db_base.exists() {
+        if let Ok(entries) = fs::read_dir(&db_base) {
+            for entry in entries.flatten() {
+                if let Ok(ft) = entry.file_type() {
+                    if ft.is_dir() {
+                        let id = entry.file_name().to_string_lossy().to_string();
+
+                        // Skip temp dirs, hidden dirs, macOS metadata
+                        if id.starts_with('.') || skip_dirs.contains(&id.to_lowercase().as_str()) {
+                            continue;
+                        }
+
+                        let dir_path = entry.path();
+
+                        // Scan for db files recursively (max depth 4)
+                        let mut db_files: Vec<String> = Vec::new();
+                        scan_db_files(&dir_path, &mut db_files, 0, 4);
+
+                        // Skip dirs with no database files at all
+                        if db_files.is_empty() {
+                            continue;
+                        }
+
+                        let primary = db_files
+                            .iter()
+                            .find(|f| {
+                                let lower = f.to_lowercase();
+                                (lower.ends_with(".db")
+                                    || lower.ends_with(".sqlite")
+                                    || lower.ends_with(".sqlite3"))
+                                    && !lower.contains("search")
+                                    && !lower.contains("fts")
+                                    && !lower.contains("index")
+                                    && !lower.contains("shm")
+                                    && !lower.contains("wal")
+                            })
+                            .cloned()
+                            .or_else(|| db_files.first().cloned())
+                            .unwrap_or_else(|| format!("{}.db", id));
+
+                        let storage_path = format!("local-databases/{}/{}", id, primary);
+                        let name = title_from_id(&id);
+
+                        // Manifest is authoritative. No manifest => qbank adapter fallback.
+                        let manifest = fs::read(dir_path.join(crate::resource_manifest::MANIFEST_FILE))
+                            .ok()
+                            .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok());
+
+                        resources.push(json!({
+                            "id": id,
+                            "resourceId": id,
+                            "name": name,
+                            "display_name": name,
+                            "category": "question-banks",
+                            "type": "qbank",
+                            // No manifest => no declared platform. Discovery must
+                            // not guess a vendor: the renderer resolves routing
+                            // from the adapter and treats platform as optional
+                            // display metadata.
+                            "platform": "other",
+                            "version": "local",
+                            "storage_path": storage_path,
+                            "remoteUrl": storage_path,
+                            "files": db_files,
+                            "localDir": id,
+                            "localFile": primary,
+                            "isDownloaded": true,
+                            "downloaded": true,
+                            "installed": true,
+                            "downloadStatus": "downloaded",
+                            "status": "downloaded",
+                        }));
+                        if let Some(m) = &manifest {
+                            let last = resources.last_mut().expect("just pushed");
+                            last["manifest"] = m.clone();
+                            // Manifest is authoritative for identity/routing.
+                            if let Some(ty) = m["type"].as_str() {
+                                match ty {
+                                    "library" => {
+                                        last["type"] = json!("library");
+                                        last["category"] = json!("libraries");
+                                    }
+                                    "qbank" => {
+                                        last["type"] = json!("qbank");
+                                        last["category"] = json!("question-banks");
+                                    }
+                                    "flashcard" => {
+                                        last["type"] = json!("flashcard");
+                                        last["category"] = json!("flashcards");
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            // `adapter` and `platform` are DIFFERENT vocabularies
+                            // (ADAPTER_KEY vs PLATFORM) and must not be written to
+                            // the same field. Folding the adapter into `platform`
+                            // is what made every platform-keyed presentation gate
+                            // dead (isAmboss, isUpToDate, qbank statuses, media
+                            // dirs) — see
+                            // docs/superpowers/plans/2026-11-16-publisher-neutral-reader-plan.md §2.1.
+                            // `platform` is optional metadata; routing reads the
+                            // adapter.
+                            if let Some(ad) = m["adapter"].as_str() {
+                                last["adapter"] = json!(ad);
+                            }
+                            last["platform"] = json!(m["platform"].as_str().unwrap_or("other"));
+                            if let Some(dn) = m["displayName"].as_str() {
+                                last["name"] = json!(dn);
+                                last["display_name"] = json!(dn);
+                            }
+                            if let Some(v) = m["version"].as_str() {
+                                last["version"] = json!(v);
+                            }
+                            if let Some(pd) = m["primaryDb"].as_str() {
+                                last["localFile"] = json!(pd);
+                                last["storage_path"] = json!(format!("local-databases/{}/{}", id, pd));
+                                last["remoteUrl"] = json!(format!("local-databases/{}/{}", id, pd));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(json!({ "resources": resources }))
+}
+
+fn scan_db_files(dir: &std::path::Path, files: &mut Vec<String>, depth: u32, max_depth: u32) {
+    if depth > max_depth {
+        return;
+    }
+    let skip_dirs: &[&str] = &[
+        "medium",
+        "large",
+        "small",
+        "thumb",
+        "thumbs",
+        "thumbnail",
+        "thumbnails",
+        "images",
+        "image",
+        "assets",
+        "modules",
+    ];
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if let Ok(ft) = entry.file_type() {
+                if ft.is_dir() {
+                    if skip_dirs.contains(&name.to_lowercase().as_str()) {
+                        continue;
+                    }
+                    scan_db_files(&entry.path(), files, depth + 1, max_depth);
+                } else if ft.is_file() {
+                    let lower = name.to_lowercase();
+                    if (lower.ends_with(".db")
+                        || lower.ends_with(".sqlite")
+                        || lower.ends_with(".sqlite3")
+                        || lower.ends_with(".bin"))
+                        && !lower.ends_with("-wal")
+                        && !lower.ends_with("-shm")
+                    {
+                        let path_buf = entry.path();
+                        let rel = path_buf
+                            .strip_prefix(dir)
+                            .unwrap_or(path_buf.as_path())
+                            .to_string_lossy()
+                            .replace('\\', "/");
+                        files.push(rel);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn open_external_url(url: String, app: tauri::AppHandle) -> Result<Value, String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_url(&url, None::<&str>)
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "ok": true, "url": url }))
+}
+
+#[tauri::command]
+pub async fn get_app_data_path() -> Result<Value, String> {
+    // Match Electron's app.getPath('userData') which returns %APPDATA%/MingMing
+    #[cfg(target_os = "android")]
+    {
+        // dirs::data_dir() returns .local/share on Android — wrong
+        // Return external files dir (parent of local-databases/)
+        let ext = PathBuf::from("/storage/emulated/0/Android/data/com.mingming.app/files");
+        let _ = fs::create_dir_all(&ext);
+        return Ok(json!(ext.to_string_lossy()));
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let roaming = dirs::data_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("MingMing");
+        Ok(json!(roaming.to_string_lossy()))
+    }
+}
+
+/// Roadmap §P2c item 5 — raw bytes, see read_local_db_file.
+/// (The base64 JSON shape this used to return was already mishandled by
+/// `getFileFromElectronDiskDirect`, which treated a base64 string as a
+/// typed-array buffer source.)
+#[tauri::command]
+pub async fn read_file(path: String) -> Result<tauri::ipc::Response, String> {
+    let p = PathBuf::from(&path);
+    let data = fs::read(&p).map_err(|_| format!("Failed to read {}: file not found", path))?;
+    Ok(tauri::ipc::Response::new(data))
+}
+
+#[tauri::command]
+pub async fn list_files(dir: String) -> Result<Value, String> {
+    let p = PathBuf::from(&dir);
+    let mut files = Vec::new();
+    if p.exists() {
+        if let Ok(entries) = fs::read_dir(&p) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                files.push(name);
+            }
+        }
+    }
+    Ok(json!(files))
+}
+
+/// Save an export (backup JSON, Anki `.apkg`) to a path the user picked in the
+/// native save dialog.
+///
+/// The renderer cannot download a file on its own: the webview has no download
+/// handler, because vendored wry only registers one when the app sets a
+/// `download_started_handler` (`webkitgtk/web_context.rs`), and the app sets
+/// none. An `<a download>` click on a blob URL is therefore a silent no-op on
+/// WebKitGTK - the export appeared to succeed and no file was written. The
+/// dialog picks the destination, these commands write it.
+fn write_bytes_to_path(path: &str, bytes: &[u8]) -> Result<Value, String> {
+    let p = PathBuf::from(path);
+    if let Some(parent) = p.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("create {}: {}", parent.display(), e))?;
+        }
+    }
+    fs::write(&p, bytes).map_err(|e| format!("write {}: {}", p.display(), e))?;
+    Ok(json!({
+        "path": p.to_string_lossy(),
+        "size": bytes.len()
+    }))
+}
+
+/// Test face for `write_text_file`; the command is a thin async wrapper.
+pub fn write_text_file_plain(path: &str, text: &str) -> Result<Value, String> {
+    write_bytes_to_path(path, text.as_bytes())
+}
+
+/// Test face for `write_base64_file`. The Anki deck already reaches the
+/// renderer base64-encoded (`export_anki`), so it travels on as a string
+/// instead of a JSON number array of every byte.
+pub fn write_base64_file_plain(path: &str, data: &str) -> Result<Value, String> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data.trim())
+        .map_err(|e| format!("decode base64: {e}"))?;
+    write_bytes_to_path(path, &bytes)
+}
+
+#[tauri::command]
+pub async fn write_text_file(path: String, text: String) -> Result<Value, String> {
+    write_text_file_plain(&path, &text)
+}
+
+#[tauri::command]
+pub async fn write_base64_file(path: String, data: String) -> Result<Value, String> {
+    write_base64_file_plain(&path, &data)
+}
+
+#[tauri::command]
+pub async fn get_machine_id() -> Result<Value, String> {
+    let hostname = hostname::get()
+        .map(|h| h.to_string_lossy().to_string())
+        .unwrap_or_else(|_| "unknown".to_string());
+    Ok(json!(hostname))
+}
+
+/// Shared tail of both ZIP import commands: read the optional manifest,
+/// validate it, decide type/primaryDb (manifest wins, name-sniff fallback),
+/// promote the extracted folder into local-databases/, and return the
+/// resource JSON including the verbatim manifest when one ships.
+fn finalize_import(
+    temp_dir: &std::path::Path,
+    db_base: &std::path::Path,
+    window: Option<&tauri::Window>,
+) -> Result<Value, String> {
+    let entries: Vec<_> = fs::read_dir(temp_dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+        .collect();
+
+    if entries.len() != 1 {
+        fs::remove_dir_all(temp_dir).ok();
+        return Err("ZIP_STRUCTURE_INVALID: Expected exactly one top-level folder".to_string());
+    }
+
+    let top_dir = &entries[0];
+    let top_name = top_dir.file_name().to_string_lossy().to_string();
+    let resource_id = safe_resource_id(&top_name);
+    let extracted_dir = temp_dir.join(&top_name);
+
+    // v0.15: a shipped manifest.json is authoritative when present. There is
+    // no fallback *for a manifest that exists but fails* — a packaging bug
+    // stops the import with a ZIP_MANIFEST_* error. Its absence falls back to
+    // the legacy name-sniffing path below, unchanged.
+    let manifest_path = extracted_dir.join(crate::resource_manifest::MANIFEST_FILE);
+    let manifest: Option<Value> = if manifest_path.is_file() {
+        let raw =
+            fs::read(&manifest_path).map_err(|e| format!("ZIP_MANIFEST_READ_FAILED: {}", e))?;
+        let value: Value = serde_json::from_slice(&raw)
+            .map_err(|e| format!("ZIP_MANIFEST_INVALID: not valid JSON: {}", e))?;
+        // NOTE: primaryDb existence is checked against the scanned file list
+        // in the re-validation below (validate_manifest_value with all_files) -
+        // an empty inventory cannot prove primaryDb exists, so the first pass
+        // here only parses.
+        Some(value)
+    } else {
+        None
+    };
+
+    fn list_files_recursive(current: &std::path::Path) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Ok(entries) = fs::read_dir(current) {
+            for entry in entries.flatten() {
+                let full = current.join(entry.file_name());
+                if full.is_dir() {
+                    out.extend(list_files_recursive(&full));
+                } else if full.is_file() {
+                    if let Ok(rel) = full.strip_prefix(current) {
+                        out.push(rel.to_string_lossy().replace('\\', "/"));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    let mut all_files = list_files_recursive(&extracted_dir);
+
+    let fallback_primary = pick_primary_db(&all_files).ok_or_else(|| {
+        fs::remove_dir_all(temp_dir).ok();
+        "NO_DATABASE_FILE_FOUND".to_string()
+    })?;
+
+    // Re-validate primaryDb against the real file list, then let the
+    // manifest decide type/primary instead of the name sniffs.
+    if let Some(m) = &manifest {
+        crate::resource_manifest::validate_manifest_value(m, &top_name, &all_files).map_err(
+            |e| {
+                fs::remove_dir_all(temp_dir).ok();
+                e
+            },
+        )?;
+    }
+    let (resource_type, local_file, category) = match &manifest {
+        Some(m) => {
+            let ty = m["type"].as_str().unwrap_or_default().to_string();
+            let pd = m["primaryDb"].as_str().unwrap_or_default().to_string();
+            let cat = match ty.as_str() {
+                "qbank" => "question-banks",
+                "library" => "libraries",
+                "flashcard" => "flashcards",
+                _ => "question-banks",
+            }
+            .to_string();
+            (ty, pd, cat)
+        }
+        None => {
+            // No manifest => qbank adapter fallback (no name-based library/flashcard inference).
+            ("qbank".to_string(), fallback_primary, "question-banks".to_string())
+        }
+    };
+    // The manifest itself is routing metadata, not content: it stays on disk
+    // after promote (discovery reads it) but is not listed in files.
+    all_files.retain(|f| f != crate::resource_manifest::MANIFEST_FILE);
+
+    if let Some(w) = window {
+        let _ = w.emit(
+            "import-progress",
+            json!({
+                "phase": "promoting",
+                "detail": "Moving files to final location..."
+            }),
+        );
+    }
+
+    let final_root = db_base.join(&resource_id);
+    if final_root.exists() {
+        let backup = format!(
+            "{}.__backup__{}",
+            final_root.display(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis()
+        );
+        fs::rename(&final_root, &backup).ok();
+        let _ = fs::rename(&extracted_dir, &final_root);
+        fs::remove_dir_all(&backup).ok();
+    } else {
+        fs::rename(&extracted_dir, &final_root).map_err(|e| {
+            fs::remove_dir_all(temp_dir).ok();
+            format!("PROMOTE_FAILED: {}", e)
+        })?;
+    }
+
+    fs::remove_dir_all(temp_dir).ok();
+
+    if let Some(w) = window {
+        let _ = w.emit(
+            "import-progress",
+            json!({
+                "phase": "done",
+                "detail": "Import complete"
+            }),
+        );
+    }
+
+    let mut resource = json!({
+        "id": resource_id,
+        "resourceId": resource_id,
+        "type": resource_type,
+        "category": category,
+        "localDir": resource_id,
+        "localFile": local_file,
+        "files": all_files,
+    });
+    if let Some(m) = &manifest {
+        resource["manifest"] = m.clone();
+    }
+    Ok(resource)
+}
+
+#[tauri::command]
+pub async fn import_database_zip(zip_data: Vec<u8>) -> Result<Value, String> {
+    let db_base = get_local_databases_dir();
+    fs::create_dir_all(&db_base).map_err(|e| e.to_string())?;
+
+    let tmp_base = db_base.parent().unwrap_or(&db_base).join("tmp-imports");
+    fs::create_dir_all(&tmp_base).map_err(|e| e.to_string())?;
+    let temp_dir = tmp_base.join(format!(
+        "zip-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis()
+    ));
+
+    fs::create_dir_all(&temp_dir).map_err(|e| e.to_string())?;
+    {
+        let cursor = std::io::Cursor::new(&zip_data);
+        let mut archive =
+            zip::ZipArchive::new(cursor).map_err(|e| format!("INVALID_ZIP: {}", e))?;
+
+        if archive.len() == 0 {
+            return Err("EMPTY_ZIP".to_string());
+        }
+
+        extract_zip_safe(&mut archive, &temp_dir)
+            .map_err(|e| format!("EXTRACTION_FAILED: {}", e))?;
+    }
+
+    let resource = finalize_import(&temp_dir, &db_base, None)?;
+    Ok(json!({ "resources": [resource], "count": 1 }))
+}
+
+#[tauri::command]
+pub async fn import_database_zip_from_path(
+    zip_path: String,
+    window: tauri::Window,
+) -> Result<Value, String> {
+    // Mobile dialogs may hand back URIs: Android content:// URIs are
+    // resolved by the renderer's Kotlin bridge before this command runs,
+    // and a bare file:// URI (iOS-style responses) still maps to a plain
+    // path here.
+    let zip_path = zip_path
+        .strip_prefix("file://")
+        .map(str::to_string)
+        .unwrap_or(zip_path);
+    let path = PathBuf::from(&zip_path);
+    if !path.exists() {
+        return Err("ZIP_FILE_NOT_FOUND".to_string());
+    }
+
+    let zip_data = fs::read(&path).map_err(|e| format!("READ_FAILED: {}", e))?;
+
+    let db_base = get_local_databases_dir();
+    fs::create_dir_all(&db_base).map_err(|e| e.to_string())?;
+
+    let tmp_base = db_base.parent().unwrap_or(&db_base).join("tmp-imports");
+    fs::create_dir_all(&tmp_base).map_err(|e| e.to_string())?;
+    let temp_dir = tmp_base.join(format!(
+        "zip-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis()
+    ));
+
+    fs::create_dir_all(&temp_dir).map_err(|e| e.to_string())?;
+
+    let total_entries;
+    {
+        let cursor = std::io::Cursor::new(&zip_data);
+        let mut archive =
+            zip::ZipArchive::new(cursor).map_err(|e| format!("INVALID_ZIP: {}", e))?;
+
+        if archive.len() == 0 {
+            return Err("EMPTY_ZIP".to_string());
+        }
+
+        total_entries = archive.len() as u32;
+
+        let _ = window.emit(
+            "import-progress",
+            json!({
+                "phase": "extracting",
+                "detail": "Extracting ZIP archive...",
+                "done": 0,
+                "total": total_entries
+            }),
+        );
+
+        for i in 0..archive.len() {
+            let mut entry = archive
+                .by_index(i)
+                .map_err(|e| format!("entry read: {}", e))?;
+            let raw_path = entry.mangled_name();
+            // Normalize Windows-style backslash separators so zips created on
+        // Windows (which use '\' as the path separator) extract into a proper
+        // nested tree on Linux instead of files whose names contain backslashes.
+        let path_str = raw_path.to_string_lossy().replace('\\', "/");
+
+            if path_str.is_empty() {
+                continue;
+            }
+
+            let clean: String = path_str
+                .chars()
+                .filter(|c| {
+                    *c != '\0'
+                        && *c != ':'
+                        && *c != '<'
+                        && *c != '>'
+                        && *c != '"'
+                        && *c != '|'
+                        && *c != '?'
+                        && *c != '*'
+                })
+                .collect();
+
+            let cleaned = clean.trim_start_matches('/');
+            if cleaned.is_empty() || cleaned.starts_with("__MACOSX") || cleaned.starts_with('.') {
+                continue;
+            }
+
+            let out_path = temp_dir.join(cleaned);
+
+            if entry.is_dir() {
+                fs::create_dir_all(&out_path)
+                    .map_err(|e| format!("dir create {}: {}", cleaned, e))?;
+            } else {
+                if let Some(parent) = out_path.parent() {
+                    fs::create_dir_all(parent)
+                        .map_err(|e| format!("parent create {}: {}", cleaned, e))?;
+                }
+                let mut buf = Vec::with_capacity(entry.size() as usize);
+                entry
+                    .read_to_end(&mut buf)
+                    .map_err(|e| format!("read {}: {}", cleaned, e))?;
+                fs::write(&out_path, &buf).map_err(|e| format!("write {}: {}", cleaned, e))?;
+            }
+
+            let _ = window.emit(
+                "import-progress",
+                json!({
+                    "phase": "extracting",
+                    "done": i + 1,
+                    "total": total_entries,
+                    "fileName": cleaned
+                }),
+            );
+        }
+    }
+
+    let _ = window.emit(
+        "import-progress",
+        json!({
+            "phase": "validating",
+            "detail": "Validating database structure..."
+        }),
+    );
+
+    let resource = finalize_import(&temp_dir, &db_base, Some(&window))?;
+    Ok(json!({ "resources": [resource], "count": 1 }))
+}
+
+// ROADMAP §P2c item 10: pasted/inserted images used to cross as data URLs —
+// ~1.37x the file size base64 inside the persisted note/flashcard HTML,
+// straight against the 5 MiB WebKit quota. The renderer now hands the file
+// to this command: decode, downscale anything whose long edge exceeds the
+// cap, write the picture under local-databases/attachments/ (the
+// mingming-local scheme serves that root natively) and give back the URL.
+
+const MAX_PASTED_LONG_EDGE: u32 = 1600;
+
+static PASTED_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn write_pasted_image_plain(
+    bytes: &[u8],
+    out_dir: &Path,
+    name: &str,
+    width: u32,
+    height: u32,
+    resized: bool,
+) -> Result<Value, String> {
+    let path = out_dir.join(name);
+    fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(json!({
+        "url": format!("mingming-local://attachments/{}", name),
+        "size": bytes.len(),
+        "width": width,
+        "height": height,
+        "resized": resized
+    }))
+}
+
+/// Test face for `save_pasted_image`'s processing half; the command wraps
+/// this in spawn_blocking with a base64 decode.
+pub fn process_pasted_image_bytes(
+    bytes: Vec<u8>,
+    ext: &str,
+    out_dir: &Path,
+    name: &str,
+) -> Result<Value, String> {
+    if bytes.is_empty() {
+        return Err("empty image payload".to_string());
+    }
+    if matches!(ext, "jpg" | "jpeg" | "png") {
+        // A re-encode only happens when something is actually too big; when
+        // the encode comes out larger than the source (small file, or PNG
+        // alpha that would suffer) the original bytes are kept.
+        if let Ok(img) = image::load_from_memory(&bytes) {
+            let (w, h) = (img.width(), img.height());
+            if w.max(h) > MAX_PASTED_LONG_EDGE {
+                let scale = MAX_PASTED_LONG_EDGE as f32 / w.max(h) as f32;
+                let resized = img.resize(
+                    (w as f32 * scale) as u32,
+                    (h as f32 * scale) as u32,
+                    image::imageops::FilterType::Lanczos3,
+                );
+                let format = if ext == "png" {
+                    image::ImageFormat::Png
+                } else {
+                    image::ImageFormat::Jpeg
+                };
+                let mut encoded = std::io::Cursor::new(Vec::new());
+                if resized.write_to(&mut encoded, format).is_ok() {
+                    let encoded = encoded.into_inner();
+                    if encoded.len() < bytes.len() {
+                        return write_pasted_image_plain(
+                            &encoded,
+                            out_dir,
+                            name,
+                            resized.width(),
+                            resized.height(),
+                            true,
+                        );
+                    }
+                }
+            }
+            return write_pasted_image_plain(&bytes, out_dir, name, w, h, false);
+        }
+    }
+    // Anything else (animated GIF, webp, svg...) is written unchanged with
+    // unknown dimensions.
+    write_pasted_image_plain(&bytes, out_dir, name, 0, 0, false)
+}
+
+#[tauri::command]
+pub async fn save_pasted_image(data: String, ext: String) -> Result<Value, String> {
+    use base64::Engine;
+
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(&data)
+        .map_err(|e| format!("Base64 decode error: {}", e))?;
+    let ext: String = ext
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .take(5)
+        .collect::<String>()
+        .to_lowercase();
+    let ext = if ext.is_empty() {
+        "jpg".to_string()
+    } else {
+        ext
+    };
+    let out_dir = get_local_databases_dir().join("attachments");
+    fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    let seq = PASTED_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let name = format!("pasted-{}-{}.{}", stamp, seq, ext);
+
+    // Decode/encode is CPU-bound; keep it off the async runtime.
+    let handle = tauri::async_runtime::spawn_blocking(move || {
+        process_pasted_image_bytes(bytes, &ext, &out_dir, &name)
+    });
+    handle.await.map_err(|e| e.to_string())?
+}

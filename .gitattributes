@@ -1,0 +1,25 @@
+# Normalize all text files to LF on commit, LF on checkout
+* text=auto eol=lf
+
+# Binary files — never normalize
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.wasm binary
+*.db binary
+*.sqlite binary
+*.sqlite3 binary
+*.bin binary
+*.zip binary
+*.apk binary
+*.aab binary
+*.exe binary
+*.deb binary
+*.rpm binary
+*.appimage binary
