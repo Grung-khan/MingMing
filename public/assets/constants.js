@@ -1,0 +1,62 @@
+// ----------------------------------------------------------------
+// constants.js — Application constants and localStorage keys
+// ----------------------------------------------------------------
+// Defines LS_KEYS (localStorage key names for tokens, user data,
+// settings).
+//
+// Exports: LS_KEYS
+// Used by: platform.js, unified-resource-manager.js, many services
+// ----------------------------------------------------------------
+
+
+const LS_KEYS = {
+    USERNAME: "MM_username",
+    USER_ID: "MM_user_id",
+    USER_DATA: "MM_user_data",
+    USER_PROGRESS: "MM_user_progress",
+    USER_PROGRESS_DATA: "MM_user_progress_data",
+    ANALYTICS_CACHE: "MM_analytics_cache",
+    ANALYTICS_CACHE_TS: "MM_analytics_cache_timestamp",
+    ANALYTICS_QUEUE: "MM_analytics_queue",
+    ANALYTICS_DATA: "MM_analytics_data",
+    OVERALL_ANALYTICS: "MM_overall_analytics",
+    REALTIME_INSIGHTS_CACHE: "MM_realtime_insights_cache",
+    REALTIME_INSIGHTS_TS: "MM_realtime_insights_timestamp",
+    GAME_STATE: "MM_game_state",
+    INTERRUPTED_SESSIONS: "MM_interrupted_sessions",
+    FLASHCARD_DECKS: "MM_flashcard_decks",
+    FLASHCARDS: "MM_flashcards",
+    FLASHCARD_DRAFT: "MM_flashcard_draft",
+    FLASHCARD_LAST_TAG: "MM_flashcard_last_tag",
+    DB_CARD_MARKS: "MM_db_card_marks",
+    THEME: "MM_theme",
+    SOUND_SETTINGS: "MM_sound_settings",
+    APP_VERSION: "MM_app_version",
+    UPDATE_AUTO_CHECK: "mm_update_auto_check",
+    UPDATE_LAST_PROMPT_DATE: "mm_update_last_prompt_date",
+    HIGHLIGHT_COLOR_INDEX: "MM_highlight_color_index",
+    AI_SETTINGS: "MM_ai_settings",
+    AI_WALKTHROUGHS: "MM_ai_walkthroughs",
+    AI_CHAT_HISTORY: "MM_ai_chat_history",
+    FIRST_LAUNCH: "MM_first_launch",
+    MIGRATION_COMPLETE: "MM_migration_complete",
+    OFFLINE_QUEUE: "MM_offline_queue",
+    FILTER_PRESETS: "MM_qbank_filter_presets",
+    QBANK_LIBRARY_MAP: "MM_qbank_library_map",
+    QBANK_APPEARANCE_MAP: "MM_qbank_appearance_map",
+    QBANK_SESSION_MAX_QUESTIONS: "MM_qbank_session_max_questions",
+    QBANK_QUIZ_SETTINGS: "MM_qbank_quiz_settings",
+    PAGE_THEME: "MM_page_theme",
+    LAST_OPENED_ARTICLE: "MM_last_opened_article",
+    BACKUP_REMINDER_ENABLED: "MM_backup_reminder_enabled",
+    BACKUP_REMINDER_LAST_SHOWN: "MM_backup_reminder_last_shown",
+    ARTICLE_BOOKMARKS: "mm_article_bookmarks",
+    USER_PROGRESS_LOCAL: "MM_user_progress_local",
+    RESET_EPOCH: "MM_reset_epoch",
+    cache: (e, t) => `MM_cache_${e}_${t}`,
+    partialDownload: e => `MM_partial_download_${e}`,
+    resourceManifest: e => `MM_resource_manifest_${e}`,
+    tempKey: e => `MM_temp_key_${e}`
+};
+
+export { LS_KEYS };

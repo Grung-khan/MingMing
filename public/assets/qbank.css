@@ -1,0 +1,1034 @@
+.nbme-quiz {
+  --nbme-toolbar-bg:hsl(224, 51%, 35%);
+  --nbme-toolbar-fg:hsl(0, 0%, 100%);
+  --nbme-toolbar-border:hsl(224, 40%, 45%);
+  --nbme-sidebar-bg:hsl(240, 5%, 96%);
+  --nbme-sidebar-fg:hsl(0, 0%, 20%);
+  --nbme-sidebar-active:hsl(205, 79%, 36%);
+  --nbme-sidebar-active-fg:hsl(0, 0%, 100%);
+  --nbme-bottom-bar-bg:hsl(224, 51%, 35%);
+  --nbme-bottom-bar-fg:hsl(0, 0%, 100%);
+  --nbme-question-border:hsl(0, 0%, 75%);
+  --nbme-bg:#ffffff;
+  --nbme-fg:hsl(0, 0%, 20%);
+  --nbme-content-bg:#ffffff;
+  --nbme-content-text:#1a1a1a;
+  --nbme-border:hsl(0, 0%, 85%);
+  --nbme-primary:hsl(205, 79%, 36%);
+  --nbme-primary-fg:hsl(0, 0%, 100%);
+  --nbme-muted:hsl(0, 0%, 96%);
+  --nbme-muted-fg:hsl(0, 0%, 45%);
+  --nbme-destructive:hsl(0, 100%, 42%);
+  --nbme-correct:#16a34a;
+  --nbme-incorrect:hsl(0, 100%, 42%);
+  --nbme-correct-bg:#dcfce7;
+  --nbme-incorrect-bg:#fee2e2;
+  --nbme-selected-bg:#eff6ff;
+  --nbme-hover-bg:hsl(0, 0%, 96%);
+  font-family:Arial,Helvetica,sans-serif;
+}
+:root[data-theme=dark] .nbme-quiz {
+  --nbme-toolbar-bg:hsl(224, 40%, 22%);
+  --nbme-toolbar-fg:hsl(0, 0%, 100%);
+  --nbme-toolbar-border:hsl(224, 30%, 35%);
+  --nbme-sidebar-bg:#161b22;
+  --nbme-sidebar-fg:#c9d1d9;
+  --nbme-sidebar-active:#58a6ff;
+  --nbme-sidebar-active-fg:#ffffff;
+  --nbme-bottom-bar-bg:hsl(224, 40%, 22%);
+  --nbme-bottom-bar-fg:hsl(0, 0%, 100%);
+  --nbme-question-border:#30363d;
+  --nbme-bg:#0d1117;
+  --nbme-fg:#ffffff;
+  --nbme-content-bg:#161b22;
+  --nbme-content-text:#c9d1d9;
+  --nbme-border:#30363d;
+  --nbme-primary:#58a6ff;
+  --nbme-primary-fg:#ffffff;
+  --nbme-muted:#21262d;
+  --nbme-muted-fg:#8b949e;
+  --nbme-destructive:#f85149;
+  --nbme-correct:#3fb950;
+  --nbme-incorrect:#f85149;
+  --nbme-correct-bg:rgb(35, 68, 45);
+  --nbme-incorrect-bg:rgb(68, 35, 35);
+  --nbme-selected-bg:rgb(40, 45, 50);
+  --nbme-hover-bg:#21262d;
+}
+:root[data-theme=neon-virus] .nbme-quiz {
+  --nbme-toolbar-bg:var(--bg-tertiary, #1a0a2e);
+  --nbme-toolbar-fg:var(--text-primary, #e0e0e0);
+  --nbme-toolbar-border:var(--border-color, #3d1a6e);
+  --nbme-sidebar-bg:var(--bg-secondary, #120826);
+  --nbme-sidebar-fg:var(--text-secondary, #b0b0b0);
+  --nbme-sidebar-active:var(--accent-primary, #bf40ff);
+  --nbme-sidebar-active-fg:#ffffff;
+  --nbme-bottom-bar-bg:var(--bg-tertiary, #1a0a2e);
+  --nbme-bottom-bar-fg:var(--text-primary, #e0e0e0);
+  --nbme-question-border:var(--border-color, #3d1a6e);
+  --nbme-bg:var(--bg-primary, #0d0418);
+  --nbme-fg:var(--text-primary, #e0e0e0);
+  --nbme-content-bg:var(--bg-secondary, #120826);
+  --nbme-content-text:var(--text-secondary, #b0b0b0);
+  --nbme-border:var(--border-color, #3d1a6e);
+  --nbme-primary:var(--accent-primary, #bf40ff);
+  --nbme-primary-fg:#ffffff;
+  --nbme-muted:var(--bg-tertiary, #1a0a2e);
+  --nbme-muted-fg:var(--text-secondary, #8b8b8b);
+  --nbme-destructive:#f85149;
+  --nbme-correct:#3fb950;
+  --nbme-incorrect:#f85149;
+  --nbme-correct-bg:var(--correct-answer-bg, rgba(63, 185, 80, .15));
+  --nbme-incorrect-bg:var(--wrong-answer-bg, rgba(248, 81, 73, .15));
+  --nbme-selected-bg:var(--selected-answer-bg, rgba(191, 64, 255, .1));
+  --nbme-hover-bg:var(--bg-tertiary, #1a0a2e);
+}
+:root[data-theme=biohazard] .nbme-quiz {
+  --nbme-toolbar-bg:var(--bg-tertiary, #1a2e0a);
+  --nbme-toolbar-fg:var(--text-primary, #e0e0e0);
+  --nbme-toolbar-border:var(--border-color, #3d6e1a);
+  --nbme-sidebar-bg:var(--bg-secondary, #0d2608);
+  --nbme-sidebar-fg:var(--text-secondary, #b0b0b0);
+  --nbme-sidebar-active:var(--accent-primary, #4caf50);
+  --nbme-sidebar-active-fg:#ffffff;
+  --nbme-bottom-bar-bg:var(--bg-tertiary, #1a2e0a);
+  --nbme-bottom-bar-fg:var(--text-primary, #e0e0e0);
+  --nbme-question-border:var(--border-color, #3d6e1a);
+  --nbme-bg:var(--bg-primary, #0a1804);
+  --nbme-fg:var(--text-primary, #e0e0e0);
+  --nbme-content-bg:var(--bg-secondary, #0d2608);
+  --nbme-content-text:var(--text-secondary, #b0b0b0);
+  --nbme-border:var(--border-color, #3d6e1a);
+  --nbme-primary:var(--accent-primary, #4caf50);
+  --nbme-primary-fg:#ffffff;
+  --nbme-muted:var(--bg-tertiary, #1a2e0a);
+  --nbme-muted-fg:var(--text-secondary, #8b8b8b);
+  --nbme-destructive:#f85149;
+  --nbme-correct:#3fb950;
+  --nbme-incorrect:#f85149;
+  --nbme-correct-bg:var(--correct-answer-bg, rgba(63, 185, 80, .15));
+  --nbme-incorrect-bg:var(--wrong-answer-bg, rgba(248, 81, 73, .15));
+  --nbme-selected-bg:var(--selected-answer-bg, rgba(76, 175, 80, .1));
+  --nbme-hover-bg:var(--bg-tertiary, #1a2e0a);
+}
+:root[data-theme=petri-dish] .nbme-quiz {
+  --nbme-toolbar-bg:var(--bg-tertiary);
+  --nbme-toolbar-fg:var(--text-primary);
+  --nbme-toolbar-border:var(--border-color);
+  --nbme-sidebar-bg:var(--bg-secondary);
+  --nbme-sidebar-fg:var(--text-secondary);
+  --nbme-sidebar-active:var(--accent-primary);
+  --nbme-sidebar-active-fg:#ffffff;
+  --nbme-bottom-bar-bg:var(--bg-tertiary);
+  --nbme-bottom-bar-fg:var(--text-primary);
+  --nbme-question-border:var(--border-color);
+  --nbme-bg:var(--bg-primary);
+  --nbme-fg:var(--text-primary);
+  --nbme-content-bg:var(--bg-secondary);
+  --nbme-content-text:var(--text-secondary);
+  --nbme-border:var(--border-color);
+  --nbme-primary:var(--accent-primary);
+  --nbme-primary-fg:#ffffff;
+  --nbme-muted:var(--bg-tertiary);
+  --nbme-muted-fg:var(--text-secondary);
+  --nbme-destructive:#f85149;
+  --nbme-correct:#3fb950;
+  --nbme-incorrect:#f85149;
+  --nbme-correct-bg:var(--correct-answer-bg, rgba(63, 185, 80, .15));
+  --nbme-incorrect-bg:var(--wrong-answer-bg, rgba(248, 81, 73, .15));
+  --nbme-selected-bg:var(--selected-answer-bg, rgba(0, 150, 200, .1));
+  --nbme-hover-bg:var(--bg-tertiary);
+}
+:root[data-theme=surgical-scrub] .nbme-quiz {
+  --nbme-toolbar-bg:var(--bg-tertiary);
+  --nbme-toolbar-fg:var(--text-primary);
+  --nbme-toolbar-border:var(--border-color);
+  --nbme-sidebar-bg:var(--bg-secondary);
+  --nbme-sidebar-fg:var(--text-secondary);
+  --nbme-sidebar-active:var(--accent-primary);
+  --nbme-sidebar-active-fg:#ffffff;
+  --nbme-bottom-bar-bg:var(--bg-tertiary);
+  --nbme-bottom-bar-fg:var(--text-primary);
+  --nbme-question-border:var(--border-color);
+  --nbme-bg:var(--bg-primary);
+  --nbme-fg:var(--text-primary);
+  --nbme-content-bg:var(--bg-secondary);
+  --nbme-content-text:var(--text-secondary);
+  --nbme-border:var(--border-color);
+  --nbme-primary:var(--accent-primary);
+  --nbme-primary-fg:#ffffff;
+  --nbme-muted:var(--bg-tertiary);
+  --nbme-muted-fg:var(--text-secondary);
+  --nbme-destructive:#f85149;
+  --nbme-correct:#3fb950;
+  --nbme-incorrect:#f85149;
+  --nbme-correct-bg:var(--correct-answer-bg, rgba(63, 185, 80, .15));
+  --nbme-incorrect-bg:var(--wrong-answer-bg, rgba(248, 81, 73, .15));
+  --nbme-selected-bg:var(--selected-answer-bg, rgba(0, 150, 200, .1));
+  --nbme-hover-bg:var(--bg-tertiary);
+}
+:root[data-theme=champion-gold] .nbme-quiz {
+  --nbme-toolbar-bg:var(--bg-tertiary);
+  --nbme-toolbar-fg:var(--text-primary);
+  --nbme-toolbar-border:var(--border-color);
+  --nbme-sidebar-bg:var(--bg-secondary);
+  --nbme-sidebar-fg:var(--text-secondary);
+  --nbme-sidebar-active:var(--accent-primary);
+  --nbme-sidebar-active-fg:#ffffff;
+  --nbme-bottom-bar-bg:var(--bg-tertiary);
+  --nbme-bottom-bar-fg:var(--text-primary);
+  --nbme-question-border:var(--border-color);
+  --nbme-bg:var(--bg-primary);
+  --nbme-fg:var(--text-primary);
+  --nbme-content-bg:var(--bg-secondary);
+  --nbme-content-text:var(--text-secondary);
+  --nbme-border:var(--border-color);
+  --nbme-primary:var(--accent-primary);
+  --nbme-primary-fg:#ffffff;
+  --nbme-muted:var(--bg-tertiary);
+  --nbme-muted-fg:var(--text-secondary);
+  --nbme-destructive:#f85149;
+  --nbme-correct:#3fb950;
+  --nbme-incorrect:#f85149;
+  --nbme-correct-bg:var(--correct-answer-bg, rgba(63, 185, 80, .15));
+  --nbme-incorrect-bg:var(--wrong-answer-bg, rgba(248, 81, 73, .15));
+  --nbme-selected-bg:var(--selected-answer-bg, rgba(200, 150, 0, .1));
+  --nbme-hover-bg:var(--bg-tertiary);
+}
+.nbme-quiz .nbme-question-content img,
+.nbme-quiz .nbme-explanation-content img {
+  max-width:60% !important;
+  max-height:350px;
+  width:auto !important;
+  height:auto !important;
+  display:block;
+  margin:2em auto;
+  border-radius:8px;
+  box-shadow:0 10px 30px -10px #00000026;
+  transition:transform .3s cubic-bezier(.25,.8,.25,1),box-shadow .3s ease;
+  border:3px solid var(--nbme-border);
+  cursor:zoom-in;
+  background-color:var(--nbme-content-bg);
+  padding:4px;
+  -o-object-fit:contain;
+  object-fit:contain;
+}
+.nbme-quiz .nbme-question-content img:hover,
+.nbme-quiz .nbme-explanation-content img:hover {
+  transform:scale(1.02);
+  box-shadow:0 20px 40px -12px #00000040;
+}
+.nbme-quiz .nbme-answer-content img {
+  max-width:100% !important;
+  max-height:200px !important;
+  width:auto !important;
+  height:auto !important;
+  display:block;
+  margin:1em 0;
+  border-radius:6px;
+  box-shadow:0 4px 6px -1px #0000001a;
+  border:2px solid var(--nbme-border);
+  cursor:zoom-in;
+  background-color:var(--nbme-content-bg);
+  padding:2px;
+  -o-object-fit:contain;
+  object-fit:contain;
+}
+.nbme-quiz .nbme-question-content p,
+.nbme-quiz .nbme-explanation-content p {
+  margin:0 0 1rem;
+  line-height:1.6;
+}
+.nbme-quiz .nbme-question-content ul,
+.nbme-quiz .nbme-question-content ol,
+.nbme-quiz .nbme-explanation-content ul,
+.nbme-quiz .nbme-explanation-content ol {
+  margin:0 0 1rem 1.25rem;
+  padding-left:1.25rem;
+  list-style-position:outside;
+}
+.nbme-quiz .nbme-question-content ul,
+.nbme-quiz .nbme-explanation-content ul {
+  list-style-type:disc;
+}
+.nbme-quiz .nbme-question-content ol,
+.nbme-quiz .nbme-explanation-content ol {
+  list-style-type:decimal;
+}
+.nbme-quiz .nbme-question-content li,
+.nbme-quiz .nbme-explanation-content li {
+  margin-bottom:.5rem;
+}
+.nbme-quiz .nbme-answer-content p {
+  margin:0 0 .5rem;
+}
+@media (max-width:768px) {
+  .nbme-quiz .nbme-question-content img,
+  .nbme-quiz .nbme-explanation-content img {
+    max-width:85vw !important;
+    max-height:400px;
+    box-shadow:0 4px 12px -4px #0000001a;
+  }
+}
+.nbme-quiz .nbme-question-content,
+.nbme-quiz .nbme-question-content *:not(mark[data-highlight]),
+.nbme-quiz .nbme-explanation-content,
+.nbme-quiz .nbme-explanation-content *:not(mark[data-highlight]) {
+  color:var(--nbme-content-text) !important;
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+  text-rendering:optimizeLegibility;
+  font-weight:400;
+}
+.nbme-quiz mark[data-highlight] {
+  color:#000 !important;
+  font-weight:inherit !important;
+}
+.nbme-quiz .nbme-question-content strong,
+.nbme-quiz .nbme-explanation-content strong,
+.nbme-quiz .nbme-question-content b,
+.nbme-quiz .nbme-explanation-content b {
+  font-weight:600 !important;
+}
+.nbme-quiz .nbme-question-content table,
+.nbme-quiz .nbme-explanation-content table {
+  background:transparent !important;
+  color:var(--nbme-content-text);
+  border-collapse:collapse !important;
+  border:none !important;
+  border-spacing:0 !important;
+  max-width:100%;
+  display:block;
+  overflow-x:auto;
+  -webkit-overflow-scrolling:touch;
+}
+.nbme-quiz .nbme-question-content table tbody,
+.nbme-quiz .nbme-explanation-content table tbody {
+  display:table;
+  width:100%;
+}
+.nbme-quiz .nbme-question-content table td,
+.nbme-quiz .nbme-question-content table th,
+.nbme-quiz .nbme-explanation-content table td,
+.nbme-quiz .nbme-explanation-content table th,
+.nbme-quiz .nbme-question-content table table td,
+.nbme-quiz .nbme-question-content table table th,
+.nbme-quiz .nbme-explanation-content table table td,
+.nbme-quiz .nbme-explanation-content table table th {
+  border:1px solid var(--nbme-border) !important;
+  padding:6px 12px;
+  color:var(--nbme-content-text);
+  background:transparent !important;
+}
+.nbme-quiz .nbme-question-content tr[style*="height:1px"],
+.nbme-quiz .nbme-question-content tr[style*="height: 1px"],
+.nbme-quiz .nbme-question-content tr[style*="height:3px"],
+.nbme-quiz .nbme-question-content tr[style*="height: 3px"],
+.nbme-quiz .nbme-explanation-content tr[style*="height:1px"],
+.nbme-quiz .nbme-explanation-content tr[style*="height: 1px"],
+.nbme-quiz .nbme-explanation-content tr[style*="height:3px"],
+.nbme-quiz .nbme-explanation-content tr[style*="height: 3px"] {
+  display:none !important;
+}
+.nbme-quiz .nbme-sidebar-scroll::-webkit-scrollbar {
+  width:4px;
+}
+.nbme-quiz .nbme-sidebar-scroll::-webkit-scrollbar-track {
+  background:transparent;
+}
+.nbme-quiz .nbme-sidebar-scroll::-webkit-scrollbar-thumb {
+  background:var(--nbme-border);
+  border-radius:2px;
+}
+.nbme-quiz .nbme-explanation-content a,
+.nbme-quiz .nbme-question-content a {
+  color:var(--content-link, #1a56db);
+  text-decoration:underline;
+  text-decoration-thickness:1px;
+  text-underline-offset:2px;
+  cursor:pointer;
+  -moz-user-select:text;
+  user-select:text;
+  -webkit-user-select:text;
+  -webkit-user-drag:none;
+}
+.nbme-quiz .nbme-explanation-content a:hover,
+.nbme-quiz .nbme-question-content a:hover {
+  color:var(--content-link-hover, #1e40af);
+}
+.nbme-quiz .nbme-explanation-content a[href*=media],
+.nbme-quiz .nbme-explanation-content a[href*=Media],
+.nbme-quiz .nbme-explanation-content a[href*=Images],
+.nbme-quiz .nbme-explanation-content a[href*=images],
+.nbme-quiz .nbme-question-content a[href*=media],
+.nbme-quiz .nbme-question-content a[href*=Media],
+.nbme-quiz .nbme-question-content a[href*=Images],
+.nbme-quiz .nbme-question-content a[href*=images] {
+  color:var(--content-link, #1a56db);
+  text-decoration:underline;
+  text-decoration-style:dotted;
+  text-underline-offset:2px;
+  cursor:pointer;
+  font-weight:500;
+}
+.nbme-quiz .nbme-explanation-content a[href*=media]:hover,
+.nbme-quiz .nbme-explanation-content a[href*=Media]:hover,
+.nbme-quiz .nbme-explanation-content a[href*=Images]:hover,
+.nbme-quiz .nbme-explanation-content a[href*=images]:hover,
+.nbme-quiz .nbme-question-content a[href*=media]:hover,
+.nbme-quiz .nbme-question-content a[href*=Media]:hover,
+.nbme-quiz .nbme-question-content a[href*=Images]:hover,
+.nbme-quiz .nbme-question-content a[href*=images]:hover {
+  color:var(--content-link-hover, #1e40af);
+  text-decoration-style:solid;
+}
+:is(.uworld-question-content, .uworld-answer-content, .uworld-explanation-content, .nbme-quiz .nbme-question-content, .nbme-quiz .nbme-answer-content, .nbme-quiz .nbme-explanation-content) a:is([href*="media" i], [href*="images" i], [href$=".jpg" i], [href$=".jpeg" i], [href$=".png" i], [href$=".gif" i], [href$=".bmp" i], [href$=".webp" i], [href$=".svg" i], [href$=".mp4" i], [href$=".webm" i], [href$=".mov" i], [href$=".avi" i], [href$=".mp3" i], [href$=".wav" i], [href$=".ogg" i], [href$=".m4a" i], [href$=".aac" i], [href$=".flac" i]) {
+  color:var(--content-link, #1a56db);
+  font-style:italic;
+  font-weight:500;
+  text-decoration:underline;
+  text-decoration-style:dotted;
+  text-underline-offset:2px;
+}
+:is(.uworld-question-content, .uworld-answer-content, .uworld-explanation-content, .nbme-quiz .nbme-question-content, .nbme-quiz .nbme-answer-content, .nbme-quiz .nbme-explanation-content) a:is([href*="media" i], [href*="images" i], [href$=".jpg" i], [href$=".jpeg" i], [href$=".png" i], [href$=".gif" i], [href$=".bmp" i], [href$=".webp" i], [href$=".svg" i], [href$=".mp4" i], [href$=".webm" i], [href$=".mov" i], [href$=".avi" i], [href$=".mp3" i], [href$=".wav" i], [href$=".ogg" i], [href$=".m4a" i], [href$=".aac" i], [href$=".flac" i]):hover {
+  color:var(--content-link-hover, #1e40af);
+  text-decoration-style:solid;
+}
+.uworld-question-content {
+  line-height:1.6;
+  color:#1f2937;
+  user-select:text;
+  -webkit-user-select:text;
+  -moz-user-select:text;
+  -ms-user-select:text;
+  font-family:Arial,Helvetica Neue,Helvetica,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+}
+.uworld-question-content p {
+  margin-bottom:1rem;
+  -webkit-user-select:text;
+  -moz-user-select:text;
+  user-select:text;
+}
+.uworld-question-content img[data-image-valid=false],
+.uworld-explanation-content img[data-image-valid=false] {
+  display:none !important;
+}
+.uworld-question-content img {
+  max-width:500px;
+  height:auto;
+  margin:1rem auto;
+  display:block;
+  border:1px solid #e5e7eb;
+  border-radius:.375rem;
+  cursor:pointer;
+  transition:opacity .2s;
+}
+.uworld-question-content img:hover {
+  opacity:.9;
+}
+.uworld-question-content table {
+  width:100%;
+  margin:1.5rem 0;
+  border-collapse:collapse;
+  border:1px solid #d1d5db;
+  background:#fff;
+  font-size:14px;
+}
+.uworld-question-content table th,
+.uworld-question-content table td {
+  padding:.5rem .75rem;
+  border:1px solid #d1d5db;
+  text-align:left;
+  vertical-align:top;
+}
+.uworld-question-content table th {
+  background-color:#f9fafb;
+  font-weight:600;
+  color:#111827;
+  font-style:italic;
+}
+.uworld-question-content ul,
+.uworld-question-content ol {
+  margin-left:1.5rem;
+  margin-bottom:1rem;
+  padding-left:1.25rem;
+  list-style-position:outside;
+}
+.uworld-question-content ul {
+  list-style-type:disc;
+}
+.uworld-question-content ol {
+  list-style-type:decimal;
+}
+.uworld-question-content li {
+  margin-bottom:.5rem;
+  display:list-item;
+}
+.uworld-question-content strong {
+  font-weight:600;
+}
+.uworld-question-content em {
+  font-style:italic;
+}
+.uworld-question-content blockquote {
+  border-left:4px solid #e5e7eb;
+  padding-left:1rem;
+  margin:1rem 0;
+  color:#6b7280;
+}
+.uworld-explanation-content {
+  line-height:1.6;
+  color:#374151;
+  user-select:text;
+  -webkit-user-select:text;
+  -moz-user-select:text;
+  -ms-user-select:text;
+  font-family:Arial,Helvetica Neue,Helvetica,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+}
+.uworld-explanation-content p {
+  margin-bottom:1rem;
+  -webkit-user-select:text;
+  -moz-user-select:text;
+  user-select:text;
+}
+.uworld-explanation-content img {
+  max-width:500px;
+  height:auto;
+  margin:1rem auto;
+  display:block;
+  border:1px solid #e5e7eb;
+  border-radius:.375rem;
+  cursor:pointer;
+  transition:opacity .2s;
+}
+.uworld-explanation-content img:hover {
+  opacity:.9;
+}
+.uworld-explanation-content table {
+  width:100%;
+  margin:1.5rem 0;
+  border-collapse:collapse;
+  border:1px solid #d1d5db;
+  background:#fff;
+  font-size:14px;
+}
+.uworld-explanation-content table th,
+.uworld-explanation-content table td {
+  padding:.5rem .75rem;
+  border:1px solid #d1d5db;
+  text-align:left;
+  vertical-align:top;
+}
+.uworld-explanation-content table th {
+  background-color:#f9fafb;
+  font-weight:600;
+  color:#111827;
+  font-style:italic;
+}
+.uworld-explanation-content ul,
+.uworld-explanation-content ol {
+  margin-left:1.5rem;
+  margin-bottom:1rem;
+  padding-left:1.25rem;
+  list-style-position:outside;
+}
+.uworld-explanation-content ul {
+  list-style-type:disc;
+}
+.uworld-explanation-content ol {
+  list-style-type:decimal;
+}
+.uworld-explanation-content li {
+  margin-bottom:.5rem;
+  display:list-item;
+}
+.uworld-explanation-content strong {
+  font-weight:600;
+  color:#1f2937;
+}
+.uworld-explanation-content em {
+  font-style:italic;
+}
+.uworld-explanation-content blockquote {
+  border-left:4px solid #e5e7eb;
+  padding-left:1rem;
+  margin:1rem 0;
+  color:#6b7280;
+}
+.uworld-explanation-content .clinical-finding {
+  background-color:#fef3c7;
+  padding:.125rem .25rem;
+  border-radius:.125rem;
+}
+.uworld-explanation-content .lab-value {
+  font-weight:500;
+  color:#7c3aed;
+}
+.uworld-explanation-content .medication {
+  font-weight:500;
+  color:#059669;
+}
+.uworld-explanation-content .warning-box,
+.uworld-question-content .warning-box {
+  background-color:#fef2f2;
+  border:1px solid #fecaca;
+  border-radius:.375rem;
+  padding:1rem;
+  margin:1rem 0;
+}
+.uworld-explanation-content .info-box,
+.uworld-question-content .info-box {
+  background-color:#eff6ff;
+  border:1px solid #bfdbfe;
+  border-radius:.375rem;
+  padding:1rem;
+  margin:1rem 0;
+}
+.uworld-explanation-content code,
+.uworld-question-content code {
+  background-color:#f3f4f6;
+  padding:.125rem .25rem;
+  border-radius:.125rem;
+  font-family:Courier New,monospace;
+  font-size:.875em;
+}
+.uworld-question-content mark,
+.uworld-explanation-content mark {
+  color:#000 !important;
+  font-weight:inherit !important;
+  padding:2px 0 !important;
+  border-radius:2px !important;
+}
+.theme-dark .uworld-question-content mark,
+.theme-dark .uworld-explanation-content mark {
+  color:#000 !important;
+  font-weight:inherit !important;
+  text-shadow:none !important;
+}
+.theme-light .uworld-question-content mark,
+.theme-light .uworld-explanation-content mark {
+  color:#000 !important;
+  font-weight:inherit !important;
+}
+@media (max-width:640px) {
+  .uworld-question-content img,
+  .uworld-explanation-content img {
+    max-width:100%;
+    margin:.5rem auto;
+  }
+}
+
+/* Resizable question/explanation split (NBME + Mingming skins).
+   The divider is a real flex child so it never overlaps either pane. */
+.mm-split-divider {
+  flex:0 0 1px;
+  align-self:stretch;
+  position:relative;
+  cursor:col-resize;
+  touch-action:none;
+  background:var(--border-color,var(--nbme-border,#d1d5db));
+  border:0;
+  padding:0;
+  outline:none;
+}
+.mm-split-divider::before {
+  content:"";
+  position:absolute;
+  top:0;
+  bottom:0;
+  left:-4px;
+  right:-4px;
+}
+body.mm-split-dragging {
+  cursor:col-resize;
+  user-select:none;
+  -webkit-user-select:none;
+}
+body.mm-split-dragging * {
+  user-select:none;
+  -webkit-user-select:none;
+}
+
+/* ---- Article-style tables inside question/explanation content ----
+   Mirrors the reader's table treatment (DatabaseReaderAdapter.css): a
+   rounded, single-bordered frame, a shaded header row, zebra body rows and
+   no full grid, with the app accent (orange) on the header rule, the first
+   column and the row hover tint. Shared by the NBME and Mingming skins. */
+.nbme-quiz .nbme-question-content,
+.nbme-quiz .nbme-explanation-content {
+  --qb-table-border:var(--nbme-border);
+  --qb-table-surface:var(--nbme-bg);
+  --qb-table-header-bg:color-mix(in srgb,var(--nbme-primary) 12%,var(--nbme-bg));
+  --qb-table-header-fg:var(--nbme-fg);
+  --qb-table-text:var(--nbme-content-text);
+  --qb-table-header-rule:color-mix(in srgb,var(--nbme-primary) 45%,transparent);
+  --qb-table-row-alt-bg:var(--nbme-muted);
+  --qb-table-row-hover-bg:color-mix(in srgb,var(--nbme-primary) 7%,var(--nbme-bg));
+  --qb-table-accent:var(--nbme-primary);
+}
+.uworld-question-content,
+.uworld-explanation-content {
+  --qb-table-border:var(--border-color,#d0d7de);
+  --qb-table-surface:var(--bg-primary,#ffffff);
+  --qb-table-header-bg:color-mix(in srgb,var(--accent-primary) 12%,var(--bg-primary,#ffffff));
+  --qb-table-header-fg:var(--text-primary,#111827);
+  --qb-table-text:var(--text-secondary,#24292f);
+  --qb-table-header-rule:color-mix(in srgb,var(--accent-primary) 45%,transparent);
+  --qb-table-row-alt-bg:var(--bg-secondary,#f6f8fa);
+  --qb-table-row-hover-bg:color-mix(in srgb,var(--accent-primary) 7%,var(--bg-primary,#ffffff));
+  --qb-table-accent:var(--accent-primary);
+}
+.nbme-quiz .nbme-question-content table,
+.nbme-quiz .nbme-explanation-content table,
+.uworld-question-content table,
+.uworld-explanation-content table {
+  display:block !important;
+  width:100% !important;
+  max-width:100%;
+  margin:1.25em 0 !important;
+  border:1px solid var(--qb-table-border) !important;
+  border-radius:10px !important;
+  border-collapse:separate !important;
+  border-spacing:0 !important;
+  overflow-x:auto;
+  -webkit-overflow-scrolling:touch;
+  background:var(--qb-table-surface) !important;
+  color:var(--qb-table-text);
+  font-size:.95em;
+  line-height:1.55;
+  text-align:left;
+}
+.nbme-quiz .nbme-question-content table thead,
+.nbme-quiz .nbme-explanation-content table thead,
+.uworld-question-content table thead,
+.uworld-explanation-content table thead {
+  display:table-header-group !important;
+}
+.nbme-quiz .nbme-question-content table tbody,
+.nbme-quiz .nbme-explanation-content table tbody,
+.uworld-question-content table tbody,
+.uworld-explanation-content table tbody {
+  display:table-row-group !important;
+  width:auto;
+}
+.nbme-quiz .nbme-question-content table th,
+.nbme-quiz .nbme-explanation-content table th,
+.uworld-question-content table th,
+.uworld-explanation-content table th {
+  padding:12px 16px !important;
+  border:0 !important;
+  border-bottom:2px solid var(--qb-table-header-rule) !important;
+  background:var(--qb-table-header-bg) !important;
+  color:var(--qb-table-header-fg) !important;
+  font-weight:600 !important;
+  font-style:normal !important;
+  font-size:.92em;
+  letter-spacing:.01em;
+  text-align:left;
+  vertical-align:bottom;
+  white-space:normal;
+  overflow-wrap:normal;
+  word-break:normal;
+}
+.nbme-quiz .nbme-question-content table td,
+.nbme-quiz .nbme-explanation-content table td,
+.uworld-question-content table td,
+.uworld-explanation-content table td {
+  padding:11px 16px !important;
+  border:0 !important;
+  border-bottom:1px solid var(--qb-table-border) !important;
+  background:transparent !important;
+  color:var(--qb-table-text);
+  text-align:left;
+  vertical-align:top;
+  overflow-wrap:normal;
+  word-break:normal;
+}
+.nbme-quiz .nbme-question-content table tbody tr:nth-child(2n) td,
+.nbme-quiz .nbme-explanation-content table tbody tr:nth-child(2n) td,
+.uworld-question-content table tbody tr:nth-child(2n) td,
+.uworld-explanation-content table tbody tr:nth-child(2n) td {
+  background:var(--qb-table-row-alt-bg) !important;
+}
+.nbme-quiz .nbme-question-content table tbody tr:hover td,
+.nbme-quiz .nbme-explanation-content table tbody tr:hover td,
+.uworld-question-content table tbody tr:hover td,
+.uworld-explanation-content table tbody tr:hover td {
+  background:var(--qb-table-row-hover-bg) !important;
+}
+.nbme-quiz .nbme-question-content table tbody tr:last-child td,
+.nbme-quiz .nbme-explanation-content table tbody tr:last-child td,
+.uworld-question-content table tbody tr:last-child td,
+.uworld-explanation-content table tbody tr:last-child td {
+  border-bottom:0 !important;
+}
+.nbme-quiz .nbme-question-content table caption,
+.nbme-quiz .nbme-explanation-content table caption,
+.uworld-question-content table caption,
+.uworld-explanation-content table caption {
+  caption-side:bottom;
+  padding:8px 4px 0;
+  color:var(--text-tertiary,#6b7280);
+  font-size:.85em;
+  font-style:italic;
+  text-align:left;
+}
+/* Nested tables keep the frame but drop the stripe/hover noise. */
+.nbme-quiz .nbme-question-content table table td,
+.nbme-quiz .nbme-explanation-content table table td,
+.uworld-question-content table table td,
+.uworld-explanation-content table table td {
+  background:transparent !important;
+  font-weight:inherit;
+}
+/* A layout table (a cell that only holds another table) is a wrapper, not a
+   data table: it must not draw the frame or the padding. */
+.nbme-quiz .nbme-question-content table:has(> tbody > tr > td > table),
+.nbme-quiz .nbme-explanation-content table:has(> tbody > tr > td > table),
+.uworld-question-content table:has(> tbody > tr > td > table),
+.uworld-explanation-content table:has(> tbody > tr > td > table) {
+  border:0 !important;
+  border-radius:0 !important;
+  background:transparent !important;
+  margin:0 !important;
+  display:table !important;
+  overflow:visible !important;
+}
+.nbme-quiz .nbme-question-content table:has(> tbody > tr > td > table) > tbody > tr > td,
+.nbme-quiz .nbme-explanation-content table:has(> tbody > tr > td > table) > tbody > tr > td,
+.uworld-question-content table:has(> tbody > tr > td > table) > tbody > tr > td,
+.uworld-explanation-content table:has(> tbody > tr > td > table) > tbody > tr > td {
+  border:0 !important;
+  background:transparent !important;
+  padding:0 !important;
+}
+
+/* ---- Cross-referenced table files opened in the session modal -------------
+   A linked `.html` table is a bare fragment with its own <style> block (black
+   borders, fixed px widths) that is stripped before rendering, so the table
+   here is restyled with the same skin as an explanation table. The container
+   carries its own `--qb-table-*` tokens instead of inheriting them from an
+   appearance class: the modal is not inside `.nbme-quiz` / `.uworld-*` in
+   every screen, and both light and dark themes must resolve. */
+.mm-html-table-body {
+  --qb-table-border:var(--border-color, #d0d7de);
+  --qb-table-surface:var(--bg-primary, #ffffff);
+  --qb-table-header-bg:color-mix(in srgb, var(--accent-primary) 12%, var(--bg-primary, #ffffff));
+  --qb-table-header-fg:var(--text-primary, #111827);
+  --qb-table-text:var(--text-secondary, #24292f);
+  --qb-table-header-rule:color-mix(in srgb, var(--accent-primary) 45%, transparent);
+  --qb-table-row-alt-bg:color-mix(in srgb, var(--bg-secondary) 70%, var(--bg-primary, #ffffff));
+  --qb-table-row-hover-bg:color-mix(in srgb, var(--accent-primary) 7%, var(--bg-primary, #ffffff));
+  color:var(--qb-table-text);
+  font-size:.95em;
+  line-height:1.55;
+}
+.mm-html-table-body table {
+  display:table !important;
+  width:100% !important;
+  max-width:100%;
+  margin:0 0 1em !important;
+  border:1px solid var(--qb-table-border) !important;
+  border-radius:10px !important;
+  border-collapse:separate !important;
+  border-spacing:0 !important;
+  overflow:hidden;
+  background:var(--qb-table-surface) !important;
+  color:var(--qb-table-text);
+  font-size:.95em;
+  line-height:1.55;
+  text-align:left;
+}
+.mm-html-table-body table th {
+  padding:12px 16px !important;
+  border:0 !important;
+  border-bottom:2px solid var(--qb-table-header-rule) !important;
+  background:var(--qb-table-header-bg) !important;
+  color:var(--qb-table-header-fg) !important;
+  font-weight:600 !important;
+  font-style:normal !important;
+  font-size:.92em;
+  letter-spacing:.01em;
+  text-align:left;
+  vertical-align:bottom;
+  white-space:normal;
+  overflow-wrap:normal;
+  word-break:normal;
+}
+.mm-html-table-body table td {
+  padding:11px 16px !important;
+  border:0 !important;
+  border-bottom:1px solid var(--qb-table-border) !important;
+  background:transparent !important;
+  color:var(--qb-table-text);
+  text-align:left;
+  vertical-align:top;
+  overflow-wrap:normal;
+  word-break:normal;
+}
+.mm-html-table-body table tbody tr:nth-child(2n) td {
+  background:var(--qb-table-row-alt-bg) !important;
+}
+.mm-html-table-body table tbody tr:hover td {
+  background:var(--qb-table-row-hover-bg) !important;
+}
+.mm-html-table-body table tbody tr:last-child td {
+  border-bottom:0 !important;
+}
+.mm-html-table-body table caption {
+  caption-side:bottom;
+  padding:8px 4px 0;
+  color:var(--text-tertiary, #6b7280);
+  font-size:.85em;
+  font-style:italic;
+  text-align:left;
+}
+/* Layout tables (a cell that only wraps another table) are not data tables. */
+.mm-html-table-body table:has(> tbody > tr > td > table) {
+  border:0 !important;
+  border-radius:0 !important;
+  background:transparent !important;
+  margin:0 !important;
+}
+.mm-html-table-body table:has(> tbody > tr > td > table) > tbody > tr > td {
+  border:0 !important;
+  background:transparent !important;
+  padding:0 !important;
+}
+.mm-html-table-body table table td {
+  background:transparent !important;
+  font-weight:inherit;
+}
+/* Header/footer-only rows in the source files are styling tables: hide the
+   spacer rows and keep the text readable rather than centred/bold. */
+.mm-html-table-body tr[style*="height:1px"],
+.mm-html-table-body tr[style*="height: 1px"],
+.mm-html-table-body tr[style*="height:3px"],
+.mm-html-table-body tr[style*="height: 3px"] {
+  display:none !important;
+}
+.mm-html-table-body p {
+  margin:0 !important;
+  padding:0 !important;
+}
+.mm-html-table-body strong,
+.mm-html-table-body b {
+  font-weight:600 !important;
+}
+.mm-html-table-body a {
+  color:var(--content-link, #1a56db);
+  text-decoration:underline;
+  text-decoration-thickness:1px;
+  text-underline-offset:2px;
+}
+.mm-html-table-body a:hover {
+  color:var(--content-link-hover, #1e40af);
+}
+/* Modal header controls: the precompiled CSS has no
+   `hover:bg-[var(--hover-bg)]` utility, so the hover lives here. */
+.mm-html-table-btn {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  padding:6px;
+  border:0;
+  border-radius:6px;
+  background:transparent;
+  cursor:pointer;
+  transition:background-color .15s ease;
+}
+.mm-html-table-btn:hover {
+  background:var(--hover-bg, rgba(127, 127, 127, .15));
+}
+
+/* ---- Content bold + content links (one rule for every content surface) ---
+   Bold inside rendered content is the MingMing content orange on every skin:
+   NBME, Mingming and Amboss explanations (including the AMBOSS `.prose`
+   wrapper). Question stems and answer choices keep their own colours, and
+   highlighted text / table headers keep theirs. The token lives in
+   `mm-ui-legacy.css` (`--content-bold`) together with the link tokens.
+
+   Links are one blue with a solid underline. The AMBOSS and Mingming skins
+   inject `color: <contentText> !important` on `.prose *` / `*-content *`,
+   so the leading `html` + `!important` is what wins here — do not drop it. */
+html .nbme-quiz.mm-content .nbme-explanation-content strong,
+html .nbme-quiz.mm-content .nbme-explanation-content b,
+html .uworld-explanation-content strong,
+html .uworld-explanation-content b,
+html .amboss-explanation-content strong,
+html .amboss-explanation-content b,
+html .explanation-content strong,
+html .explanation-content b,
+html .mm-html-table-body strong,
+html .mm-html-table-body b {
+  color:var(--content-bold, #a6530d) !important;
+}
+html .nbme-quiz.mm-content .nbme-explanation-content mark[data-highlight] strong,
+html .nbme-quiz.mm-content .nbme-explanation-content mark[data-highlight] b,
+html .uworld-explanation-content mark[data-highlight] strong,
+html .uworld-explanation-content mark[data-highlight] b,
+html .amboss-explanation-content mark[data-highlight] strong,
+html .amboss-explanation-content mark[data-highlight] b,
+html .explanation-content mark[data-highlight] strong,
+html .explanation-content mark[data-highlight] b {
+  color:inherit !important;
+}
+html .nbme-quiz.mm-content .nbme-explanation-content th strong,
+html .nbme-quiz.mm-content .nbme-explanation-content th b,
+html .uworld-explanation-content th strong,
+html .uworld-explanation-content th b,
+html .amboss-explanation-content th strong,
+html .amboss-explanation-content th b,
+html .explanation-content th strong,
+html .explanation-content th b,
+html .mm-html-table-body th strong,
+html .mm-html-table-body th b {
+  color:inherit !important;
+}
+html .nbme-quiz.mm-content .nbme-question-content a,
+html .nbme-quiz.mm-content .nbme-answer-content a,
+html .nbme-quiz.mm-content .nbme-explanation-content a,
+html .uworld-question-content a,
+html .uworld-answer-content a,
+html .uworld-explanation-content a,
+html .amboss-question-content a,
+html .amboss-explanation-content a,
+html .explanation-content a,
+html .mm-html-table-body a,
+html .prose a {
+  color:var(--content-link, #1a56db) !important;
+  text-decoration:underline !important;
+  text-decoration-thickness:1px;
+  text-underline-offset:2px;
+  cursor:pointer;
+  -webkit-user-drag:none;
+}
+html .nbme-quiz.mm-content .nbme-question-content a:hover,
+html .nbme-quiz.mm-content .nbme-answer-content a:hover,
+html .nbme-quiz.mm-content .nbme-explanation-content a:hover,
+html .uworld-question-content a:hover,
+html .uworld-answer-content a:hover,
+html .uworld-explanation-content a:hover,
+html .amboss-question-content a:hover,
+html .amboss-explanation-content a:hover,
+html .explanation-content a:hover,
+html .mm-html-table-body a:hover,
+html .prose a:hover {
+  color:var(--content-link-hover, #1e40af) !important;
+}
+
+/* Long category names in session-setup filter modals: when focused/visible,
+   wait 2s, flow once to reveal the full label, then return to the start. */
+.mm-flow-label{overflow:hidden;flex:1;min-width:0}
+.mm-flow-track{display:inline-block;white-space:nowrap;will-change:transform}
+.mm-flow-track.mm-flow-run{animation:mm-flow-once var(--mm-flow-dur,6s) linear 2s 1 both}
+@keyframes mm-flow-once{
+  0%,15%{transform:translateX(0)}
+  50%,65%{transform:translateX(calc(-1px * var(--mm-flow-dist, 0)))}
+  100%{transform:translateX(0)}
+}
+@media (prefers-reduced-motion: reduce){.mm-flow-track.mm-flow-run{animation:none}}

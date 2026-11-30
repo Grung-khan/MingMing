@@ -1,0 +1,399 @@
+const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = [ "./index.js", "./vendor.js", "./index.css" ])) => i.map(i => d[i]);
+
+// ----------------------------------------------------------------
+// flashcardProgressService.js — Flashcard progress tracking (local only)
+// ----------------------------------------------------------------
+// Implements spaced-repetition scheduling for flashcards using a
+// modified SM-2 algorithm. Tracks ease factors, learning intervals,
+// review history, and progress persistence per user via localStorage.
+//
+// Exports: S (FlashcardScheduler), a (FlashcardProgressModule),
+//          f (flashcardProgressService)
+// Imports: vendor.js (lazy), index.js (storage, logger)
+// Used by: FlashcardModeWrapper.js, qbank.js, FlashcardViewer.js
+// ----------------------------------------------------------------
+
+var defineProperty = Object.defineProperty, defineHiddenProperty = (obj, prop, value) => ((obj, prop, value) => prop in obj ? defineProperty(obj, prop, {
+    enumerable: !0,
+    configurable: !0,
+    writable: !0,
+    value: value
+}) : obj[prop] = value)(obj, "symbol" != typeof prop ? prop + "" : prop, value);
+
+import { _ as __lazy } from "./vendor.js";
+
+import { getUserId as getAnonymousUserId, safeLocalStorage as storage, logger as logger } from "./index.js";
+import { userDataRepository as dataRepo } from "./user-data-repository.js";
+
+const LEARNING_DELAYS = [ 1, 10 ], RELEARNING_DELAYS = [ 10 ], DEFAULT_EASE_FACTOR = 2.5;
+
+function minutesToDays(minutes) {
+    return minutes / 1440;
+}
+
+class FlashcardScheduler {
+    static resolveLearningStep(card) {
+        return void 0 !== card.learning_step && card.learning_step >= 0 ? Math.min(card.learning_step, LEARNING_DELAYS.length - 1) : Math.min(Math.max(0, card.repetitions || 0), LEARNING_DELAYS.length - 1);
+    }
+    static resolveRelearningStep(card) {
+        return void 0 !== card.relearning_step && card.relearning_step >= 0 ? Math.min(card.relearning_step, RELEARNING_DELAYS.length - 1) : Math.min(Math.max(0, card.repetitions || 0), RELEARNING_DELAYS.length - 1);
+    }
+    static getHardDelay(step, delays) {
+        return 0 === step ? delays.length >= 2 ? (delays[0] + delays[1]) / 2 : 1.5 * delays[0] : delays[Math.min(step, delays.length - 1)];
+    }
+    static calculateReviewInterval(intervalDays, easeFactor, rating, lastReview) {
+        const minInterval = Math.max(1, intervalDays);
+        let overdueDays = 0;
+        if (lastReview) {
+            const daysSinceReview = (Date.now() - new Date(lastReview).getTime()) / 864e5;
+            overdueDays = Math.max(0, daysSinceReview - minInterval);
+        }
+        const hardInterval = Math.max(minInterval + 1, Math.round(1.2 * (minInterval + .25 * overdueDays))), goodInterval = Math.max(hardInterval + 1, Math.round((minInterval + .5 * overdueDays) * easeFactor)), easyInterval = Math.max(goodInterval + 1, Math.round((minInterval + overdueDays) * easeFactor * 1.3));
+        switch (rating) {
+          case 2:
+            return hardInterval;
+
+          case 3:
+            return goodInterval;
+
+          case 4:
+            return easyInterval;
+
+          default:
+            return minInterval;
+        }
+    }
+    static updateEaseFactor(currentEase, rating) {
+        return 1 === rating ? Math.max(1.3, currentEase - .2) : 2 === rating ? Math.max(1.3, currentEase - .15) : 4 === rating ? currentEase + .15 : currentEase;
+    }
+    static reviewCard(card, rating) {
+        const currentState = card.state || "new", currentEase = card.ease_factor || DEFAULT_EASE_FACTOR, currentInterval = card.interval_days || 0, currentRepetitions = card.repetitions || 0, currentLapses = card.lapses || 0;
+        let newState = currentState, newEase = currentEase, newInterval = currentInterval, newRepetitions = currentRepetitions, newLapses = currentLapses, newLearningStep = -1, newRelearningStep = -1, originalInterval = card.original_interval ?? currentInterval;
+        if ("new" === currentState) if (newEase = DEFAULT_EASE_FACTOR, originalInterval = 0, 1 === rating) newState = "learning", newLearningStep = 0, newInterval = minutesToDays(LEARNING_DELAYS[0]), 
+        newRepetitions = 0; else if (2 === rating) newState = "learning", newLearningStep = 0, newInterval = minutesToDays(this.getHardDelay(0, LEARNING_DELAYS)), 
+        newRepetitions = 0; else if (3 === rating) {
+            const step = Math.min(1, LEARNING_DELAYS.length - 1);
+            newState = "learning", newLearningStep = step, newInterval = minutesToDays(LEARNING_DELAYS[step]), newRepetitions = step;
+        } else 4 === rating && (newState = "review", newInterval = 4, newRepetitions = 1); else if ("learning" === currentState) {
+            const step = this.resolveLearningStep(card);
+            if (1 === rating) newState = "learning", newLearningStep = 0, newInterval = minutesToDays(LEARNING_DELAYS[0]), newRepetitions = 0; else if (2 === rating) newState = "learning", 
+            newLearningStep = step, newInterval = minutesToDays(this.getHardDelay(step, LEARNING_DELAYS)), newRepetitions = step; else if (3 === rating) {
+                const nextStep = step + 1;
+                nextStep >= LEARNING_DELAYS.length ? (newState = "review", newInterval = 1, newRepetitions = 1, newEase = DEFAULT_EASE_FACTOR, newLearningStep = -1) : (newState = "learning", newLearningStep = nextStep, 
+                newInterval = minutesToDays(LEARNING_DELAYS[nextStep]), newRepetitions = nextStep);
+            } else 4 === rating && (newState = "review", newInterval = 4, newRepetitions = 1, newEase = DEFAULT_EASE_FACTOR, newLearningStep = -1);
+        } else if ("review" === currentState) newEase = this.updateEaseFactor(currentEase, rating), 1 === rating ? (newState = "relearning", 
+        newRelearningStep = 0, newInterval = minutesToDays(RELEARNING_DELAYS[0]), originalInterval = currentInterval, newRepetitions = 0, newLapses = currentLapses + 1) : (newState = "review", newInterval = this.calculateReviewInterval(currentInterval, newEase, rating, card.last_review || null), 
+        newRepetitions = currentRepetitions + 1); else if ("relearning" === currentState) {
+            const step = this.resolveRelearningStep(card);
+            if (1 === rating) newState = "relearning", newRelearningStep = 0, newInterval = minutesToDays(RELEARNING_DELAYS[0]), newRepetitions = 0; else if (2 === rating) newState = "relearning", 
+            newRelearningStep = step, newInterval = minutesToDays(this.getHardDelay(step, RELEARNING_DELAYS)), newRepetitions = step; else if (3 === rating) {
+                const nextStep = step + 1;
+                nextStep >= RELEARNING_DELAYS.length ? (newState = "review", newInterval = Math.max(1, Math.round(.7 * originalInterval)), newRepetitions = currentRepetitions + 1, newRelearningStep = -1) : (newState = "relearning", 
+                newRelearningStep = nextStep, newInterval = minutesToDays(RELEARNING_DELAYS[nextStep]), newRepetitions = nextStep);
+            } else if (4 === rating) {
+                newState = "review";
+                const calculatedInterval = Math.max(1, Math.round(.7 * originalInterval));
+                newInterval = Math.max(4, calculatedInterval), newRepetitions = currentRepetitions + 1, newRelearningStep = -1, newEase = this.updateEaseFactor(currentEase, rating);
+            }
+        }
+        const nextReview = new Date;
+        return nextReview.setMinutes(nextReview.getMinutes() + 24 * newInterval * 60), {
+            state: newState,
+            ease_factor: newEase,
+            interval_days: newInterval,
+            repetitions: newRepetitions,
+            next_review: nextReview,
+            lapses: newLapses,
+            learning_step: newLearningStep,
+            relearning_step: newRelearningStep,
+            original_interval: originalInterval
+        };
+    }
+    static formatInterval(intervalDays) {
+        return intervalDays < 1 / 24 / 60 ? "<1m" : intervalDays < 1 / 24 ? `${Math.round(24 * intervalDays * 60)}m` : intervalDays < 1 ? `${Math.round(24 * intervalDays)}h` : intervalDays < 30 ? `${Math.round(intervalDays)}d` : intervalDays < 365 ? `${Math.round(intervalDays / 30)}mo` : `${(intervalDays / 365).toFixed(1)}y`;
+    }
+    static getIntervalPreviews(card) {
+        const previews = {
+            again: "",
+            hard: "",
+            good: "",
+            easy: ""
+        };
+        for (const rating of [ 1, 2, 3, 4 ]) {
+            const result = this.reviewCard(card, rating), formatted = this.formatInterval(result.interval_days);
+            switch (rating) {
+              case 1:
+                previews.again = formatted;
+                break;
+
+              case 2:
+                previews.hard = formatted;
+                break;
+
+              case 3:
+                previews.good = formatted;
+                break;
+
+              case 4:
+                previews.easy = formatted;
+            }
+        }
+        return previews;
+    }
+}
+
+// ROADMAP §P2c item 8: one row per card instead of one parsed +
+// re-stringified blob per review. The legacy blob (scoped
+// flashcard_progress_<uid>, or the unscoped flashcard_progress) is lifted
+// into these rows once and then removed; it is read to fill in cards the
+// rows do not have, and backup import keeps writing it — the next
+// getAllProgress migrates it.
+const PROGRESS_KEY = "flashcard_progress", CARD_ROW_PREFIX = "flashcard_progress_card", flashcardProgressService = new class {
+    constructor() {
+        defineHiddenProperty(this, "userId", null), 
+        defineHiddenProperty(this, "schedulerColumnsAvailable", null);
+    }
+    resolveUserId() {
+        const userId = this.userId || getAnonymousUserId();
+        return userId && userId !== this.userId && (this.userId = userId), userId;
+    }
+    getScopedKey(key) {
+        const userId = this.resolveUserId();
+        return userId ? `${key}_${userId}` : key;
+    }
+    cardRowsScopedPrefix() {
+        return `${this.getScopedKey(CARD_ROW_PREFIX)}_`;
+    }
+    cardRowKey(cardId) {
+        return `${this.cardRowsScopedPrefix()}${cardId}`;
+    }
+    readLegacyBlob() {
+        try {
+            let raw = dataRepo.get(this.getScopedKey(PROGRESS_KEY));
+            if (null == raw) raw = dataRepo.get(PROGRESS_KEY);
+            return raw ? JSON.parse(raw) : null;
+        } catch {
+            return null;
+        }
+    }
+    migrateToScopedKey(key) {
+        const userId = this.resolveUserId();
+        if (!userId) return;
+        const scopedKey = `${key}_${userId}`;
+        if (null === dataRepo.get(scopedKey)) {
+            const legacyValue = dataRepo.get(key);
+            null !== legacyValue && dataRepo.put(scopedKey, legacyValue);
+        }
+    }
+    setUserId(userId) {
+        const resolvedId = userId || getAnonymousUserId(), changed = this.userId !== resolvedId;
+        if (this.userId = resolvedId, changed && (this.migrateToScopedKey(PROGRESS_KEY)), 
+        resolvedId) try {} catch {}
+    }
+    getCardProgress(cardId) {
+        try {
+            return this.getAllProgress()[cardId] || null;
+        } catch (error) {
+            return logger.error("[FlashcardProgressService] Error getting card progress:", error), null;
+        }
+    }
+    getAllProgress() {
+        try {
+            // §P2c item 8: the rows are the format. On the Tauri backend the
+            // snapshot arrives parsed from Rust; the per-row JSON.parse only
+            // runs on the web/PWA fallback. Empty or non-object rows are
+            // skipped exactly like the old whole-blob parse skipped junk.
+            const scopedPrefix = this.cardRowsScopedPrefix();
+            const all = {};
+            const parsedRows = typeof storage.entriesWithPrefixParsed === "function"
+                ? storage.entriesWithPrefixParsed(scopedPrefix)
+                : null;
+            const absorb = (cardId, row) => {
+                // The blob parse admitted anything JSON offered; a row is
+                // only dropped when there is no object at all.
+                if (row && "object" == typeof row) all[cardId] = row;
+            };
+            if (parsedRows) {
+                for (const [cardId, row] of Object.entries(parsedRows)) absorb(cardId, row);
+            } else {
+                for (const [cardId, raw] of Object.entries(storage.entriesWithPrefix(scopedPrefix))) {
+                    try {
+                        absorb(cardId, JSON.parse(raw));
+                    } catch {
+                        continue;
+                    }
+                }
+            }
+            // Legacy blob: fill in the cards the rows do not have, and lift
+            // every card into a row on first sight, after which the blob is
+            // removed. Backup imports write the blob again and the migration
+            // runs for exactly as long as the blob exists.
+            const legacy = this.readLegacyBlob();
+            if (legacy && "object" == typeof legacy && !Array.isArray(legacy)) {
+                let lifted = 0;
+                for (const [cardId, row] of Object.entries(legacy)) {
+                    absorb(cardId, row);
+                    if (all[cardId] === row) {
+                        try {
+                            dataRepo.put(this.cardRowKey(cardId), JSON.stringify(row));
+                            lifted += 1;
+                        } catch {}
+                    }
+                }
+                dataRepo.remove(this.getScopedKey(PROGRESS_KEY));
+                dataRepo.remove(PROGRESS_KEY);
+                logger.info("[FlashcardProgressService] legacy progress blob lifted to one row per card:", {
+                    cards: lifted
+                });
+            }
+            return all;
+        } catch (error) {
+            return logger.error("[FlashcardProgressService] Error loading progress:", error), {};
+        }
+    }
+    saveCardProgress(cardId, progress, deckId) {
+        try {
+            // §P2c item 8: one row per write, no whole-map rotation.
+            dataRepo.put(this.cardRowKey(cardId), JSON.stringify(progress));
+        } catch (error) {
+            logger.error("[FlashcardProgressService] Error saving progress:", error);
+        }
+    }
+    reviewCard(cardId, deckId, rating) {
+        try {
+            let progress = this.getCardProgress(cardId);
+            progress || (progress = {
+                id: `progress_${cardId}`,
+                card_id: cardId,
+                user_id: this.resolveUserId(),
+                state: "new",
+                ease_factor: 2.5,
+                interval_days: 0,
+                repetitions: 0,
+                last_review: null,
+                next_review: null,
+                lapses: 0,
+                created_at: (new Date).toISOString(),
+                updated_at: (new Date).toISOString()
+            });
+            const result = FlashcardScheduler.reviewCard(progress, rating), updatedProgress = {
+                ...progress,
+                user_id: this.resolveUserId(),
+                state: result.state,
+                ease_factor: result.ease_factor,
+                interval_days: result.interval_days,
+                repetitions: result.repetitions,
+                last_review: (new Date).toISOString(),
+                next_review: result.next_review.toISOString(),
+                lapses: result.lapses,
+                updated_at: (new Date).toISOString(),
+                learning_step: result.learning_step,
+                relearning_step: result.relearning_step,
+                original_interval: result.original_interval
+            };
+            return this.saveCardProgress(cardId, updatedProgress, deckId), logger.info("[FlashcardProgressService] Card reviewed:", {
+                cardId,
+                rating,
+                state: result.state,
+                nextReview: result.next_review
+            }), updatedProgress;
+        } catch (error) {
+            throw logger.error("[FlashcardProgressService] Error reviewing card:", error), error;
+        }
+    }
+    getDeckStats(deckId, cardIds) {
+        const allProgress = this.getAllProgress(), now = Date.now();
+        let newCount = 0, learningCount = 0, dueCount = 0, totalReview = 0, lastStudied = null;
+        return cardIds.forEach(cardId => {
+            const progress = allProgress[cardId];
+            progress && "new" !== progress.state ? "learning" === progress.state || "relearning" === progress.state ? learningCount++ : "review" === progress.state && (totalReview++, 
+            (!progress.next_review || new Date(progress.next_review).getTime() <= now) && dueCount++) : newCount++, progress?.last_review && (!lastStudied || progress.last_review > lastStudied) && (lastStudied = progress.last_review);
+        }), {
+            new: newCount,
+            learning: learningCount,
+            review: dueCount,
+            total: cardIds.length,
+            totalReview,
+            lastStudied
+        };
+    }
+    getCategorisedCards(cardIds, newLimit = 20) {
+        const allProgress = this.getAllProgress(), now = Date.now(), learningCards = [], reviewCards = [], newCards = [];
+        for (const cardId of cardIds) {
+            const progress = allProgress[cardId];
+            if (progress && "new" !== progress.state) {
+                if ("learning" === progress.state || "relearning" === progress.state) {
+                    const dueAt = progress.next_review ? new Date(progress.next_review).getTime() : now;
+                    learningCards.push({
+                        cardId,
+                        dueAt
+                    });
+                    continue;
+                }
+                if ("review" === progress.state) {
+                    if (!progress.next_review) continue;
+                    if (new Date(progress.next_review).getTime() > now) continue;
+                    reviewCards.push(cardId);
+                }
+            } else newCards.push(cardId);
+        }
+        return learningCards.sort((a, b) => a.dueAt - b.dueAt), {
+            learning: learningCards,
+            review: reviewCards,
+            newCards: newCards.slice(0, Math.max(0, newLimit))
+        };
+    }
+    async resetCardProgress(cardId) {
+        try {
+            // getAllProgress first so a legacy blob gets lifted before the
+            // row disappears — otherwise the reset card would resurface out
+            // of the blob.
+            this.getAllProgress();
+            dataRepo.remove(this.cardRowKey(cardId));
+            logger.info("[FlashcardProgressService] Card progress reset:", cardId);
+        } catch (error) {
+            logger.error("[FlashcardProgressService] Error resetting progress:", error);
+        }
+    }
+    async clearProgressForBank(deckPrefix) {
+        try {
+            const keysToRemove = [];
+            for (const cardId of Object.keys(this.getAllProgress())) {
+                if (cardId.startsWith(`${deckPrefix}_`)) keysToRemove.push(this.cardRowKey(cardId));
+            }
+            for (const key of keysToRemove) dataRepo.remove(key);
+            logger.info("[FlashcardProgressService] Bank progress cleared", {
+                deckPrefix,
+                count: keysToRemove.length
+            });
+        } catch (error) {
+            logger.error("[FlashcardProgressService] Error clearing bank progress:", error);
+        }
+    }
+    async clearAllProgress() {
+        try {
+            // getAllProgress lifts any legacy blob first, then every row
+            // goes; the blob keys themselves are removed too (a later backup
+            // import writes them anew and the next getAllProgress migrates
+            // them).
+            const scopedPrefix = this.cardRowsScopedPrefix();
+            for (const cardId of Object.keys(this.getAllProgress())) dataRepo.remove(scopedPrefix + cardId);
+            dataRepo.remove(this.getScopedKey(PROGRESS_KEY));
+            dataRepo.remove(PROGRESS_KEY);
+            logger.info("[FlashcardProgressService] All progress cleared");
+        } catch (error) {
+            logger.error("[FlashcardProgressService] Error clearing progress:", error);
+        }
+    }
+    flushSyncQueue() {}
+};
+
+const FlashcardProgressModule = Object.freeze(Object.defineProperty({
+    __proto__: null,
+    flashcardProgressService
+}, Symbol.toStringTag, {
+    value: "Module"
+}));
+
+export { FlashcardScheduler, FlashcardProgressModule, flashcardProgressService, CARD_ROW_PREFIX };

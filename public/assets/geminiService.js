@@ -1,0 +1,614 @@
+// ----------------------------------------------------------------
+// geminiService.js — Gemini AI integration
+// ----------------------------------------------------------------
+// Provides Gemini-powered AI features including question generation,
+// exam-specific prompt construction, and subject-aware completions
+// for USMLE, PLAB, UKMLA, and other exam formats.
+//
+// Exports: U (subject categories), a, b, g (generateQuestion)
+// Imports: index.js (logger, storage)
+// Used by: DatabaseReaderAdapter.js, qbank.js, UserSettings.js
+// ----------------------------------------------------------------
+
+var e = Object.defineProperty, t = (t, n, i) => ((t, n, i) => n in t ? e(t, n, {
+    enumerable: !0,
+    configurable: !0,
+    writable: !0,
+    value: i
+}) : t[n] = i)(t, "symbol" != typeof n ? n + "" : n, i);
+
+import { LS_KEYS as n, logger as i } from "./index.js";
+
+function htmlToText(e) {
+    const t = document.createElement("div");
+    return t.innerHTML = e, t.textContent || t.innerText || "";
+}
+
+function stripHtmlToText(e) {
+    const t = document.createElement("div");
+    return t.innerHTML = e, t.textContent || t.innerText || "";
+}
+
+const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash", "gemini-2.5-flash-lite" ], GeminiClientClass = class e {
+    constructor() {
+        t(this, "cache", new Map), t(this, "rateLimitedUntil", new Map), t(this, "generatingPromises", new Map), 
+        t(this, "rateLimitedKeys", new Map);
+    }
+    static getInstance() {
+        return e.instance || (e.instance = new e), e.instance;
+    }
+    loadPersistedMap() {
+        return this.persistedMap || (this.persistedMap = {});
+    }
+    saveWalkthrough(t, i) {
+        try {
+            const a = this.loadPersistedMap();
+            a[t] = i;
+            const s = Object.entries(a);
+            if (s.length > e.MAX_PERSISTED) {
+                s.sort((e, t) => (e[1].generatedAt ?? 0) - (t[1].generatedAt ?? 0));
+                const t = s.slice(s.length - e.MAX_PERSISTED), i = {};
+                for (const [e, n] of t) i[e] = n;
+                this.persistedMap = i;
+            }
+        } catch {}
+    }
+    getSavedWalkthrough(e) {
+        const t = this.cache.get(e);
+        return t || (this.loadPersistedMap()[e] ?? null);
+    }
+    hasSavedWalkthrough(e) {
+        return !!this.cache.has(e) || e in this.loadPersistedMap();
+    }
+    isGeneratingWalkthrough(e) {
+        return this.generatingPromises.has(e);
+    }
+    deleteSavedWalkthrough(e) {
+        this.cache.delete(e);
+        try {
+            delete this.loadPersistedMap()[e];
+        } catch {}
+    }
+    clearAllWalkthroughs() {
+        this.cache.clear();
+        this.persistedMap = {};
+    }
+    getAllWalkthroughs() {
+        return this.loadPersistedMap();
+    }
+    importWalkthroughs(e) {
+        try {
+            Object.assign(this.loadPersistedMap(), e);
+        } catch {}
+    }
+    getSettings() {
+        try {
+            const e = localStorage.getItem(n.AI_SETTINGS);
+            if (e) return JSON.parse(e);
+        } catch {}
+        return {
+            enabled: !1,
+            apiKey: ""
+        };
+    }
+    saveSettings(e) {
+        localStorage.setItem(n.AI_SETTINGS, JSON.stringify(e));
+    }
+    isAvailable() {
+        const e = this.getSettings();
+        return e.enabled && e.apiKey.length > 10;
+    }
+    getApiKey() {
+        return this.getSettings().apiKey;
+    }
+    getAllApiKeys() {
+        const e = this.getSettings(), t = [];
+        if (e.apiKey && e.apiKey.length > 10 && t.push(e.apiKey), e.additionalApiKeys) for (const n of e.additionalApiKeys) n && n.trim().length > 10 && t.push(n.trim());
+        return t;
+    }
+    getNextAvailableApiKey() {
+        const e = this.getAllApiKeys();
+        if (0 === e.length) return null;
+        const t = Date.now();
+        for (const n of e) {
+            const e = this.rateLimitedKeys.get(n);
+            if (!e || t >= e) return n;
+        }
+        return this.rateLimitedKeys.clear(), e[0];
+    }
+    markKeyRateLimited(e) {
+        this.rateLimitedKeys.set(e, Date.now() + 6e4);
+    }
+    getAvailableModels() {
+        const e = Date.now();
+        return GEMINI_MODEL_CHAIN.filter(t => {
+            const n = this.rateLimitedUntil.get(t);
+            return !n || e >= n;
+        });
+    }
+    markRateLimited(e) {
+        this.rateLimitedUntil.set(e, Date.now() + 6e4);
+    }
+    async fetchImageAsBase64(e) {
+        try {
+            const t = await fetch(e);
+            if (!t.ok) return null;
+            const n = await t.blob(), i = n.type || "image/jpeg";
+            if (!i.startsWith("image/") || "image/svg+xml" === i) return null;
+            const a = await n.arrayBuffer(), s = new Uint8Array(a);
+            let o = "";
+            for (let e = 0; e < s.length; e++) o += String.fromCharCode(s[e]);
+            return {
+                mimeType: i,
+                data: btoa(o)
+            };
+        } catch {
+            return null;
+        }
+    }
+    extractImageUrls(e) {
+        const t = document.createElement("div");
+        t.innerHTML = e;
+        const n = t.querySelectorAll("img"), i = [];
+        return n.forEach(e => {
+            const t = e.getAttribute("src");
+            if (t && !t.startsWith("data:")) try {
+                const e = new URL(t, window.location.origin).href;
+                i.push(e);
+            } catch {
+                i.push(t);
+            }
+        }), i;
+    }
+    async callModel(e, t, n, a) {
+        const s = [ {
+            text: t
+        } ];
+        if (a && a.length > 0) for (const i of a) s.push({
+            inlineData: {
+                mimeType: i.mimeType,
+                data: i.data
+            }
+        });
+        const o = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${e}:generateContent?key=${n}`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                contents: [ {
+                    parts: s
+                } ],
+                generationConfig: {
+                    temperature: .7,
+                    topP: .95,
+                    maxOutputTokens: 2048,
+                    responseMimeType: "application/json"
+                }
+            })
+        });
+        if (429 === o.status) return {
+            ok: !1,
+            status: 429,
+            rateLimited: !0
+        };
+        if (!o.ok) {
+            const e = await o.text().catch(() => "");
+            if (400 === o.status && e.includes("API_KEY_INVALID")) throw new Error("Invalid Gemini API key. Please check your key in Settings → AI Features.");
+            if (404 === o.status) return {
+                ok: !1,
+                status: 404,
+                rateLimited: !1,
+                modelNotFound: !0
+            };
+            if (403 === o.status) return {
+                ok: !1,
+                status: 403,
+                rateLimited: !0
+            };
+            throw i.error("Gemini API error", {
+                status: o.status,
+                body: e.slice(0, 200)
+            }, "GeminiService"), new Error("AI service temporarily unavailable. Please try again later.");
+        }
+        const r = await o.json(), l = r?.candidates?.[0]?.content?.parts?.[0]?.text;
+        return {
+            ok: !0,
+            status: 200,
+            text: l || void 0
+        };
+    }
+    async generateWalkthrough(e) {
+        const t = this.cache.get(e.questionId);
+        if (t) return t;
+        const n = this.getSavedWalkthrough(e.questionId);
+        if (n) return this.cache.set(e.questionId, n), n;
+        const i = this.generatingPromises.get(e.questionId);
+        if (i) return i;
+        const a = this._executeWalkthroughGeneration(e);
+        this.generatingPromises.set(e.questionId, a);
+        try {
+            return await a;
+        } finally {
+            this.generatingPromises.delete(e.questionId);
+        }
+    }
+    async _executeWalkthroughGeneration(e) {
+        const t = this.getAllApiKeys();
+        if (0 === t.length) throw new Error("No Gemini API key configured. Please add your API key in Settings → AI Features.");
+        const n = function(e) {
+            const t = stripHtmlToText(e.questionText), n = e.explanation ? stripHtmlToText(e.explanation) : "", i = e.choices.map(e => `${e.label}. ${stripHtmlToText(e.text)}${e.isCorrect ? " (CORRECT)" : ""}`).join("\n"), a = function(e) {
+                if (!e.includes("<table")) return null;
+                const t = document.createElement("div");
+                t.innerHTML = e;
+                const n = t.querySelectorAll("table");
+                if (0 === n.length) return null;
+                const i = [];
+                return n.forEach((e, t) => {
+                    const a = e.querySelectorAll("tr"), s = [];
+                    a.forEach(e => {
+                        const t = e.querySelectorAll("td, th"), n = [];
+                        t.forEach(e => {
+                            n.push((e.textContent || "").trim());
+                        }), s.push(n.join(" | "));
+                    }), i.push(`Table ${n.length > 1 ? t + 1 : ""}:\n${s.join("\n")}`);
+                }), i.join("\n\n");
+            }(e.questionText), s = (o = e.questionText, /<img\b/i.test(o) || !!e.hasImage);
+            var o;
+            const r = function(e) {
+                const t = document.createElement("div");
+                t.innerHTML = e;
+                const n = t.querySelectorAll("img"), i = [];
+                return n.forEach(e => {
+                    const t = e.getAttribute("alt"), n = e.getAttribute("title"), a = e.closest("figure")?.querySelector("figcaption")?.textContent, s = a || t || n;
+                    s && s.trim() && i.push(s.trim());
+                }), i;
+            }(e.questionText), l = !!e.labData, c = [];
+            return c.push('- Start with 2-3 steps of type "clinical_reasoning" that progressively break down the clinical vignette. Each step MUST focus on and explain the specific sentence/phrase it highlights. The "content" should directly analyze what the highlighted text tells us clinically.'), 
+            a && c.push('- Include 1-2 steps of type "clinical_reasoning" specifically analyzing the TABLE DATA provided below. Explain what the table values mean clinically, which values are abnormal, and how they help reach the diagnosis. Set highlightText to the sentence in the question that introduces or references the table.'), 
+            l && c.push('- Include 1 step of type "lab_analysis" analyzing the laboratory data and its diagnostic significance.'), 
+            s && c.push('- Include 1 step of type "image_analysis" describing the findings in the clinical image. The actual image(s) are attached to this request — analyze them directly. Describe the specific visible findings (e.g., gross specimen features, histological patterns, radiographic findings, skin lesions). Explain how the image findings connect to the diagnosis. Be specific and confident about what you see.' + (r.length > 0 ? ` Image description hints: ${r.join("; ")}` : "")), 
+            c.push('- Include 1-2 "clinical_reasoning" steps that synthesize ALL findings (clinical stem, image findings, table data if present) and explain why the correct answer is right and the user\'s answer (if wrong) is incorrect.'), 
+            c.push('- ALWAYS end with exactly 1 step of type "high_yield" titled "High-Yield Pointers". This step must contain 3-5 bullet points (using • character) of the most important, never-to-forget clinical pearls related to this question\'s topic. Focus on facts that are commonly tested on USMLE Step 1/2 and easy to confuse or forget. Each bullet should be a concise, memorable fact. Do NOT repeat what was already explained — instead give broader high-yield associations, buzzwords, distinguishing features from similar conditions, or classic board-style facts.'), 
+            `You are a medical education tutor creating a step-by-step Clinical Reasoning Walkthrough for a USMLE-style question. Your goal is to teach the student how to approach and solve this question systematically.\n\nQUESTION:\n${t}\n\nANSWER CHOICES:\n${i}\n\nCORRECT ANSWER: ${e.correctAnswer}\nUSER'S ANSWER: ${e.userAnswer}\n${e.discipline ? `DISCIPLINE: ${e.discipline}` : ""}\n${e.system ? `SYSTEM: ${e.system}` : ""}\n${e.topic ? `TOPIC: ${e.topic}` : ""}\n${n ? `\nEXISTING EXPLANATION:\n${n}` : ""}\n${e.labData ? `\nLABORATORY DATA:\n${stripHtmlToText(e.labData)}` : ""}\n${a ? `\nTABLE DATA FROM QUESTION:\n${a}` : ""}\n${s ? '\nNOTE: This question contains a clinical image (pathology specimen, radiology, histology, or clinical photo) which is attached to this request. You MUST include an "image_analysis" step that directly describes what you see in the attached image. Be specific and definitive — do not hedge with "likely" or "possibly" when describing visible findings.' : ""}\n\nINSTRUCTIONS:\nCreate a walkthrough with 5-9 steps total. Each step guides the student through the clinical reasoning process. The LAST step must ALWAYS be a "high_yield" step.\n\nStep type requirements:\n${c.join("\n")}\n\nFor each step:\n1. "title" — A descriptive title for the card:\n   - For "clinical_reasoning": use "Clinical Reasoning Walkthrough"\n   - For "lab_analysis": use "Laboratory Data Analysis"\n   - For "image_analysis": use "Image Analysis"\n   - For "high_yield": use "High-Yield Pointers"\n2. "content" — 1-3 concise sentences explaining the reasoning for this step. IMPORTANT: The content MUST directly reference and explain the highlighted text. Don't just mention general concepts — explicitly connect your explanation to the specific words you're highlighting. For "high_yield" steps, list 3-5 bullet points using the • character, one per line.\n3. "highlightText" — Copy the EXACT sentence or phrase from the QUESTION text above that this step analyzes. Must be a verbatim substring of the question. Use COMPLETE sentences (start from the capital letter at the beginning of the sentence through to the period/question mark at the end). If the step is about an image or table not referenced by a specific sentence, or is a "high_yield" step, set this to null.\n\nCRITICAL RULES FOR HIGHLIGHTING:\n- "highlightText" MUST be an EXACT verbatim copy of a COMPLETE sentence from the QUESTION text.\n- Always include the full sentence — from the first word to the ending punctuation (period, question mark).\n- Do NOT start or end in the middle of a sentence.\n- Do NOT add or remove any characters.\n- Do NOT combine multiple sentences into one highlightText.\n- Each clinical_reasoning step should highlight a DIFFERENT sentence.\n\nCONTENT RULES:\n- Each step's "content" MUST directly explain the clinical significance of the highlighted text.\n- For example, if highlighting "The pain is persistent and present both day and night", explain what persistent day-and-night pain suggests diagnostically.\n- Be concise — each content field should be 1-3 sentences max.\n- Use clinical reasoning language: "This suggests...", "The key finding here is...", "This narrows the differential to..."\n- If the user got it wrong, gently explain why their choice was incorrect in the final step.\n\nRespond ONLY with a valid JSON array of step objects. No markdown, no code fences, no explanation outside the JSON.\n\nExample format:\n[\n  {\n    "type": "clinical_reasoning",\n    "title": "Clinical Reasoning Walkthrough",\n    "content": "The highlight tells us that the pain is not activity-related, suggesting a pathologic process rather than overuse injury. Persistent day-and-night bone pain in a young patient is a red flag for osseous malignancy.",\n    "highlightText": "The pain is persistent and present both day and night."\n  },\n  {\n    "type": "image_analysis",\n    "title": "Image Analysis",\n    "content": "The gross specimen shows a large, destructive lesion in the distal femur with characteristic sunburst periosteal reaction, consistent with osteosarcoma.",\n    "highlightText": null\n  },\n  {\n    "type": "high_yield",\n    "title": "High-Yield Pointers",\n    "content": "• Osteosarcoma is the most common primary malignant bone tumor in adolescents, classically at the distal femur/proximal tibia metaphysis\\n• Sunburst periosteal reaction and Codman triangle are classic radiographic findings\\n• Elevated alkaline phosphatase is common due to osteoblastic activity\\n• Ewing sarcoma is the important differential — presents with onion-skin periosteal reaction and t(11;22) translocation\\n• Osteosarcoma is associated with Paget disease of bone and retinoblastoma (RB1 mutations)",\n    "highlightText": null\n  }\n]`;
+        }(e);
+        let i = [];
+        const a = e.imageUrls ?? this.extractImageUrls(e.questionText);
+        a.length > 0 && (i = (await Promise.all(a.slice(0, 3).map(e => this.fetchImageAsBase64(e)))).filter(e => null !== e));
+        const s = this.getAvailableModels();
+        0 === s.length && (this.rateLimitedUntil.clear(), s.push(...GEMINI_MODEL_CHAIN));
+        let o = null;
+        for (const l of s) for (const a of t) {
+            const t = this.rateLimitedKeys.get(a);
+            if (!(t && Date.now() < t)) try {
+                const t = await this.callModel(l, n, a, i.length > 0 ? i : void 0);
+                if (t.modelNotFound) {
+                    this.markRateLimited(l), o = new Error(`Model ${l} not available`);
+                    break;
+                }
+                if (t.rateLimited) {
+                    this.markKeyRateLimited(a), this.markRateLimited(l), o = new Error(`Rate limited on ${l}`);
+                    continue;
+                }
+                if (!t.text) throw new Error("Empty response from Gemini API. Please try again.");
+                const s = {
+                    steps: this.parseSteps(t.text),
+                    questionId: e.questionId,
+                    generatedAt: Date.now()
+                };
+                return this.cache.set(e.questionId, s), this.saveWalkthrough(e.questionId, s), s;
+            } catch (r) {
+                if (o = r instanceof Error ? r : new Error(String(r)), o.message.includes("API key")) throw o;
+                continue;
+            }
+        }
+        throw o ?? new Error("All AI models are rate-limited. Please wait a minute and try again.");
+    }
+    async generateFlashcard(e) {
+        const t = this.getAllApiKeys();
+        if (0 === t.length) throw new Error("No Gemini API key configured. Please add your API key in Settings → AI Features.");
+        const n = function(e) {
+            const t = e.cardType || "auto", n = /<img\b/i.test(e.questionText), i = t.startsWith("cloze_"), a = i ? "You are an expert medical educator creating a HIGH-YIELD Anki-style CLOZE (fill-in-the-blank) flashcard from a USMLE question. Your goal is to extract the CORE testable fact and create a card with 1-2 strategic blanks that force active recall of the most important term(s)." : "You are an expert medical educator creating a HIGH-YIELD Anki-style flashcard from a USMLE question. Your goal is NOT to restate the question — instead, extract the CORE medical concept and create a flashcard that a student would want to review 100 times.", s = "\n=== QUALITY RULES (CRITICAL) ===\n- The card must test exactly ONE concept. No kitchen-sink cards.\n- Front: Maximum 1-3 sentences. Punchy. Memorable. No fluff.\n- Back: Maximum 5-6 bullet points. Every bullet must be a discrete, testable fact.\n- DO NOT copy or paraphrase the question stem. Create an ORIGINAL card.\n- DO NOT include random trivia not emphasized in the explanation.\n- Use <b>bold</b> for all key terms, buzzwords, and pathognomonic findings.\n" + (i ? "- CLOZE RULES: Use exactly 1-2 blanks shown as <b>______</b>. Never blank entire sentences. Never use more than 2 blanks. Blank only the hardest-to-remember KEY terms." : ""), o = function(e, t) {
+                switch (e) {
+                  case "diagnosis":
+                    return `\n=== CARD TYPE: DIAGNOSIS PATTERN RECOGNITION ===\nYour goal: Train the brain to recognize classic clinical presentations instantly.\n\n=== FRONT SIDE RULES ===\n- Write a SHORT clinical vignette (2-3 key findings only) that is PATHOGNOMONIC for the diagnosis.\n- Include age, gender if classic, plus the 2-3 most distinctive findings.\n- End with "Most likely diagnosis?" or "→ ?"\n- Use <b>bold</b> for the pathognomonic buzzwords.\n- Do NOT copy the original question stem — distill it to its essence.\n${t ? '- If the image is central, start with "Based on the image shown..." or reference the visual finding.' : ""}\n\n=== BACK SIDE RULES ===\n- Lead with the diagnosis in bold: <b>Diagnosis Name</b>\n- Bullet points for:\n  • Etiology/Cause (1 line)\n  • Key pathognomonic features that clinch it\n  • First-line treatment\n  • One key differential to distinguish from\n\nExample:\n{\n  "front": "<b>5-year-old</b> with <b>barking cough</b>, <b>inspiratory stridor</b>, worse at night. Most likely diagnosis?",\n  "back": "<b>Croup (Laryngotracheobronchitis)</b><br><br><ul><li><b>Cause:</b> Parainfluenza virus (most common)</li><li><b>Classic triad:</b> Barking cough + inspiratory stridor + hoarseness</li><li><b>X-ray:</b> Steeple sign (subglottic narrowing)</li><li><b>Treatment:</b> Dexamethasone ± racemic epinephrine if severe</li><li><b>vs. Epiglottitis:</b> Drooling, toxic appearance, thumbprint sign (H. influenzae)</li></ul>"\n}`;
+
+                  case "why_wrong":
+                    return '\n=== CARD TYPE: WHY WRONG ANSWERS ARE WRONG ===\nYour goal: Prevent repeat mistakes by teaching exactly WHY each wrong answer fails.\n\n=== FRONT SIDE RULES ===\n- Pick the MOST TEMPTING wrong answer from the choices — the one students most commonly fall for.\n- Write: "Why is [WRONG ANSWER] NOT the diagnosis/answer in a patient with [key features]?"\n- Use <b>bold</b> for the wrong answer and key clinical features.\n\n=== BACK SIDE RULES ===\n- Explain in 2-3 bullet points exactly why that answer is wrong.\n- Focus on the KEY distinguishing feature that rules it out.\n- Then mention what the correct answer IS and why it\'s better.\n\nExample:\n{\n  "front": "Why is <b>asthma</b> NOT the diagnosis in a child with <b>stridor</b> and <b>barking cough</b>?",\n  "back": "<b>Asthma causes expiratory wheezing (lower airway), NOT inspiratory stridor (upper airway obstruction)</b><br><br><ul><li><b>Stridor = upper airway</b> (larynx/trachea) → think croup, epiglottitis, foreign body</li><li><b>Wheezing = lower airway</b> (bronchi/bronchioles) → think asthma, bronchiolitis</li><li><b>Correct answer:</b> Croup — barking cough + stridor + worse at night = parainfluenza</li></ul>"\n}';
+
+                  case "mechanism":
+                    return '\n=== CARD TYPE: PATHOPHYSIOLOGY MECHANISM ===\nYour goal: Explain the WHY behind a clinical finding or disease process.\n\n=== FRONT SIDE RULES ===\n- Ask a "Why does X cause Y?" or "What is the mechanism of X?" question.\n- Focus on the core pathophysiological link being tested.\n- Use <b>bold</b> for the disease and the clinical effect.\n\n=== BACK SIDE RULES ===\n- Lead with the mechanism in bold (1 sentence).\n- Follow with 2-4 bullet points explaining the pathway step by step.\n- End with a clinical pearl or exam tip if applicable.\n\nExample:\n{\n  "front": "Why does <b>nephrotic syndrome</b> cause <b>hypercoagulability</b>?",\n  "back": "<b>Loss of antithrombin III in urine → increased thrombin activity → clot risk</b><br><br><ul><li>Nephrotic syndrome = massive proteinuria (>3.5 g/day)</li><li><b>Antithrombin III</b> is a small protein lost in urine alongside albumin</li><li>Decreased ATIII → unopposed thrombin → hypercoagulable state</li><li><b>Clinical pearl:</b> Membranous nephropathy has HIGHEST thrombosis risk among nephrotic syndromes → renal vein thrombosis</li></ul>"\n}';
+
+                  case "trigger":
+                    return '\n=== CARD TYPE: "IF YOU SEE X → THINK Y" TRIGGER CARD ===\nYour goal: Create instant pattern recognition — see a buzzword, know the answer.\n\n=== FRONT SIDE RULES ===\n- Write ONLY the buzzword/finding/trigger on the front.\n- Use format: "[Buzzword or clinical finding] → ?"\n- Use <b>bold</b> for the trigger finding. Maximum 1 sentence.\n- Think: What is the ONE pathognomonic clue in this question?\n\n=== BACK SIDE RULES ===\n- Lead with the answer in bold.\n- 2-3 bullet points with key supporting associations.\n- Keep it extremely concise — these are speed cards.\n\nExample:\n{\n  "front": "<b>Honey-colored crusted lesions</b> around the mouth → ?",\n  "back": "<b>Impetigo</b><br><br><ul><li><b>Cause:</b> Staph aureus (most common) or Strep pyogenes</li><li><b>Treatment:</b> Topical mupirocin (localized) or oral antibiotics (widespread)</li><li><b>Complication:</b> Post-streptococcal glomerulonephritis (if Strep)</li></ul>"\n}';
+
+                  case "lab_interpretation":
+                    return '\n=== CARD TYPE: LAB INTERPRETATION ===\nYour goal: Given lab findings, identify the diagnosis or condition.\n\n=== FRONT SIDE RULES ===\n- Present the KEY lab values or findings as the prompt.\n- Use arrows (↑↓) for values. Bold the most important values.\n- End with "→ cause?" or "→ diagnosis?" or "→ interpretation?"\n\n=== BACK SIDE RULES ===\n- Lead with the diagnosis/interpretation in bold.\n- Bullet points explaining why each lab value fits.\n- Include one key differential to rule out.\n\nExample:\n{\n  "front": "<b>Elevated PT and PTT</b> that <b>correct with mixing study</b> → cause?",\n  "back": "<b>Factor Deficiency</b> (not an inhibitor)<br><br><ul><li><b>Mixing study corrects</b> → the patient\'s plasma is missing a factor, and adding normal plasma provides it</li><li><b>If mixing study does NOT correct</b> → inhibitor present (e.g., lupus anticoagulant, factor VIII inhibitor)</li><li><b>Common causes:</b> Liver disease, DIC, warfarin, vitamin K deficiency</li></ul>"\n}';
+
+                  case "treatment":
+                    return '\n=== CARD TYPE: TREATMENT ALGORITHM ===\nYour goal: Teach the step-by-step management pathway.\n\n=== FRONT SIDE RULES ===\n- Ask: "First-line treatment for [condition]?" or "Next step in management of [scenario]?"\n- Include just enough clinical context to set the stage.\n- Use <b>bold</b> for the condition or key clinical scenario.\n\n=== BACK SIDE RULES ===\n- Present treatment as a stepped algorithm using → arrows.\n- Bold the first-line treatment.\n- Include 2-3 bullet points for important caveats, contraindications, or alternatives.\n\nExample:\n{\n  "front": "First-line treatment for <b>stable supraventricular tachycardia</b>?",\n  "back": "<b>Vagal maneuvers → Adenosine</b> if unsuccessful<br><br><ul><li><b>Step 1:</b> Vagal maneuvers (Valsalva, carotid massage, cold water to face)</li><li><b>Step 2:</b> IV Adenosine (6mg rapid push → 12mg if needed)</li><li><b>Step 3:</b> If refractory → IV diltiazem, beta-blocker, or synchronized cardioversion</li><li><b>If unstable:</b> Skip to synchronized cardioversion immediately</li></ul>"\n}';
+
+                  case "comparison":
+                    return '\n=== CARD TYPE: COMPARISON (A vs B) ===\nYour goal: Highlight the KEY distinguishing features between two commonly confused conditions.\n\n=== FRONT SIDE RULES ===\n- Name the two conditions being compared.\n- Ask: "[Condition A] vs [Condition B] — key difference?" or "How to distinguish A from B?"\n- Use <b>bold</b> for both condition names.\n\n=== BACK SIDE RULES ===\n- Use a structured comparison format.\n- Bold each condition name, then list 2-3 distinguishing features for each.\n- Focus on the features tested on exams, not exhaustive lists.\n\nExample:\n{\n  "front": "<b>Minimal Change Disease</b> vs <b>FSGS</b> — key differences?",\n  "back": "<b>Minimal Change Disease (MCD)</b><br><ul><li>Most common nephrotic syndrome in <b>children</b></li><li><b>Steroid responsive</b> (excellent prognosis)</li><li>LM: Normal | EM: Podocyte foot process effacement</li></ul><br><b>Focal Segmental Glomerulosclerosis (FSGS)</b><br><ul><li>Most common nephrotic syndrome in <b>adults</b> & <b>HIV/African Americans</b></li><li><b>Steroid resistant</b> (poor prognosis, can → ESRD)</li><li>LM: Segmental sclerosis | EM: Foot process effacement + sclerosis</li></ul>"\n}';
+
+                  case "next_step":
+                    return '\n=== CARD TYPE: MOST IMPORTANT NEXT STEP ===\nYour goal: Teach the critical "next best step" — the #1 tested format on USMLE-style exams.\n\n=== FRONT SIDE RULES ===\n- Present a brief clinical scenario (2-3 key findings).\n- Ask: "Next best step?" or "Most important next step in management?"\n- Use <b>bold</b> for the critical findings that drive the decision.\n\n=== BACK SIDE RULES ===\n- Lead with the next step in bold.\n- Explain WHY this is the answer (not another option).\n- Include 1-2 bullet points on what NOT to do and why.\n\nExample:\n{\n  "front": "Patient with suspected <b>PE</b> and <b>unstable vitals</b> (hypotensive, tachycardic). Next best step?",\n  "back": "<b>Immediate anticoagulation ± thrombolysis</b><br><br><ul><li><b>Do NOT wait for CT</b> — unstable PE is a clinical diagnosis requiring emergent treatment</li><li><b>Heparin</b> first, then consider <b>tPA (alteplase)</b> for massive PE with hemodynamic instability</li><li>CT pulmonary angiography is for <b>stable</b> patients only</li><li>If cardiac arrest imminent → consider surgical embolectomy or catheter-directed therapy</li></ul>"\n}';
+
+                  case "cloze_mechanism":
+                    return '\n=== CARD TYPE: CLOZE — MECHANISM ===\nYour goal: Create a fill-in-the-blank card testing the KEY mechanism word(s).\n\n=== FRONT SIDE RULES ===\n- Write a 1-sentence statement about the core mechanism.\n- Replace 1-2 KEY mechanism words with blanks: <b>______</b>\n- Maximum 2 blanks. The blanked words should be the hardest-to-remember mechanism terms.\n- Use format: "Disease causes X due to loss/gain of <b>______</b>."\n\n=== BACK SIDE RULES ===\n- Show the COMPLETE sentence with answers in bold.\n- Then 1-2 bullet points with additional context.\n\nExample:\n{\n  "front": "Nephrotic syndrome causes hypercoagulability due to urinary loss of <b>______</b>.",\n  "back": "Nephrotic syndrome causes hypercoagulability due to urinary loss of <b>antithrombin III</b>.<br><br><ul><li>ATIII is a small protein lost alongside albumin in massive proteinuria</li><li>Membranous nephropathy has the highest thrombosis risk</li></ul>"\n}';
+
+                  case "cloze_lab":
+                    return '\n=== CARD TYPE: CLOZE — LAB VALUES ===\nYour goal: Create a fill-in-the-blank card testing key lab value patterns.\n\n=== FRONT SIDE RULES ===\n- Write the disease/condition followed by its lab pattern with 1-2 values blanked.\n- Use arrows (↑↓) for trends. Blank the values students forget most.\n- Maximum 2 blanks.\n\n=== BACK SIDE RULES ===\n- Show the complete lab pattern with answers in bold.\n- 1-2 bullet points explaining why these values change.\n\nExample:\n{\n  "front": "Primary hyperparathyroidism → ↑ calcium, ↓ <b>______</b>, ↑ <b>______</b>.",\n  "back": "Primary hyperparathyroidism → ↑ calcium, ↓ <b>phosphate</b>, ↑ <b>PTH</b>.<br><br><ul><li>PTH increases calcium reabsorption and phosphate excretion in the kidney</li><li>Distinguish from malignancy: PTH is LOW in malignancy-related hypercalcemia (PTHrP-mediated)</li></ul>"\n}';
+
+                  case "cloze_treatment":
+                    return '\n=== CARD TYPE: CLOZE — TREATMENT ===\nYour goal: Create a fill-in-the-blank card testing the key treatment/drug.\n\n=== FRONT SIDE RULES ===\n- Write a 1-sentence treatment statement with the drug/intervention blanked.\n- Maximum 1-2 blanks. Blank only the treatment, not the condition.\n\n=== BACK SIDE RULES ===\n- Show the complete sentence with the treatment in bold.\n- 1-2 bullet points on mechanism of action or key caveat.\n\nExample:\n{\n  "front": "First-line treatment for anaphylaxis is IM <b>______</b>.",\n  "back": "First-line treatment for anaphylaxis is IM <b>epinephrine</b>.<br><br><ul><li>α1: Vasoconstriction → reverses hypotension and airway edema</li><li>β2: Bronchodilation → reverses bronchospasm</li><li>Give in lateral thigh; repeat every 5-15 min if needed</li></ul>"\n}';
+
+                  case "cloze_buzzword":
+                    return '\n=== CARD TYPE: CLOZE — BUZZWORD ASSOCIATION ===\nYour goal: Create a fill-in-the-blank card linking a buzzword to its diagnosis.\n\n=== FRONT SIDE RULES ===\n- Write the clinical buzzword/finding, then blank the diagnosis.\n- Format: "[Buzzword finding] → <b>______</b>."\n- Maximum 1 blank (the diagnosis/answer).\n\n=== BACK SIDE RULES ===\n- Show the complete association with the answer in bold.\n- 1-2 bullet points with supporting info.\n\nExample:\n{\n  "front": "Honey-colored crusted lesions → <b>______</b>.",\n  "back": "Honey-colored crusted lesions → <b>Impetigo</b>.<br><br><ul><li>Most common cause: Staph aureus > Strep pyogenes</li><li>Treatment: Topical mupirocin (localized) or systemic antibiotics</li></ul>"\n}';
+
+                  case "cloze_genetics":
+                    return '\n=== CARD TYPE: CLOZE — GENETICS / PATHWAY ===\nYour goal: Create a fill-in-the-blank card testing genetic loci, enzyme deficiencies, or pathway steps.\n\n=== FRONT SIDE RULES ===\n- Write a statement about the genetic cause or pathway, with the key gene/enzyme/chromosome blanked.\n- Maximum 1-2 blanks.\n\n=== BACK SIDE RULES ===\n- Show the complete statement with answers in bold.\n- 1-2 bullet points with clinical features or associations.\n\nExample:\n{\n  "front": "DiGeorge syndrome is caused by deletion of chromosome <b>______</b>.",\n  "back": "DiGeorge syndrome is caused by deletion of chromosome <b>22q11</b>.<br><br><ul><li><b>CATCH-22:</b> Cardiac defects, Abnormal facies, Thymic aplasia, Cleft palate, Hypocalcemia</li><li>3rd and 4th pharyngeal pouch fail to develop → absent thymus + parathyroids</li></ul>"\n}';
+
+                  case "cloze_algorithm":
+                    return '\n=== CARD TYPE: CLOZE — ALGORITHM STEP ===\nYour goal: Create a fill-in-the-blank card testing the next step in a clinical algorithm.\n\n=== FRONT SIDE RULES ===\n- Write a clinical scenario → "next step is <b>______</b>" with 1-2 blanks for the key intervention(s).\n- Maximum 2 blanks.\n\n=== BACK SIDE RULES ===\n- Show the complete algorithm step with answers in bold.\n- 1-2 bullet points explaining why and what follows.\n\nExample:\n{\n  "front": "Hemodynamically unstable PE → immediate <b>______</b> ± <b>______</b>.",\n  "back": "Hemodynamically unstable PE → immediate <b>anticoagulation</b> ± <b>thrombolysis</b>.<br><br><ul><li>Do NOT delay for CT — treat empirically if clinical suspicion is high</li><li>Heparin bolus → alteplase (tPA) for massive PE with shock</li></ul>"\n}';
+
+                  default:
+                    return `\n=== CARD TYPE: AUTO (BEST FIT) ===\nAnalyze the question and choose the BEST card style from these options:\n1. Diagnosis Pattern Recognition — if the question tests identifying a condition from a clinical presentation\n2. Why Wrong Answers Are Wrong — if there's a commonly confused wrong answer worth addressing\n3. Pathophysiology Mechanism — if the question tests understanding a mechanism or pathway\n4. "If X → Think Y" Trigger — if there's a pathognomonic buzzword or finding\n5. Lab Interpretation — if the question focuses on lab values\n6. Treatment Algorithm — if the question tests treatment steps\n7. Comparison (A vs B) — if the question requires distinguishing between similar conditions\n8. Most Important Next Step — if the question asks about next best step in management\n9. Cloze (fill-in-the-blank) — if a single key fact is best tested by blanking 1-2 words\n\nPick whichever style creates the HIGHEST YIELD card for this specific question.\n\n=== FRONT SIDE RULES ===\n- DO NOT copy or paraphrase the question stem. Create an ORIGINAL question/prompt.\n- Think: "What is the ONE key fact being tested?" Then write a clean, memorable card testing that fact.\n- Good front styles:\n  • Direct concept question: "What deposits are seen on biopsy in cardiac amyloidosis?"\n  • Buzz-word trigger: "Amorphous, acellular, eosinophilic material on biopsy →"\n  • Pattern recognition: "Elderly patient + HFpEF + LVH + low-voltage ECG → diagnosis?"\n  • Mechanism question: "Why does amyloidosis cause restrictive cardiomyopathy?"\n  • Cloze: "Nephrotic syndrome causes hypercoagulability due to loss of <b>______</b>."\n  • Comparison: "[Disease A] vs [Disease B] — key difference?"\n  • Next step: "[Brief scenario]. Next best step?"\n- Use <b>bold</b> for buzz-words or key clinical clues.\n- Maximum 1-3 sentences. Be punchy and memorable.\n${t ? '- If the image is central to the diagnosis, start with "Based on the image shown..." or "What diagnosis does this image show?"' : ""}\n\n=== BACK SIDE RULES ===\n- Lead with the answer in bold: <b>Answer</b>\n- Then provide 3-5 rapid-fire HIGH-YIELD bullet points.\n- Focus on:\n  • Pathognomonic findings / buzz-words\n  • Key mechanisms (1 sentence each)\n  • Classic associations and distinguishing features\n  • Important differentials and how to rule them out\n- If it's a cloze card: show the complete filled-in sentence first, then 1-2 supporting bullets.`;
+                }
+            }(t, n);
+            return `${a}\n\n${function(e) {
+                const t = htmlToText(e.questionText), n = e.explanation ? htmlToText(e.explanation) : "", i = e.choices.map(e => `${e.label}. ${htmlToText(e.text)}${e.isCorrect ? " (CORRECT)" : ""}`).join("\n"), a = /<img\b/i.test(e.questionText), s = function(e) {
+                    const t = document.createElement("div");
+                    t.innerHTML = e;
+                    const n = t.querySelectorAll("img"), i = [];
+                    return n.forEach(e => {
+                        const t = e.getAttribute("alt"), n = e.getAttribute("title"), a = e.closest("figure")?.querySelector("figcaption")?.textContent, s = a || t || n;
+                        s && s.trim() && i.push(s.trim());
+                    }), i;
+                }(e.questionText);
+                return `QUESTION:\n${t}\n\nANSWER CHOICES:\n${i}\n\nCORRECT ANSWER: ${e.correctAnswer}\n${e.discipline ? `DISCIPLINE: ${e.discipline}` : ""}\n${e.system ? `SYSTEM: ${e.system}` : ""}\n${e.topic ? `TOPIC: ${e.topic}` : ""}\n${n ? `\nEXPLANATION:\n${n}` : ""}\n${a ? `\nNOTE: This question contains a clinical image.${s.length > 0 ? ` Image descriptions: ${s.join("; ")}` : ""} The image will be attached to the flashcard separately — do NOT describe the image in detail on the front. Instead, reference it briefly (e.g., "Based on the biopsy shown...").` : ""}`;
+            }(e)}\n\nINSTRUCTIONS:\nCreate a flashcard with a "front" (question/prompt side) and "back" (answer side).\n${s}\n${o}\n\n=== FORMAT RULES ===\n- Return ONLY valid JSON with exactly two keys: "front" and "back".\n- Both values must be strings containing HTML content.\n- No markdown code fences. No text outside the JSON.\n- Use HTML: <b>bold</b> for key terms, <ul><li> for bullet points, <br> for spacing.\n- Do NOT write paragraphs on the back. Every line should be a discrete, testable fact.\n- Front side: Maximum 1-3 sentences. Be punchy and memorable.\n- Back side: Maximum 5-6 bullet points. Quality over quantity.`;
+        }(e);
+        let i = [];
+        const a = e.imageUrls ?? this.extractImageUrls(e.questionText);
+        a.length > 0 && (i = (await Promise.all(a.slice(0, 3).map(e => this.fetchImageAsBase64(e)))).filter(e => null !== e));
+        const s = this.getAvailableModels();
+        0 === s.length && (this.rateLimitedUntil.clear(), s.push(...GEMINI_MODEL_CHAIN));
+        let o = null;
+        for (const l of s) for (const e of t) {
+            const t = this.rateLimitedKeys.get(e);
+            if (!(t && Date.now() < t)) try {
+                const t = await this.callModel(l, n, e, i.length > 0 ? i : void 0);
+                if (t.modelNotFound) {
+                    this.markRateLimited(l), o = new Error(`Model ${l} not available`);
+                    break;
+                }
+                if (t.rateLimited) {
+                    this.markKeyRateLimited(e), this.markRateLimited(l), o = new Error(`Rate limited on ${l}`);
+                    continue;
+                }
+                if (!t.text) throw new Error("Empty response from Gemini API. Please try again.");
+                return this.parseFlashcardResponse(t.text);
+            } catch (r) {
+                if (o = r instanceof Error ? r : new Error(String(r)), o.message.includes("API key")) throw o;
+                continue;
+            }
+        }
+        throw o ?? new Error("All AI models are rate-limited. Please wait a minute and try again.");
+    }
+    parseFlashcardResponse(e) {
+        let t, n = e.trim();
+        n.startsWith("```") && (n = n.replace(/^```(?:json)?\s*\n?/, "").replace(/\n?```\s*$/, ""));
+        try {
+            t = JSON.parse(n);
+        } catch {
+            throw new Error("Failed to parse AI flashcard response. The model returned invalid JSON.");
+        }
+        if (!t || "object" != typeof t) throw new Error("AI returned an invalid flashcard response.");
+        const i = t, a = "string" == typeof i.front ? i.front.trim() : "", s = "string" == typeof i.back ? i.back.trim() : "";
+        if (!a || !s) throw new Error("AI response missing front or back content.");
+        return {
+            front: a,
+            back: s
+        };
+    }
+    loadChatHistoryMap() {
+        return this.chatMap || (this.chatMap = {});
+    }
+    saveChatHistory(t, i) {
+        if (0 !== i.length) try {
+            const a = this.loadChatHistoryMap();
+            a[t] = {
+                questionId: t,
+                messages: i,
+                updatedAt: Date.now()
+            };
+            const s = Object.entries(a);
+            if (s.length > e.MAX_CHAT_HISTORIES) {
+                s.sort((e, t) => (e[1].updatedAt ?? 0) - (t[1].updatedAt ?? 0));
+                const t = s.slice(s.length - e.MAX_CHAT_HISTORIES), i = {};
+                for (const [e, n] of t) i[e] = n;
+                this.chatMap = i;
+            }
+        } catch {}
+    }
+    loadChatHistory(e) {
+        const t = this.loadChatHistoryMap();
+        return t[e]?.messages ?? [];
+    }
+    hasChatHistory(e) {
+        return e in this.loadChatHistoryMap();
+    }
+    deleteChatHistory(e) {
+        try {
+            delete this.loadChatHistoryMap()[e];
+        } catch {}
+    }
+    async callModelChat(e, t, n, a, s) {
+        const o = n.map((e, t) => {
+            const n = [ {
+                text: e.content
+            } ];
+            if (0 === t && "user" === e.role && s && s.length > 0) for (const i of s) n.push({
+                inlineData: {
+                    mimeType: i.mimeType,
+                    data: i.data
+                }
+            });
+            return {
+                role: "assistant" === e.role ? "model" : "user",
+                parts: n
+            };
+        }), r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${e}:generateContent?key=${a}`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                systemInstruction: {
+                    parts: [ {
+                        text: t
+                    } ]
+                },
+                contents: o,
+                generationConfig: {
+                    temperature: .4,
+                    topP: .95,
+                    maxOutputTokens: 2048
+                }
+            })
+        });
+        if (429 === r.status) return {
+            ok: !1,
+            status: 429,
+            rateLimited: !0
+        };
+        if (!r.ok) {
+            const e = await r.text().catch(() => "");
+            if (400 === r.status && e.includes("API_KEY_INVALID")) throw new Error("Invalid Gemini API key. Please check your key in Settings → AI Features.");
+            if (404 === r.status) return {
+                ok: !1,
+                status: 404,
+                rateLimited: !1,
+                modelNotFound: !0
+            };
+            if (403 === r.status) return {
+                ok: !1,
+                status: 403,
+                rateLimited: !0
+            };
+            throw i.error("Gemini API error", {
+                status: r.status,
+                body: e.slice(0, 200)
+            }, "GeminiService"), new Error("AI service temporarily unavailable. Please try again later.");
+        }
+        const l = await r.json(), c = l?.candidates?.[0]?.content?.parts?.[0]?.text;
+        return {
+            ok: !0,
+            status: 200,
+            text: c || void 0
+        };
+    }
+    async generateChatResponse(e, t, n) {
+        const i = this.getAllApiKeys();
+        if (0 === i.length) throw new Error("No Gemini API key configured. Please add your API key in Settings → AI Features.");
+        let a = [];
+        if (n?.questionHtml || n?.imageUrls?.length) {
+            const e = n?.imageUrls?.length ? n.imageUrls : this.extractImageUrls(n?.questionHtml || "");
+            e.length > 0 && (a = (await Promise.all(e.slice(0, 3).map(e => this.fetchImageAsBase64(e)))).filter(e => null !== e));
+        }
+        const s = this.getAvailableModels();
+        0 === s.length && (this.rateLimitedUntil.clear(), s.push(...GEMINI_MODEL_CHAIN));
+        let o = null;
+        for (const l of s) for (const n of i) {
+            const i = this.rateLimitedKeys.get(n);
+            if (!(i && Date.now() < i)) try {
+                const i = await this.callModelChat(l, e, t, n, a.length > 0 ? a : void 0);
+                if (i.modelNotFound) {
+                    this.markRateLimited(l), o = new Error(`Model ${l} not available`);
+                    break;
+                }
+                if (i.rateLimited) {
+                    this.markKeyRateLimited(n), this.markRateLimited(l), o = new Error(`Rate limited on ${l}`);
+                    continue;
+                }
+                if (!i.text) throw new Error("Empty response from AI. Please try again.");
+                return i.text;
+            } catch (r) {
+                if (o = r instanceof Error ? r : new Error(String(r)), o.message.includes("API key")) throw o;
+                continue;
+            }
+        }
+        throw o ?? new Error("All AI models are rate-limited. Please wait a minute and try again.");
+    }
+    async testApiKey(e) {
+        try {
+            const t = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL_CHAIN[0]}:generateContent?key=${e}`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    contents: [ {
+                        parts: [ {
+                            text: 'Respond with only the word "ok"'
+                        } ]
+                    } ],
+                    generationConfig: {
+                        maxOutputTokens: 10
+                    }
+                })
+            });
+            if (!t.ok) {
+                const e = await t.text().catch(() => "");
+                return 400 === t.status || 403 === t.status ? {
+                    valid: !1,
+                    error: "Invalid API key"
+                } : {
+                    valid: !1,
+                    error: `API error ${t.status}: ${e.slice(0, 100)}`
+                };
+            }
+            return {
+                valid: !0
+            };
+        } catch (t) {
+            return {
+                valid: !1,
+                error: t instanceof Error ? t.message : "Network error"
+            };
+        }
+    }
+    parseSteps(e) {
+        let t, n = e.trim();
+        n.startsWith("```") && (n = n.replace(/^```(?:json)?\s*\n?/, "").replace(/\n?```\s*$/, ""));
+        try {
+            t = JSON.parse(n);
+        } catch {
+            throw new Error("Failed to parse AI response. The model returned invalid JSON.");
+        }
+        if (!Array.isArray(t) || 0 === t.length) throw new Error("AI returned an empty or invalid walkthrough.");
+        const i = new Set([ "clinical_reasoning", "lab_analysis", "image_analysis", "high_yield" ]), a = t.filter(e => e && "string" == typeof e.type && i.has(e.type) && "string" == typeof e.content && e.content.length > 0).map(e => ({
+            type: e.type,
+            title: "string" == typeof e.title ? e.title : "Clinical Reasoning Walkthrough",
+            content: e.content,
+            highlightText: "string" == typeof e.highlightText && e.highlightText.length > 5 ? e.highlightText : void 0
+        }));
+        if (0 === a.length) throw new Error("AI response did not contain valid walkthrough steps.");
+        return a;
+    }
+    clearCache() {
+        this.cache.clear();
+    }
+};
+
+t(GeminiClientClass, "instance"), t(GeminiClientClass, "MAX_PERSISTED", 100), t(GeminiClientClass, "MAX_CHAT_HISTORIES", 200);
+
+const geminiClient = GeminiClientClass.getInstance();
+
+// AI chat + walkthroughs are session-only (RAM). Purge any legacy persisted copies.
+try {
+    localStorage.removeItem(n.AI_WALKTHROUGHS), localStorage.removeItem(n.AI_CHAT_HISTORY);
+} catch {}
+
+export { geminiClient };

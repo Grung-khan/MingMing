@@ -1,0 +1,2040 @@
+/** ============================================================
+ *  mm-ui-legacy.css — single home for runtime "patch" CSS.
+ *  Always loaded via public/index.html (after index.css).
+ *
+ *  RULES (see AGENTS.md):
+ *   - No Tailwind arbitrary classes in JSX: precompiled index.css
+ *     cannot gain new ones at runtime. Put hand CSS HERE.
+ *   - Edit sections, then run scripts/prettify-css.cjs to re-format.
+ *   - index.css is shipped verbatim; treat as generated artifact.
+ * ============================================================*/
+/*---- App drawer / nav legacy patches + About & Telegram modal ----*/
+nav[aria-label="Main navigation"] > div > button:nth-child(2) {
+  display:none !important;
+}
+button:has(img[alt="Settings"]) {
+  padding:0 !important;
+  background:transparent !important;
+  background-color:transparent !important;
+  box-shadow:none !important;
+  border:none !important;
+}
+img[alt="Settings"] {
+  width:2rem !important;
+  height:2rem !important;
+}
+.home-card-grid [class*="p-2.5"] {
+  padding:1.25rem !important;
+  position:relative !important;
+}
+.mm-about-overlay {
+  position:fixed;
+  inset:0;
+  background:rgba(3,6,14,0.72);
+  backdrop-filter:blur(6px);
+  -webkit-backdrop-filter:blur(6px);
+  z-index:9998;
+  display:none;
+}
+.mm-about-overlay.mm-open {
+  display:block;
+}
+.mm-about-modal {
+  position:fixed;
+  inset:6vh 8vw;
+  max-width:1120px;
+  margin:0 auto;
+  background:linear-gradient(170deg, color-mix(in srgb,var(--bg-secondary) 95%,#000 5%), color-mix(in srgb,var(--bg-primary) 82%,#000 18%));
+  border:1px solid color-mix(in srgb,var(--accent-primary) 30%,var(--border-color));
+  border-radius:24px;
+  box-shadow:0 30px 80px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.04) inset;
+  z-index:9999;
+  display:none;
+  overflow:hidden;
+}
+.mm-about-modal.mm-open {
+  display:flex;
+  flex-direction:column;
+}
+.mm-about-header {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding:20px 24px;
+  border-bottom:1px solid color-mix(in srgb,var(--accent-primary) 24%,var(--border-color));
+  background:linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,0));
+}
+.mm-about-title-wrap {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  min-width:0;
+}
+.mm-about-badge {
+  width:42px;
+  height:42px;
+  border-radius:12px;
+  display:grid;
+  place-items:center;
+  color:var(--accent-primary);
+  border:1px solid color-mix(in srgb,var(--accent-primary) 34%,var(--border-color));
+  background:color-mix(in srgb,var(--bg-secondary) 94%,transparent);
+}
+.mm-about-title {
+  font-size:24px;
+  font-weight:800;
+  color:var(--text-primary);
+  line-height:1.1;
+  margin:0;
+}
+.mm-about-subtitle {
+  font-size:13px;
+  color:var(--text-secondary);
+  margin:2px 0 0 0;
+}
+.mm-about-close {
+  border:1px solid var(--border-color);
+  background:var(--bg-secondary);
+  color:var(--text-primary);
+  border-radius:10px;
+  padding:8px 10px;
+  cursor:pointer;
+  font-weight:700;
+}
+.mm-about-close:hover {
+  border-color:color-mix(in srgb,var(--accent-primary) 50%,var(--border-color));
+}
+.mm-about-content {
+  padding:22px 24px 26px;
+  overflow:auto;
+  color:var(--text-primary);
+}
+.mm-about-content h2 {
+  margin:16px 0 8px;
+  font-size:19px;
+  font-weight:800;
+  color:var(--text-primary);
+}
+.mm-about-content h2:first-child {
+  margin-top:0;
+}
+.mm-about-content p {
+  margin:8px 0;
+  color:color-mix(in srgb,var(--text-primary) 86%,var(--text-secondary));
+  line-height:1.65;
+}
+.mm-about-content ul {
+  margin:8px 0 14px 18px;
+  padding:0;
+}
+.mm-about-content li {
+  margin:6px 0;
+  line-height:1.55;
+  color:color-mix(in srgb,var(--text-primary) 88%,var(--text-secondary));
+}
+.mm-about-button {
+  width:calc(100% - 14px);
+  margin:8px 7px 0;
+  border-radius:10px;
+  border:0;
+  background:transparent;
+  color:var(--text-secondary);
+  display:flex;
+  align-items:center;
+  gap:10px;
+  padding:10px 8px;
+  cursor:pointer;
+  transition:background .15s ease, color .15s ease;
+}
+.mm-about-button:hover {
+  background:color-mix(in srgb,var(--bg-secondary) 90%,transparent);
+  color:var(--text-primary);
+}
+.mm-about-button:focus {
+  outline:none;
+  box-shadow:0 0 0 1px color-mix(in srgb,var(--accent-primary) 40%,transparent) inset;
+}
+.mm-about-icon {
+  width:18px;
+  height:18px;
+  display:grid;
+  place-items:center;
+  color:currentColor;
+  flex:0 0 auto;
+}
+.mm-about-label {
+  font-size:15px;
+  line-height:1.2;
+  font-weight:500;
+  color:currentColor;
+}
+.mm-help-section {
+  width:calc(100% - 14px);
+  margin:12px 7px 0;
+  padding-top:12px;
+  border-top:1px solid color-mix(in srgb,var(--border-color) 70%,transparent);
+}
+.mm-help-heading {
+  margin:0 0 8px;
+  padding:0 8px;
+  color:var(--text-secondary);
+  font-size:11px;
+  font-weight:800;
+  letter-spacing:.08em;
+  text-transform:uppercase;
+}
+.mm-telegram-button {
+  width:100%;
+  border-radius:12px;
+  border:1px solid color-mix(in srgb,#2AABEE 28%,var(--border-color));
+  background:color-mix(in srgb,#2AABEE 12%,transparent);
+  color:var(--text-primary);
+  display:flex;
+  align-items:center;
+  gap:10px;
+  padding:10px 9px;
+  cursor:pointer;
+  transition:background .15s ease, border-color .15s ease, transform .15s ease;
+  text-align:left;
+}
+.mm-telegram-button:hover {
+  background:color-mix(in srgb,#2AABEE 20%,transparent);
+  border-color:color-mix(in srgb,#2AABEE 52%,var(--border-color));
+  transform:translateY(-1px);
+}
+.mm-telegram-button:focus {
+  outline:none;
+  box-shadow:0 0 0 1px color-mix(in srgb,#2AABEE 55%,transparent) inset;
+}
+.mm-telegram-icon {
+  width:18px;
+  height:18px;
+  display:grid;
+  place-items:center;
+  color:#2AABEE;
+  flex:0 0 auto;
+}
+.mm-telegram-label {
+  font-size:14px;
+  line-height:1.2;
+  font-weight:700;
+  color:currentColor;
+}
+body.mm-about-nav-hidden nav[aria-label="Main navigation"] {
+  transform:translateX(-110%) !important;
+  opacity:0 !important;
+  pointer-events:none !important;
+  transition:transform .2s ease, opacity .2s ease;
+}
+@media (max-width: 900px) {
+  .mm-about-modal {
+    inset:4vh 4vw;
+    border-radius:18px;
+  }
+  .mm-about-header {
+    padding:14px 16px;
+  }
+  .mm-about-content {
+    padding:14px 16px 18px;
+  }
+  .mm-about-title {
+    font-size:20px;
+  }
+}
+/*---- Resource tab grid & cards (ui-components / qbank) ----*/
+.mm-hidden-grid {
+  position:absolute !important;
+  left:-9999px !important;
+  opacity:0 !important;
+  pointer-events:none !important;
+  overflow:hidden !important;
+  height:0 !important;
+}
+.mm-tab-grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(400px,1fr));
+  gap:10px;
+  width:100%;
+}
+@media (max-width:640px) {
+  .mm-tab-grid {
+    grid-template-columns:1fr;
+  }
+}
+.mm-tab-card {
+  position:relative;
+  overflow:hidden;
+  border-radius:20px;
+  padding:10px;
+  cursor:pointer;
+  background:var(--bg-secondary) !important;
+  backdrop-filter:none !important;
+  -webkit-backdrop-filter:none !important;
+  border:1px solid var(--border-color) !important;
+  box-shadow:0 1px 3px rgba(0,0,0,0.08) !important;
+  display:flex;
+  flex-direction:column;
+  transition:transform .2s ease,box-shadow .2s ease !important;
+  user-select:none;
+  -webkit-tap-highlight-color:transparent;
+}
+.mm-tab-card:hover {
+  transform:translateY(-2px) !important;
+  box-shadow:0 8px 32px rgba(255,154,60,0.12),0 4px 12px rgba(0,0,0,0.12) !important;
+  border-color:color-mix(in srgb,var(--accent-primary) 50%,transparent) !important;
+}
+.mm-tab-card:active {
+  transform:translateY(0) scale(0.98);
+  transition-duration:100ms;
+}
+.mm-tab-card::before {
+  display:none !important;
+}
+.mm-tab-card-top {
+  display:flex;
+  align-items:center;
+  gap:10px;
+}
+.mm-tab-card-icon {
+  width:40px;
+  height:40px;
+  border-radius:12px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  flex-shrink:0;
+  background:color-mix(in srgb,var(--accent-primary) 12%,transparent);
+  overflow:hidden;
+}
+.mm-tab-card-icon img {
+  width:24px;
+  height:24px;
+  object-fit:contain;
+  border-radius:6px;
+}
+.mm-tab-card-icon .mm-fallback-icon {
+  width:24px;
+  height:24px;
+  color:var(--accent-primary);
+}
+.mm-fallback-icon svg {
+  width:24px;
+  height:24px;
+  color:var(--accent-primary);
+}
+.mm-tab-card-title {
+  font-size:15px;
+  font-weight:700;
+  color:var(--text-primary);
+  flex:1;
+  min-width:0;
+  line-height:1.35;
+  word-break:break-word;
+}
+.mm-tab-card-badge {
+  font-size:10px;
+  font-weight:600;
+  padding:2px 8px;
+  border-radius:999px;
+  background:color-mix(in srgb,var(--accent-primary) 15%,transparent);
+  color:var(--accent-primary);
+  white-space:nowrap;
+}
+.mm-tab-card-badges {
+  display:flex;
+  flex-wrap:wrap;
+  gap:3px;
+  row-gap:3px;
+  justify-content:flex-end;
+  align-self:flex-start;
+  align-content:flex-start;
+  margin-left:auto;
+  min-width:0;
+  max-width:55%;
+  flex:0 1 auto;
+}
+.mm-tab-badge {
+  font-size:10px;
+  font-weight:600;
+  padding:2px 7px;
+  border-radius:999px;
+  border:1px solid transparent;
+  white-space:nowrap;
+  line-height:1.35;
+}
+.mm-badge-lib .mm-tab-badge {
+  background:rgba(196,181,253,0.14);
+  color:#c4b5fd;
+  border-color:rgba(196,181,253,0.35);
+}
+.mm-badge-qbank .mm-tab-badge {
+  background:rgba(74,222,128,0.14);
+  color:#4ade80;
+  border-color:rgba(74,222,128,0.35);
+}
+.mm-badge-flash .mm-tab-badge {
+  background:rgba(248,113,113,0.14);
+  color:#fca5a5;
+  border-color:rgba(248,113,113,0.35);
+}
+.mm-tab-card-desc {
+  font-size:12px;
+  line-height:1.45;
+  color:var(--text-secondary);
+  opacity:0.85;
+  margin-top:6px;
+  margin-bottom:6px;
+  display:-webkit-box;
+  -webkit-line-clamp:2;
+  -webkit-box-orient:vertical;
+  overflow:hidden;
+}
+.mm-tab-card-info {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  font-size:12px;
+  font-weight:600;
+  color:var(--text-primary);
+}
+.mm-tab-card-info svg {
+  width:14px;
+  height:14px;
+  color:var(--accent-primary);
+  flex-shrink:0;
+}
+.mm-tab-card-footer {
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  margin-top:auto;
+  padding-top:6px;
+  border-top:1px solid color-mix(in srgb,var(--border-color) 50%,transparent);
+  gap:6px;
+  min-height:20px;
+}
+.mm-tab-card-open {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  font-size:12px;
+  font-weight:600;
+  color:var(--text-primary);
+  margin-left:auto;
+}
+.mm-tab-grid-qbank .mm-tab-card-icon img {
+  filter:none !important;
+}
+.mm-tab-grid-qbank .mm-tab-card-icon {
+  background:color-mix(in srgb,var(--accent-primary) 12%,transparent) !important;
+}
+.mm-tab-grid-qbank .mm-tab-card-icon .mm-fallback-icon {
+  color:var(--accent-primary) !important;
+}
+@media (min-width:1024px) {
+  .mm-tab-grid {
+    max-width:72rem;
+    margin-left:auto;
+    margin-right:auto;
+  }
+}
+/*---- Tab page header (shared TabPageHeader — ArticleMode / qbank / FlashcardModeWrapper) ----*/
+/* One band for all three resource landing pages. Merged from the three
+   hand-rolled headers that previously lived in each JS file (Libraries:
+   hard border no shadow; Qbanks: blur shadow no border; Flashcards: blur
+   border/50 — all three now share exactly this). */
+/* The legacy theme chunk below pads `main` with 1rem ("prevent content
+   from going under header"). That reads as a 16px bg strip between the
+   sticky top bar and the tab band. The band is a full-bleed header —
+   cancel the offset for it only; every other page keeps the spacing. */
+/* Landing shells: full-height flex column that must sit flush under the
+   sticky top bar — cancel the legacy main padding here. The margin lives on
+   the shell, not the band: a negative margin on the band child gets clipped
+   by the shell's overflow-hidden, leaving the legacy pt strip visible. */
+.mm-tab-root {
+  margin-top:-1rem;
+}
+.mm-tab-header {
+  background:var(--bg-secondary);
+  border-bottom:1px solid color-mix(in srgb,var(--border-color) 50%,transparent);
+  box-shadow:0 2px 16px -2px rgba(0,0,0,0.08),0 1px 4px -1px rgba(0,0,0,0.05);
+  flex-shrink:0;
+  z-index:10;
+}
+.mm-tab-header-inner {
+  max-width:72rem;
+  margin-left:auto;
+  margin-right:auto;
+  padding:20px 16px;
+}
+.mm-tab-header-row {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  min-width:0;
+}
+.mm-tab-header-back {
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:7px 10px;
+  border-radius:10px;
+  background:var(--bg-secondary);
+  border:1px solid var(--border-color);
+  color:var(--text-primary);
+  font-size:13px;
+  font-weight:500;
+  cursor:pointer;
+  flex-shrink:0;
+  transition:transform .2s ease,box-shadow .2s ease,opacity .2s ease;
+}
+.mm-tab-header-back:hover {
+  transform:translateY(-1px);
+  box-shadow:0 2px 16px -2px rgba(0,0,0,0.08),0 1px 4px -1px rgba(0,0,0,0.05);
+  opacity:0.85;
+}
+.mm-tab-header-back:active {
+  transform:translateY(0);
+  transition-duration:100ms;
+}
+.mm-tab-header-back-icon {
+  width:16px;
+  height:16px;
+  flex-shrink:0;
+}
+.mm-tab-header-back-label {
+  display:none;
+}
+@media (min-width:640px) {
+  .mm-tab-header-back-label {
+    display:inline;
+  }
+}
+.mm-tab-header-chip {
+  width:40px;
+  height:40px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  flex-shrink:0;
+  background:var(--bg-secondary);
+  border:1px solid var(--border-color);
+  border-radius:14px;
+  box-shadow:0 4px 24px -4px rgba(0,0,0,0.1),0 2px 8px -2px rgba(0,0,0,0.06);
+  overflow:hidden;
+}
+@media (min-width:640px) {
+  .mm-tab-header-chip {
+    width:46px;
+    height:46px;
+  }
+}
+.mm-tab-header-chip svg {
+  width:22px;
+  height:22px;
+  color:var(--accent-primary);
+  flex-shrink:0;
+}
+.mm-tab-header-heading {
+  min-width:0;
+}
+.mm-tab-header-title {
+  font-size:18px;
+  font-weight:700;
+  line-height:1.25;
+  color:var(--text-primary);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.mm-tab-header-subtitle {
+  font-size:12px;
+  color:var(--text-secondary);
+  margin-top:1px;
+}
+@media (min-width:640px) {
+  .mm-tab-header-title {
+    font-size:22px;
+  }
+  .mm-tab-header-subtitle {
+    font-size:13px;
+  }
+}
+.mm-tab-header-actions {
+  margin-left:auto;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  flex-shrink:0;
+}
+/*---- Tab search bar + count line (shared TabSearchBar / TabCountLine) ----*/
+.mm-tab-search {
+  position:relative;
+  width:100%;
+}
+.mm-tab-search-icon {
+  position:absolute;
+  left:12px;
+  top:50%;
+  transform:translateY(-50%);
+  width:18px;
+  height:18px;
+  color:var(--text-secondary);
+  pointer-events:none;
+}
+.mm-tab-search-input {
+  width:100%;
+  padding-left:40px;
+  padding-right:16px;
+  border:1px solid var(--border-color);
+  border-radius:12px;
+  background:var(--bg-secondary);
+  color:var(--text-primary);
+  font-size:14px;
+  height:44px;
+  outline:none;
+  transition:border-color .2s ease,box-shadow .2s ease;
+}
+.mm-tab-search-input::placeholder {
+  color:var(--text-secondary);
+}
+.mm-tab-search-input:focus {
+  border-color:color-mix(in srgb,var(--accent-primary) 50%,var(--border-color));
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--accent-primary) 15%,transparent);
+}
+.mm-tab-count {
+  font-size:13px;
+  color:var(--text-secondary);
+}
+.mm-tab-count-number {
+  font-weight:600;
+  color:var(--text-primary);
+}
+/*---- Tab empty state (shared TabEmptyState) ----*/
+.mm-tab-empty {
+  padding:64px 16px;
+  text-align:center;
+}
+.mm-tab-empty-icon {
+  width:80px;
+  height:80px;
+  margin:0 auto 16px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  background:var(--bg-secondary);
+  border-radius:20px;
+}
+.mm-tab-empty-icon svg {
+  width:40px;
+  height:40px;
+  color:var(--text-secondary);
+}
+.mm-tab-empty-title {
+  font-size:20px;
+  font-weight:600;
+  color:var(--text-primary);
+  margin-bottom:8px;
+}
+.mm-tab-empty-message {
+  color:var(--text-secondary);
+  margin-bottom:16px;
+}
+.mm-tab-empty-cta {
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  padding:12px 24px;
+  border-radius:14px;
+  font-weight:500;
+  background:var(--accent-primary);
+  color:#fff;
+  transition:opacity .2s ease;
+}
+.mm-tab-empty-cta:hover {
+  opacity:0.9;
+}
+/*---- Theme safety nets: transparency overrides, home cards, scrollbars, headers ----*/
+body {
+  background:color-mix(in srgb,var(--accent-primary) 10%,var(--bg-primary)) !important;
+}
+[class*="--bg-primary"] {
+  background:transparent !important;
+}
+[style*="--bg-primary"]:not([class*="shrink-0"]):not([class*="lexi-browser"]):not([class*="lexi-drugs-viewer"]):not(.article-reader-container):not(.medical-library-reader):not([data-slot="sheet-content"]) {
+  background:transparent !important;
+}
+[class*="--bg-secondary"][class*="border-b"] {
+  background:transparent !important;
+}
+[style*="radial-gradient"][style*="accent-primary"] {
+  display:none !important;
+}
+.home-card-grid,
+.home-card-grid>div,
+.home-card-grid>div>div {
+  background:transparent !important;
+}
+.home-card-grid>div>div,
+.mm-card {
+  background:var(--bg-secondary) !important;
+  border:1px solid var(--border-color) !important;
+  box-shadow:0 1px 3px rgba(0,0,0,0.08) !important;
+  backdrop-filter:none !important;
+  -webkit-backdrop-filter:none !important;
+  border-radius:16px !important;
+  animation:none !important;
+  transition:transform .2s ease,box-shadow .2s ease !important;
+  height:auto !important;
+  min-height:100px !important;
+  max-height:none !important;
+}
+.mm-card:hover {
+  transform:translateY(-2px) !important;
+  box-shadow:0 8px 32px rgba(255,154,60,0.12),0 4px 12px rgba(0,0,0,0.12) !important;
+  border-color:color-mix(in srgb,var(--accent-primary) 50%,transparent) !important;
+}
+.mm-card-icon {
+  width:48px !important;
+  height:48px !important;
+  border-radius:12px !important;
+}
+.mm-card-icon i {
+  font-size:20px !important;
+}
+.mm-card-title {
+  font-size:17px !important;
+  font-weight:700 !important;
+  line-height:1.35 !important;
+  margin-bottom:4px !important;
+}
+.mm-card-desc {
+  font-size:13px !important;
+  line-height:1.45 !important;
+  color:var(--text-secondary) !important;
+  opacity:.85 !important;
+}
+.mm-card-chevron {
+  display:none !important;
+}
+.home-card-grid>div>div::before,
+.mm-card::before {
+  display:none !important;
+}
+/* Autohide scrollbars: transparent until hover/scroll interaction (fixes persistent scrollbar on Android). */
+html,
+body,
+[class*="overflow-y-auto"],
+[class*="overflow-auto"],
+[class*="overflow-x-auto"],
+[class*="overflow-scroll"] {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+html:hover,
+body:hover,
+[class*="overflow-y-auto"]:hover,
+[class*="overflow-auto"]:hover,
+[class*="overflow-x-auto"]:hover,
+[class*="overflow-scroll"]:hover {
+  scrollbar-color: color-mix(in srgb,var(--accent-primary) 45%,transparent) transparent;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+[class*="overflow-y-auto"]::-webkit-scrollbar,
+[class*="overflow-auto"]::-webkit-scrollbar,
+[class*="overflow-x-auto"]::-webkit-scrollbar,
+[class*="overflow-scroll"]::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+  background: transparent;
+}
+html::-webkit-scrollbar-track,
+body::-webkit-scrollbar-track,
+[class*="overflow-y-auto"]::-webkit-scrollbar-track,
+[class*="overflow-auto"]::-webkit-scrollbar-track,
+[class*="overflow-x-auto"]::-webkit-scrollbar-track,
+[class*="overflow-scroll"]::-webkit-scrollbar-track {
+  background: transparent;
+}
+html::-webkit-scrollbar-thumb,
+body::-webkit-scrollbar-thumb,
+[class*="overflow-y-auto"]::-webkit-scrollbar-thumb,
+[class*="overflow-auto"]::-webkit-scrollbar-thumb,
+[class*="overflow-x-auto"]::-webkit-scrollbar-thumb,
+[class*="overflow-scroll"]::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+html:hover::-webkit-scrollbar-thumb,
+body:hover::-webkit-scrollbar-thumb,
+[class*="overflow-y-auto"]:hover::-webkit-scrollbar-thumb,
+[class*="overflow-auto"]:hover::-webkit-scrollbar-thumb,
+[class*="overflow-x-auto"]:hover::-webkit-scrollbar-thumb,
+[class*="overflow-scroll"]:hover::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb,var(--accent-primary) 45%,transparent);
+}
+html.mm-home-no-scrollbar,
+body.mm-home-no-scrollbar,
+body.mm-home-no-scrollbar * {
+  scrollbar-width:none !important;
+}
+html.mm-home-no-scrollbar::-webkit-scrollbar,
+body.mm-home-no-scrollbar::-webkit-scrollbar,
+body.mm-home-no-scrollbar *::-webkit-scrollbar {
+  width:0 !important;
+  height:0 !important;
+  display:none !important;
+}
+[class*="--bg-secondary"][class*="border-b"],
+header[class*="border-b"],
+[role="banner"] {
+  background:color-mix(in srgb,var(--bg-secondary) 96%,#000 4%) !important;
+  backdrop-filter:blur(16px) saturate(140%) !important;
+  -webkit-backdrop-filter:blur(16px) saturate(140%) !important;
+  border-bottom:1px solid color-mix(in srgb,var(--accent-primary) 30%,var(--border-color)) !important;
+  box-shadow:0 1px 3px rgba(0,0,0,0.10),0 1px 0 rgba(255,255,255,0.05) inset !important;
+  position:sticky !important;
+  top:0 !important;
+  z-index:90 !important;
+}
+[class*="--bg-secondary"][class*="border-b"]::before,
+header[class*="border-b"]::before {
+  content:"";
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  background:linear-gradient(180deg,rgba(255,255,255,0.07),rgba(255,255,255,0) 45%);
+}
+[class*="--bg-secondary"][class*="border-b"],
+header[class*="border-b"],
+[role="banner"] {
+  background:var(--bg-secondary) !important;
+  background-color:var(--bg-secondary) !important;
+  opacity:1 !important;
+  backdrop-filter:none !important;
+  -webkit-backdrop-filter:none !important;
+  border-bottom:1px solid var(--border-color) !important;
+  box-shadow:0 1px 3px rgba(0,0,0,0.10) !important;
+}
+[class*="--bg-secondary"][class*="border-b"]::before,
+header[class*="border-b"]::before,
+[role="banner"]::before {
+  display:none !important;
+}
+header .safe-header,
+header[class*="safe-header"],
+[class*="safe-header"][class*="bg-[var(--bg-primary)]"],
+[class*="safe-header"][class*="fixed"][class*="top-0"] {
+  background:var(--bg-secondary) !important;
+  background-color:var(--bg-secondary) !important;
+  opacity:1 !important;
+  backdrop-filter:none !important;
+  -webkit-backdrop-filter:none !important;
+  border-bottom:1px solid color-mix(in srgb,var(--accent-primary) 22%,var(--border-color)) !important;
+  box-shadow:0 1px 3px rgba(0,0,0,0.10) !important;
+}
+header .safe-header::before,
+.safe-header::before {
+  display:none !important;
+  content:none !important;
+}
+@media (max-width:640px) {
+  .mm-card-title,
+  .home-card-grid h3 {
+    font-size:17px !important;
+    font-weight:700 !important;
+    line-height:1.35 !important;
+  }
+  .mm-card-desc,
+  .home-card-grid p {
+    font-size:13px !important;
+    line-height:1.45 !important;
+  }
+}
+@media (min-width:641px) {
+  .mm-card-title {
+    font-size:16px !important;
+  }
+  .mm-card-desc {
+    font-size:13px !important;
+  }
+}
+.home-card-grid [class*="p-2.5"] {
+  padding:0 !important;
+  position:relative !important;
+}
+div:has(> .home-card-grid),
+div:has(.home-card-grid) {
+  padding-left:0 !important;
+  padding-right:0 !important;
+}
+.home-card-grid {
+  width:100% !important;
+  max-width:80rem !important;
+  margin-left:auto !important;
+  margin-right:auto !important;
+  margin-top:1rem !important;
+  margin-bottom:0 !important;
+  padding-left:0 !important;
+  padding-right:0 !important;
+  grid-template-columns:repeat(auto-fit,minmax(360px,620px)) !important;
+  justify-content:center !important;
+  align-content:start !important;
+  align-self:flex-start !important;
+}
+.home-card-grid>div[role="button"] {
+  width:100% !important;
+  max-width:620px !important;
+  margin-left:auto !important;
+  margin-right:auto !important;
+  padding:0 !important;
+}
+.home-card-grid>div>div,
+.mm-card {
+  border:1px solid var(--border-color) !important;
+  box-shadow:0 1px 3px rgba(0,0,0,0.08) !important;
+}
+.mm-card:hover,
+.home-card-grid>div>div:hover {
+  box-shadow:0 8px 32px rgba(255,154,60,0.12),0 2px 8px rgba(0,0,0,0.1) !important;
+  border-color:color-mix(in srgb,var(--accent-primary) 50%,transparent) !important;
+}
+@media (max-width:1024px) {
+  .home-card-grid {
+    max-width:72rem !important;
+    grid-template-columns:repeat(auto-fit,minmax(280px,360px)) !important;
+  }
+  .home-card-grid>div[role="button"] {
+    max-width:360px !important;
+  }
+}
+@media (max-width:640px) {
+  .home-card-grid {
+    grid-template-columns:repeat(auto-fit,minmax(240px,300px)) !important;
+    justify-content:center !important;
+  }
+  .home-card-grid>div[role="button"] {
+    max-width:300px !important;
+  }
+}
+[class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3"],
+[class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-4"],
+[class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 md:py-4"],
+[class*="max-w-7xl"][class*="px-4"][class*="sm:px-6"][class*="lg:px-8"][class*="py-3"] {
+  background:transparent !important;
+  background-color:transparent !important;
+  background-image:none !important;
+  box-shadow:none !important;
+  backdrop-filter:none !important;
+  -webkit-backdrop-filter:none !important;
+  border-bottom:none !important;
+  padding-top:.5rem !important;
+  padding-bottom:.5rem !important;
+}
+[class*="max-w-7xl"][class*="mx-auto"][class*="px-4"][class*="sm:px-6"][class*="lg:px-8"][class*="py-3"][class*="sm:py-4"] {
+  background:transparent !important;
+  background-color:transparent !important;
+  background-image:none !important;
+  backdrop-filter:none !important;
+  -webkit-backdrop-filter:none !important;
+  border-bottom:none !important;
+  padding-top:.5rem !important;
+  padding-bottom:.6rem !important;
+}
+[class*="max-w-7xl"][class*="mx-auto"][class*="px-4"][class*="sm:px-6"][class*="lg:px-8"][class*="py-3"] > [class*="flex"][class*="items-center"][class*="justify-between"] {
+  background:transparent !important;
+  background-color:transparent !important;
+  background-image:none !important;
+}
+[class*="max-w-7xl"][class*="mx-auto"][class*="px-4"][class*="sm:px-6"][class*="lg:px-8"][class*="py-3"] > [class*="flex"][class*="items-center"][class*="justify-between"],
+[class*="max-w-7xl"][class*="mx-auto"][class*="px-4"][class*="sm:px-6"][class*="lg:px-8"][class*="py-3"][class*="sm:py-4"] > [class*="flex"][class*="items-center"][class*="justify-between"] {
+  background:transparent !important;
+  background-color:transparent !important;
+  background-image:none !important;
+  backdrop-filter:none !important;
+  -webkit-backdrop-filter:none !important;
+}
+[class*="max-w-7xl"][class*="mx-auto"][class*="px-4"][class*="sm:px-6"][class*="lg:px-8"][class*="py-3"][class*="sm:py-4"]::before,
+[class*="max-w-7xl"][class*="mx-auto"][class*="px-4"][class*="sm:px-6"][class*="lg:px-8"][class*="py-3"][class*="sm:py-4"]::after {
+  background:transparent !important;
+  background-color:transparent !important;
+  background-image:none !important;
+}
+@media (max-width:640px) {
+  [class*="max-w-7xl"][class*="mx-auto"][class*="px-4"][class*="sm:px-6"][class*="lg:px-8"][class*="py-3"],
+  [class*="max-w-7xl"][class*="mx-auto"][class*="px-4"][class*="sm:px-6"][class*="lg:px-8"][class*="py-3"][class*="sm:py-4"],
+  [class*="max-w-7xl"][class*="mx-auto"][class*="px-4"][class*="sm:px-6"][class*="lg:px-8"][class*="py-3"] > [class*="flex"][class*="items-center"][class*="justify-between"] {
+    margin-top:2.25rem !important;
+    position:relative !important;
+    z-index:40 !important;
+  }
+  [class*="max-w-7xl"][class*="mx-auto"][class*="px-4"][class*="sm:px-6"][class*="lg:px-8"][class*="py-3"],
+  [class*="max-w-7xl"][class*="mx-auto"][class*="px-4"][class*="sm:px-6"][class*="lg:px-8"][class*="py-3"][class*="sm:py-4"] {
+    margin-top:1.125rem !important;
+  }
+}
+header [class*="safe-header"],
+[class*="safe-header"][class*="fixed"][class*="top-0"] {
+  background:var(--bg-secondary) !important;
+  background-image:none !important;
+  backdrop-filter:none !important;
+  -webkit-backdrop-filter:none !important;
+  border-bottom:1px solid var(--border-color) !important;
+  box-shadow:0 1px 3px rgba(0,0,0,0.10) !important;
+}
+header [class*="safe-header"] * {
+  backdrop-filter:none !important;
+  -webkit-backdrop-filter:none !important;
+}
+body.mm-lexi-active header,
+body.mm-lexi-active header .safe-header,
+body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
+  display:none !important;
+  visibility:hidden !important;
+  pointer-events:none !important;
+}
+.mm-simple-loader {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  width:64px;
+  height:64px;
+}
+.mm-simple-loader-ring {
+  width:42px;
+  height:42px;
+  border-radius:50%;
+  border:4px solid color-mix(in srgb,var(--accent-primary) 28%,var(--border-color));
+  border-top-color:var(--accent-primary);
+  animation:mm-spin .8s linear infinite;
+}
+@keyframes mm-spin {
+  to {
+    transform:rotate(360deg);
+  }
+}
+/*---- App drawer nav items + drawer chrome + qbank surface bar (current homes) ----*/
+.mm-nav-item {
+  background-color:transparent !important;
+  transition:background-color .15s ease;
+}
+.mm-nav-item:hover {
+  background-color:color-mix(in srgb,var(--text-secondary) 8%,transparent) !important;
+}
+.mm-nav-item-active,
+.mm-nav-item-active:hover {
+  background-color:color-mix(in srgb,var(--accent-primary) 12%,transparent) !important;
+}
+/*App drawer (ui-components.js AppSidebar)*/
+.mm-app-sidebar {
+  position:relative;
+  width:300px;
+  height:100%;
+  display:flex;
+  flex-direction:column;
+  background-color:var(--nav-bg);
+  border-right:1px solid var(--border-color);
+}
+.mm-app-sidebar-footer {
+  border-top:1px solid color-mix(in srgb,var(--border-color) 50%,transparent);
+}
+/*index.html safety net forces nav->--bg-primary; drawer nav must match panel --nav-bg*/
+.mm-app-sidebar nav {
+  background-color:var(--nav-bg) !important;
+}
+/*qbank chrome surfaces (ReviewItemStatusBar / ReviewBlockTimer)*/
+.mm-surface-header {
+  background-color:var(--nav-bg);
+}
+
+/* === Boot + base rules extracted from index.html (2026-10-04) === */
+
+      /* Sidebar nav buttons are now managed by the built-in AppSidebar component.
+         The rules below were part of a quiz-only mode that blocked the
+         native sidebar nav items — keeping them disabled since we restored
+         the built-in sidebar (local-menu.js interceptor removed). */
+      /* Sidebar: hide Profile (3rd) and Customization (4th) nav buttons */
+      [role="dialog"] [class*="space-y-1.5"] > button:nth-child(3),
+      [role="dialog"] [class*="space-y-1.5"] > button:nth-child(4) {
+        display: none !important;
+      }
+      html,
+      body {
+        width: 100% !important;
+        max-width: 100vw !important;
+        min-width: 0 !important;
+        overflow-x: hidden !important; /* Prevent page-level horizontal scroll */
+      }
+      #root {
+        width: 100% !important;
+        max-width: 100vw !important;
+        min-width: 0 !important;
+        /* Allow child components to handle their own overflow */
+      }
+
+      #mm-boot-loader {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483647;
+        min-height: 100vh;
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        background: linear-gradient(135deg,#fff8f1 0%,#fff3e4 48%,#ffe7cc 100%);
+        font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        color: #2a1608;
+      }
+      #mm-boot-loader::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background:
+          radial-gradient(circle at 18% 18%, rgba(255,154,60,.20), transparent 30%),
+          radial-gradient(circle at 86% 74%, rgba(230,126,34,.22), transparent 34%),
+          linear-gradient(120deg, rgba(255,255,255,.72), transparent 48%);
+      }
+      .mm-boot-card {
+        position: relative;
+        width: min(460px, 86%);
+        text-align: center;
+        padding: 44px 30px 38px;
+        border-radius: 36px;
+        background: rgba(255,255,255,.62);
+        border: 1px solid rgba(255,154,60,.24);
+        box-shadow: 0 28px 90px rgba(136,72,18,.16), inset 0 1px 0 rgba(255,255,255,.9);
+        backdrop-filter: blur(18px);
+      }
+      .mm-boot-icon-frame {
+        width: 104px;
+        height: 104px;
+        margin: 0 auto 28px;
+        border-radius: 30px;
+        background: #111827;
+        box-shadow: 0 24px 70px rgba(255,154,60,.22);
+        border: 1px solid rgba(255,154,60,.22);
+        overflow: hidden;
+      }
+      .mm-boot-icon-frame img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      .mm-boot-wordmark {
+        font-size: 42px;
+        line-height: 1;
+        font-weight: 900;
+        letter-spacing: -0.055em;
+        text-shadow: 0 12px 36px rgba(255,154,60,.14);
+        margin-bottom: 12px;
+      }
+      .mm-boot-wordmark-orange { color: #FF9A3C; }
+      .mm-boot-wordmark-dark { color: #111827; }
+      .mm-boot-message {
+        font-size: 15px;
+        line-height: 1.55;
+        color: #805226;
+        font-weight: 600;
+        margin-bottom: 30px;
+      }
+      .mm-boot-progress {
+        height: 8px;
+        border-radius: 999px;
+        background: rgba(255,154,60,.14);
+        overflow: hidden;
+        margin: 0 auto 18px;
+        max-width: 270px;
+        box-shadow: inset 0 1px 2px rgba(136,72,18,.08);
+      }
+      .mm-boot-progress span {
+        display: block;
+        /* Indeterminate: there is no real progress signal at boot, so the bar
+           sweeps instead of pretending to fill to 64%. */
+        width: 40%;
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg,#FF9A3C,#FFB74D,#E67E22);
+        box-shadow: 0 0 22px rgba(255,154,60,.38);
+        animation: mm-boot-sweep 1.6s cubic-bezier(.45,.05,.55,.95) infinite;
+      }
+      @keyframes mm-boot-sweep {
+        0% { transform: translateX(-120%); }
+        100% { transform: translateX(320%); }
+      }
+      /* index.css collapses every animation under reduced motion (0.01ms,
+         1 iteration), which would leave the bar parked at the last keyframe,
+         off-screen. Restore a static, visible bar instead. */
+      @media (prefers-reduced-motion: reduce) {
+        .mm-boot-progress span {
+          animation: none !important;
+          transform: none;
+          width: 64%;
+        }
+      }
+      .mm-boot-status {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        color: #a5652b;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: .12em;
+        text-transform: uppercase;
+      }
+      .mm-boot-status-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #FF9A3C;
+        box-shadow: 0 0 0 5px rgba(255,154,60,.13);
+      }
+      @media (max-width: 520px) {
+        .mm-boot-card { width: min(360px, 88%); padding: 38px 24px 34px; border-radius: 30px; }
+        .mm-boot-icon-frame { width: 92px; height: 92px; border-radius: 26px; }
+        .mm-boot-wordmark { font-size: 36px; }
+      }
+
+/* === Theme tokens & modal/select theming extracted from index.html (2026-10-04) === */
+      /* Prevent white flash on load - will be overridden by theme script above */
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        font-family: 'Inter', sans-serif;
+      }
+
+      html {
+        scroll-behavior: smooth;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
+        /* Force mobile viewport on all devices */
+        width: 100%;
+        max-width: 100vw;
+        overflow-x: hidden; /* Prevent page-level horizontal scroll */
+      }
+
+      body {
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        text-rendering: optimizeLegibility;
+        will-change: scroll-position;
+        overscroll-behavior: contain;
+        /* Force mobile viewport on all devices */
+        width: 100%;
+        max-width: 100vw;
+        overflow-x: hidden; /* Prevent page-level horizontal scroll */
+        margin: 0;
+        padding: 0;
+        /* Prevent zoom on input focus on iOS */
+        -webkit-text-size-adjust: 100%;
+        -moz-text-size-adjust: 100%;
+        text-size-adjust: 100%;
+      }
+
+      /* Prevent desktop view on mobile */
+      #root {
+        width: 100%;
+        max-width: 100vw;
+        min-height: 100vh;
+        min-height: 100dvh;
+        /* Allow child components to handle their own overflow */
+      }
+
+      /* Smooth scrolling containers */
+      .scrollable {
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
+        scroll-behavior: smooth;
+      }
+
+      /* Prevent momentum scrolling bounce */
+      .no-bounce {
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: auto;
+      }
+
+      /* Force mobile-responsive layout on all screen sizes */
+      @media screen and (max-width: 768px) {
+        * {
+          max-width: 100vw;
+        }
+
+        /* Prevent page-level horizontal scroll but allow component-level */
+        body {
+          overflow-x: hidden !important;
+        }
+
+        /* Ensure inputs don't cause zoom on iOS */
+        input,
+        textarea,
+        select {
+          font-size: 16px !important;
+        }
+      }
+      :root,
+      :root[data-theme='dark'] {
+        --bg-primary: #0d1117;
+        --bg-secondary: #161b22;
+        --bg-tertiary: #21262d;
+        --nav-bg: #161b22;
+        --modal-bg: #161b22;
+        --border-color: #30363d;
+        --text-primary: #ffffff;
+        --text-secondary: #c9d1d9;
+        --text-tertiary: #8b949e;
+        --text-accent: #FF9A3C;
+        --accent-primary: #FF9A3C;
+        --accent-primary-hover: #E67E22;
+        --correct: #3fb950;
+        --incorrect: #f85149;
+      }
+      :root[data-theme='light'] {
+        --bg-primary: #f6f8fa;
+        --bg-secondary: #ffffff;
+        --bg-tertiary: #f0f2f5;
+        --nav-bg: #ffffff;
+        --modal-bg: #ffffff;
+        --border-color: #d0d7de;
+        --text-primary: #000000;
+        --text-secondary: #24292f;
+        --text-tertiary: #656d76;
+        --text-accent: #E67E22;
+        --accent-primary: #E67E22;
+        --accent-primary-hover: #D35400;
+        --correct: #1f883d;
+        --incorrect: #cf222e;
+      }
+      :root[data-theme='surgical-scrub'] {
+        /* Surgical Scrub - Clean, sterile OR environment with subtle medical accents */
+        --bg-primary: #0f1419; /* Deep surgical suite background */
+        --bg-secondary: rgba(0, 150, 136, 0.06); /* Sterile field glow */
+        --bg-tertiary: rgba(0, 150, 136, 0.12); /* Surgical instrument tray */
+        --nav-bg: #141c20; /* Solid navigation background */
+        --modal-bg: #141c20; /* Solid modal background */
+        --border-color: rgba(0, 150, 136, 0.25); /* Sterile equipment outline */
+        --text-primary: #e8f5e8; /* Surgical light green-white */
+        --text-secondary: #a7d8a7; /* Medical chart text */
+        --text-tertiary: #6b9b6b; /* Muted surgical green */
+        --text-accent: #26a69a; /* Surgical precision highlight */
+        --accent-primary: #26a69a; /* Medical device accent */
+        --accent-primary-hover: #00695c; /* Deeper surgical green */
+        --correct: #66bb6a; /* Successful procedure green */
+        --incorrect: #ef5350; /* Medical alert red */
+        /* Answer background colors */
+        --correct-answer-bg: rgba(102, 187, 106, 0.15);
+        --wrong-answer-bg: rgba(239, 83, 80, 0.15);
+        --selected-answer-bg: rgba(38, 166, 154, 0.1);
+        --hint-bg: rgba(20, 28, 32, 0.9);
+        --hint-border: rgba(0, 150, 136, 0.25);
+        /* Dropdown menu solid background */
+        --dropdown-bg: rgba(
+          15,
+          20,
+          25,
+          0.95
+        ); /* Semi-transparent dark surgical background for dropdown */
+      }
+      :root[data-theme='champion-gold'] {
+        /* Champion Gold with rich gold tones and better contrast */
+        --bg-primary: #1a1409; /* Dark brown-gold base */
+        --bg-secondary: rgba(255, 215, 0, 0.25); /* Increased opacity for better card visibility */
+        --bg-tertiary: rgba(255, 215, 0, 0.18);
+        --nav-bg: #2a200e; /* Solid navigation background */
+        --modal-bg: #2a200e; /* Solid modal background */
+        --border-color: rgba(255, 215, 0, 0.5);
+        --text-primary: #ffffff;
+        --text-secondary: #ffd700;
+        --text-tertiary: #b8960b;
+        --text-accent: #ffed4e;
+        --accent-primary: #ffd700;
+        --accent-primary-hover: #ffed4e;
+        --correct: #4ade80;
+        --incorrect: #f87171;
+        /* Answer background colors */
+        --correct-answer-bg: rgba(74, 222, 128, 0.15);
+        --wrong-answer-bg: rgba(248, 113, 113, 0.15);
+        --selected-answer-bg: rgba(255, 215, 0, 0.1);
+        --hint-bg: rgba(42, 32, 14, 0.9);
+        --hint-border: rgba(255, 215, 0, 0.5);
+        --glass-bg: rgba(255, 215, 0, 0.08);
+        --glass-border: rgba(255, 215, 0, 0.25);
+        --glass-shadow: 0 4px 24px 0 rgba(212, 175, 55, 0.2);
+        /* Modal-specific background for better visibility */
+        --modal-bg: rgba(26, 20, 9, 0.95); /* Semi-transparent dark gold for modals */
+        --modal-backdrop: rgba(0, 0, 0, 0.8); /* Darker backdrop for better contrast */
+        /* Dropdown menu solid background */
+        --dropdown-bg: rgba(26, 20, 9, 0.95); /* Semi-transparent dark gold for dropdown */
+      }
+
+      /* HARD FIX: never allow transparent surfaces.
+         Some CSS files don't load in packaged/Tauri contexts, leaving
+         var()/hsl() backgrounds unresolved (transparent). Force solid
+         app tokens wherever content is painted. */
+      html,
+      body,
+      header,
+      main,
+      nav,
+      footer {
+        background-color: var(--bg-primary) !important;
+      }
+      .mm-tab-card,
+      .bg-background,
+      .bg-background\/90,
+      .bg-secondary,
+      .bg-secondary\/90,
+      .bg-card,
+      .bg-popover,
+      .bg-muted,
+      .bg-white,
+      [data-slot="dialog-content"] {
+        background-color: var(--bg-secondary) !important;
+      }
+      [data-slot="sheet-content"] {
+        background-color: var(--nav-bg) !important;
+        animation-duration: 150ms !important;
+        transition-duration: 150ms !important;
+      }
+      .article-reader-container,
+      .article-content-area {
+        background-color: var(--bg-primary) !important;
+      }
+      [class*="bg-[var(--bg-primary)]/"],
+      [class*="bg-[var(--bg-secondary)]/"],
+      [class*="bg-[var(--bg-tertiary)]/"] {
+        background-color: var(--bg-secondary) !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+      }
+      .modal-backdrop,
+      .mm-overlay,
+      [data-slot="dialog-overlay"],
+      [data-slot="sheet-overlay"] {
+        background-color: rgba(0, 0, 0, 0.6) !important;
+        animation-duration: 150ms !important;
+        transition-duration: 150ms !important;
+      }
+      header button {
+        background-color: var(--bg-secondary) !important;
+      }
+
+      @keyframes fade-in {
+        from {
+          opacity: 0;
+          transform: translateY(10px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+      .animate-fade-in {
+        animation: fade-in 0.5s ease-out forwards;
+      }
+      @keyframes pop-in {
+        0% {
+          opacity: 0;
+          transform: scale(0.9);
+        }
+        100% {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+      .animate-pop-in {
+        animation: pop-in 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+      }
+
+      /* Glassmorphism utilities for premium themes */
+      [data-theme='champion-gold'] .glass-morphism {
+        background: var(--glass-bg);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        border: 1px solid var(--glass-border);
+        box-shadow: var(--glass-shadow);
+      }
+
+      /* Modal-specific styling for premium themes */
+      [data-theme='champion-gold'] .modal-bg {
+        background: var(--modal-bg) !important;
+        backdrop-filter: blur(15px);
+        -webkit-backdrop-filter: blur(15px);
+        border: 1px solid var(--glass-border);
+        box-shadow: var(--glass-shadow);
+      }
+
+      [data-theme='champion-gold'] .modal-backdrop {
+        background: var(--modal-backdrop) !important;
+      }
+
+      [data-theme='champion-gold'] .glass-morphism-light {
+        background: rgba(255, 255, 255, 0.05);
+        backdrop-filter: blur(5px);
+        -webkit-backdrop-filter: blur(5px);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+      }
+
+      [data-theme='champion-gold'] .glass-morphism-dark {
+        background: rgba(0, 0, 0, 0.1);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        border: 1px solid rgba(255, 255, 255, 0.15);
+      }
+
+      /* Champion Gold theme with animated gold shimmer effect */
+      [data-theme='champion-gold'] body {
+        position: relative;
+        background: #1a1409;
+      }
+
+      [data-theme='champion-gold'] body::before {
+        content: '';
+        position: fixed;
+        top: -50%;
+        left: -50%;
+        right: -50%;
+        bottom: -50%;
+        width: 200%;
+        height: 200%;
+        background:
+          radial-gradient(circle at 20% 20%, rgba(255, 215, 0, 0.25) 0%, transparent 40%),
+          radial-gradient(circle at 80% 80%, rgba(255, 237, 78, 0.2) 0%, transparent 40%),
+          radial-gradient(circle at 50% 50%, rgba(184, 134, 11, 0.15) 0%, transparent 60%),
+          radial-gradient(circle at 70% 30%, rgba(255, 248, 220, 0.1) 0%, transparent 50%);
+        z-index: -1;
+        animation: goldPulse 35s ease-in-out infinite;
+        will-change: transform, opacity;
+        transform: translateZ(0);
+      }
+
+      @keyframes goldPulse {
+        0%,
+        100% {
+          opacity: 0.7;
+          transform: translateZ(0) scale(1) rotate(0deg);
+        }
+        20% {
+          opacity: 0.85;
+          transform: translateZ(0) scale(1.05) rotate(72deg);
+        }
+        40% {
+          opacity: 0.95;
+          transform: translateZ(0) scale(1.02) rotate(144deg);
+        }
+        60% {
+          opacity: 0.9;
+          transform: translateZ(0) scale(1.08) rotate(216deg);
+        }
+        80% {
+          opacity: 0.8;
+          transform: translateZ(0) scale(1.03) rotate(288deg);
+        }
+      }
+
+      /* Fix scrolling issues with sticky header */
+      [data-theme='champion-gold'] #root {
+        position: relative;
+        z-index: 1;
+        min-height: 100vh;
+      }
+
+      /* Performance optimization for premium themes */
+      @media (prefers-reduced-motion: reduce) {
+        [data-theme='champion-gold'] body::before {
+          animation: none;
+        }
+      }
+
+      /* Narrow toolbar height */
+      header {
+        padding-top: 4px !important;
+        padding-bottom: 4px !important;
+      }
+      @media (min-width: 768px) {
+        header {
+          padding-top: 6px !important;
+          padding-bottom: 6px !important;
+        }
+      }
+      /* Center app name vertically in toolbar */
+      header .container {
+        align-content: space-evenly !important;
+      }
+      /* Add spacing to prevent content from going under header */
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        background: var(--bg-primary);
+      }
+      /* Force opaque header for themes with transparent --bg-secondary */
+      [data-theme="surgical-scrub"] header,
+      [data-theme="champion-gold"] header {
+        background: var(--bg-primary) !important;
+      }
+      /* Force opaque backgrounds on full-screen overlays for themes with transparent --bg-* */
+      [data-theme="surgical-scrub"] [style*="z-index: 9999"],
+      [data-theme="champion-gold"] [style*="z-index: 9999"] {
+        background-color: var(--bg-primary) !important;
+      }
+
+      main {
+        padding-top: 1rem;
+      }
+
+      /* Enhanced text contrast for all themes */
+      * {
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+      }
+
+      [data-theme='light'] * {
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+      }
+
+      [data-theme='surgical-scrub'] * {
+        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+      }
+
+      [data-theme='champion-gold'] * {
+        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+      }
+
+      /* Select dropdown styling for themed consistency */
+      :root[data-theme='champion-gold'] select {
+        background-color: var(--bg-tertiary);
+        border-color: var(--border-color);
+        color: var(--text-primary);
+      }
+
+      :root[data-theme='champion-gold'] select option {
+        background-color: #1a1409;
+        color: #ffffff;
+        border: none;
+      }
+
+      :root[data-theme='champion-gold'] select option:hover,
+      :root[data-theme='champion-gold'] select option:focus {
+        background-color: rgba(255, 215, 0, 0.2);
+        color: #ffffff;
+      }
+
+      /* Enhanced select styling for better theme integration */
+      :root[data-theme='champion-gold'] select:focus {
+        outline: none;
+        box-shadow: 0 0 0 2px var(--accent-primary);
+        border-color: var(--accent-primary);
+      }
+
+      /* Mobile dropdown menu solid background for problematic themes */
+      .mobile-dropdown-bg {
+        background: var(--bg-secondary);
+      }
+
+      [data-theme='surgical-scrub'] .mobile-dropdown-bg,
+      [data-theme='champion-gold'] .mobile-dropdown-bg {
+        background: var(--dropdown-bg) !important;
+      }
+
+      /* Center app name in toolbar (header only) */
+      .mm-app-name {
+        position: absolute !important;
+        left: 50% !important;
+        top: 0 !important;
+        bottom: 0 !important;
+        transform: translateX(-50%) !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        align-content: space-evenly !important;
+        height: 100% !important;
+        margin: 0 !important;
+        font-size: 1.75rem !important;
+        line-height: 1 !important;
+        z-index: 60 !important;
+        visibility: visible !important;
+        opacity: 1 !important;
+      }
+      @media (min-width: 640px) {
+        .mm-app-name {
+          font-size: 2rem !important;
+          align-content: space-evenly !important;
+        }
+      }
+
+/*---- Sidebar drawer slide/backdrop fade + nav groups + footer credit ----*/
+.mm-sidebar-backdrop {
+  opacity: 0;
+}
+.mm-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  border: 1px solid color-mix(in srgb, var(--border-color) 60%, transparent);
+  background: color-mix(in srgb, var(--text-secondary) 4%, transparent);
+  border-radius: 1rem;
+  padding: 0.35rem;
+}
+.mm-app-sidebar-credit {
+  font-size: 12px;
+  color: var(--text-tertiary, var(--text-secondary));
+  line-height: 1.5;
+  margin: 0;
+}
+.mm-app-sidebar-credit a {
+  color: var(--accent-primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+.mm-app-sidebar-credit a:hover { text-decoration: underline; }
+
+/*---- Draggable session windows (calculator, lab values, media viewer, AI chat) ----*/
+/* Windows are moved with left/top like the Medical Library window, so the
+   global `*` transform transition in index.css cannot ease the drag. The class
+   still suppresses any other transition while a drag is in flight. */
+.mm-dragging {
+  transition: none !important;
+}
+/* Full-screen backdrops re-blur every frame while something moves inside them. */
+.mm-drag-active [data-mm-drag-backdrop="true"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/*---- Media viewer sized to the image (desktop) ----*/
+/* The window used to be a fixed 90vh / max-w-5xl box, so a portrait image sat
+   inside a mostly empty black stage. It now takes the media's own aspect ratio,
+   and the toolbar drops its text labels so it stays as narrow as the image.
+   Mobile keeps the full-screen layout. */
+@media (min-width: 640px) {
+  .mm-media-viewer-card--sized {
+    width: var(--mm-media-width, 640px);
+    height: auto;
+    max-width: 95vw;
+    max-height: 92vh;
+  }
+  .mm-media-viewer-card--sized .mm-media-stage {
+    flex: 0 1 auto;
+    width: 100%;
+    aspect-ratio: var(--mm-media-ratio, auto);
+    padding: 0;
+  }
+  .mm-media-viewer-card--sized .mm-media-toolbar {
+    gap: 2px;
+  }
+  .mm-media-viewer-card--sized .mm-media-toolbar .w-px {
+    margin-left: 2px;
+    margin-right: 2px;
+  }
+  .mm-media-viewer-card--sized .mm-media-toolbar button {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+  .mm-media-viewer-card--sized .mm-media-toolbar-label {
+    display: none;
+  }
+}
+
+/*---- Media viewer surfaces + floating controls + fullscreen ----*/
+/* The window, stage and toolbar were painted with an inline
+   `background-color: var(--bg-primary)`, which the theme safety net above
+   ([style*="--bg-primary"]) forces to transparent. Painting them from a class
+   keeps the viewer opaque, so a zoomed-out image does not show the page
+   through the stage and fullscreen letterboxing gets the app surface. */
+.mm-media-viewer-card,
+.mm-media-stage {
+  background-color: var(--bg-primary);
+}
+
+/* Floating chrome (zoom stack + adjust pill) is ground glass: a translucent
+   surface over the image with a heavy blur + saturation boost, so the figure
+   shows through without the controls reading as a solid bar. The bottom
+   toolbar is a normal flow bar and stays opaque. */
+.mm-media-controls,
+.mm-media-adjust {
+  background-color: color-mix(in srgb, var(--bg-primary) 55%, transparent);
+  backdrop-filter: blur(16px) saturate(1.35);
+  -webkit-backdrop-filter: blur(16px) saturate(1.35);
+  border-color: color-mix(in srgb, var(--border-color) 70%, transparent);
+}
+.mm-media-toolbar {
+  background-color: var(--bg-primary);
+}
+
+/* Buttons inside the glass chrome stay translucent so the blur is visible
+   through them; the active invert toggle keeps its solid accent fill. */
+.mm-media-controls button,
+.mm-media-adjust button {
+  background-color: color-mix(in srgb, var(--bg-tertiary) 55%, transparent) !important;
+}
+.mm-media-adjust button[aria-pressed="true"] {
+  background-color: var(--accent-primary) !important;
+  color: #ffffff;
+}
+
+/* Contrast slider in the adjustment pill. Native range chrome is stripped so
+   it matches the theme in both light and dark. */
+.mm-media-contrast-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  min-width: 0;
+  flex: 0 1 auto;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-secondary) 35%, transparent);
+  outline: none;
+  cursor: pointer;
+}
+.mm-media-contrast-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent-primary);
+  border: 2px solid var(--bg-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+.mm-media-contrast-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-secondary) 35%, transparent);
+}
+.mm-media-contrast-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent-primary);
+  border: 2px solid var(--bg-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+
+/* In fullscreen the card owns the whole screen: the stage fills it and the
+   media is contained inside, instead of keeping the window's own ratio. */
+.mm-media-viewer-card:fullscreen,
+.mm-media-viewer-card:-webkit-full-screen {
+  width: 100vw !important;
+  height: 100vh !important;
+  max-width: none !important;
+  max-height: none !important;
+  border-radius: 0 !important;
+  margin: 0 !important;
+}
+.mm-media-viewer-card:fullscreen .mm-media-stage,
+.mm-media-viewer-card:-webkit-full-screen .mm-media-stage {
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  aspect-ratio: auto !important;
+  padding: 0 !important;
+}
+/* Fullscreen means the image, not the window chrome: the title bar, the
+   caption and the bottom toolbar step aside, and the floating controls are the
+   only chrome left. The media itself is sized to the whole viewport in JS. */
+.mm-media-viewer-card:fullscreen > .mm-media-header,
+.mm-media-viewer-card:-webkit-full-screen > .mm-media-header,
+.mm-media-viewer-card:fullscreen > .mm-media-caption,
+.mm-media-viewer-card:-webkit-full-screen > .mm-media-caption,
+.mm-media-viewer-card:fullscreen > .mm-media-toolbar,
+.mm-media-viewer-card:-webkit-full-screen > .mm-media-toolbar {
+  display: none !important;
+}
+
+/*---- App update modal ----*/
+/* Class-based surfaces on purpose. The modal used inline
+   `background: var(--bg-primary)`, which the theme safety net above
+   ([style*="--bg-primary"]) forces to transparent - the card showed the page
+   through it. Opaque bases only: --bg-primary is solid in every theme, and the
+   tinted surfaces are color-mix()'d over it so they cannot inherit a theme's
+   translucent rgba(). */
+.mm-update-overlay {
+  position: fixed;
+  inset: 0;
+  /* Above every app layer (radix sheets reach 99999 / 999999): a startup update
+     prompt must not sit behind an open dialog. */
+  z-index: 1000000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--bg-primary);
+}
+.mm-update-card {
+  width: 100%;
+  max-width: 560px;
+  max-height: 80vh;
+  overflow: auto;
+  padding: 20px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent-primary) 4%, var(--bg-primary));
+  color: var(--text-primary);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+}
+.mm-update-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.mm-update-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+  box-shadow: 0 4px 14px rgba(59, 130, 246, 0.35);
+}
+.mm-update-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+}
+.mm-update-sub {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.mm-update-notes {
+  max-height: 320px;
+  overflow: auto;
+  margin-bottom: 16px;
+  padding: 14px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text-primary) 6%, var(--bg-primary));
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mm-update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.mm-update-btn {
+  padding: 9px 16px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.mm-update-btn--later {
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-primary);
+}
+.mm-update-btn--later:hover {
+  background: color-mix(in srgb, var(--text-primary) 8%, var(--bg-primary));
+}
+.mm-update-btn--now {
+  border: none;
+  background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
+}
+.mm-update-btn--now:hover {
+  filter: brightness(1.06);
+}
+
+/* ---- Shared content typography tokens -------------------------------------
+   One place decides how quoted/rendered content marks emphasis and links:
+   article readers, qbank explanations and the cross-referenced table modal all
+   resolve `--content-bold` / `--content-link`, so the three surfaces cannot
+   drift apart again. The bold colour is the MingMing content orange; the link
+   blue flips to a lighter shade on the dark themes so it stays legible. */
+:root {
+  --content-bold: #a6530d;
+  --content-link: #1a56db;
+  --content-link-hover: #1e40af;
+}
+:root[data-theme='dark'],
+:root[data-theme='surgical-scrub'],
+:root[data-theme='champion-gold'] {
+  --content-link: #79b8ff;
+  --content-link-hover: #a8cfff;
+}
+
+/* ---- Toggle accent colour (replaces blue checked state) ------------------- */
+.peer:checked ~ .peer-checked\:bg-blue-600 {
+  background-color: var(--accent-primary) !important;
+}
+[data-slot="switch"][data-state="checked"] {
+  background-color: var(--accent-primary) !important;
+}
+
+
+/* --- Article reader sidebar nav toggle: icon-only when narrow --- */
+.mm-reader-nav-label { display: inline; }
+@container (max-width: 220px) {
+  .mm-reader-nav-label { display: none !important; }
+  .mm-reader-nav-btn { gap: 0 !important; padding-left: 0.375rem !important; padding-right: 0.375rem !important; }
+}
+
+
+/* ---- Themed native <select> (settings dropdowns) --------------------------
+   The option list of a native <select> is drawn by the platform, not by the
+   page. Left alone it comes up with the system's white list background while
+   the option text inherits the page colour (white in dark themes), which makes
+   the choices unreadable. Give the control, the list and the platform scheme
+   explicit colours. `--nav-bg` is the one background token that stays opaque in
+   every theme (gold and scrub use translucent --bg-secondary/--bg-tertiary). */
+.mm-themed-select {
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  color-scheme: light;
+}
+.mm-themed-select option,
+.mm-themed-select optgroup {
+  background-color: var(--nav-bg);
+  color: var(--text-primary);
+}
+.mm-themed-select:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 2px var(--accent-primary);
+}
+:root[data-theme='dark'] .mm-themed-select,
+:root[data-theme='surgical-scrub'] .mm-themed-select,
+:root[data-theme='champion-gold'] .mm-themed-select {
+  color-scheme: dark;
+}
+
+
+/* ---- Keyboard cursor ------------------------------------------------------
+   A read-only caret for keyboard-only reading (Settings -> Preferences ->
+   Keyboard cursor). It is an overlay because the app never focuses the content
+   editable: the native selection stays the single source of truth for
+   highlight storage, copy and the selection toolbar. The colour is the shared
+   content-bold token so the caret matches emphasised text on every skin. */
+.mm-keyboard-caret {
+  position: fixed;
+  width: 2px;
+  border-radius: 1px;
+  background-color: var(--content-bold, #a6530d);
+  pointer-events: none;
+  z-index: 10050;
+  /* Blink is a `display` flip driven by the engine, never a CSS opacity
+     animation — the latter stuck at opacity 0 on WebKitGTK and made the
+     caret invisible. Inline styles override these values at runtime. */
+  display: none;
+}
+.mm-keyboard-caret.is-visible {
+  display: block;
+}

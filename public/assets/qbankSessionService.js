@@ -1,0 +1,772 @@
+const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = [ "./crossBankAnalysisService.js", "./index.js", "./vendor.js", "./index.css" ])) => i.map(i => d[i]);
+
+// ----------------------------------------------------------------
+// qbankSessionService.js — local session management for the QBanks screens
+//
+// Manages CRUD operations for qbank sessions via localStorage (session
+// records, answers, question order, session time, USMLE exam state,
+// progress/stats caches, EPC-impact cache) and the scoped-key migration
+// from the legacy unscoped keys. The persisted `qbank_*` storage keys
+// are NOT renamed here — they are load-bearing (see ROADMAP §P3): backups
+// and existing installs still carry them, and the repository's
+// normalizeKey remaps them at the storage boundary.
+//
+// Exports: qbankSessionService, parseExamScope, getLatestEpc, saveSessionEpcImpact
+// Imports: index.js (storage, logger, getUserId), user-data-repository.js
+// Used by: crossBankAnalysisService.js, qbank.js, ui-components.js (reset)
+// ----------------------------------------------------------------
+
+var e = Object.defineProperty, t = (t, s, r) => ((t, s, r) => s in t ? e(t, s, {
+    enumerable: !0,
+    configurable: !0,
+    writable: !0,
+    value: r
+}) : t[s] = r)(t, "symbol" != typeof s ? s + "" : s, r);
+
+import { safeLocalStorage as i, logger as n, getUserId as c } from "./index.js";
+// retry-on-import helper — the vendor `_` builtin (defined in vendor-map.json).
+import { _ as retryImport } from "./vendor.js";
+import { userDataRepository as UdRepo } from "./user-data-repository.js";
+
+const l = "epcPersistenceService";
+
+function u() {
+    return c();
+}
+
+function S(e) {
+    return `qbank_session_epc_impact_cache_${e}`;
+}
+
+function m(e) {
+    try {
+        const t = i.getItem(S(e));
+        if (!t) return {};
+        const s = JSON.parse(t);
+        return s && "object" == typeof s ? s : {};
+    } catch {
+        return {};
+    }
+}
+
+function _(e) {
+    const t = u();
+    if (!t || 0 === e.length) return new Map;
+    const s = m(t), r = new Map;
+    for (const i of e) {
+        const e = s[i];
+        "number" == typeof e && Number.isFinite(e) && r.set(i, e);
+    }
+    return r;
+}
+
+async function getLatestEpc(e, t) {
+    // Local-only: read latest EPC from localStorage cache
+    const s = u();
+    if (!s) return null;
+    try {
+        const r = i.getItem("qbank_session_epc_impact_cache_" + s);
+        if (!r) return null;
+        const n = JSON.parse(r);
+        const keys = Object.keys(n);
+        if (keys.length === 0) return null;
+        // Return the most recently cached impact as a pseudo-EPC record
+        const lastKey = keys[keys.length - 1];
+        const val = n[lastKey];
+        if ("number" == typeof val) return { epc_value: val, question_bank: lastKey };
+        return null;
+    } catch {
+        return null;
+    }
+}
+
+async function saveSessionEpcImpact(e, t, s, r, a) {
+    const c = u();
+    if (!c) return;
+    const d = Math.round(100 * (a - r)) / 100;
+    !function(e, t, s) {
+        const r = m(e);
+        r[t] = s, function(e, t) {
+            try {
+                i.setItem(S(e), JSON.stringify(t));
+            } catch {
+                n.warn("Failed to cache session EPC impact locally", {
+                    userId: e
+                }, l);
+            }
+        }(e, r);
+    }(c, e, d);
+}
+
+function parseExamScope(e, t, s) {
+    const r = String(e ?? "").trim().toLowerCase(), i = String(t ?? "").replace(/^local:/i, "").trim();
+    return r && i ? {
+        platform: r,
+        questionBank: i,
+        bankName: s?.trim() || i
+    } : null;
+}
+
+const QbankSessionService = class QbankSessionServiceImpl {
+    constructor() {
+        t(this, "SESSION_CACHE_KEY", "qbank_session_cache"), t(this, "ANSWERS_CACHE_KEY", "qbank_answers_cache"),
+        t(this, "ACTIVE_SESSIONS_KEY", "qbank_active_sessions"), t(this, "PROGRESS_CACHE_KEY", "qbank_progress_cache"),
+        t(this, "STATS_CACHE_KEY", "qbank_stats_cache"), t(this, "PENDING_ANSWERS_KEY", "qbank_pending_answers"),
+        t(this, "PENDING_PROGRESS_KEY", "qbank_pending_progress"), t(this, "QUESTION_ORDER_KEY", "qbank_session_qorder"),
+        t(this, "SCOPED_MIGRATION_MARKER_BASE", "qbank_scoped_migration_done"), t(this, "activeSessionId", null),
+        t(this, "pendingAnswers", new Map), t(this, "syncInProgress", !1), t(this, "sessionSyncPromises", new Map),
+        t(this, "resetInProgress", !1), this.migrateAndCleanupLegacyStorage(), this.loadPendingAnswers();
+    }
+    getStorageScopeUserId() {
+        return this.getLocalUserIdFallback() || i.getItem("MM_user_id") || i.getItem("mm_user_id") || "anonymous";
+    }
+    getLocalUserIdFallback() {
+        return c();
+    }
+    scopedKey(e) {
+        return `${e}_${this.getStorageScopeUserId()}`;
+    }
+    scopedCompositeKey(e, t) {
+        return `${this.scopedKey(e)}_${t}`;
+    }
+    getMigrationMarkerKey() {
+        return `${this.SCOPED_MIGRATION_MARKER_BASE}_${this.getStorageScopeUserId()}`;
+    }
+    migrateAndCleanupLegacyStorage() {
+        try {
+            const e = this.getMigrationMarkerKey();
+            if ("1" === i.getItem(e)) return;
+            const t = [ this.SESSION_CACHE_KEY, this.ANSWERS_CACHE_KEY, this.ACTIVE_SESSIONS_KEY, this.PENDING_ANSWERS_KEY, this.PENDING_PROGRESS_KEY ];
+            for (const s of t) {
+                const e = this.scopedKey(s), t = i.getItem(e), r = i.getItem(s);
+                null === t && null !== r && i.setItem(e, r), null !== r && i.removeItem(s);
+            }
+            if ("undefined" != typeof localStorage) {
+                const e = [ this.PROGRESS_CACHE_KEY, this.STATS_CACHE_KEY, "qbank_session_time" ], t = Object.keys(localStorage);
+                for (const s of t) for (const t of e) {
+                    const e = `${t}_`;
+                    if (!s.startsWith(e)) continue;
+                    const r = `${this.scopedKey(t)}_`;
+                    if (s.startsWith(r)) continue;
+                    const o = s.slice(e.length);
+                    if (!o) continue;
+                    const n = i.getItem(s);
+                    if (null === n) continue;
+                    const a = `${r}${o}`;
+                    null === i.getItem(a) && i.setItem(a, n), i.removeItem(s);
+                }
+            }
+            i.setItem(e, "1");
+        } catch (e) {
+            n.warn("Failed to migrate legacy session storage keys", e, "qbankSessionService");
+        }
+    }
+    // ROADMAP §P2c follow-up: one row per answer. The answers cache used to
+    // be ONE blob per user ({sessionId: [answer...]}) that every answer
+    // fully parsed and fully rewrote — O(history) JSON churn per answer,
+    // with no debounce. The rows are keyed
+    //   qbank_answers_cache_<uid>_<sessionId>__<questionId>
+    // The separator is "__" because a session id is a UUID (no "_"), so a
+    // prefix scan per session is one index seek and the suffix IS the
+    // question id. Backup rescope (ui-components.js rescopeUserKey) cuts at
+    // the first "_" after qbank_answers_cache_ and keeps the rest, so the
+    // session/question suffix survives a user-id replacement.
+    answersRowScopedPrefix() {
+        return `${this.scopedKey(this.ANSWERS_CACHE_KEY)}_`;
+    }
+    sessionAnswersPrefix(e) {
+        return `${this.answersRowScopedPrefix()}${e}__`;
+    }
+    answerRowKey(e, t) {
+        return `${this.sessionAnswersPrefix(e)}${t}`;
+    }
+    liftAnswersBlob() {
+        // Absorb the legacy blob into rows once, then drop it — the same
+        // migration the flashcard progress rows went through. Rows written
+        // first win; the blob only fills what the rows do not have.
+        try {
+            const t = this.readScoped(this.ANSWERS_CACHE_KEY);
+            if (!t) return;
+            const s = JSON.parse(t);
+            if (!s || "object" != typeof s || Array.isArray(s)) return;
+            let r = 0;
+            for (const [t, a] of Object.entries(s)) if (Array.isArray(a)) for (const s of a) {
+                if (!s || "object" != typeof s || null == s.question_id) continue;
+                const a = this.answerRowKey(t, s.question_id);
+                null === i.getItem(a) && (i.setItem(a, JSON.stringify(s)), r += 1);
+            }
+            i.removeItem(this.scopedKey(this.ANSWERS_CACHE_KEY)), i.removeItem(this.ANSWERS_CACHE_KEY), 
+            r > 0 && n.info("Answers blob lifted to one row per answer", {
+                answers: r
+            }, "qbankSessionService");
+        } catch (t) {
+            n.warn("Failed to lift legacy answers blob", t, "qbankSessionService");
+        }
+    }
+    readScoped(e) {
+        const t = this.scopedKey(e), s = i.getItem(t);
+        if (null !== s) return s;
+        const r = i.getItem(e);
+        return null !== r && i.setItem(t, r), r;
+    }
+    writeScoped(e, t) {
+        i.setItem(this.scopedKey(e), t);
+    }
+    removeScoped(e) {
+        i.removeItem(this.scopedKey(e)), i.removeItem(e);
+    }
+    readScopedComposite(e, t) {
+        const s = this.scopedCompositeKey(e, t), r = i.getItem(s);
+        if (null !== r) return r;
+        const o = i.getItem(`${e}_${t}`);
+        return null !== o && i.setItem(s, o), o;
+    }
+    writeScopedComposite(e, t, s) {
+        i.setItem(this.scopedCompositeKey(e, t), s);
+    }
+    extractErrorMessage(e) {
+        if (e instanceof Error) return e.message;
+        if (null !== e && "object" == typeof e) {
+            const t = e;
+            if ("string" == typeof t.message) {
+                const e = "string" == typeof t.details ? ` (${t.details})` : "", s = "string" == typeof t.code ? ` [${t.code}]` : "";
+                return `${t.message}${e}${s}`;
+            }
+            return JSON.stringify(e);
+        }
+        return String(e);
+    }
+    isValidUUID(e) {
+        return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(e);
+    }
+    async startSession(e) {
+        const t = crypto.randomUUID(), s = (new Date).toISOString(), r = {
+            id: t,
+            user_id: "",
+            title: e.title,
+            platform: e.platform,
+            question_bank: e.questionBank,
+            mode: e.mode,
+            question_count: e.questionCount,
+            current_question: 0,
+            disciplines: e.filters.disciplines || [],
+            systems: e.filters.systems || [],
+            topics: e.filters.topics || [],
+            difficulty_levels: e.filters.difficulty || [ 1, 2, 3, 4, 5 ],
+            marked_only: e.filters.markedOnly || !1,
+            images_only: e.filters.imagesOnly || !1,
+            statuses: e.filters.statuses || [ "not-answered", "answered-incorrect", "answered-correct" ],
+            started_at: s,
+            is_active: !0
+        };
+        return this.cacheSessionToLocalStorage(r), this.activeSessionId = t, n.info("Session saved to localStorage", {
+            sessionId: t
+        }, "qbankSessionService"), t;
+    }
+    async recordAnswer(e, t, s, r, i, a = !1, c = !1, l = !1, u, S) {
+        const _ = {
+            session_id: e,
+            question_id: t,
+            selected_answer_key: s || void 0,
+            correct_answer_key: r || void 0,
+            is_correct: !l && s === r,
+            is_marked: a,
+            is_omitted: l,
+            used_hint: c,
+            subject: u || void 0,
+            system: S || void 0,
+            time_spent: Math.round(i),
+            answered_at: (new Date).toISOString()
+        };
+        this.cacheAnswerToLocalStorage(e, _);
+    }
+    async completeSession(e, t) {
+        const s = this.getSessionFromLocalStorage(e);
+        if (s) {
+            s.completed_at = (new Date).toISOString(), s.is_active = !1, void 0 !== t && (s.elapsed_time = t),
+            this.cacheSessionToLocalStorage(s);
+            const e = `${s.platform}_${s.question_bank}`;
+            this.invalidateProgressCache(e);
+        }
+        if (this.activeSessionId = null, s) try {
+            const {triggerEPCRecalculation: t} = await retryImport(async () => {
+                const {triggerEPCRecalculation: e} = await import("./crossBankAnalysisService.js").then(e => e.triggerEPCRecalculation);
+                return {
+                    triggerEPCRecalculation: e
+                };
+            }, __vite__mapDeps([ 0, 1, 2, 3 ]), import.meta.url);
+            await t(s.question_bank, s.question_bank, s.platform, e);
+        } catch {}
+    }
+    async resumeSession(e) {
+        const t = this.getSessionFromLocalStorage(e), s = this.getAnswersFromLocalStorage(e);
+        return t ? (this.activeSessionId = e, n.info("Resumed session from localStorage", {
+            sessionId: e,
+            answeredCount: s.length
+        }, "qbankSessionService"), {
+            session: t,
+            answers: s
+        }) : null;
+    }
+    async updateCurrentQuestion(e, t, s) {
+        const r = {
+            current_question: t
+        };
+        void 0 !== s && (r.elapsed_time = s), this.updateSessionFieldInLocalStorage(e, r),
+        void 0 !== s && this.saveSessionTime(e, s);
+    }
+    saveSessionTime(e, t) {
+        try {
+            this.writeScopedComposite("qbank_session_time", e, String(t)), this.updateSessionFieldInLocalStorage(e, {
+                elapsed_time: t
+            });
+        } catch {}
+    }
+    getSessionTime(e) {
+        try {
+            const t = this.readScopedComposite("qbank_session_time", e);
+            return t && parseInt(t, 10) || 0;
+        } catch {
+            return 0;
+        }
+    }
+    updateSessionFieldInLocalStorage(e, t) {
+        try {
+            const s = this.readScoped(this.SESSION_CACHE_KEY);
+            if (!s) return;
+            const r = JSON.parse(s);
+            r[e] && (r[e] = {
+                ...r[e],
+                ...t
+            }, this.writeScoped(this.SESSION_CACHE_KEY, JSON.stringify(r)));
+        } catch {}
+    }
+    async getAllSessions(e, t) {
+        const r = this.getSessionsFromLocalStorage(e, t);
+        const i = _(r.filter(e => e.completed_at && e.id).map(e => e.id));
+        return r.map(e => {
+            const t = e.id ? this.getAnswersFromLocalStorage(e.id) : [], s = t.filter(e => !e.is_omitted), r = s.length;
+            return {
+                ...e,
+                answered_count: r > 0 ? r : e.completed_at ? e.question_count || (e.current_question ?? -1) + 1 : 0,
+                correct_count: s.filter(e => e.is_correct).length,
+                total_time: (() => {
+                    const s = e.elapsed_time || 0;
+                    if (s > 0) return s;
+                    const r = e.id ? this.getSessionTime(e.id) : 0;
+                    return r > 0 ? r : t.reduce((e, t) => e + (t.time_spent || 0), 0);
+                })(),
+                epc_delta: e.id ? i.get(e.id) ?? null : null
+            };
+        });
+    }
+    getSessionsFromLocalStorage(e, t) {
+        try {
+            const s = this.readScoped(this.SESSION_CACHE_KEY);
+            if (!s) return [];
+            let r = Object.values(JSON.parse(s));
+            if (e && (r = r.filter(t => t.platform === e)), t) {
+                let e = r.filter(e => e.question_bank === t);
+                if (0 === e.length) {
+                    const s = t.replace(/-(?:\d{4}|v\d+[\w.]*)$/i, "");
+                    s !== t && (e = r.filter(e => (e.question_bank || "").replace(/-(?:\d{4}|v\d+[\w.]*)$/i, "") === s));
+                }
+                r = e;
+            }
+            return r.sort((e, t) => new Date(t.started_at || 0).getTime() - new Date(e.started_at || 0).getTime());
+        } catch (s) {
+            return [];
+        }
+    }
+    async migrateSessionsToBankId(e, t, s) {
+        try {
+            const r = this.readScoped(this.SESSION_CACHE_KEY);
+            if (r) {
+                const i = JSON.parse(r), o = s.toLowerCase();
+                let n = !1;
+                for (const [s, r] of Object.entries(i)) if (r.platform === e && r.question_bank !== t) {
+                    const e = (r.question_bank || "").toLowerCase();
+                    e !== o && e.match(/^[a-z0-9][-a-z0-9]*$/) || (i[s] = {
+                        ...r,
+                        question_bank: t
+                    }, n = !0);
+                }
+                n && this.writeScoped(this.SESSION_CACHE_KEY, JSON.stringify(i));
+            }
+        } catch {}
+    }
+    async deleteSession(e) {
+        return this.activeSessionId === e && (this.activeSessionId = null), this.removeSessionFromLocalStorage(e),
+        this.removeAnswersFromLocalStorage(e), !0;
+    }
+    async renameSession(e, t) {
+        const s = t.trim();
+        if (!s) return !1;
+        const r = this.getSessionFromLocalStorage(e);
+        return r && (r.title = s, this.cacheSessionToLocalStorage(r)), !0;
+    }
+    async deleteAllSessions(e, t) {
+        const s = this.getSessionsFromLocalStorage(e, t).map(e => e.id).filter(Boolean);
+        for (const o of s) this.activeSessionId === o && (this.activeSessionId = null),
+        this.removeSessionFromLocalStorage(o);
+        return !0;
+    }
+    async abandonSession(e) {
+        const t = this.getSessionFromLocalStorage(e);
+        t && (t.is_active = !1, this.cacheSessionToLocalStorage(t)),
+        this.activeSessionId === e && (this.activeSessionId = null), this.removeSessionFromLocalStorage(e);
+    }
+    cacheSessionToLocalStorage(e) {
+        try {
+            const t = this.readScoped(this.SESSION_CACHE_KEY), s = t ? JSON.parse(t) : {};
+            e.id && (s[e.id] = e, this.writeScoped(this.SESSION_CACHE_KEY, JSON.stringify(s)),
+            n.info("Cached session to localStorage", {
+                sessionId: e.id
+            }, "qbankSessionService"));
+        } catch (t) {
+            n.warn("Failed to cache session to localStorage", t, "qbankSessionService");
+        }
+    }
+    getSessionFromLocalStorage(e) {
+        try {
+            const t = this.readScoped(this.SESSION_CACHE_KEY);
+            return t && JSON.parse(t)[e] || null;
+        } catch (t) {
+            return n.warn("Failed to get session from localStorage", t, "qbankSessionService"),
+            null;
+        }
+    }
+    cacheAnswerToLocalStorage(e, t) {
+        try {
+            // One row per answer — no whole-blob parse/rewrite.
+            this.liftAnswersBlob(), i.setItem(this.answerRowKey(e, t.question_id), JSON.stringify(t));
+        } catch (s) {
+            n.warn("Failed to cache answer to localStorage", s, "qbankSessionService");
+        }
+    }
+    getAnswersFromLocalStorage(e) {
+        try {
+            this.liftAnswersBlob();
+            // §P2c follow-up: per-session prefix scan; the Rust-parsed
+            // snapshot skips the per-row JSON.parse when it is available.
+            const prefix = this.sessionAnswersPrefix(e);
+            const parsed = "function" == typeof i.entriesWithPrefixParsed ? i.entriesWithPrefixParsed(prefix) : null;
+            const s = [];
+            const absorb = (e) => {
+                e && "object" == typeof e && !Array.isArray(e) && s.push(e);
+            };
+            if (parsed) for (const e of Object.values(parsed)) absorb(e); else for (const t of Object.values(i.entriesWithPrefix(prefix) || {})) {
+                try {
+                    absorb(JSON.parse(t));
+                } catch {}
+            }
+            if (s.length > 0) return s.sort((e, t) => String(e.answered_at || "").localeCompare(String(t.answered_at || "")));
+            const a = Array.from(this.pendingAnswers.values()).filter(t => t.session_id === e);
+            if (a.length > 0) return a;
+            const c = this.readScoped(this.PENDING_ANSWERS_KEY);
+            if (c) {
+                const t = JSON.parse(c), s = Object.values(t).filter(t => t.session_id === e);
+                if (s.length > 0) return s;
+            }
+            return [];
+        } catch (t) {
+            return n.warn("Failed to get answers from localStorage", t, "qbankSessionService"),
+            [];
+        }
+    }
+    upsertAnswerFieldInLocalStorage(e, t, s) {
+        try {
+            this.liftAnswersBlob();
+            const r = this.answerRowKey(e, t);
+            let a = null;
+            const c = i.getItem(r);
+            if (null !== c) try {
+                a = JSON.parse(c);
+            } catch {}
+            const l = a && "object" == typeof a && !Array.isArray(a) ? {
+                ...a,
+                ...s
+            } : {
+                session_id: e,
+                question_id: t,
+                is_marked: !1,
+                is_correct: !1,
+                is_omitted: !0,
+                used_hint: !1,
+                time_spent: 0,
+                answered_at: (new Date).toISOString(),
+                ...s
+            };
+            i.setItem(r, JSON.stringify(l));
+        } catch (r) {
+            n.warn("Failed to upsert answer field in localStorage", r, "qbankSessionService");
+        }
+    }
+    removeSessionFromLocalStorage(e) {
+        try {
+            const t = this.readScoped(this.SESSION_CACHE_KEY);
+            if (t) {
+                const s = JSON.parse(t);
+                delete s[e], this.writeScoped(this.SESSION_CACHE_KEY, JSON.stringify(s));
+            }
+            const s = this.readScoped(this.ACTIVE_SESSIONS_KEY);
+            if (s) {
+                const t = JSON.parse(s).filter(t => t.id !== e);
+                this.writeScoped(this.ACTIVE_SESSIONS_KEY, JSON.stringify(t));
+            }
+            this.removeAnswersFromLocalStorage(e);
+            n.info("Removed session from localStorage cache", {
+                sessionId: e
+            }, "qbankSessionService");
+        } catch (t) {
+            n.warn("Failed to remove session from localStorage", t, "qbankSessionService");
+        }
+    }
+    removeAnswersFromLocalStorage(e) {
+        try {
+            // Absorb the blob first so its answers become removable rows,
+            // then drop every row of this session in one prefix scan.
+            this.liftAnswersBlob();
+            const t = this.sessionAnswersPrefix(e);
+            for (const s of Object.keys(i.entriesWithPrefix(t) || {})) i.removeItem(t + s);
+        } catch {}
+    }
+    removeAnswerRowsForSessionsWhere(e) {
+        // Per-bank reset used to rewrite the answers blob, dropping every
+        // session whose id matched; same predicate over the row keys now —
+        // the session id is the key segment before "__".
+        try {
+            this.liftAnswersBlob();
+            const t = this.answersRowScopedPrefix();
+            for (const s of Object.keys(i.entriesWithPrefix(t) || {})) {
+                const r = s.split("__")[0];
+                try {
+                    e(r) && i.removeItem(t + s);
+                } catch {}
+            }
+        } catch (t) {
+            n.warn("Failed to remove answer rows for matching sessions", t, "qbankSessionService");
+        }
+    }
+    getCachedSessions(e, t) {
+        try {
+            const s = this.readScoped(this.SESSION_CACHE_KEY);
+            if (!s) return [];
+            const r = JSON.parse(s);
+            let i = Object.values(r);
+            return e && (i = i.filter(t => t.platform === e)), t && (i = i.filter(e => e.question_bank === t)),
+            i = i.filter(e => e.is_active && !e.completed_at), i;
+        } catch (s) {
+            return n.warn("Failed to get cached sessions", s, "qbankSessionService"), [];
+        }
+    }
+    getAllCachedSessionsForSync() {
+        try {
+            const e = this.readScoped(this.SESSION_CACHE_KEY);
+            if (!e) return [];
+            const t = JSON.parse(e);
+            return Object.values(t);
+        } catch (e) {
+            return n.warn("Failed to get cached sessions for sync", e, "qbankSessionService"),
+            [];
+        }
+    }
+    savePendingAnswers() {
+        try {
+            const e = {};
+            this.pendingAnswers.forEach((t, s) => {
+                e[s] = t;
+            }), this.writeScoped(this.PENDING_ANSWERS_KEY, JSON.stringify(e));
+        } catch {}
+    }
+    loadPendingAnswers() {
+        try {
+            const e = this.readScoped(this.PENDING_ANSWERS_KEY);
+            if (!e) return;
+            const t = JSON.parse(e);
+            for (const [s, r] of Object.entries(t)) this.pendingAnswers.set(s, r);
+        } catch {}
+    }
+    getPendingAnswerCount() {
+        return this.pendingAnswers.size;
+    }
+    saveSessionQuestionOrder(e, t) {
+        try {
+            this.writeScopedComposite(this.QUESTION_ORDER_KEY, e, JSON.stringify(t)), this.updateSessionFieldInLocalStorage(e, {
+                question_ids: t
+            });
+        } catch (s) {
+            n.warn("Failed to save session question order", s, "qbankSessionService");
+        }
+    }
+    loadSessionQuestionOrder(e) {
+        try {
+            const t = this.readScopedComposite(this.QUESTION_ORDER_KEY, e);
+            if (t) return JSON.parse(t);
+            const s = this.getSessionFromLocalStorage(e);
+            if (s?.question_ids && s.question_ids.length > 0) return s.question_ids;
+            const r = `${this.QUESTION_ORDER_KEY}_${e}`, i = localStorage.getItem(r);
+            if (i) {
+                const t = JSON.parse(i);
+                return this.writeScopedComposite(this.QUESTION_ORDER_KEY, e, i), t;
+            }
+            return null;
+        } catch (t) {
+            return n.warn("Failed to load session question order", t, "qbankSessionService"),
+            null;
+        }
+    }
+    async loadSessionQuestionOrderAsync(e) {
+        return this.loadSessionQuestionOrder(e);
+    }
+    async clearAllLocalData() {
+        this.resetInProgress = !0, n.info("clearAllLocalData: wiping all local session and in-memory state", {}, "qbankSessionService"),
+        this.activeSessionId = null, this.pendingAnswers.clear(), this.syncInProgress = !1;
+        const e = [ "qbank_session_cache", "qbank_answers_cache", "qbank_active_sessions", "qbank_progress_cache", "qbank_stats_cache", "qbank_pending_answers", "qbank_pending_progress", "qbank_session_qorder", "qbank_scoped_migration_done", "qbank_session_time", "qbank_subject_stats" ];
+        let t = 0;
+        const s = Object.keys(localStorage);
+        for (const r of s) {
+            const e = r.toLowerCase();
+            if (e.includes("qbank") || e.includes("question_bank")) try {
+                localStorage.removeItem(r), t++;
+            } catch {}
+        }
+        for (const r of e) try {
+            localStorage.removeItem(r);
+        } catch {}
+        // ROADMAP — Reset Progress: awaited wipe (see clearGroupsForReset in
+        // the repository). These three groups are also covered by the big
+        // wipe later in the reset flow; this call keeps the qbank-local
+        // state (sessions, pending answers, caches) dropped before anything
+        // below reads it.
+        try { await UdRepo.clearGroupsForReset([ "progress", "answers", "sessions" ]); } catch {}
+        n.info(`clearAllLocalData: removed ${t} localStorage keys`, {}, "qbankSessionService");
+    }
+    saveUSMLEExamState(e, t) {
+        try {
+            const s = JSON.stringify(t);
+            this.writeScopedComposite("usmle_exam_state", e, s), this.updateSessionFieldInLocalStorage(e, {
+                usmle_exam_state: s
+            });
+        } catch {}
+    }
+    loadUSMLEExamState(e) {
+        try {
+            const t = this.readScopedComposite("usmle_exam_state", e);
+            if (t) return JSON.parse(t);
+        } catch {}
+        const t = this.getSessionFromLocalStorage(e);
+        if (t?.usmle_exam_state) try {
+            return JSON.parse(t.usmle_exam_state);
+        } catch {}
+        return null;
+    }
+    async deleteProgressForBank(e, t) {
+        this.invalidateProgressCache(`${e}_${t}`), "other" !== e && this.invalidateProgressCache(`other_${t}`);
+    }
+    async deleteSessionsForBank(e, t) {
+        const s = "other" !== e ? [ e, "other" ] : [ e ];
+        try {
+            const e = this.readScoped(this.SESSION_CACHE_KEY);
+            if (e) {
+                const r = JSON.parse(e), i = new Set(s);
+                let o = !1;
+                for (const [e, s] of Object.entries(r)) i.has(s.platform) && s.question_bank === t && (delete r[e],
+                o = !0);
+                o && this.writeScoped(this.SESSION_CACHE_KEY, JSON.stringify(r));
+            }
+        } catch {}
+        // The old answers-blob block here was provably dead (its condition
+        // ended in "&& !1", so it never rewrote anything); with one row per
+        // answer there is no blob to walk, and the original behaviour —
+        // answers of deleted sessions stay until deleteSession/removeAnswers
+        // is called — is preserved.
+    }
+    invalidateProgressCache(e) {
+        if (e) try {
+            const t = this.scopedCompositeKey(this.PROGRESS_CACHE_KEY, e);
+            i.removeItem(t), i.removeItem(`${this.PROGRESS_CACHE_KEY}_${e}`);
+            const s = this.scopedCompositeKey(this.STATS_CACHE_KEY, e);
+            i.removeItem(s), i.removeItem(`${this.STATS_CACHE_KEY}_${e}`);
+        } catch {}
+    }
+    async getProgress(e, t) {
+        const s = `${e}_${t}`;
+        return this.getProgressFromCache(s);
+    }
+    getProgressFromCache(e) {
+        try {
+            const t = this.readScopedComposite(this.PROGRESS_CACHE_KEY, e);
+            return t ? JSON.parse(t) : null;
+        } catch {
+            return null;
+        }
+    }
+    saveProgressToCache(e, t) {
+        try {
+            this.writeScopedComposite(this.PROGRESS_CACHE_KEY, e, JSON.stringify(t)), i.setItem(`${this.PROGRESS_CACHE_KEY}_ts_${e}`, String(Date.now()));
+        } catch {}
+    }
+    async getStats(e, t) {
+        const s = `${e}_${t}`, r = this.getProgressFromCache(s);
+        if (r) {
+            const e = r.totalCorrect, t = r.totalIncorrect, i = e + t, o = Object.values(r.questions).reduce((e, t) => e + (t.timeSpent || 0), 0), n = new Set(Object.values(r.questions).map(e => e.lastAttempt).filter(e => Boolean(e)).map(e => e.split("T")[0])), a = Math.floor(o / 3600), c = Math.floor(o % 3600 / 60), d = {
+                totalSeen: r.usedQuestions || Object.keys(r.questions).length,
+                seenPercentage: 0,
+                correct: e,
+                correctPercentage: i > 0 ? Number((e / i * 100).toFixed(1)) : 0,
+                incorrect: t,
+                incorrectPercentage: i > 0 ? Number((t / i * 100).toFixed(1)) : 0,
+                attempted: i,
+                attemptedPercentage: 0,
+                averageScore: i > 0 ? Number((e / i * 100).toFixed(1)) : 0,
+                totalStudyTime: a > 0 ? `${a}h ${c}m` : `${c}m`,
+                streak: n.size
+            };
+            return this.saveStatsToCache(s, d), d;
+        }
+        return this.getStatsFromCache(s);
+    }
+    getStatsFromCache(e) {
+        try {
+            const t = this.readScopedComposite(this.STATS_CACHE_KEY, e);
+            return t ? JSON.parse(t) : null;
+        } catch {
+            return null;
+        }
+    }
+    saveStatsToCache(e, t) {
+        try {
+            this.writeScopedComposite(this.STATS_CACHE_KEY, e, JSON.stringify(t));
+        } catch {}
+    }
+    async getActiveSessions(e, t, s) {
+        return this.getActiveSessionsFromLocalStorage(e, t);
+    }
+    getActiveSessionsFromLocalStorage(e, t) {
+        try {
+            const s = this.readScoped(this.ACTIVE_SESSIONS_KEY);
+            if (s) return JSON.parse(s).filter(s => !(e && s.platform !== e || t && s.question_bank !== t));
+            const r = this.readScoped(this.SESSION_CACHE_KEY);
+            if (r) return Object.values(JSON.parse(r)).filter(s => !(!s.is_active || s.completed_at || e && s.platform !== e || t && s.question_bank !== t));
+        } catch {}
+        return [];
+    }
+    async toggleMark(e, t, s) {
+        this.upsertAnswerFieldInLocalStorage(e, t, {
+            is_marked: s
+        });
+    }
+    getActiveSessionId() {
+        return this.activeSessionId;
+    }
+    setActiveSessionId(e) {
+        this.activeSessionId = e;
+    }
+};
+
+t(QbankSessionService, "PROGRESS_CACHE_TTL_MS", 3e5);
+
+const qbankSessionService = new QbankSessionService;
+
+export { parseExamScope, getLatestEpc, saveSessionEpcImpact, qbankSessionService };

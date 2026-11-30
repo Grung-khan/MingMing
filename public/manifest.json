@@ -1,0 +1,27 @@
+{
+  "name": "MingMing - Medical Exam Prep",
+  "short_name": "MingMing",
+  "description": "Master medical exams with practice questions, study resources, and flashcards.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0d1117",
+  "theme_color": "#6366f1",
+  "orientation": "portrait-primary",
+  "scope": "./",
+  "lang": "en",
+  "categories": [
+    "education",
+    "medical",
+    "productivity"
+  ],
+  "icons": [
+    {
+      "src": "icon.png",
+      "type": "image/png",
+      "sizes": "1024x1024",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [],
+  "prefer_related_applications": false
+}

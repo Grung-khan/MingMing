@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+    <link rel="icon" type="image/png" href="./icon.png" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=5.0, minimum-scale=1.0, user-scalable=yes, viewport-fit=cover"
+    />
+    <title>MingMing</title>
+
+    <!-- CRITICAL: Force mobile viewport - must be inline to prevent override -->
+
+    <!-- Security headers for Google Sign-In -->
+    <meta http-equiv="Cross-Origin-Opener-Policy" content="same-origin-allow-popups" />
+    <meta http-equiv="Cross-Origin-Embedder-Policy" content="unsafe-none" />
+
+    <meta http-equiv="Referrer-Policy" content="no-referrer-when-downgrade" />
+
+    <!-- PWA Meta Tags -->
+    <meta
+      name="description"
+      content="Master medical exams with practice questions, study resources, and flashcards."
+    />
+    <meta name="theme-color" content="#FF9A3C" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="MingMing" />
+    <meta name="msapplication-TileColor" content="#FF9A3C" />
+    <meta name="msapplication-config" content="./browserconfig.xml" />
+
+    <!-- PWA Manifest -->
+    <link rel="manifest" href="./manifest.json" />
+
+
+    <link rel="stylesheet" href="./assets/fonts.css" />
+
+    <!-- Theme initialization script - runs before React loads -->
+    <script>
+      (function () {
+        // Read theme from localStorage (MM_theme key)
+        const savedTheme = localStorage.getItem('MM_theme') || 'dark';
+
+        // Apply theme immediately to prevent flash
+        document.documentElement.setAttribute('data-theme', savedTheme);
+
+        // Set initial background color based on theme
+        const themeColors = {
+          dark: '#0d1117',
+          light: '#f6f8fa',
+          'surgical-scrub': '#0f1419',
+          'champion-gold': '#1a1409',
+        };
+
+        const bgColor = themeColors[savedTheme] || themeColors['dark'];
+        document.documentElement.style.backgroundColor = bgColor;
+        if (document.body) {
+          document.body.style.backgroundColor = bgColor;
+        }
+      })();
+    </script>
+
+    <!-- Note: React is bundled by Vite, no importmap needed -->
+    <!-- Medical Content Styles -->
+    <link rel="stylesheet" href="./assets/medical-content.css" />
+
+    <!-- Homescreen redesign styles -->
+    <link rel="stylesheet" href="./assets/homescreen.css" />
+    <!-- Library adapter & reader styles (must load for themed article rendering) -->
+    <link rel="stylesheet" href="./assets/ArticleMode.css" />
+    <link rel="stylesheet" href="./assets/DatabaseReaderAdapter.css" />
+    <!-- Runtime bridge + local data plumbing + SW bootstrap (extracted to asset) -->
+    <script src="./assets/bootstrap.js"></script>
+
+
+    <!-- Local settings menu for standalone/offline build -->
+    <script src="./assets/local-menu.js?v=20260510a"></script>
+
+    <!-- Use patched JS files -->
+    <script type="module" crossorigin src="./assets/index.js"></script>
+    <!-- DOM-level image recovery: error handler, MutationObserver, periodic scanner -->
+    <script src="./assets/image-observers.js?v=20260722a"></script>
+  <script type="module" src="./assets/update-checker.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/vendor.js">
+    <!-- Home is the default screen; without this preload its lazy chunk is only
+         requested after React mounts, leaving a blank panel under the boot
+         loader. Keep the href identical to the specifier used by index.js. -->
+    <link rel="modulepreload" crossorigin href="./assets/HomeScreen.js">
+    <link rel="stylesheet" href="./assets/index.css?v=20260508d">
+    <link rel="stylesheet" href="./assets/qbank.css?v=20260508d">
+    <link rel="stylesheet" href="./assets/mm-ui-legacy.css">
+    <!--APP_VERSION-->
+</head>
+  <body>
+    <div id="root"></div>
+    <!-- Boot loader is a sibling of #root (not inside it) so React's mount does
+         not remove it; bootstrap.js takes it down once the first screen renders. -->
+    <div id="mm-boot-loader" aria-label="MingMing is loading">
+      <div class="mm-boot-card">
+        <div class="mm-boot-icon-frame">
+          <img src="./icon.png" alt="MingMing icon" style="object-fit: cover;" />
+        </div>
+        <div class="mm-boot-wordmark" aria-label="MingMing">
+          <span class="mm-boot-wordmark-orange">Ming</span><span class="mm-boot-wordmark-dark">Ming</span>
+        </div>
+        <div class="mm-boot-message">Getting your study resources ready</div>
+        <div class="mm-boot-progress" aria-hidden="true"><span></span></div>
+        <div class="mm-boot-status"><span class="mm-boot-status-dot"></span>Loading</div>
+      </div>
+    </div>
+  </body>
+</html>

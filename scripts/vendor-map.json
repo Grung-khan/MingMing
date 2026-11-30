@@ -1,0 +1,142 @@
+{
+  "react": {
+    "r": { "kind": "default", "pkg": "react" },
+    "R": { "kind": "namespace", "pkg": "react" },
+    "cP": { "kind": "namespace", "pkg": "react" }
+  },
+  "react/jsx-runtime": {
+    "b": { "kind": "default", "pkg": "react/jsx-runtime" }
+  },
+  "react-dom": {
+    "a9": { "kind": "default", "pkg": "react-dom" },
+    "aG": { "kind": "namespace", "pkg": "react-dom/client" },
+    "aw": { "kind": "namespace", "pkg": "react-dom/client" },
+    "ax": { "kind": "namespace", "pkg": "react-dom/client" }
+  },
+  "sonner": {
+    "t": { "kind": "named", "pkg": "sonner", "export": "toast" },
+    "T": { "kind": "named", "pkg": "sonner", "export": "Toaster" }
+  },
+  "clsx": {
+    "J": { "kind": "default", "pkg": "clsx" }
+  },
+  "tailwind-merge": {
+    "I": { "kind": "named", "pkg": "tailwind-merge", "export": "twMerge" }
+  },
+  "@radix-ui/react-dialog": {
+    "Q": { "kind": "named", "pkg": "@radix-ui/react-dialog", "export": "Dialog" },
+    "P": { "kind": "named", "pkg": "@radix-ui/react-dialog", "export": "DialogPortal" },
+    "O": { "kind": "named", "pkg": "@radix-ui/react-dialog", "export": "DialogOverlay" },
+    "K": { "kind": "named", "pkg": "@radix-ui/react-dialog", "export": "DialogContent" },
+    "N": { "kind": "named", "pkg": "@radix-ui/react-dialog", "export": "DialogClose" },
+    "V": { "kind": "named", "pkg": "@radix-ui/react-dialog", "export": "DialogTitle" },
+    "W": { "kind": "named", "pkg": "@radix-ui/react-dialog", "export": "DialogDescription" }
+  },
+  "class-variance-authority": {
+    "cJ": { "kind": "named", "pkg": "class-variance-authority", "export": "cva" }
+  },
+  "dompurify": {
+    "cO": { "kind": "default", "pkg": "dompurify" }
+  },
+  "jspdf": {
+    "bs": { "kind": "default", "pkg": "jspdf" }
+  },
+  "crypto-js": {
+    "p": { "kind": "default", "pkg": "crypto-js" }
+  },
+  "zustand": {
+    "cu": { "kind": "named", "pkg": "zustand", "export": "create" }
+  },
+  "pako": {
+    "v": { "kind": "named", "pkg": "pako", "export": "inflate" },
+    "w": { "kind": "named", "pkg": "pako", "export": "gzip" },
+    "x": { "kind": "named", "pkg": "pako", "export": "Inflate" }
+  },
+  "react-router": {
+    "ag": { "kind": "named", "pkg": "react-router", "export": "useSearchParams" },
+    "ah": { "kind": "named", "pkg": "react-router", "export": "useNavigate" },
+    "ar": { "kind": "named", "pkg": "react-router", "export": "Link" },
+    "at": { "kind": "named", "pkg": "react-router", "export": "NavLink" },
+    "au": { "kind": "named", "pkg": "react-router", "export": "useBlocker" }
+  },
+  "date-fns": {
+    "bZ": { "kind": "named", "pkg": "date-fns", "export": "formatDistanceToNow" }
+  },
+  "@radix-ui/react-slot": {
+    "dd": { "kind": "named", "pkg": "@radix-ui/react-slot", "export": "Slot" }
+  },
+  "@radix-ui/react-dropdown-menu": {
+    "d1": { "kind": "named", "pkg": "@radix-ui/react-dropdown-menu", "export": "Root" },
+    "d2": { "kind": "named", "pkg": "@radix-ui/react-dropdown-menu", "export": "Trigger" },
+    "d3": { "kind": "named", "pkg": "@radix-ui/react-dropdown-menu", "export": "Portal" },
+    "d4": { "kind": "named", "pkg": "@radix-ui/react-dropdown-menu", "export": "Content" },
+    "d5": { "kind": "named", "pkg": "@radix-ui/react-dropdown-menu", "export": "Item" },
+    "d6": { "kind": "named", "pkg": "@radix-ui/react-dropdown-menu", "export": "SubTrigger" },
+    "d7": { "kind": "named", "pkg": "@radix-ui/react-dropdown-menu", "export": "SubContent" },
+    "d8": { "kind": "named", "pkg": "@radix-ui/react-dropdown-menu", "export": "CheckboxItem" },
+    "d9": { "kind": "named", "pkg": "@radix-ui/react-dropdown-menu", "export": "ItemIndicator" },
+    "da": { "kind": "named", "pkg": "@radix-ui/react-dropdown-menu", "export": "RadioItem" },
+    "db": { "kind": "named", "pkg": "@radix-ui/react-dropdown-menu", "export": "Label" },
+    "dc": { "kind": "named", "pkg": "@radix-ui/react-dropdown-menu", "export": "Separator" }
+  },
+  "@radix-ui/react-switch": {
+    "cV": { "kind": "named", "pkg": "@radix-ui/react-switch", "export": "Root" },
+    "cW": { "kind": "named", "pkg": "@radix-ui/react-switch", "export": "SwitchThumb" }
+  },
+  "@radix-ui/react-tabs": {
+    "bo": { "kind": "named", "pkg": "@radix-ui/react-tabs", "export": "Root" },
+    "bp": { "kind": "named", "pkg": "@radix-ui/react-tabs", "export": "List" },
+    "bq": { "kind": "named", "pkg": "@radix-ui/react-tabs", "export": "Trigger" },
+    "br": { "kind": "named", "pkg": "@radix-ui/react-tabs", "export": "Content" }
+  },
+  "@radix-ui/react-label": {
+    "cI": { "kind": "named", "pkg": "@radix-ui/react-label", "export": "Label" }
+  },
+  "@radix-ui/react-separator": {
+    "cK": { "kind": "named", "pkg": "@radix-ui/react-separator", "export": "Separator" }
+  },
+  "recharts": {
+    "bH": { "kind": "named", "pkg": "recharts", "export": "ResponsiveContainer" },
+    "bI": { "kind": "named", "pkg": "recharts", "export": "LineChart" },
+    "bJ": { "kind": "named", "pkg": "recharts", "export": "CartesianGrid" },
+    "bK": { "kind": "named", "pkg": "recharts", "export": "YAxis" },
+    "bL": { "kind": "named", "pkg": "recharts", "export": "XAxis" },
+    "bM": { "kind": "named", "pkg": "recharts", "export": "Tooltip" },
+    "bN": { "kind": "named", "pkg": "recharts", "export": "Line" },
+    "bO": { "kind": "named", "pkg": "recharts", "export": "BarChart" },
+    "bP": { "kind": "named", "pkg": "recharts", "export": "Bar" },
+    "bQ": { "kind": "named", "pkg": "recharts", "export": "Cell" }
+  },
+  "capacitor-stubs": {
+    "C": { "kind": "stub", "stub": "capCore" },
+    "di": { "kind": "stub", "stub": "capNamespace" },
+    "dl": { "kind": "stub", "stub": "capFilesystem" },
+    "D": { "kind": "stub", "stub": "capDevice" },
+    "Y": { "kind": "stub", "stub": "capHaptics" },
+    "ap": { "kind": "stub", "stub": "capApp" },
+    "aq": { "kind": "stub", "stub": "capKeyboard" },
+    "as": { "kind": "stub", "stub": "capStatusBar" },
+    "av": { "kind": "stub", "stub": "capRegisterPlugin" },
+    "df": { "kind": "stub", "stub": "capSQLiteConnection" },
+    "dg": { "kind": "stub", "stub": "capCapacitorSQLite" },
+    "$": { "kind": "stub", "stub": "capNotificationType" },
+    "Z": { "kind": "stub", "stub": "capHapticsWeight" },
+    "c4": { "kind": "enum", "index": 0 },
+    "c5": { "kind": "enum", "index": 1 },
+    "c6": { "kind": "enum", "index": 2 },
+    "c7": { "kind": "enum", "index": 3 },
+    "c8": { "kind": "enum", "index": 4 },
+    "c9": { "kind": "enum", "index": 5 },
+    "ca": { "kind": "enum", "index": 6 },
+    "cb": { "kind": "enum", "index": 7 },
+    "cc": { "kind": "enum", "index": 8 },
+    "cd": { "kind": "enum", "index": 9 },
+    "ce": { "kind": "enum", "index": 10 },
+    "cf": { "kind": "enum", "index": 11 },
+    "cg": { "kind": "enum", "index": 12 },
+    "ch": { "kind": "enum", "index": 13 }
+  },
+  "builtin": {
+    "_": { "kind": "builtin" }
+  }
+}
