@@ -140,7 +140,8 @@
 | `npm run tauri:dev` | Tauri desktop dev (vite + cargo, devtools enabled) |
 | `npm run tauri:build` | Tauri build for host platform |
 | `npm run tauri:build:win` | Windows NSIS (cargo-xwin cross-build), staging minified |
-| `npm run tauri:build:linux` | Linux deb/rpm |
+| `npm run tauri:build:linux` | Linux deb/rpm (host arch) |
+| `npm run tauri:build:linux:arm64` | Linux arm64 deb/rpm (cross-build from amd64; aarch64 sysroot via `ARM64_SYSROOT`, see `scripts/build-linux-arm64.cjs`) |
 | `npm run tauri:android:dev` | Tauri Android dev |
 | `npm run tauri:android:build` / `:build:arm64` / `:debug:arm64` | Tauri Android builds (ABI via `scripts/set-target-abi.cjs`) |
 | `npm run build:pwa` | PWA build → `dist/pwa/` |

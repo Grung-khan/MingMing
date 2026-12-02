@@ -340,6 +340,7 @@ module-graph bundling / SVG icon follow-ups.
 ## [Unreleased]
 
 ### Added
+- **Linux arm64 deb/rpm build.** `npm run tauri:build:linux:arm64` cross-builds arm64 bundles from an amd64 host (`ARM64_SYSROOT` supported for an extracted sysroot).
 - **Accent-coloured bold text in explanations.** Bold / strong words in the
   question explanations now render in the theme accent colour, matching the
   article reader. On by default via a new "Accent Bold in Explanations" switch

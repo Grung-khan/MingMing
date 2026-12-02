@@ -37,9 +37,15 @@ Actions):
    ```
 5. Build desktop bundles (host platform, or pick what the release needs):
    ```bash
-   npm run tauri:build:win      # Windows NSIS (cross-build)
-   npm run tauri:build:linux    # deb/rpm
+   npm run tauri:build:win           # Windows NSIS (cross-build)
+   npm run tauri:build:linux         # deb/rpm (host arch)
+   npm run tauri:build:linux:arm64   # deb/rpm for arm64 (cross-build)
    ```
+   arm64 cross-build needs `rustup target add aarch64-unknown-linux-gnu` and an
+   aarch64 sysroot with the WebKitGTK dev libs. Set `ARM64_SYSROOT` to an
+   extracted sysroot (no root needed), or install the native multiarch packages
+   (`gcc-aarch64-linux-gnu`, `libwebkit2gtk-4.1-dev:arm64`,
+   `libayatana-appindicator3-dev:arm64`, `librsvg2-dev:arm64`).
 6. Build Android AAB/APK (Tauri):
    ```bash
    npm run tauri:android:build

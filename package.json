@@ -28,6 +28,7 @@
     "tauri:dev": "npx tauri dev --features devtools --config src-tauri/tauri-dev.conf.json",
     "tauri:build": "node scripts/sync-version.cjs && npx tauri build",
     "tauri:build:linux": "node scripts/sync-version.cjs && npx tauri build --bundles deb,rpm",
+    "tauri:build:linux:arm64": "node scripts/sync-version.cjs && node scripts/build-linux-arm64.cjs",
     "tauri:build:win": "node scripts/sync-version.cjs && npx tauri build --bundles nsis --runner cargo-xwin --target x86_64-pc-windows-msvc",
     "tauri:android:dev": "node scripts/set-target-abi.cjs && tauri android dev",
     "tauri:android:build": "node scripts/set-target-abi.cjs && tauri android build",
