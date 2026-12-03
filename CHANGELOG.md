@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 - **Web/PWA content DB support (Rust WASM).** `dbInvoke` now falls back to a browser WASM DB worker when `window.__TAURI__` is absent, so `npm run dev` and static PWA builds can open content databases. Uses official `sqlite-wasm` with `opfs-sahpool` (no COOP/COEP headers; Safari 16.4+) plus an in-memory + IndexedDB fallback for WebKit. Rust pure logic is shared via `wasm/mm-core` + `wasm/mm-web-core`; build artifacts via `npm run build:wasm`. Plan: `docs/superpowers/plans/2026-12-03-pwa-ios-wasm-plan.md`.
+- **Web/PWA BYO database import.** Web import now accepts `.db/.sqlite/.sqlite3/.zip` files into browser storage (OPFS/IndexedDB) instead of the old folder-picker flow. ZIP manifests/media are preserved; imported DBs are discoverable after reload.
 
 ## [0.14.14] - 2026-11-30
 

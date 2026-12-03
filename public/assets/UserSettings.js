@@ -704,7 +704,7 @@ const ResetProgressCard = ({onResetProgress: t, isResetting: a = !1}) => {
         } catch (_) {}
         const importer = importModule && importModule.unifiedResourceManager;
         if (!importer || typeof importer.importDatabaseZipFromPicker !== "function") {
-            setMsg("ZIP importer is not available in this build.");
+            setMsg("Database importer is not available in this build.");
             setMsgColor("var(--incorrect,#ef4444)");
             return;
         }
@@ -718,7 +718,7 @@ const ResetProgressCard = ({onResetProgress: t, isResetting: a = !1}) => {
             if (state.phase === "importing") {
                 setMsg(state.detail || "Importing…");
             } else if (state.phase === "scanning") {
-                setMsg("Scanning folder…");
+                setMsg(state.detail || "Scanning…");
             } else if (state.phase === "copying") {
                 const pct = state.total > 0 ? Math.round(state.done / state.total * 100) : 0;
                 const fileLabel = state.currentFile ? " (" + state.currentFile.split("/").pop() + ")" : "";
@@ -825,7 +825,7 @@ const ResetProgressCard = ({onResetProgress: t, isResetting: a = !1}) => {
                     children: e.jsxs("g", {
                         children: [ e.jsx("path", { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" }), e.jsx("polyline", { points: "7 10 12 15 17 10" }), e.jsx("line", { x1: "12", y1: "15", x2: "12", y2: "3" }) ]
                     })
-                }), isPWAFolder ? "Select Folder for Local Databases" : "Import Database ZIP" ]
+                }), "Import Database" ]
             }), msg && e.jsx("p", {
                 className: "text-sm",
                 style: { color: msgColor || "var(--text-secondary)" },
