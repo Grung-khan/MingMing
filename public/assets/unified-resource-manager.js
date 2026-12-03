@@ -21,7 +21,6 @@ import { getRuntime } from './runtime-bridge.js';
 import { LS_KEYS as He } from "./constants.js";
 import { localStorageService as Br } from "./local-storage-service.js";
 import { resourceEventEmitter as ms } from "./resource-event-emitter.js";
-import { loadCatalogResources } from './settings-config.js';
 import { legacyPlatformFromName } from './platform-keys.js';
 import { importDatabaseFile, wasmInvoke } from "./wasm-runtime.js";
 import { unzipEntries } from "./zip-utils.js";
@@ -47,7 +46,8 @@ const catalogLoaderService = new (class {
         let resolve;
         this._loading = new Promise(r => { resolve = r; });
         try {
-            const resources = await loadCatalogResources();
+            const loader = window.__MM_CATALOG__?.loadCatalogResources || window.loadCatalogResources;
+            const resources = typeof loader === "function" ? await loader() : [];
             this._cache = resources;
             resolve(this._cache);
         } catch (e) {
