@@ -11,7 +11,7 @@
     "build-vendor": "node scripts/build-vendor.cjs",
     "build:wasm": "node scripts/build-wasm.cjs",
     "build:web": "node -e \"require('fs').accessSync('public/index.html'); console.log('web assets ready: public/')\"",
-    "build:pwa": "set MM_BUILD_SUFFIX=pwa&& node scripts/build-pwa.cjs",
+    "build:pwa": "node scripts/build-pwa.cjs",
     "prebuild:pwa": "npm run build-vendor && npm run build:wasm",
     "preview": "vite preview --host",
     "generate-db-index": "node scripts/generate-db-index.cjs",

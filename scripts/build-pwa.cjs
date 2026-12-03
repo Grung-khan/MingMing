@@ -5,6 +5,7 @@ const { minify } = require('terser');
 const { Jimp } = require('jimp');
 const { generateSW } = require('workbox-build');
 
+process.env.MM_BUILD_SUFFIX = process.env.MM_BUILD_SUFFIX || 'pwa';
 const SRC = path.join(__dirname, '..', 'public');
 const DEST = path.join(__dirname, '..', 'dist', 'pwa');
 const PWA_ICON_SIZES = [72, 96, 128, 192, 256, 512];
