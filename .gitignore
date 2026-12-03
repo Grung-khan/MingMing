@@ -93,6 +93,8 @@ public/assets/*-[A-Z0-9]*.js
 !public/assets/db-invoke.js
 !public/assets/db-worker.js
 !public/assets/wasm-runtime.js
+!public/assets/unified-resource-manager.js
+!public/assets/zip-utils.js
 !public/assets/page-themes.js
 !public/assets/highlight-word.js
 !public/assets/article-format-support.js

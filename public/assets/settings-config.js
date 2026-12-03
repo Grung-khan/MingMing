@@ -1808,7 +1808,10 @@ async function loadCatalogResources() {
     if (localCatalogPromise) return localCatalogPromise;
     localCatalogPromise = (async () => {
         let raw = [];
-        try {
+        // Static PWA/web: no bundled local-databases; resources come from BYO
+        // browser-storage imports. Dev/Tauri still discover local-databases.
+        const canDiscoverLocalIndex = !!window.__TAURI__ || !!(import.meta && import.meta.env && import.meta.env.DEV);
+        if (canDiscoverLocalIndex) try {
             const response = await fetch(`${LOCAL_INDEX_URL}?v=${Date.now()}`);
             if (response.ok) {
                 const index = await response.json();

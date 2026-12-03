@@ -178,9 +178,18 @@ async function handle(cmd, args = {}) {
             if (!dbs.has(id)) {
                 let bytes = null;
                 if (storageMode === "idb") bytes = await idbGet(`wasm:${id}`);
-                if (!bytes && args.path) bytes = await fetchDatabase(args.path, baseUrl);
-                if (!bytes) throw new Error(`database not available: ${args.path || id}`);
-                await importBytes(id, bytes, args.schema || null, baseUrl);
+                if (!bytes && storageMode === "opfs" && pool) {
+                    const name = dbName(id);
+                    try {
+                        const names = pool.getFileNames ? pool.getFileNames() : [];
+                        if (names.includes(name)) dbs.set(id, { db: new pool.OpfsSAHPoolDb(name), schema: args.schema || null });
+                    } catch {}
+                }
+                if (!dbs.has(id) && !bytes && args.path) {
+                    try { bytes = await fetchDatabase(args.path, baseUrl); } catch {}
+                }
+                if (!dbs.has(id) && bytes) await importBytes(id, bytes, args.schema || null, baseUrl);
+                if (!dbs.has(id)) throw new Error(`database not available: ${args.path || id}`);
             }
             return `local:${id}`;
         }
@@ -264,6 +273,9 @@ async function handle(cmd, args = {}) {
             useDb(args.dbId);
             return tocIndex(args.schema || null);
         }
+
+        case "export_anki":
+            throw new Error("Anki export is not yet available in the web/PWA build. Use the desktop app.");
 
         default:
             throw new Error(`unsupported wasm command: ${cmd}`);

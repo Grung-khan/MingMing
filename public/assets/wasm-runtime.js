@@ -5,7 +5,7 @@
 let worker = null;
 let sequence = 0;
 const pending = new Map();
-const baseUrl = typeof document !== "undefined" ? new URL("./", document.baseURI).href : "";
+const baseUrl = (typeof document !== "undefined" && document.baseURI) ? new URL("./", document.baseURI).href : (typeof location !== "undefined" && location.href ? new URL("./", location.href).href : "");
 
 function ensureWorker() {
     if (worker) return worker;
