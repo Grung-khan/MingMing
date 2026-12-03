@@ -5,6 +5,8 @@ node_modules/
 dist-electron/
 build/staging/
 build/temp/
+public/wasm/
+wasm/**/target/
 
 # Vite cache
 .vite/
@@ -88,6 +90,9 @@ public/assets/*-[A-Z0-9]*.js
 !public/assets/toc-classify.js
 !public/assets/reader-profile.js
 !public/assets/reader-capabilities.js
+!public/assets/db-invoke.js
+!public/assets/db-worker.js
+!public/assets/wasm-runtime.js
 !public/assets/page-themes.js
 !public/assets/highlight-word.js
 !public/assets/article-format-support.js
