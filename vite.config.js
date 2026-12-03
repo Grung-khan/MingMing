@@ -101,6 +101,7 @@ function discoverResources() {
 
 const MIME = {
   '.js': 'application/javascript',
+  '.mjs': 'application/javascript',
   '.css': 'text/css',
   '.wasm': 'application/wasm',
   '.json': 'application/json',

@@ -467,18 +467,19 @@ schema with rusqlite and packages it with the `zip` crate — and the renderer
 only calls the new `export_anki` command.
 
 `sql.js` and `jszip` are out of `package.json`, `public/sql-wasm/` is
-deleted, and the vendor facade is 127 KB smaller. **The app ships no wasm at
-all**: the headless boot smoke test reports zero `.wasm` requests.
+deleted, and the vendor facade is 127 KB smaller. **Native builds ship no
+wasm**; the web/PWA build now ships a separate Rust + `sqlite-wasm` payload
+under `public/wasm/` (see the 2026-12-03 PWA plan).
 
 The Anki specifics had to be reproduced exactly, so they are pinned by
 tests: the note checksum (a Java-style 31 bit hash over the field with the
 HTML removed) matches the renderer's old implementation value for value, and
 the fields are still separated by U+001F.
 
-**Trade-off:** the export needs a SQLite backend, so it only works in the
-Tauri build. The PWA build has been unable to open a content database at all
-since the content-DB migration (v0.13.1 - `dbInvoke` has no web fallback),
-so this narrows a build that is already a shell.
+**Trade-off:** the export still needs the Tauri SQLite backend. The web/PWA
+build can now open content databases through the WASM worker (`dbInvoke`
+fallback, `opfs-sahpool` + IndexedDB fallback), but `export_anki` has no web
+route yet (plan Phase 4).
 
 **Save path fixed 2026-10-26.** The deck reached the renderer as a blob and
 the save was an `<a download>` click — a silent no-op on WebKitGTK (see the
