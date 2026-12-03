@@ -374,7 +374,10 @@ function systems(subjects) {
     try {
         const sub = new Set((Array.isArray(subjects) ? subjects : []).map(String));
         const rows = activeDb.selectObjects("SELECT id, name FROM Systems ORDER BY name");
-        return rows.filter((r) => sub.size === 0 || sub.has(String(r.id)) || sub.has(r.name)).map((r) => ({ id: r.id, name: r.name }));
+        return rows
+            .filter((r) => sub.size === 0 || sub.has(String(r.id)) || sub.has(String(r.name)))
+            .map((r) => r.name)
+            .filter(Boolean);
     } catch { return []; }
 }
 
