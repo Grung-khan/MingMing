@@ -519,7 +519,9 @@ self.addEventListener("message", async (event) => {
         const result = await handle(cmd, args);
         self.postMessage({ id, ok: true, result: safeClone(result) });
     } catch (error) {
-        console.error("[mm-wasm] command failed", cmd, error?.stack || error);
-        self.postMessage({ id, ok: false, error: String(error?.message || error), stack: error?.stack || "" });
+        const msg = String(error?.message || error);
+        if (msg.startsWith("unsupported wasm command:")) console.debug("[mm-wasm]", msg);
+        else console.error("[mm-wasm] command failed", cmd, error?.stack || error);
+        self.postMessage({ id, ok: false, error: msg, stack: error?.stack || "" });
     }
 });
