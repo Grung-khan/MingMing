@@ -2,7 +2,7 @@
 // Speaks the same command names/argument shapes as the Tauri db commands so
 // dbInvoke can fall back to it without touching renderer call sites.
 import sqlite3InitModule from "../wasm/sqlite3.mjs";
-import initCore, { ping, query } from "../wasm/mm_web_core.js";
+import initCore, { ping, query, calculate_difficulty, correct_percentage, quote_fts_query } from "../wasm/mm_web_core.js";
 
 let sqlite3 = null;
 let pool = null;
@@ -65,7 +65,7 @@ async function idbPut(key, value) {
 globalThis.__mmSqliteQuery = function (sql, paramsJson) {
     if (!activeDb) throw new Error("no active database");
     const params = JSON.parse(paramsJson || "[]");
-    return JSON.stringify(activeDb.selectObjects(sql, params));
+    return stringifyRows(activeDb.selectObjects(sql, params));
 };
 
 function openMemoryDb(bytes) {
@@ -215,9 +215,220 @@ async function handle(cmd, args = {}) {
             return Array.from(dbs.keys()).map((id) => ({ db_id: `local:${id}`, path: dbName(id) }));
         }
 
+        case "qbank_question_meta": {
+            useDb(args.dbId);
+            return questionMeta();
+        }
+
+        case "qbank_question_sets": {
+            useDb(args.dbId);
+            return questionSets();
+        }
+
+        case "qbank_systems": {
+            useDb(args.dbId);
+            return systems(args.subjects || []);
+        }
+
+        case "qbank_category_counts": {
+            useDb(args.dbId);
+            return categoryCounts();
+        }
+
+        case "qbank_category_map": {
+            useDb(args.dbId);
+            return categoryMap();
+        }
+
+        case "qbank_answer_choices": {
+            useDb(args.dbId);
+            return answerChoices(args.questionIds || [], args.mediaDir || null, args.isLocal === true);
+        }
+
+        case "db_search": {
+            useDb(args.dbId);
+            return searchRows(args.query || "", args.limit || 20);
+        }
+
+        case "db_search_questions": {
+            useDb(args.dbId);
+            return searchQuestions(args.query || "", args.limit || 50);
+        }
+
+        case "db_toc_search": {
+            useDb(args.dbId);
+            return tocSearch(args.query || "", args.limit || 20, args.offset || 0, args.schema || null);
+        }
+
+        case "db_toc_index": {
+            useDb(args.dbId);
+            return tocIndex(args.schema || null);
+        }
+
         default:
             throw new Error(`unsupported wasm command: ${cmd}`);
     }
+}
+
+function tableColumns(name) {
+    try { return activeDb.selectObjects(`PRAGMA table_info(${name})`).map((c) => String(c.name)); }
+    catch { return []; }
+}
+
+function nameMap(table) {
+    try {
+        const rows = activeDb.selectObjects(`SELECT id, name FROM ${table}`);
+        const map = new Map();
+        for (const r of rows) map.set(String(r.id), r.name);
+        return map;
+    } catch { return new Map(); }
+}
+
+function resolveName(map, id) {
+    if (id === null || id === undefined) return null;
+    return map.get(String(id)) ?? null;
+}
+
+function num(v, fallback = 0) { const n = Number(v); return Number.isFinite(n) ? n : fallback; }
+function jsonSafe(v) { if (typeof v === "bigint") return v <= BigInt(Number.MAX_SAFE_INTEGER) && v >= BigInt(-Number.MAX_SAFE_INTEGER) ? Number(v) : v.toString(); return v; }
+function stringifyRows(rows) { return JSON.stringify(rows, (k, v) => jsonSafe(v)); }
+function safeClone(value) { return JSON.parse(JSON.stringify(value ?? null, (k, v) => jsonSafe(v))); }
+
+function questionMeta() {
+    const cols = tableColumns("Questions");
+    if (!cols.includes("id")) return [];
+    const has = (c) => cols.includes(c);
+    const select = ["q.id"];
+    if (has("pplTaken")) select.push("q.pplTaken");
+    if (has("corrTaken")) select.push("q.corrTaken");
+    if (has("title")) select.push("q.title");
+    if (has("subId")) select.push("q.subId");
+    if (has("sysId")) select.push("q.sysId");
+    const rows = activeDb.selectObjects(`SELECT ${select.join(", ")} FROM Questions q`);
+    const subjects = nameMap("Subjects");
+    const systemsMap = nameMap("Systems");
+    return rows.map((r) => {
+        const ppl = num(r.pplTaken, 0);
+        const corr = num(r.corrTaken, 0);
+        return {
+            question_id: String(r.id ?? "null"),
+            answer_percent: correct_percentage(corr, ppl),
+            difficulty: calculate_difficulty(corr, ppl),
+            discipline: has("subId") ? resolveName(subjects, r.subId) : null,
+            system: has("sysId") ? resolveName(systemsMap, r.sysId) : null,
+            topic: r.title ?? null
+        };
+    });
+}
+
+function parseItemIndex(html) {
+    const m = String(html || "").match(/(?:Item|Question)\s+(\d+)\s+of\s+\d+/i);
+    return m ? Number(m[1]) : 0;
+}
+
+function questionSets() {
+    const cols = tableColumns("Questions");
+    if (!cols.includes("id")) return [];
+    const hasParent = cols.includes("parentQId");
+    const hasType = cols.includes("questionType");
+    const hasQuestion = cols.includes("question");
+    const select = ["q.id"];
+    if (hasParent) select.push("q.parentQId");
+    if (hasType) select.push("q.questionType");
+    if (hasParent && hasQuestion) select.push("CASE WHEN q.parentQId > 0 THEN q.question ELSE NULL END AS setQuestion");
+    const rows = activeDb.selectObjects(`SELECT ${select.join(", ")} FROM Questions q`);
+    return rows.map((r) => ({
+        id: String(r.id ?? "0"),
+        parentQId: hasParent ? num(r.parentQId, 0) : 0,
+        questionType: hasType ? num(r.questionType, 0) : 0,
+        itemIndex: hasParent ? parseItemIndex(r.setQuestion) : 0
+    }));
+}
+
+function systems(subjects) {
+    try {
+        const sub = new Set((Array.isArray(subjects) ? subjects : []).map(String));
+        const rows = activeDb.selectObjects("SELECT id, name FROM Systems ORDER BY name");
+        return rows.filter((r) => sub.size === 0 || sub.has(String(r.id)) || sub.has(r.name)).map((r) => ({ id: r.id, name: r.name }));
+    } catch { return []; }
+}
+
+function categoryCounts() { return { disciplines: countBy("subId", "Subjects"), systems: countBy("sysId", "Systems") }; }
+
+function countBy(col, nameTable) {
+    try {
+        const names = nameMap(nameTable);
+        const rows = activeDb.selectObjects(`SELECT ${col} AS id, COUNT(*) AS n FROM Questions WHERE ${col} IS NOT NULL GROUP BY ${col}`);
+        return rows.map((r) => ({ id: r.id, name: resolveName(names, r.id), count: num(r.n, 0) }));
+    } catch { return []; }
+}
+
+function categoryMap() {
+    const out = { disciplines: {}, systems: {} };
+    try { for (const r of activeDb.selectObjects("SELECT id, name FROM Subjects")) out.disciplines[String(r.id)] = r.name; } catch {}
+    try { for (const r of activeDb.selectObjects("SELECT id, name FROM Systems")) out.systems[String(r.id)] = r.name; } catch {}
+    return out;
+}
+
+function answerChoices(questionIds, _mediaDir, _isLocal) {
+    const ids = (Array.isArray(questionIds) ? questionIds : []).map((x) => String(x));
+    if (!ids.length) return [];
+    const placeholders = ids.map(() => "?").join(",");
+    try {
+        const rows = activeDb.selectObjects(`SELECT id, qId, answerId, answerText, correctPercentage FROM Answers WHERE qId IN (${placeholders}) ORDER BY qId, answerId`, ids);
+        return rows.map((r) => ({
+            id: num(r.id, 0),
+            questionId: num(r.qId, 0),
+            label: String(r.answerId ?? ""),
+            text: r.answerText ?? "",
+            isCorrect: false,
+            answerPercent: num(r.correctPercentage, 0)
+        }));
+    } catch { return []; }
+}
+
+function searchRows(query, limit) {
+    const q = String(query || "").trim();
+    const lim = Math.max(1, num(limit, 20));
+    if (!q) return [];
+    const fts = quote_fts_query(q);
+    try { return activeDb.selectObjects("SELECT * FROM Search WHERE Search MATCH ? LIMIT ?", [fts, lim]); } catch {}
+    try { const like = `%${q.replace(/[%_]/g, "\\$&")}%`; return activeDb.selectObjects("SELECT * FROM Search WHERE name LIKE ? ESCAPE '\\' OR text LIKE ? ESCAPE '\\' OR question LIKE ? ESCAPE '\\' LIMIT ?", [like, like, like, lim]); } catch { return []; }
+}
+
+function searchQuestions(query, limit) {
+    const q = String(query || "").trim();
+    const lim = Math.max(1, num(limit, 50));
+    if (!q) return { total: 0, questions: [], ids: [] };
+    const fts = quote_fts_query(q);
+    let ids = [];
+    try {
+        ids = activeDb.selectObjects("SELECT DISTINCT rowid AS id FROM Search WHERE Search MATCH ? LIMIT ?", [fts, Math.max(lim, 5000)]).map((r) => r.id);
+    } catch { ids = []; }
+    const total = ids.length;
+    const slice = ids.slice(0, lim);
+    return { total, ids: slice, questions: [] };
+}
+
+function tocSearch(query, limit, offset, _schema) {
+    const q = `%${String(query || "").replace(/[%_]/g, "\\$&")}%`;
+    try { return activeDb.selectObjects("SELECT id, name, docId, parentId, leaf, section FROM TOC WHERE name LIKE ? ESCAPE '\\' LIMIT ? OFFSET ?", [q, num(limit, 20), num(offset, 0)]); }
+    catch { return []; }
+}
+
+function tocIndex(_schema) {
+    const out = { parents: [], branchParents: [], docIds: [], titles: {}, tocColumns: [], docsColumns: [] };
+    try { out.tocColumns = tableColumns("TOC"); out.docsColumns = tableColumns("Docs"); } catch {}
+    try {
+        const rows = activeDb.selectObjects("SELECT id, name, docId, parentId, leaf FROM TOC");
+        for (const r of rows) {
+            if (!r.parentId) out.parents.push(r.id);
+            else out.branchParents.push(r.parentId);
+            if (r.docId) out.docIds.push(r.docId);
+            out.titles[String(r.id)] = r.name;
+        }
+    } catch {}
+    return out;
 }
 
 self.addEventListener("message", async (event) => {
@@ -225,7 +436,7 @@ self.addEventListener("message", async (event) => {
     try {
         await init();
         const result = await handle(cmd, args);
-        self.postMessage({ id, ok: true, result });
+        self.postMessage({ id, ok: true, result: safeClone(result) });
     } catch (error) {
         console.error("[mm-wasm] command failed", cmd, error?.stack || error);
         self.postMessage({ id, ok: false, error: String(error?.message || error), stack: error?.stack || "" });
