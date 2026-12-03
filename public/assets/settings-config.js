@@ -1972,7 +1972,6 @@ async function loadCatalogResources() {
             };
         }
         window.DB_FILE_MAP = fileMap;
-        window.__LOCAL_RESOURCES__ = resources;
         // Sweep stale resource_manifest_* keys and write fresh manifests
         const survivingIds = new Set(resources.map(r => r.id).filter(Boolean));
         for (const key of Object.keys(localStorage)) {
@@ -1991,10 +1990,12 @@ async function loadCatalogResources() {
             // the next boot loses the routing data the import validated.
             .map(r => ({ id: r.id, resourceId: r.resourceId, storage_path: r.storage_path, localDir: r.localDir, localFile: r.localFile, files: r.files, manifest: r.manifest, __source: "imported" }));
         try { localStorage.setItem("MM_imported_resources_catalog", JSON.stringify(survivingImported)); } catch (_) {}
-        window.__LOCAL_CATALOG__ = { resources: resources, generatedAt: (new Date).toISOString() };
+        const mapped = resources.map(r => ({ ...r, isDownloaded: true, downloaded: true, status: "downloaded", downloadStatus: "downloaded", installed: true }));
+        window.__LOCAL_RESOURCES__ = mapped;
+        window.__LOCAL_CATALOG__ = { resources: mapped, generatedAt: (new Date).toISOString() };
         console.log(CATALOG_LOG, "local resource index ready", resources.length);
         window.dispatchEvent(new CustomEvent("local-resources-ready"));
-        return resources.map(r => ({ ...r, isDownloaded: true, downloaded: true, status: "downloaded", downloadStatus: "downloaded", installed: true }));
+        return mapped;
     })();
     return localCatalogPromise;
 }

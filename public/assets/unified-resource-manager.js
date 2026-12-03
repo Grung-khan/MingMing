@@ -73,12 +73,15 @@ const catalogLoaderService = new (class {
     clearCache() { this._cache = null; this._loading = null; }
 })();
 
-// Bridge local-resources-ready event to catalog refresh
+// Bridge local-resources-ready event to catalog refresh.
+// Don't re-enter loadCatalogResources here: settings-config dispatches this
+// at the end of loadCatalogResources, and calling back into it causes a
+// Firefox sync recursion loop.
 window.addEventListener("local-resources-ready", () => {
-    catalogLoaderService.clearCache();
-    catalogLoaderService.loadCatalog().then(resources => {
-        ms.emitCatalogRefreshed(resources.length, resources);
-    });
+    const resources = window.__LOCAL_RESOURCES__ || catalogLoaderService._cache || [];
+    catalogLoaderService._cache = resources;
+    catalogLoaderService._loading = null;
+    ms.emitCatalogRefreshed(resources.length, resources);
 });
 
 // Keep catalog reads in one module: catalogLoaderService (above) is the only
