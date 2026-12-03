@@ -31,6 +31,21 @@ pub fn query(sql: &str, params_json: &str) -> Result<String, JsValue> {
 }
 
 #[wasm_bindgen]
+pub fn calculate_difficulty(corr_taken: f64, ppl_taken: f64) -> i64 {
+    mm_core::calculate_difficulty(corr_taken, ppl_taken)
+}
+
+#[wasm_bindgen]
+pub fn correct_percentage(corr_taken: f64, ppl_taken: f64) -> f64 {
+    mm_core::correct_percentage(corr_taken, ppl_taken)
+}
+
+#[wasm_bindgen]
+pub fn quote_fts_query(input: &str) -> String {
+    mm_core::quote_fts_query(input)
+}
+
+#[wasm_bindgen]
 pub fn parse_params(params_json: &str) -> Result<usize, JsValue> {
     let parsed: Vec<Value> = serde_json::from_str(params_json)
         .map_err(|e| JsValue::from_str(&e.to_string()))?;

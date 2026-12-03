@@ -29,6 +29,34 @@ pub fn query_envelope(sql: &str, params_json: &str) -> QueryEnvelope {
     QueryEnvelope::new(sql, params)
 }
 
+/// Reader difficulty buckets 1 (easiest) … 5 (hardest); 3 when no data.
+/// Mirrors `qbank.rs::calculate_difficulty`.
+pub fn calculate_difficulty(corr_taken: f64, ppl_taken: f64) -> i64 {
+    if ppl_taken == 0.0 {
+        return 3;
+    }
+    let r = corr_taken / ppl_taken * 100.0;
+    if r >= 80.0 { 1 } else if r >= 60.0 { 2 } else if r >= 40.0 { 3 } else if r >= 25.0 { 4 } else { 5 }
+}
+
+/// Pass rate percent; 0 with no data. Mirrors `qbank.rs::correct_percentage`.
+pub fn correct_percentage(corr_taken: f64, ppl_taken: f64) -> f64 {
+    if ppl_taken > 0.0 { corr_taken / ppl_taken * 100.0 } else { 0.0 }
+}
+
+/// Escape a user query for SQLite FTS5 `MATCH`. Mirrors `quote_fts_query`.
+pub fn quote_fts_query(input: &str) -> String {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return "\"\"".to_string();
+    }
+    // Quote each token; double embedded quotes. Safe subset, no operator passthrough.
+    trimmed.split_whitespace().map(|tok| {
+        let escaped = tok.replace('"', "\"\"");
+        format!("\"{escaped}\"")
+    }).collect::<Vec<_>>().join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
