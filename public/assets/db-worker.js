@@ -378,14 +378,24 @@ function systems(subjects) {
     } catch { return []; }
 }
 
-function categoryCounts() { return { disciplines: countBy("subId", "Subjects"), systems: countBy("sysId", "Systems") }; }
+function categoryCounts() {
+    return { bySubject: countByName("subId", "Subjects"), bySystem: countByName("sysId", "Systems") };
+}
 
-function countBy(col, nameTable) {
+function countByName(col, nameTable) {
     try {
         const names = nameMap(nameTable);
-        const rows = activeDb.selectObjects(`SELECT ${col} AS id, COUNT(*) AS n FROM Questions WHERE ${col} IS NOT NULL GROUP BY ${col}`);
-        return rows.map((r) => ({ id: r.id, name: resolveName(names, r.id), count: num(r.n, 0) }));
-    } catch { return []; }
+        const rows = activeDb.selectObjects(`SELECT ${col} AS val, COUNT(*) AS n FROM Questions WHERE ${col} IS NOT NULL GROUP BY ${col}`);
+        const out = {};
+        for (const r of rows) {
+            const first = String(r.val ?? "").split(",")[0].trim();
+            if (!first) continue;
+            const name = names.get(first) || names.get(String(r.val)) || null;
+            if (!name) continue;
+            out[name] = (out[name] || 0) + num(r.n, 0);
+        }
+        return out;
+    } catch { return {}; }
 }
 
 function categoryMap() {
@@ -395,21 +405,52 @@ function categoryMap() {
     return out;
 }
 
-function answerChoices(questionIds, _mediaDir, _isLocal) {
+function answerChoices(questionIds, mediaDir, isLocal) {
     const ids = (Array.isArray(questionIds) ? questionIds : []).map((x) => String(x));
     if (!ids.length) return [];
     const placeholders = ids.map(() => "?").join(",");
     try {
+        const qRows = activeDb.selectObjects(`SELECT id, corrAns, pplTaken, corrTaken FROM Questions WHERE id IN (${placeholders})`, ids);
+        const qStats = new Map();
+        for (const q of qRows) qStats.set(String(q.id), { corrAns: num(q.corrAns, NaN), ppl: num(q.pplTaken, 0), corr: num(q.corrTaken, 0) });
         const rows = activeDb.selectObjects(`SELECT id, qId, answerId, answerText, correctPercentage FROM Answers WHERE qId IN (${placeholders}) ORDER BY qId, answerId`, ids);
-        return rows.map((r) => ({
-            id: num(r.id, 0),
-            questionId: num(r.qId, 0),
-            label: String(r.answerId ?? ""),
-            text: r.answerText ?? "",
-            isCorrect: false,
-            answerPercent: num(r.correctPercentage, 0)
-        }));
+        const byQ = new Map();
+        for (const r of rows) {
+            const qid = String(r.qId ?? "");
+            if (!byQ.has(qid)) byQ.set(qid, []);
+            byQ.get(qid).push(r);
+        }
+        const out = [];
+        for (const [qid, answers] of byQ.entries()) {
+            const st = qStats.get(qid);
+            if (!st) continue;
+            const sumPct = answers.reduce((s, a) => s + num(a.correctPercentage, 0), 0);
+            const wrongCount = answers.filter(a => String(a.answerId) !== String(st.corrAns)).length || 1;
+            for (const r of answers) {
+                const answerId = num(r.answerId, 0);
+                const isCorrect = Number.isFinite(st.corrAns) ? answerId === st.corrAns : false;
+                let answerPercent = 0;
+                if (sumPct > 0) answerPercent = (num(r.correctPercentage, 0) / sumPct) * 100;
+                else if (st.ppl > 0) answerPercent = isCorrect ? (st.corr / st.ppl) * 100 : ((st.ppl - st.corr) / st.ppl) * 100 / wrongCount;
+                const raw = r.answerText ?? "";
+                const text = isLocal ? decodeHtmlEntities(raw) : rewriteMediaSrc(raw, mediaDir || "media");
+                const label = answerId >= 1 && answerId <= 26 ? String.fromCharCode(64 + answerId) : String(answerId);
+                out.push({ id: num(r.id, 0), questionId: num(r.qId, 0), label, text, isCorrect, answerPercent });
+            }
+        }
+        return out;
     } catch { return []; }
+}
+
+function decodeHtmlEntities(text) {
+    return String(text || "").replace(/&#(\d+);/g, (_, n) => { const c = Number(n); return Number.isFinite(c) ? String.fromCodePoint(c) : _; })
+        .replace(/&#x([0-9a-fA-F]+);/g, (_, n) => { const c = parseInt(n, 16); return Number.isFinite(c) ? String.fromCodePoint(c) : _; });
+}
+
+function rewriteMediaSrc(html, dir) {
+    if (!dir) return html;
+    const d = dir.startsWith("/databases/") ? dir : `/databases${dir}`;
+    return String(html || "").replace(/src=(["'])(?!https?:|data:|blob:|file:|\/)([^"']+)\1/gi, (m, q, src) => `src=${q}${d}/media/${src}${q}`);
 }
 
 function searchRows(query, limit) {

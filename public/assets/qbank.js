@@ -18155,7 +18155,7 @@ const SESSION_STATUS_LABELS = [ "Correct", "Incorrect", "Marked for Review", "No
             }, [ loadProgress ]),
         };
     }(resolvedBankId, bankDisplayName, bankInfo?.questionCount, platform, !0), mergedSubjects = i.useMemo(() => {
-        if (!Ie || 0 === Ie.length) return Object.keys(questionCountStats.bySubject).length > 0 ? Object.entries(questionCountStats.bySubject).map(([e, t]) => ({
+        if (!Ie || 0 === Ie.length) return Object.keys(questionCountStats?.bySubject || {}).length > 0 ? Object.entries(questionCountStats?.bySubject || {}).map(([e, t]) => ({
             name: e,
             totalQuestions: t,
             attempted: 0,
@@ -18164,10 +18164,10 @@ const SESSION_STATUS_LABELS = [ "Correct", "Incorrect", "Marked for Review", "No
             omitted: 0,
             accuracy: 0
         })) : Ie;
-        if (!(Object.keys(questionCountStats.bySubject).length > 0)) return Ie;
-        const e = new Map(Ie.map(e => [ e.name, e ])), t = new Set([ ...Object.keys(questionCountStats.bySubject), ...Ie.map(e => e.name) ]);
+        if (!(Object.keys(questionCountStats?.bySubject || {}).length > 0)) return Ie;
+        const e = new Map(Ie.map(e => [ e.name, e ])), t = new Set([ ...Object.keys(questionCountStats?.bySubject || {}), ...Ie.map(e => e.name) ]);
         return Array.from(t).map(t => {
-            const s = e.get(t), r = questionCountStats.bySubject[t] || 0;
+            const s = e.get(t), r = (questionCountStats?.bySubject || {})[t] || 0;
             if (s) {
                 const e = r > 0 ? Math.max(r, s.attempted || 0) : s.totalQuestions;
                 return {
@@ -18185,8 +18185,8 @@ const SESSION_STATUS_LABELS = [ "Correct", "Incorrect", "Marked for Review", "No
                 accuracy: 0
             };
         });
-    }, [ Ie, questionCountStats.bySubject ]), mergedSystems = i.useMemo(() => {
-        if (!Te || 0 === Te.length) return Object.keys(questionCountStats.bySystem).length > 0 ? Object.entries(questionCountStats.bySystem).map(([e, t]) => ({
+    }, [ Ie, (questionCountStats?.bySubject || {}) ]), mergedSystems = i.useMemo(() => {
+        if (!Te || 0 === Te.length) return Object.keys(questionCountStats?.bySystem || {}).length > 0 ? Object.entries(questionCountStats?.bySystem || {}).map(([e, t]) => ({
             name: e,
             totalQuestions: t,
             attempted: 0,
@@ -18195,10 +18195,10 @@ const SESSION_STATUS_LABELS = [ "Correct", "Incorrect", "Marked for Review", "No
             omitted: 0,
             accuracy: 0
         })) : Te;
-        if (!(Object.keys(questionCountStats.bySystem).length > 0)) return Te;
-        const e = new Map(Te.map(e => [ e.name, e ])), t = new Set([ ...Object.keys(questionCountStats.bySystem), ...Te.map(e => e.name) ]);
+        if (!(Object.keys(questionCountStats?.bySystem || {}).length > 0)) return Te;
+        const e = new Map(Te.map(e => [ e.name, e ])), t = new Set([ ...Object.keys(questionCountStats?.bySystem || {}), ...Te.map(e => e.name) ]);
         return Array.from(t).map(t => {
-            const s = e.get(t), r = questionCountStats.bySystem[t] || 0;
+            const s = e.get(t), r = (questionCountStats?.bySystem || {})[t] || 0;
             if (s) {
                 const e = r > 0 ? Math.max(r, s.attempted || 0) : s.totalQuestions;
                 return {
@@ -18216,7 +18216,7 @@ const SESSION_STATUS_LABELS = [ "Correct", "Incorrect", "Marked for Review", "No
                 accuracy: 0
             };
         });
-    }, [ Te, questionCountStats.bySystem ]);
+    }, [ Te, (questionCountStats?.bySystem || {}) ]);
     i.useEffect(() => {
         if ("undefined" == typeof window || window.innerWidth >= 640) return;
         const e = tabsScrollRef.current;
