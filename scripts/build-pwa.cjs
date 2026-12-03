@@ -108,7 +108,7 @@ async function main() {
       src: './icons/icon-' + s + 'x' + s + '.png',
       sizes: s + 'x' + s,
       type: 'image/png',
-      purpose: 'any',
+      purpose: 'any maskable',
     }));
     manifest.icons.push({
       src: './icons/icon-512x512.png',
@@ -138,7 +138,7 @@ async function main() {
   const workboxResult = await generateSW({
     swDest: path.join(DEST, 'sw.js'),
     globDirectory: DEST,
-    globPatterns: ['**/*.{html,js,css,svg,png,ico,json,webmanifest,xml}'],
+    globPatterns: ['**/*.{html,js,css,svg,png,ico,json,webmanifest,xml,mjs,wasm}'],
     globIgnores: ['local-databases/**'],
     skipWaiting: true,
     clientsClaim: true,

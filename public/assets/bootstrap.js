@@ -11,13 +11,22 @@
         return _runtime;
       })();
 
-      // Kill any stale service worker immediately (before it intercepts fetches)
+      // Kill stale service workers immediately, but keep the current app's
+      // generated SW (`./sw.js`). Unregistering every registration broke the
+      // offline PWA shell on reload.
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.getRegistrations().then(function(regs) {
-          for (var i = 0; i < regs.length; i++) { regs[i].unregister(); }
-          if (regs.length) console.log('[App] Unregistered', regs.length, 'stale service worker(s)');
+          var stale = [];
+          for (var i = 0; i < regs.length; i++) {
+            var url = (regs[i].active && regs[i].active.scriptURL) || (regs[i].installing && regs[i].installing.scriptURL) || (regs[i].waiting && regs[i].waiting.scriptURL) || '';
+            if (!/\/sw\.js$/.test(url)) { regs[i].unregister(); stale.push(url); }
+          }
+          if (stale.length) console.log('[App] Unregistered', stale.length, 'stale service worker(s)');
         });
       }
+
+      // Best-effort persistence so imported DBs/user data are not evicted.
+      if (navigator.storage && navigator.storage.persist) { navigator.storage.persist(); }
 
       // ------------------------------------------------------------------
       // Local data plumbing (merged from legacy patch.js, 2026-08-26)
