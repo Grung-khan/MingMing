@@ -701,102 +701,105 @@ const UnifiedResourceManager = class e {
     }
 
     async _importWebFiles(_progress, _progressCb, signal) {
-        const files = await new Promise((resolve, reject) => {
+        _progress("importing", { detail: "Choose a database file (.zip, .db, .sqlite, .sqlite3)..." });
+        const files = await new Promise((resolve) => {
             const input = document.createElement("input");
             input.type = "file";
             input.multiple = true;
             input.accept = ".zip,.db,.sqlite,.sqlite3,.bin";
             input.style.display = "none";
             document.body.appendChild(input);
-            input.addEventListener("change", () => {
-                const list = Array.from(input.files || []);
-                input.remove();
-                resolve(list);
-            }, { once: true });
+            input.addEventListener("change", () => { const list = Array.from(input.files || []); input.remove(); resolve(list); }, { once: true });
             input.addEventListener("cancel", () => { input.remove(); resolve([]); }, { once: true });
             input.click();
         });
         if (!files.length) return { count: 0, resources: [], cancelled: true };
         const normalized = [];
-        let done = 0;
+        let fileDone = 0;
         for (const file of files) {
             if (signal && signal.aborted) throw new Error("USER_CANCELLED");
             const name = String(file.name || "database");
             const lower = name.toLowerCase();
-            _progress("importing", { detail: `Importing ${name}…`, done, total: files.length });
+            const sizeMb = (file.size / 1048576).toFixed(1);
+            _progress("reading", { detail: `File ${fileDone + 1}/${files.length}: ${name} (${sizeMb} MB)`, done: fileDone, total: files.length, fileName: name });
             try {
                 if (lower.endsWith(".zip")) {
-                    const entries = await this._importZipToBrowser(file, _progress, signal);
+                    const entries = await this._importZipToBrowser(file, _progress, signal, fileDone, files.length);
                     normalized.push(...entries);
                 } else if (/\.(db|sqlite|sqlite3|bin)$/.test(lower)) {
-                    const entry = await this._importDbToBrowser(file, _progress);
+                    const entry = await this._importDbToBrowser(file, _progress, fileDone, files.length);
                     if (entry) normalized.push(entry);
+                } else {
+                    _progress("importing", { detail: `Skipped unsupported file: ${name}` });
                 }
             } catch (e) {
                 Xe.error("[unifiedResourceManager] Web import failed for file:", name, e);
                 throw e;
             }
-            done++;
+            fileDone++;
         }
+        _progress("registering", { detail: `Registering ${normalized.length} resource(s)...`, done: files.length, total: files.length });
         const count = addImportedResources(normalized);
-        _progress("done", { detail: `Imported ${count} resource(s)`, resources: normalized.length });
+        _progress("done", { detail: count > 0 ? `Imported ${count} resource(s) into browser storage` : "No resources imported", done: files.length, total: files.length });
         return this._afterImport({ count, resources: normalized });
     }
 
-    async _importDbToBrowser(file, _progress) {
-        const baseName = String(file.name || "database").replace(/\.(db|sqlite|sqlite3|bin)$/i, "");
+    async _importDbToBrowser(file, _progress, fileDone = 0, fileTotal = 1) {
+        const name = String(file.name || "database");
+        const baseName = name.replace(/\.(db|sqlite|sqlite3|bin)$/i, "");
         const id = sanitizeResourceId(baseName);
-        if (_progress) _progress("importing", { detail: `Storing ${file.name} in browser storage…` });
+        const sizeMb = (file.size / 1048576).toFixed(1);
+        _progress("reading", { detail: `Reading ${name} (${sizeMb} MB)...`, done: fileDone, total: fileTotal, fileName: name });
+        _progress("storing", { detail: `Storing ${name} in browser database storage...`, done: fileDone, total: fileTotal, fileName: name });
         await importDatabaseFile(file, id);
-        const entry = buildImportedResource({
-            id,
-            resourceId: id,
-            name: titleFromId(id),
-            display_name: baseName,
-            localDir: id,
-            localFile: file.name,
-            files: [file.name],
-            type: resourceType({ id, type: "", files: [file.name] }),
-            platform: platformFromId(id, resourceType({ id, type: "", files: [file.name] })),
-            size: file.size,
-            __source: "browser-import",
+        _progress("registering", { detail: `Registering ${baseName}...`, done: fileDone, total: fileTotal, fileName: name });
+        return buildImportedResource({
+            id, resourceId: id, name: titleFromId(id), display_name: baseName, localDir: id, localFile: name,
+            files: [name], type: resourceType({ id, type: "", files: [name] }), platform: platformFromId(id, resourceType({ id, type: "", files: [name] })),
+            size: file.size, __source: "browser-import",
         });
-        return entry;
     }
 
-    async _importZipToBrowser(file, _progress, signal) {
-        if (_progress) _progress("importing", { detail: `Reading ${file.name}…` });
+    async _importZipToBrowser(file, _progress, signal, fileDone = 0, fileTotal = 1) {
+        const name = String(file.name || "archive.zip");
+        const sizeMb = (file.size / 1048576).toFixed(1);
+        _progress("reading", { detail: `Reading ZIP ${name} (${sizeMb} MB)...`, done: fileDone, total: fileTotal, fileName: name });
         const buffer = new Uint8Array(await file.arrayBuffer());
-        if (_progress) _progress("importing", { detail: `Extracting ${file.name}…` });
-        const entries = await unzipEntries(buffer);
         if (signal && signal.aborted) throw new Error("USER_CANCELLED");
+
+        _progress("parsing", { detail: `Parsing ZIP archive ${name}...`, done: fileDone, total: fileTotal, fileName: name });
+        let extracted = 0;
+        const entries = await unzipEntries(buffer, async (entry, n, totalEntries) => {
+            extracted = n;
+            if (_progress) _progress("extracting", { detail: `Extracting ${entry.name.split("/").pop() || entry.name} (${n}/${totalEntries})`, done: n, total: totalEntries, fileName: entry.name });
+        });
+        if (signal && signal.aborted) throw new Error("USER_CANCELLED");
+        _progress("extracting", { detail: `Extracted ${entries.length} files from ${name}`, done: entries.length, total: entries.length, fileName: name });
 
         // Group by top-level folder (Tauri expects single top-level folder).
         const groups = new Map();
         for (const e of entries) {
             const parts = String(e.name).split("/").filter(Boolean);
-            if (parts.length < 2) continue; // ignore root-level loose files
+            if (parts.length < 2) continue;
             const top = parts[0];
             if (!groups.has(top)) groups.set(top, []);
             groups.get(top).push({ ...e, relPath: parts.slice(1).join("/"), top });
         }
-        // Also allow zip with files at root.
         if (!groups.size) {
-            const top = String(file.name).replace(/\.zip$/i, "");
+            const top = name.replace(/\.zip$/i, "");
             groups.set(top, entries.map(e => ({ ...e, relPath: e.name, top })));
         }
 
         const out = [];
+        let groupIdx = 0;
         for (const [top, files] of groups.entries()) {
             if (signal && signal.aborted) throw new Error("USER_CANCELLED");
+            groupIdx++;
             const manifestEntry = files.find(f => f.relPath === "manifest.json" || f.relPath.endsWith("/manifest.json"));
             let manifest = null;
-            if (manifestEntry) {
-                try { manifest = JSON.parse(new TextDecoder().decode(manifestEntry.data)); } catch {}
-            }
+            if (manifestEntry) { try { manifest = JSON.parse(new TextDecoder().decode(manifestEntry.data)); } catch {} }
             const dbFiles = files.filter(f => /\.(db|sqlite|sqlite3|bin)$/i.test(f.relPath) && !/-(wal|shm)$/i.test(f.relPath));
             if (!dbFiles.length) continue;
-            // Pick primary DB: manifest.primaryDb, else largest db, else first.
             let primary = dbFiles[0];
             if (manifest && manifest.primaryDb) {
                 const byManifest = dbFiles.find(f => f.relPath === manifest.primaryDb || f.relPath.endsWith("/" + manifest.primaryDb) || f.relPath.split("/").pop() === manifest.primaryDb);
@@ -805,40 +808,42 @@ const UnifiedResourceManager = class e {
                 primary = dbFiles.slice().sort((a, b) => (b.size || b.data.length) - (a.size || a.data.length))[0];
             }
             const resourceId = sanitizeResourceId((manifest && (manifest.id || manifest.resourceId)) || top);
-            if (_progress) _progress("importing", { detail: `Storing ${resourceId} in browser storage…` });
+            const dbMb = ((primary.data?.length || 0) / 1048576).toFixed(1);
+            _progress("storing", { detail: `Storing database ${resourceId} (${dbMb} MB) in browser storage...`, done: groupIdx - 1, total: groups.size, fileName: primary.relPath.split("/").pop() });
             await wasmInvoke("import_database", { id: resourceId, bytes: primary.data, schema: manifest && manifest.schema ? manifest.schema : null });
 
-            // Store non-DB assets (manifest, media) in PWA DB blob store for
-            // resource resolution and offline access.
-            if (window.__PWA_DB_STORE__) {
-                for (const f of files) {
-                    if (/\.(db|sqlite|sqlite3|bin)$/i.test(f.relPath) && !/-(wal|shm)$/i.test(f.relPath)) continue;
+            const assetFiles = files.filter(f => !(/\.(db|sqlite|sqlite3|bin)$/i.test(f.relPath) && !/-(wal|shm)$/i.test(f.relPath)));
+            if (window.__PWA_DB_STORE__ && assetFiles.length) {
+                let stored = 0;
+                for (const f of assetFiles) {
                     try {
                         const key = `${resourceId}/${f.relPath}`;
                         const ext = (f.relPath.split(".").pop() || "").toLowerCase();
-                        const mime = { json: "application/json", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", css: "text/css", js: "text/javascript", html: "text/html", txt: "text/plain" }[ext] || "application/octet-stream";
+                        const mime = { json: "application/json", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", css: "text/css", js: "text/javascript", html: "text/html", txt: "text/plain", xml: "text/xml" }[ext] || "application/octet-stream";
                         await window.__PWA_DB_STORE__.put(key, new Blob([f.data], { type: mime }));
                     } catch (e) { console.warn("[unifiedResourceManager] Failed to store asset", f.relPath, e); }
+                    stored++;
+                    if (stored % 25 === 0 || stored === assetFiles.length) {
+                        _progress("storing", { detail: `Storing assets for ${resourceId} (${stored}/${assetFiles.length})...`, done: stored, total: assetFiles.length, fileName: f.relPath });
+                    }
                 }
             }
 
+            _progress("registering", { detail: `Registering ${resourceId}...`, done: groupIdx, total: groups.size });
             const allFileNames = files.map(f => f.relPath);
             const entry = buildImportedResource({
-                id: resourceId,
-                resourceId,
+                id: resourceId, resourceId,
                 name: (manifest && (manifest.displayName || manifest.name)) || titleFromId(resourceId),
                 display_name: (manifest && (manifest.displayName || manifest.name)) || top,
-                localDir: resourceId,
-                localFile: primary.relPath.split("/").pop(),
-                files: allFileNames,
+                localDir: resourceId, localFile: primary.relPath.split("/").pop(), files: allFileNames,
                 type: manifest && manifest.type ? manifest.type : resourceType({ id: resourceId, type: "", files: [primary.relPath] }),
                 platform: manifest && manifest.platform ? manifest.platform : platformFromId(resourceId, resourceType({ id: resourceId, type: "", files: [primary.relPath] })),
                 size: files.reduce((sum, f) => sum + (f.data?.length || f.size || 0), 0),
-                manifest: manifest || undefined,
-                __source: "browser-import",
+                manifest: manifest || undefined, __source: "browser-import",
             });
             if (entry) out.push(entry);
         }
+        _progress("importing", { detail: `ZIP ${name} processed: ${out.length} resource(s) found`, done: fileDone + 1, total: fileTotal });
         return out;
     }
     // After import: refresh catalog and notify listeners (mirrors old facade).

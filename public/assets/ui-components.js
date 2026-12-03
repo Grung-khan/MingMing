@@ -2323,16 +2323,23 @@ const ImportProgressModal = ({ isOpen, phase, detail, done, total, currentFile, 
     if (!isOpen) return null;
     const pct = total > 0 ? Math.round((done / total) * 100) : 0;
     const fileName = currentFile ? currentFile.split("/").pop() : "";
-    const isActive = phase === "writing" || phase === "extracting" || phase === "validating" || phase === "promoting";
+    const isActive = ["writing","extracting","validating","promoting","importing","reading","parsing","storing","registering","scanning","copying"].includes(phase);
     const phaseLabel = (() => {
         switch (phase) {
-            case "writing": return "Preparing...";
-            case "extracting": return "Extracting files...";
-            case "validating": return "Validating database...";
-            case "promoting": return "Moving to final location...";
-            case "done": return "Import complete!";
+            case "writing": return "Preparing";
+            case "reading": return "Reading file";
+            case "parsing": return "Parsing archive";
+            case "extracting": return "Extracting files";
+            case "storing": return "Storing in browser storage";
+            case "registering": return "Registering resource";
+            case "validating": return "Validating database";
+            case "promoting": return "Moving to final location";
+            case "scanning": return "Scanning";
+            case "copying": return "Copying files";
+            case "importing": return "Importing";
+            case "done": return "Import complete";
             case "error": return "Import failed";
-            default: return "Importing...";
+            default: return "Importing";
         }
     })();
     return (function (modal) {
@@ -2380,18 +2387,23 @@ const ImportProgressModal = ({ isOpen, phase, detail, done, total, currentFile, 
                                 className: "text-sm text-[var(--text-secondary)] mb-2",
                                 children: phaseLabel
                             }),
-                            fileName && phase === "extracting" ? a.jsx("div", {
+                            fileName && isActive ? a.jsx("div", {
                                 className: "text-xs text-[var(--text-secondary)] mb-2 truncate",
                                 style: { opacity: 0.7 },
                                 children: fileName
                             }) : null,
-                            (phase === "extracting" || phase === "writing") && total > 0 ? a.jsxs("div", {
+                            total > 0 && isActive ? a.jsxs("div", {
                                 className: "text-xs text-[var(--text-secondary)] mb-2",
-                                children: ["Processing ", done, " of ", total, " files (", pct, "%)"]
+                                children: ["Progress: ", done, " / ", total, " (", pct, "%)"]
+                            }) : null,
+                            detail && phase !== "error" ? a.jsx("div", {
+                                className: "text-xs text-[var(--text-secondary)] mb-1",
+                                style: { opacity: 0.85 },
+                                children: detail
                             }) : null
                         ]
                     }),
-                    (phase === "extracting" || phase === "writing") && total > 0 ? a.jsx("div", {
+                    total > 0 && isActive ? a.jsx("div", {
                         className: "w-full h-2 bg-[var(--bg-tertiary)] rounded-full overflow-hidden mb-4",
                         children: a.jsx("div", {
                             className: "h-full rounded-full transition-all duration-300",
@@ -2399,6 +2411,12 @@ const ImportProgressModal = ({ isOpen, phase, detail, done, total, currentFile, 
                                 width: pct + "%",
                                 backgroundColor: "var(--accent-primary)"
                             }
+                        })
+                    }) : isActive ? a.jsx("div", {
+                        className: "w-full h-1.5 bg-[var(--bg-tertiary)] rounded-full overflow-hidden mb-4",
+                        children: a.jsx("div", {
+                            className: "h-full rounded-full animate-pulse",
+                            style: { width: "100%", backgroundColor: "var(--accent-primary)", opacity: 0.45 }
                         })
                     }) : null,
                     a.jsx("div", {

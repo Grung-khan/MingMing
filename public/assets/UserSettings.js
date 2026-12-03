@@ -715,16 +715,18 @@ const ResetProgressCard = ({onResetProgress: t, isResetting: a = !1}) => {
         abortRef.current = ac;
         const progressCb = function(state) {
             setImportProgress(state);
-            if (state.phase === "importing") {
-                setMsg(state.detail || "Importing…");
-            } else if (state.phase === "scanning") {
-                setMsg(state.detail || "Scanning…");
-            } else if (state.phase === "copying") {
+            if (state.detail) { setMsg(state.detail); return; }
+            if (state.phase === "importing") setMsg("Importing…");
+            else if (state.phase === "scanning") setMsg("Scanning…");
+            else if (state.phase === "reading") setMsg("Reading file…");
+            else if (state.phase === "parsing") setMsg("Parsing archive…");
+            else if (state.phase === "extracting") setMsg("Extracting files…");
+            else if (state.phase === "storing") setMsg("Storing in browser storage…");
+            else if (state.phase === "registering") setMsg("Registering resource…");
+            else if (state.phase === "copying") {
                 const pct = state.total > 0 ? Math.round(state.done / state.total * 100) : 0;
                 const fileLabel = state.currentFile ? " (" + state.currentFile.split("/").pop() + ")" : "";
-                const mbDone = state.doneBytes ? Math.round(state.doneBytes / 1048576) : 0;
-                const mbTotal = state.totalBytes ? Math.round(state.totalBytes / 1048576) : 0;
-                setMsg("Copying " + state.done + "/" + state.total + fileLabel + " — " + pct + "%" + (mbTotal > 0 ? " (" + mbDone + "/" + mbTotal + " MB)" : ""));
+                setMsg("Copying " + state.done + "/" + state.total + fileLabel + " — " + pct + "%");
             }
         };
         try {
