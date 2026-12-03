@@ -10,7 +10,7 @@ import { legacyPlatformFromName } from './public/assets/platform-keys.js';
 const PKG = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, 'package.json'), 'utf8'));
 const TAURI_PLATFORM = process.env.TAURI_ENV_PLATFORM || '';
 const TAURI_SUFFIX = TAURI_PLATFORM ? (TAURI_PLATFORM.includes('windows') ? 'win' : TAURI_PLATFORM.includes('darwin') ? 'mac' : 'linux') : '';
-const APP_VERSION = TAURI_SUFFIX ? `${PKG.version}-${TAURI_SUFFIX}` : PKG.version;
+const APP_VERSION = TAURI_SUFFIX ? `${PKG.version}-${TAURI_SUFFIX}` : `${PKG.version}-dev`;
 
 const PUBLIC = path.resolve(import.meta.dirname, 'public');
 const DB_DIR = path.join(PUBLIC, 'local-databases');
