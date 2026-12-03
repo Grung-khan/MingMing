@@ -399,10 +399,22 @@ function countByName(col, nameTable) {
 }
 
 function categoryMap() {
-    const out = { disciplines: {}, systems: {} };
-    try { for (const r of activeDb.selectObjects("SELECT id, name FROM Subjects")) out.disciplines[String(r.id)] = r.name; } catch {}
-    try { for (const r of activeDb.selectObjects("SELECT id, name FROM Systems")) out.systems[String(r.id)] = r.name; } catch {}
-    return out;
+    const cols = tableColumns("Questions");
+    const hasSub = cols.includes("subId");
+    const hasSys = cols.includes("sysId");
+    const select = ["id"];
+    if (hasSub) select.push("subId");
+    if (hasSys) select.push("sysId");
+    const subjects = nameMap("Subjects");
+    const systems = nameMap("Systems");
+    try {
+        const rows = activeDb.selectObjects(`SELECT ${select.join(", ")} FROM Questions`);
+        return rows.map((r) => {
+            const sub = hasSub ? (subjects.get(String(r.subId)) ?? subjects.get(String(String(r.subId ?? "").split(",")[0].trim())) ?? null) : null;
+            const sys = hasSys ? (systems.get(String(r.sysId)) ?? systems.get(String(String(r.sysId ?? "").split(",")[0].trim())) ?? null) : null;
+            return { id: r.id, subject: sub, system: sys };
+        });
+    } catch { return []; }
 }
 
 function answerChoices(questionIds, mediaDir, isLocal) {
