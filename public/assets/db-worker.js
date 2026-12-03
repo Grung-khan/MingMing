@@ -127,12 +127,25 @@ function useDb(dbId) {
     return entry;
 }
 
+let lockHeld = false;
+async function acquireStorageLock() {
+    if (!navigator.locks?.request) return;
+    try {
+        await navigator.locks.request("mingming-pwa-db", { ifAvailable: true }, async (lock) => {
+            lockHeld = !!lock;
+            if (!lock) { console.warn("[mm-wasm] another tab holds the PWA DB lock; OPFS writes may conflict"); return; }
+            await new Promise(() => {}); // hold for worker lifetime
+        });
+    } catch (e) { console.warn("[mm-wasm] lock request failed", e); }
+}
+
 async function init() {
     if (coreReady) return { ok: true };
     await initCore();
     sqlite3 = await sqlite3InitModule({ print() {}, printErr: (s) => console.error(s) });
     if (typeof sqlite3.installOpfsSAHPoolVfs === "function") {
         try {
+            acquireStorageLock(); // background, do not block init
             pool = await sqlite3.installOpfsSAHPoolVfs({
                 name: "opfs-sahpool",
                 directory: ".mm-pwa-dbs",
