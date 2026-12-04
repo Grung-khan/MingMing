@@ -230,6 +230,29 @@
           }
           return originalFetch.apply(window, args);
         };
+
+        // <img src> subresource requests bypass the patched window.fetch, so
+        // imported icons/media that live only in the PWA blob store fail with
+        // a 404 on static hosting. On error, re-fetch through the interceptor
+        // above and swap in an object URL from the returned blob.
+        document.addEventListener('error', async function (e) {
+          var img = e.target;
+          if (!img || img.tagName !== 'IMG' || img.dataset.mmBlobFixed) return;
+          var src = img.getAttribute('src') || '';
+          if (src.indexOf('/local-databases/') < 0) return;
+          img.dataset.mmBlobFixed = '1';
+          try {
+            var res = await window.fetch(src);
+            if (!res.ok) return;
+            var blob = await res.blob();
+            var objUrl = URL.createObjectURL(blob);
+            var prev = img.src;
+            img.src = objUrl;
+            img.addEventListener('load', function () {
+              if (prev && objUrl) setTimeout(function () { try { URL.revokeObjectURL(objUrl); } catch (_) {} }, 1000);
+            }, { once: true });
+          } catch (_) {}
+        }, true);
       })();
 
     // ------------------------------------------------------------------
