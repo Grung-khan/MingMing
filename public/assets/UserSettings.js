@@ -472,6 +472,23 @@ const PwaStorageCard = () => {
     const [busy, setBusy] = r.useState("");
     const [err, setErr] = r.useState("");
     const [upd, setUpd] = r.useState(null);
+    const [canInstall, setCanInstall] = r.useState(!1);
+    const [installMsg, setInstallMsg] = r.useState("");
+    r.useEffect(() => {
+        const onReady = () => setCanInstall(!!window.__MM_PWA_UPDATE__?.canInstallPwa?.());
+        onReady();
+        window.addEventListener("mm-pwa-install-ready", onReady);
+        return () => window.removeEventListener("mm-pwa-install-ready", onReady);
+    }, []);
+    const install = async () => {
+        const api = window.__MM_PWA_UPDATE__;
+        if (!api) return;
+        if (await api.installPwa()) { setInstallMsg("Install requested — check your home screen."); return; }
+        const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+        setInstallMsg(ios
+            ? "On iPhone/iPad: Safari → Share → Add to Home Screen. On Mac Safari: File → Add to Dock."
+            : "Use your browser menu → Install app / Create shortcut. Some browsers (Firefox) do not offer PWA installation.");
+    };
     const refresh = r.useCallback(async () => {
         try {
             if (navigator.storage && navigator.storage.estimate) setEst(await navigator.storage.estimate());
@@ -516,8 +533,10 @@ const PwaStorageCard = () => {
             ] }),
             e.jsxs("div", { className: "flex flex-wrap gap-2 mb-3", children: [
                 e.jsx("button", { onClick: refresh, className: "px-3 py-1.5 text-xs rounded-lg border border-[var(--border-color)] text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]", children: "Refresh" }),
-                e.jsx("button", { onClick: checkUpdate, className: "px-3 py-1.5 text-xs rounded-lg border border-[var(--border-color)] text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]", children: "Check for web update" })
+                e.jsx("button", { onClick: checkUpdate, className: "px-3 py-1.5 text-xs rounded-lg border border-[var(--border-color)] text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]", children: "Check for web update" }),
+                e.jsx("button", { onClick: install, className: "px-3 py-1.5 text-xs rounded-lg border border-[var(--border-color)] text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]", children: canInstall ? "Install app" : "How to install" })
             ] }),
+            installMsg && e.jsx("p", { className: "text-xs mb-2", style: { color: "var(--text-secondary)" }, children: installMsg }),
             upd && e.jsx("p", { className: "text-xs mb-2", style: { color: "var(--accent-primary)" }, children: upd }),
             err && e.jsx("p", { className: "text-xs mb-2", style: { color: "var(--incorrect,#ef4444)" }, children: err }),
             res.length > 0 && e.jsxs("div", { className: "space-y-2", children: [

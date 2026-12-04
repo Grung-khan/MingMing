@@ -55,5 +55,6 @@
   "display_override": [
     "fullscreen",
     "standalone"
-  ]
+  ],
+  "id": "./"
 }

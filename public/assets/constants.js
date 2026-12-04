@@ -35,6 +35,7 @@ const LS_KEYS = {
     UPDATE_AUTO_CHECK: "mm_update_auto_check",
     UPDATE_LAST_PROMPT_DATE: "mm_update_last_prompt_date",
     PWA_UPDATE_DISMISSED: "mm_pwa_update_dismissed",
+    PWA_INSTALL_DISMISSED: "mm_pwa_install_dismissed",
     HIGHLIGHT_COLOR_INDEX: "MM_highlight_color_index",
     AI_SETTINGS: "MM_ai_settings",
     AI_WALKTHROUGHS: "MM_ai_walkthroughs",

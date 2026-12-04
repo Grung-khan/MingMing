@@ -68,20 +68,64 @@ function dismissVersion(v) {
     try { localStorage.setItem(LS_KEYS.PWA_UPDATE_DISMISSED, v); } catch (_) {}
 }
 
-// Hard reload: drop SW registrations + all caches so the new precache is
-// fetched, then navigate to the same URL with a cache-busting query param.
+// Hard reload WITHOUT dropping the SW: unregistering + deleting caches here
+// leaves the app unable to load offline until the new SW finishes precaching —
+// closing the app in that window is exactly the "needs internet next time"
+// failure. `registration.update()` installs the new precache alongside the
+// old one; skipWaiting + the new cache-busted navigation swap atomically.
 export async function applyPwaUpdate() {
     try {
-        const regs = await navigator.serviceWorker.getRegistrations();
-        await Promise.all(regs.map((r) => r.unregister().catch(() => {})));
-    } catch (_) {}
-    try {
-        const keys = await caches.keys();
-        await Promise.all(keys.map((k) => caches.delete(k).catch(() => {})));
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg) {
+            await reg.update();
+            const worker = reg.waiting || reg.installing;
+            if (worker) {
+                if (worker.state !== "installed") {
+                    await new Promise((resolve) => {
+                        worker.addEventListener("statechange", function onChange() {
+                            if (worker.state === "installed" || worker.state === "activated") {
+                                worker.removeEventListener("statechange", onChange);
+                                resolve();
+                            }
+                        });
+                        setTimeout(resolve, 4000);
+                    });
+                }
+                if (reg.waiting) reg.waiting.postMessage({ type: "SKIP_WAITING" });
+            }
+        }
     } catch (_) {}
     const url = new URL(window.location.href);
     url.searchParams.set("__mm_update", String(Date.now()));
     window.location.replace(url.toString());
+}
+
+// Native install prompt (Chrome/Edge). Firefox/iOS never fire it — for those
+// we surface manual instructions via a settings card instead.
+let deferredInstallPrompt = null;
+if (typeof window !== "undefined") {
+    window.addEventListener("beforeinstallprompt", (e) => {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        window.dispatchEvent(new CustomEvent("mm-pwa-install-ready"));
+    });
+}
+
+export function canInstallPwa() {
+    return !!deferredInstallPrompt && !window.matchMedia("(display-mode: standalone)").matches;
+}
+
+export async function installPwa() {
+    if (!deferredInstallPrompt) return false;
+    try {
+        await deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice;
+        deferredInstallPrompt = null;
+        return choice && choice.outcome === "accepted";
+    } catch (_) {
+        deferredInstallPrompt = null;
+        return false;
+    }
 }
 
 function removeBanner() {
@@ -125,6 +169,8 @@ if (typeof window !== "undefined") {
         showPwaUpdateBanner,
         applyPwaUpdate,
         currentPwaVersion,
+        canInstallPwa,
+        installPwa,
     };
 }
 
