@@ -160,6 +160,54 @@ async function main() {
     ],
   });
 
+  // Workbox precaches the app shell but has no route for imported resources.
+  // <img src> icon/media requests bypass window.fetch (and its bootstrap
+  // interceptor), so the SW must serve `/local-databases/<id>/<file>` from the
+  // same IndexedDB blob store the web importer writes to.
+  const swPath = path.join(DEST, 'sw.js');
+  const LOCAL_DB_HANDLER = `
+/* Imported PWA assets: serve <app-base>/local-databases/<id>/<file> from the
+   browser DB store. Dev has a static-file fallback; the deployed PWA needs
+   this because no local-databases files ship with the site. */
+self.addEventListener('fetch', function (event) {
+  try {
+    var req = event.request;
+    if (!req || req.method !== 'GET') return;
+    var u = new URL(req.url);
+    if (u.origin !== self.location.origin) return;
+    var marker = '/local-databases/';
+    var i = u.pathname.indexOf(marker);
+    if (i < 0) return;
+    var key = decodeURIComponent(u.pathname.slice(i + marker.length));
+    if (!key || key.indexOf('..') >= 0) return;
+    event.respondWith((async function () {
+      try {
+        var db = await new Promise(function (resolve, reject) {
+          var r = indexedDB.open('MingMingPWADB', 1);
+          r.onupgradeneeded = function () { try { r.result.createObjectStore('databaseFiles'); } catch (_) {} };
+          r.onsuccess = function () { resolve(r.result); };
+          r.onerror = function () { reject(r.error); };
+        });
+        var blob = await new Promise(function (resolve, reject) {
+          var tx = db.transaction('databaseFiles', 'readonly');
+          var q = tx.objectStore('databaseFiles').get(key);
+          q.onsuccess = function () { resolve(q.result); };
+          q.onerror = function () { reject(q.error); };
+        });
+        db.close();
+        if (blob) {
+          var ext = (key.split('.').pop() || '').toLowerCase();
+          var mime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', svg: 'image/svg+xml', webp: 'image/webp', ico: 'image/x-icon', json: 'application/json', xml: 'text/xml', css: 'text/css', js: 'text/javascript', html: 'text/html' }[ext] || 'application/octet-stream';
+          return new Response(blob, { status: 200, headers: { 'Content-Type': mime } });
+        }
+      } catch (_) {}
+      return fetch(req);
+    })());
+  } catch (_) {}
+});
+`;
+  fs.appendFileSync(swPath, LOCAL_DB_HANDLER);
+
   console.log('[SW] Service worker generated: ' + workboxResult.count + ' files precached, ' + workboxResult.size + ' bytes');
   console.log('[DONE] PWA build ready at ' + DEST);
 }

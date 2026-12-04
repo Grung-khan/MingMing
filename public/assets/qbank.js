@@ -113,9 +113,17 @@ function qbankCapabilitiesFor(bankId, platform) {
     });
 }
 
+// App root relative to this module (assets/qbank.js -> app root). An absolute
+// `/local-databases/...` URL breaks on subpath hosting (GitHub Pages serves
+// the PWA at /MingMing-pwa/), so web icon URLs must be built from this base.
+const APP_BASE_URL = (() => {
+    try { return new URL("../", import.meta.url).href; }
+    catch (_) { return "./"; }
+})();
+
 // v0.15: build a URL for a resource's manifest icon (icon.png etc. inside the
 // resource folder). Tauri serves it via the mingming-local:// custom scheme;
-// dev/PWA serve it via /local-databases/<id>/<file> (vite.config.js middleware).
+// dev/PWA serve it via <app-base>/local-databases/<id>/<file>.
 // No static in-app icons: a missing manifest icon renders the lucide fallback.
 function buildIconUrl(resourceId, iconPath) {
     if (!resourceId || !iconPath) return null;
@@ -127,7 +135,7 @@ function buildIconUrl(resourceId, iconPath) {
         const needsWorkaround = /Windows|Android/i.test(navigator.userAgent) || (window.__APP_VERSION__ || "").match(/-win|-android/);
         return needsWorkaround ? raw.replace(/^mingming-local:\/\//, "http://mingming-local.localhost/") : raw;
     }
-    return `/local-databases/${String(resourceId)}/${String(iconPath)}`;
+    return `${APP_BASE_URL}local-databases/${String(resourceId)}/${String(iconPath)}`;
 }
 
 // v0.15: build the version/manifest-tag chips rendered on the grid cards.
