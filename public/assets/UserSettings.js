@@ -744,7 +744,11 @@ const ResetProgressCard = ({onResetProgress: t, isResetting: a = !1}) => {
         try {
             localStorage.removeItem("mingming_qbank_metadata_cache");
             localStorage.removeItem("MM_resource_catalog_cache");
-            localStorage.removeItem("MM_imported_resources_catalog");
+            // On the web/PWA there is no live filesystem scan to re-discover
+            // imported DBs — MM_imported_resources_catalog is the only record
+            // of them, so clearing it makes every imported resource vanish.
+            // Native builds re-list from disk, so clearing there is safe.
+            if (window.__TAURI__) localStorage.removeItem("MM_imported_resources_catalog");
             for (const key of Object.keys(localStorage)) {
                 if (key.startsWith("resource_catalog_cache_")) localStorage.removeItem(key);
                 if (key.startsWith("resource_manifest_")) localStorage.removeItem(key);
