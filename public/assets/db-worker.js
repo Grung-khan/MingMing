@@ -60,6 +60,15 @@ async function idbPut(key, value) {
     });
 }
 
+async function idbKeys() {
+    const db = await idb();
+    return new Promise((resolve, reject) => {
+        const req = db.transaction("databaseFiles", "readonly").objectStore("databaseFiles").getAllKeys();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => reject(req.error);
+    });
+}
+
 async function idbDelete(key) {
     const db = await idb();
     return new Promise((resolve, reject) => {
@@ -82,6 +91,7 @@ async function deleteDatabase(id) {
         try { pool.unlink(name); } catch (_) {}
     }
     try { await idbDelete(`wasm:${id}`); } catch (_) {}
+    try { await idbDelete(`size:${id}`); } catch (_) {}
     return { id, deleted: true };
 }
 
@@ -130,6 +140,7 @@ async function importBytes(id, bytes, schema = null, baseUrl = "") {
         written = bytes.length;
     }
     dbs.set(id, { db, schema });
+    try { await idbPut(`size:${id}`, written); } catch (_) {}
     return { id, name: dbName(id), written, storageMode, baseUrl };
 }
 
@@ -268,17 +279,34 @@ async function handle(cmd, args = {}) {
             return deleteDatabase(id);
         }
 
-        case "storage_estimate": {
-            let usage = 0;
-            let quota = 0;
+        case "storage_breakdown": {
+            const out = {};
             try {
-                if (navigator.storage && navigator.storage.estimate) {
-                    const est = await navigator.storage.estimate();
-                    usage = est.usage || 0;
-                    quota = est.quota || 0;
+                for (const key of await idbKeys()) {
+                    const name = String(key);
+                    if (name.startsWith("size:")) out[name.slice(5)] = Number(await idbGet(key)) || 0;
                 }
             } catch (_) {}
-            return { usage, quota };
+            // Legacy imports (before size: metadata) still have bytes in IDB
+            // or the OPFS pool. Fill those from the actual stored payload.
+            try {
+                for (const key of await idbKeys()) {
+                    const name = String(key);
+                    if (!name.startsWith("wasm:")) continue;
+                    const id = name.slice(5);
+                    if (out[id]) continue;
+                    const blob = await idbGet(key);
+                    if (blob) out[id] = blob.byteLength || blob.size || 0;
+                }
+            } catch (_) {}
+            try {
+                if (pool) for (const name of pool.getFileNames()) {
+                    const m = String(name).match(/^\/([^/]+)\.sqlite3$/);
+                    if (!m || out[m[1]]) continue;
+                    try { out[m[1]] = pool.exportFile(name).byteLength || 0; } catch (_) {}
+                }
+            } catch (_) {}
+            return out;
         }
 
         case "qbank_question_meta": {

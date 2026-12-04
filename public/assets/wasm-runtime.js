@@ -59,4 +59,8 @@ export async function deleteDatabaseFile(id) {
     return wasmInvoke("delete_database", { id });
 }
 
+export async function storageBreakdown() {
+    return wasmInvoke("storage_breakdown", {});
+}
+
 if (typeof window !== "undefined") window.__MM_WASM_INVOKE__ = wasmInvoke;
