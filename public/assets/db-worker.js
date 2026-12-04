@@ -86,12 +86,34 @@ async function deleteDatabase(id) {
         dbs.delete(id);
         if (activeDb === entry.db) activeDb = null;
     }
+    // OPFS: unlink the primary DB and any -wal/-shm/-journal sidecars the pool
+    // created for it (sqlite keeps those as separate virtual files).
     const name = dbName(id);
     if (storageMode === "opfs" && pool) {
-        try { pool.unlink(name); } catch (_) {}
+        const prefix = name.replace(/\.sqlite3$/, "");
+        try {
+            for (const file of pool.getFileNames()) {
+                if (file === name || file.startsWith(prefix + "-")) {
+                    try { pool.unlink(file); } catch (_) {}
+                }
+            }
+        } catch (_) {
+            try { pool.unlink(name); } catch (_) {}
+        }
     }
-    try { await idbDelete(`wasm:${id}`); } catch (_) {}
-    try { await idbDelete(`size:${id}`); } catch (_) {}
+    // IndexedDB: the DB bytes, the size marker, AND every asset the web
+    // importer stored under `<id>/...` (media/, icon.png, manifest.json …).
+    // Leaving assets behind is why deleting a resource only freed a fraction
+    // of its reported size.
+    const prefix = `${id}/`;
+    try {
+        for (const key of await idbKeys()) {
+            const k = String(key);
+            if (k === `wasm:${id}` || k === `size:${id}` || k.startsWith(prefix)) {
+                await idbDelete(k);
+            }
+        }
+    } catch (_) {}
     return { id, deleted: true };
 }
 
