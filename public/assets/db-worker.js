@@ -280,30 +280,46 @@ async function handle(cmd, args = {}) {
         }
 
         case "storage_breakdown": {
+            // Total bytes per resource = primary DB + every asset stored under
+            // `<id>/...` (media/, icon.png, manifest.json, …). The DB size is
+            // recorded as `size:<id>` at import; assets live in the same IDB
+            // store under `<id>/<relPath>` keys written by the web importer.
             const out = {};
+            let keys = [];
+            try { keys = (await idbKeys()).map(String); } catch (_) {}
             try {
-                for (const key of await idbKeys()) {
-                    const name = String(key);
-                    if (name.startsWith("size:")) out[name.slice(5)] = Number(await idbGet(key)) || 0;
+                for (const key of keys) {
+                    if (!key.startsWith("size:")) continue;
+                    const id = key.slice(5);
+                    out[id] = (out[id] || 0) + (Number(await idbGet(key)) || 0);
                 }
             } catch (_) {}
-            // Legacy imports (before size: metadata) still have bytes in IDB
-            // or the OPFS pool. Fill those from the actual stored payload.
+            // Legacy DB payloads (pre-`size:` metadata), IDB mode.
             try {
-                for (const key of await idbKeys()) {
-                    const name = String(key);
-                    if (!name.startsWith("wasm:")) continue;
-                    const id = name.slice(5);
+                for (const key of keys) {
+                    if (!key.startsWith("wasm:")) continue;
+                    const id = key.slice(5);
                     if (out[id]) continue;
                     const blob = await idbGet(key);
-                    if (blob) out[id] = blob.byteLength || blob.size || 0;
+                    if (blob) out[id] = (out[id] || 0) + (blob.byteLength || blob.size || 0);
                 }
             } catch (_) {}
+            // Legacy DB payloads in the OPFS SAHPool.
             try {
                 if (pool) for (const name of pool.getFileNames()) {
                     const m = String(name).match(/^\/([^/]+)\.sqlite3$/);
                     if (!m || out[m[1]]) continue;
-                    try { out[m[1]] = pool.exportFile(name).byteLength || 0; } catch (_) {}
+                    try { out[m[1]] = (out[m[1]] || 0) + (pool.exportFile(name).byteLength || 0); } catch (_) {}
+                }
+            } catch (_) {}
+            // Assets (media, icons, manifest) stored under `<id>/...`.
+            try {
+                for (const key of keys) {
+                    const slash = key.indexOf("/");
+                    if (slash <= 0 || key.startsWith("size:") || key.startsWith("wasm:")) continue;
+                    const id = key.slice(0, slash);
+                    const blob = await idbGet(key);
+                    if (blob) out[id] = (out[id] || 0) + (blob.byteLength || blob.size || 0);
                 }
             } catch (_) {}
             return out;
