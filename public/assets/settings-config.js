@@ -1988,7 +1988,8 @@ async function loadCatalogResources() {
         const survivingImported = resources.filter(r => r.__source === "imported")
             // v0.15: the manifest is part of the persisted record — without it
             // the next boot loses the routing data the import validated.
-            .map(r => ({ id: r.id, resourceId: r.resourceId, storage_path: r.storage_path, localDir: r.localDir, localFile: r.localFile, files: r.files, manifest: r.manifest, __source: "imported" }));
+            // Keep name/size too: the web storage card reads them back.
+            .map(r => ({ id: r.id, resourceId: r.resourceId, name: r.name, display_name: r.display_name, type: r.type, platform: r.platform, size: r.size, size_bytes: r.size_bytes, storage_path: r.storage_path, localDir: r.localDir, localFile: r.localFile, files: r.files, manifest: r.manifest, __source: "imported" }));
         try { localStorage.setItem("MM_imported_resources_catalog", JSON.stringify(survivingImported)); } catch (_) {}
         const mapped = resources.map(r => ({ ...r, isDownloaded: true, downloaded: true, status: "downloaded", downloadStatus: "downloaded", installed: true }));
         window.__LOCAL_RESOURCES__ = mapped;

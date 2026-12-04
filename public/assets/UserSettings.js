@@ -17,7 +17,7 @@ const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = [ "./index.js
 import { b as e, ad as t, aI as a, _ as s, r, U as i, B as n, X as o, bd as l, aB as c, E as d, H as m, ba as x, aZ as u, be as p, a9 as h, bf as v, a2 as g, C as b, y, L as f, ap as j, bg as w, a7 as N, bh as k, fileDown as FileDownIcon, fileUp as FileUpIcon, bj as S, a6 as E, bk as I, aQ as P, aX as D, bl as _, az as T, a8 as M, af as F, ae as U, ak as L, bm as R, bn as z, aA as B, al as $, R as O } from "./vendor.js";
 
 import { assetUrl, safeLocalStorage as X, useHaptics as J, LoadingScreen as ee, LS_KEYS as ae, logger as ne, darkThemes as xe, isElectron as ue, UPDATE_MESSAGES as pe, getElectronAPI as he, dataExportService as ve, cn as ge, offlineSession as be, initSoundSettings as je, DEFAULT_SOUND_SETTINGS as we, saveSoundSettings as Ne, unifiedResourceManager as unifiedResourceManager } from "./index.js";
-import { deleteDatabaseFile } from "./wasm-runtime.js";
+import { deleteDatabaseFile, storageBreakdown } from "./wasm-runtime.js";
 import { readImportedResources, writeImportedResources } from "./unified-resource-manager.js";
 
 import { listQbankIdentities, listReaderLibraries, readLibraryMap, setLibraryLink, clearLibraryLink, suggestLibraryFor } from "./qbank-library-map.js";
@@ -467,6 +467,7 @@ const formatBytes = (b) => {
 };
 const PwaStorageCard = () => {
     const [est, setEst] = r.useState(null);
+    const [sizes, setSizes] = r.useState({});
     const [res, setRes] = r.useState([]);
     const [busy, setBusy] = r.useState("");
     const [err, setErr] = r.useState("");
@@ -475,6 +476,7 @@ const PwaStorageCard = () => {
         try {
             if (navigator.storage && navigator.storage.estimate) setEst(await navigator.storage.estimate());
             setRes(readImportedResources());
+            try { setSizes(await storageBreakdown()); } catch (_) {}
         } catch (e) { setErr(String(e && e.message || e)); }
     }, []);
     r.useEffect(() => { refresh(); }, [refresh]);
@@ -508,9 +510,9 @@ const PwaStorageCard = () => {
         icon: e.jsx("svg", { xmlns: "http://www.w3.org/2000/svg", width: "16", height: "16", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", children: e.jsxs("g", { children: [ e.jsx("path", { d: "M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" }), e.jsx("path", { d: "M21 3v5h-5" }) ] }) }),
         children: [
             e.jsxs("div", { className: "mb-4", children: [
-                e.jsx("div", { className: "text-sm text-[var(--text-primary)] font-semibold mb-1", children: formatBytes(used) + " used of " + formatBytes(quota) + (quota ? " (" + pct + "%)" : "") }),
+                e.jsx("div", { className: "text-sm text-[var(--text-primary)] font-semibold mb-1", children: formatBytes(used) + " used of " + formatBytes(quota) + " browser quota" + (quota ? " (" + pct + "%)" : "") }),
                 e.jsx("div", { className: "w-full h-2 rounded-full bg-[var(--bg-tertiary)] overflow-hidden", children: e.jsx("div", { className: "h-full rounded-full bg-[var(--accent-primary)] transition-all", style: { width: pct + "%" } }) }),
-                e.jsx("p", { className: "mt-2 text-xs text-[var(--text-secondary)]", children: "Data lives in this browser only. Clearing site data erases imported databases and progress." })
+                e.jsx("p", { className: "mt-2 text-xs text-[var(--text-secondary)]", children: "This is the browser's storage allowance for this site, not free space on your device. Data lives in this browser only; clearing site data erases imported databases and progress." })
             ] }),
             e.jsxs("div", { className: "flex flex-wrap gap-2 mb-3", children: [
                 e.jsx("button", { onClick: refresh, className: "px-3 py-1.5 text-xs rounded-lg border border-[var(--border-color)] text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]", children: "Refresh" }),
@@ -523,8 +525,9 @@ const PwaStorageCard = () => {
                 ...res.map((x) => {
                     const id = String(x && (x.id || x.resourceId) || "");
                     const name = x && (x.display_name || x.name || x.displayName) || id;
+                    const bytes = Number(sizes[id]) || Number(x && (x.size_bytes || x.size)) || 0;
                     return e.jsxs("div", { className: "flex items-center justify-between gap-2 p-2 rounded-lg border border-[var(--border-color)]", children: [
-                        e.jsxs("span", { className: "text-xs text-[var(--text-primary)] truncate", children: [ name, " — ", formatBytes(Number(x && (x.size_bytes || x.size) || 0)) ] }),
+                        e.jsxs("span", { className: "text-xs text-[var(--text-primary)] truncate", children: [ name, " — ", formatBytes(bytes) ] }),
                         e.jsx("button", { onClick: () => remove(id, name), disabled: busy === id, className: "px-2 py-1 text-xs rounded-lg border border-[var(--border-color)] text-[var(--incorrect,#ef4444)] hover:bg-[var(--bg-tertiary)] disabled:opacity-50", children: busy === id ? "Deleting…" : "Delete" })
                     ] }, id);
                 })
