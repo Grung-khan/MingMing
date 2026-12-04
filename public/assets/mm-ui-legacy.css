@@ -2038,3 +2038,42 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
 .mm-keyboard-caret.is-visible {
   display: block;
 }
+
+/* Voluntary PWA update banner — class-based so the theme safety net cannot
+   rewrite it into transparency (the update modal needed the same treatment). */
+.mm-pwa-update-banner {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 10060;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 24px);
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-color, rgba(255,255,255,0.15));
+  background: var(--bg-secondary, #1e293b);
+  color: var(--text-primary, #fff);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  font-size: 13px;
+}
+.mm-pwa-update-text { white-space: nowrap; }
+.mm-pwa-update-ver { font-weight: 700; color: var(--accent-primary, #ff9a3c); }
+.mm-pwa-update-btn,
+.mm-pwa-update-later {
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mm-pwa-update-btn { background: var(--accent-primary, #ff9a3c); color: #fff; }
+.mm-pwa-update-later { background: transparent; color: var(--text-secondary, #94a3b8); }
+@media (max-width: 560px) {
+  .mm-pwa-update-banner { flex-wrap: wrap; justify-content: center; }
+  .mm-pwa-update-text { white-space: normal; width: 100%; text-align: center; }
+}

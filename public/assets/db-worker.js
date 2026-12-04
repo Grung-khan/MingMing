@@ -60,6 +60,31 @@ async function idbPut(key, value) {
     });
 }
 
+async function idbDelete(key) {
+    const db = await idb();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction("databaseFiles", "readwrite");
+        tx.objectStore("databaseFiles").delete(key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+    });
+}
+
+async function deleteDatabase(id) {
+    const entry = dbs.get(id);
+    if (entry) {
+        try { entry.db.close(); } catch (_) {}
+        dbs.delete(id);
+        if (activeDb === entry.db) activeDb = null;
+    }
+    const name = dbName(id);
+    if (storageMode === "opfs" && pool) {
+        try { pool.unlink(name); } catch (_) {}
+    }
+    try { await idbDelete(`wasm:${id}`); } catch (_) {}
+    return { id, deleted: true };
+}
+
 // Imported by mm_web_core.wasm through wasm-bindgen. Rust decides SQL +
 // params; sqlite-wasm executes them on the active DB.
 globalThis.__mmSqliteQuery = function (sql, paramsJson) {
@@ -235,6 +260,25 @@ async function handle(cmd, args = {}) {
 
         case "db_list": {
             return Array.from(dbs.keys()).map((id) => ({ db_id: `local:${id}`, path: dbName(id) }));
+        }
+
+        case "delete_database": {
+            const id = stripLocal(args.id || args.dbId || "");
+            if (!id) throw new Error("missing database id");
+            return deleteDatabase(id);
+        }
+
+        case "storage_estimate": {
+            let usage = 0;
+            let quota = 0;
+            try {
+                if (navigator.storage && navigator.storage.estimate) {
+                    const est = await navigator.storage.estimate();
+                    usage = est.usage || 0;
+                    quota = est.quota || 0;
+                }
+            } catch (_) {}
+            return { usage, quota };
         }
 
         case "qbank_question_meta": {

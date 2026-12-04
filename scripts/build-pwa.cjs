@@ -55,6 +55,14 @@ async function main() {
     console.log('[VERSION] Injected v' + displayVersion + ' into index.html');
   }
 
+  // Version manifest for voluntary web update checks. The app fetches this
+  // (cache-busted) and offers a reload when the deployed version is newer.
+  fs.writeFileSync(path.join(DEST, 'version.json'), JSON.stringify({
+    version: displayVersion,
+    coreVersion: pkg.version,
+    builtAt: new Date().toISOString(),
+  }, null, 2));
+
   // Minify all JS files in the build output
   const jsFiles = [];
   function collectJsFiles(dir) {
@@ -140,7 +148,7 @@ async function main() {
     swDest: path.join(DEST, 'sw.js'),
     globDirectory: DEST,
     globPatterns: ['**/*.{html,js,css,svg,png,ico,json,webmanifest,xml,mjs,wasm}'],
-    globIgnores: ['local-databases/**'],
+    globIgnores: ['local-databases/**', 'version.json'],
     skipWaiting: true,
     clientsClaim: true,
     navigateFallback: 'index.html',

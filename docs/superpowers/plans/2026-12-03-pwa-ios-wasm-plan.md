@@ -87,6 +87,11 @@ Exit: install from GitHub Pages subpath → import DB → kill network → open 
 - `read_local_db_file` direct calls in `qbank.js:3892,11203,16451` are Tauri media paths; browser uses resolver/blob URLs — verify no dead throw.
 - Retire legacy IDB DB blob store / directory-handle spec only after OPFS import is proven; keep image IDB cache meanwhile.
 
+### Phase 3 follow-up (shipped 2026-12-04)
+
+- Voluntary web update: `build-pwa.cjs` writes `version.json` (excluded from SW precache); `public/assets/pwa-update.js` checks it with `cache: "no-store"` + query bust, shows a dismissible banner, and on "Update now" unregisters SWs, deletes all caches, and hard-reloads with `?__mm_update=…`. Native update-checker.js delegates to it on web (no more .exe/.apk modal). Dismissed version stored in `LS_KEYS.PWA_UPDATE_DISMISSED`.
+- Settings → Browser storage (web only): `navigator.storage.estimate()` usage/quota bar; "Check for web update"; list of imported resources with per-resource Delete. Worker `delete_database` closes + unlinks OPFS / deletes IDB `wasm:<id>`; renderer removes the imported-resource record and refreshes the catalog.
+
 ## Gates and tests
 
 - `npm run gate` must stay green; update the wasm-zero assertions (`scripts/smoke-vendor.cjs:51-61`, `tests/electron/anki-export.test.cjs`) to be **native-only**, not globally.

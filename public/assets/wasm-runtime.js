@@ -55,4 +55,8 @@ export async function importDatabaseFile(file, id) {
     return result;
 }
 
+export async function deleteDatabaseFile(id) {
+    return wasmInvoke("delete_database", { id });
+}
+
 if (typeof window !== "undefined") window.__MM_WASM_INVOKE__ = wasmInvoke;
