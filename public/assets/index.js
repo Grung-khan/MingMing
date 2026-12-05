@@ -179,6 +179,7 @@ ms.on = function(type, callback) {
 
 // === Imports from extracted modules ===
 import { unifiedResourceManager } from "./unified-resource-manager.js";
+import { applyContentFontOnBoot, importFonts as importContentFonts, deleteFont as deleteContentFont, setFontEnabled as setContentFontEnabled, currentFont as currentContentFont } from "./content-fonts.js";
 
 import { BaseSessionAdapter as Tn, LibraryAdapter as Lb, QuestionBankAdapter as Qb, decodeHtmlEntities as On, processQbankHtml as jn } from "./session-services.js";
 import {
@@ -901,7 +902,9 @@ const En = ARTICLE_DATABASES; // article databases array
 
 // Frozen module wrappers for dynamic imports from chunks
 
-export { Gr as getUserId, resolveErrorKind, ms as resourceEventEmitter, useDeviceViewport, Un as platformDetector, xa as NAV_MODES, et as safeAsyncTuple, tt as logError, Qs as UPDATE_MESSAGES, assetUrl, Ia as darkThemes, Yr as getElectronAPI, Ai as dataExportService, cn, it as initSoundSettings, DEFAULT_SOUND_SETTINGS, ct as saveSoundSettings, iconPath, Gn as questionBankProgressService, si as useTheme, iconUrl, Ur as groupByThenFlatten, ai as getThemeColors, jn as processQbankHtml, On as decodeHtmlEntities, En as ARTICLE_DATABASES, Xs as BOOKMARK_MESSAGES, vi as Dialog, _i as DialogContent, xi as DialogHeader, Ei as DialogTitle, Ii as DialogFooter, ki as DialogDescription, Tn as BaseSessionAdapter, Lb as LibraryAdapter, Qb as QuestionBankAdapter, Sheet, SheetContent, SheetTitle, SheetDescription, Nr as cacheService, ro as localResourceLoader, ks as offlineSession, at as safeLocalStorage, He as LS_KEYS, Kr as isElectron, Jr as getPlatformInfo, logger, bs as unifiedResourceManager, qn as unifiedDatabaseService, toastApi, useHaptics, LoadingScreen };
+applyContentFontOnBoot();
+
+export { importContentFonts, deleteContentFont, setContentFontEnabled, currentContentFont, Gr as getUserId, resolveErrorKind, ms as resourceEventEmitter, useDeviceViewport, Un as platformDetector, xa as NAV_MODES, et as safeAsyncTuple, tt as logError, Qs as UPDATE_MESSAGES, assetUrl, Ia as darkThemes, Yr as getElectronAPI, Ai as dataExportService, cn, it as initSoundSettings, DEFAULT_SOUND_SETTINGS, ct as saveSoundSettings, iconPath, Gn as questionBankProgressService, si as useTheme, iconUrl, Ur as groupByThenFlatten, ai as getThemeColors, jn as processQbankHtml, On as decodeHtmlEntities, En as ARTICLE_DATABASES, Xs as BOOKMARK_MESSAGES, vi as Dialog, _i as DialogContent, xi as DialogHeader, Ei as DialogTitle, Ii as DialogFooter, ki as DialogDescription, Tn as BaseSessionAdapter, Lb as LibraryAdapter, Qb as QuestionBankAdapter, Sheet, SheetContent, SheetTitle, SheetDescription, Nr as cacheService, ro as localResourceLoader, ks as offlineSession, at as safeLocalStorage, He as LS_KEYS, Kr as isElectron, Jr as getPlatformInfo, logger, bs as unifiedResourceManager, qn as unifiedDatabaseService, toastApi, useHaptics, LoadingScreen };
 
 // Keyboard cursor (Settings -> Preferences). The module attaches its listeners
 // once and stays inert until the preference is on; nothing here touches the

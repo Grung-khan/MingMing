@@ -246,6 +246,84 @@ pub async fn remove_temp_file(path: String) -> Result<(), String> {
     Ok(())
 }
 
+
+// ---------------------------------------------------------------------------
+// User-imported content fonts. No font binaries ship with the app; users
+// supply their own files. Bytes are written under <app-data>/MingMing/fonts/
+// with sanitized ids/names. Renderer reads them back raw and turns them into
+// blob URLs for @font-face.
+// ---------------------------------------------------------------------------
+fn get_fonts_dir() -> PathBuf {
+    dirs::data_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("MingMing")
+        .join("fonts")
+}
+
+fn safe_font_component(value: &str) -> Result<String, String> {
+    let clean: String = value
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let clean = clean.trim_matches(|c| c == '-' || c == '_' || c == '.').to_string();
+    if clean.is_empty() || clean == "." || clean == ".." {
+        Err("invalid font name".to_string())
+    } else {
+        Ok(clean)
+    }
+}
+
+#[tauri::command]
+pub async fn write_font_file(id: String, name: String, data: Vec<u8>) -> Result<Value, String> {
+    let id = safe_font_component(&id)?;
+    let name = safe_font_component(&name)?;
+    let path = get_fonts_dir().join(id).join(name);
+    write_bytes_to_path(&path.to_string_lossy(), &data)
+}
+
+#[tauri::command]
+pub async fn read_font_file(id: String, name: String) -> Result<tauri::ipc::Response, String> {
+    let id = safe_font_component(&id)?;
+    let name = safe_font_component(&name)?;
+    let path = get_fonts_dir().join(id).join(name);
+    let data = fs::read(&path).map_err(|e| format!("read font: {e}"))?;
+    Ok(tauri::ipc::Response::new(data))
+}
+
+#[tauri::command]
+pub async fn list_font_files(id: String) -> Result<Value, String> {
+    let id = safe_font_component(&id)?;
+    let dir = get_fonts_dir().join(id);
+    let mut names = Vec::new();
+    if dir.exists() {
+        for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
+            if let Ok(entry) = entry {
+                if entry.path().is_file() {
+                    names.push(entry.file_name().to_string_lossy().to_string());
+                }
+            }
+        }
+    }
+    names.sort();
+    Ok(json!(names))
+}
+
+#[tauri::command]
+pub async fn delete_font_files(id: String) -> Result<(), String> {
+    let id = safe_font_component(&id)?;
+    let dir = get_fonts_dir().join(id);
+    if dir.exists() {
+        fs::remove_dir_all(&dir).map_err(|e| format!("delete font: {e}"))?;
+    }
+    Ok(())
+}
+
 /// Roadmap §P2c item 5 — raw bytes, see read_local_db_file.
 #[tauri::command]
 pub async fn read_bundled_file(rel_path: String) -> Result<tauri::ipc::Response, String> {
