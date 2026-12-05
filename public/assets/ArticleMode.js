@@ -440,10 +440,10 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
         } catch { return { fontSize: 16, colorTheme: "app", defaultHighlighter: "#fff59d", multicolorHighlighting: !0, autoHighlight: !1, addToFlashcard: !0, addToNotebook: !0, aiChatbot: !1, showMediaSidebar: !0 }; }
     }), f = s.useRef(null), [mmSel, setMmSel] = s.useState(null), [mmApplied, setMmApplied] = s.useState([]), [mmHighlightTick, setMmHighlightTick] = s.useState(0), mmArticleId = "lexi:" + String((t && t.id) || "lexi") + ":" + String(e.documentId || u), y = s.useMemo(() => e.sections.filter(e => !te.has(e.divId)), [ e.sections ]);
     s.useEffect(() => {
-        x(new Set(ee)), h(!1), f.current?.scrollTo(0, 0);
+        x(new Set(ee)), h(!1), setMmSel(null), f.current?.scrollTo(0, 0);
     }, [ e.documentId ]);
     s.useEffect(() => {
-        setMmApplied(articleHighlightsStore.getHighlights(mmArticleId));
+        setMmApplied([...(articleHighlightsStore.getHighlights(mmArticleId) || [])]);
     }, [ mmArticleId, mmHighlightTick ]);
     const mmUnwrapMarks = s.useCallback(root => {
         if (!root) return;
@@ -460,7 +460,7 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
         f.current.querySelectorAll(".lexi-drug-content").forEach(mmUnwrapMarks);
         for (const h of mmApplied) {
             if (!h || !h.text) continue;
-            const section = f.current && f.current.querySelector("#lexi-section-" + String(h.sectionId || ""));
+            const section = f.current && f.current.querySelector("#lexi-section-" + CSS.escape(String(h.sectionId || "")));
             const root = section && section.querySelector(".lexi-drug-content");
             if (!root) continue;
             const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), nodes = [];
@@ -518,8 +518,12 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
             const text = range.toString();
             if (!text.trim()) return;
             const end = start + text.length;
+            const fullText = content.textContent || "";
+            const guessedStart = fullText.indexOf(text, Math.max(0, start - text.length - 1));
+            const finalStart = guessedStart >= 0 ? guessedStart : start;
+            const finalEnd = finalStart + text.length;
             const rect = range.getBoundingClientRect();
-            setMmSel({ x: rect.left + rect.width / 2, y: rect.top - 8, text, start, end, sectionId: section.id.replace("lexi-section-", ""), full: content.textContent || "" });
+            setMmSel({ x: rect.left + rect.width / 2, y: rect.top - 8, text, start: finalStart, end: finalEnd, sectionId: section.id.replace("lexi-section-", ""), full: fullText, range: range.cloneRange() });
         } catch (_) {}
     }, []);
     const mmHighlight = s.useCallback(color => {
@@ -687,8 +691,8 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
                 backgroundColor: "var(--bg-primary)"
             },
             onClick: e => { w(e); mmRemoveHighlight(e); },
-            onMouseUp: () => setTimeout(mmOnSelection, 0),
-            onTouchEnd: () => setTimeout(mmOnSelection, 0),
+            onMouseUp: () => requestAnimationFrame(mmOnSelection),
+            onTouchEnd: () => requestAnimationFrame(mmOnSelection),
             children: [ y.map(e => {
                 const t = i.has(e.divId), s = se.has(e.divId);
                 return r.jsxs("div", {
