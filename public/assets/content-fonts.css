@@ -69,3 +69,11 @@ html.mm-content-font .uworld-explanation-content li,
 html.mm-content-font .uworld-explanation-content span {
     font-size: inherit !important;
 }
+
+/* Article reader left navigation sidebar (TOC, headings, article titles,
+   search results). Inline font-family values here are overridden only when a
+   custom content font is active. */
+html.mm-content-font .mm-reader-nav-sidebar,
+html.mm-content-font .mm-reader-nav-sidebar * {
+    font-family: var(--mm-content-font-family) !important;
+}
