@@ -27,7 +27,7 @@ var e = Object.defineProperty, t = (t, s, r) => ((t, s, r) => s in t ? e(t, s, {
 
 import { r as s, b as r, aX as a, b2 as o, X as n, aQ as l, C as i, b3 as c, b4 as d, an as u, b5 as x, b6 as m, _ as h, b7 as p, b8 as g, aR as f, z as y, b9 as b, ba as v, R as j, aC as w, a9 as N, y as k, aA as S, aZ as I } from "./vendor.js";
 
-import { readerService as D, getCachedCatalogItems as L, buildCatalogItems as E, IsDatabaseItem as T, GetItemDatabaseConfig as R, ArticleReader as M, invalidateCatalogCache as A, DatabaseReaderAdapter as F } from "./DatabaseReaderAdapter.js";
+import { readerService as D, getCachedCatalogItems as L, buildCatalogItems as E, IsDatabaseItem as T, GetItemDatabaseConfig as R, ArticleReader as M, invalidateCatalogCache as A, DatabaseReaderAdapter as F, ReaderSettingsModal as ReaderSettingsModal } from "./DatabaseReaderAdapter.js";
 
 import { resolveReaderCapabilities, READER_CAPABILITY } from "./reader-capabilities.js";
 
@@ -433,7 +433,12 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
     const {isMobile: l} = _({
         listenForResize: !0,
         componentName: "LexiDrugsViewer"
-    }), [i, x] = s.useState(new Set(ee)), [m, h] = s.useState(!1), [p, g] = s.useState(!1), f = s.useRef(null), y = s.useMemo(() => e.sections.filter(e => !te.has(e.divId)), [ e.sections ]);
+    }), [i, x] = s.useState(new Set(ee)), [m, h] = s.useState(!1), [p, g] = s.useState(!1), [settingsOpen, setSettingsOpen] = s.useState(!1), [lexiSettings, setLexiSettings] = s.useState(() => {
+        try {
+            const raw = window.localStorage.getItem("MM_reader_settings");
+            return { fontSize: 16, colorTheme: "app", defaultHighlighter: "#fff59d", multicolorHighlighting: !0, autoHighlight: !1, addToFlashcard: !0, addToNotebook: !0, aiChatbot: !1, showMediaSidebar: !0, ...(raw ? JSON.parse(raw) : {}) };
+        } catch { return { fontSize: 16, colorTheme: "app", defaultHighlighter: "#fff59d", multicolorHighlighting: !0, autoHighlight: !1, addToFlashcard: !0, addToNotebook: !0, aiChatbot: !1, showMediaSidebar: !0 }; }
+    }), f = s.useRef(null), y = s.useMemo(() => e.sections.filter(e => !te.has(e.divId)), [ e.sections ]);
     s.useEffect(() => {
         x(new Set(ee)), h(!1), f.current?.scrollTo(0, 0);
     }, [ e.documentId ]);
@@ -509,6 +514,13 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
                     },
                     children: e.pronunciation
                 }) ]
+            }), r.jsx("button", {
+                onClick: () => setSettingsOpen(!0),
+                className: "flex items-center justify-center shrink-0 rounded-lg transition-colors",
+                style: { width: "36px", height: "36px", color: "var(--text-secondary)" },
+                "aria-label": "Reading settings",
+                title: "Reading settings",
+                children: r.jsx("svg", { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", children: r.jsxs("g", { children: [ r.jsx("path", { d: "M4 7V4h16v3" }), r.jsx("path", { d: "M9 20h6" }), r.jsx("path", { d: "M12 4v16" }) ] }) })
             }), e.hasAudio && r.jsx("button", {
                 onClick: j,
                 disabled: p,
@@ -631,7 +643,8 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
                                     sanitizeLevel: "MEDICAL_NO_COLORS",
                                     className: "lexi-drug-content",
                                     style: {
-                                        color: "var(--text-primary)"
+                                        color: "var(--text-primary)",
+                                        fontSize: `${lexiSettings.fontSize}px`
                                     }
                                 })
                             }) : r.jsx(J, {
@@ -639,7 +652,8 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
                                 sanitizeLevel: "MEDICAL_NO_COLORS",
                                 className: "lexi-drug-content",
                                 style: {
-                                    color: "var(--text-primary)"
+                                    color: "var(--text-primary)",
+                                    fontSize: `${lexiSettings.fontSize}px`
                                 }
                             })
                         })
@@ -650,6 +664,16 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
                     height: l ? "100px" : "80px"
                 }
             }) ]
+        }), r.jsx(ReaderSettingsModal, {
+            isOpen: settingsOpen,
+            onClose: () => setSettingsOpen(!1),
+            settings: lexiSettings,
+            onSettingsChange: e => {
+                const next = { ...lexiSettings, ...e };
+                setLexiSettings(next);
+                try { window.localStorage.setItem("MM_reader_settings", JSON.stringify(next)); } catch (_) {}
+            },
+            toolsOption: !1
         }) ]
     });
 }
