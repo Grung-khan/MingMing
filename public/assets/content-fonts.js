@@ -4,34 +4,43 @@
 // <app-data>/MingMing/fonts/<id>/ via Rust commands. Web/PWA stores them in
 // IndexedDB through __PWA_DB_STORE__. The renderer injects @font-face rules
 // with blob URLs; content-fonts.css scopes where the family is applied.
+//
+// Storage shape (LS_KEYS.CONTENT_FONT):
+//   { fonts: [{ id, family, enabled, files: [...] }], activeId: <id> }
+// Old single-font shape is migrated on read.
 
 import { LS_KEYS } from "./constants.js";
 import { logger } from "./logger.js";
 
 const FORMATS = ["woff2", "woff", "ttf", "otf"];
-const ROLES = ["regular", "bold", "italic", "bolditalic"];
 const MAX_FILE = 20 * 1024 * 1024;
-const MAX_TOTAL = 60 * 1024 * 1024;
+const MAX_FONT = 60 * 1024 * 1024; // per-family total
+const MAX_TOTAL = 240 * 1024 * 1024; // all stored fonts
 
 let styleEl = null;
 let urls = [];
 
-function readPref() {
-    try {
-        const raw = localStorage.getItem(LS_KEYS.CONTENT_FONT);
-        if (!raw) return null;
-        const parsed = JSON.parse(raw);
-        return parsed && typeof parsed === "object" ? parsed : null;
-    } catch (_) {
-        return null;
+function readStore() {
+    let raw;
+    try { raw = localStorage.getItem(LS_KEYS.CONTENT_FONT); } catch (_) { return { fonts: [], activeId: null }; }
+    if (!raw) return { fonts: [], activeId: null };
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch (_) { return { fonts: [], activeId: null }; }
+    if (!parsed || typeof parsed !== "object") return { fonts: [], activeId: null };
+    // Migrate the old single-font shape.
+    if (Array.isArray(parsed.fonts)) {
+        return { fonts: parsed.fonts.filter(Boolean), activeId: parsed.activeId || null };
     }
+    if (parsed.id) {
+        const migrated = { fonts: [parsed], activeId: parsed.enabled === false ? null : parsed.id };
+        writeStore(migrated);
+        return migrated;
+    }
+    return { fonts: [], activeId: null };
 }
 
-function writePref(pref) {
-    try {
-        if (pref) localStorage.setItem(LS_KEYS.CONTENT_FONT, JSON.stringify(pref));
-        else localStorage.removeItem(LS_KEYS.CONTENT_FONT);
-    } catch (_) {}
+function writeStore(store) {
+    try { localStorage.setItem(LS_KEYS.CONTENT_FONT, JSON.stringify(store)); } catch (_) {}
 }
 
 function sanitizeId(value) {
@@ -87,13 +96,11 @@ async function webWriteBytes(key, bytes) {
 async function webReadBytes(key) {
     const blob = await webStore().get(key);
     if (!blob) throw new Error(`font file missing: ${key}`);
-    const buf = await blob.arrayBuffer();
-    return new Uint8Array(buf);
+    return new Uint8Array(await blob.arrayBuffer());
 }
 
 async function webDeletePrefix(prefix) {
-    const keys = await webStore().keys();
-    for (const key of keys) {
+    for (const key of await webStore().keys()) {
         if (String(key).startsWith(prefix)) {
             try { await webStore().remove(key); } catch (_) {}
         }
@@ -102,43 +109,50 @@ async function webDeletePrefix(prefix) {
 
 // --- bytes I/O --------------------------------------------------------------
 
-async function readBytes(pref, file) {
+async function readBytes(font, file) {
     if (isNative()) {
-        const buf = await tauriInvoke("read_font_file", { id: pref.id, name: file.name });
-        // Tauri ipc::Response resolves to ArrayBuffer.
+        const buf = await tauriInvoke("read_font_file", { id: font.id, name: file.name });
         return new Uint8Array(buf);
     }
-    return webReadBytes(`font:${pref.id}:${file.name}`);
+    return webReadBytes(`font:${font.id}:${file.name}`);
 }
 
 function makeUrl(bytes, format) {
-    const mime = {
-        woff2: "font/woff2", woff: "font/woff", ttf: "font/ttf", otf: "font/otf"
-    }[format] || "application/octet-stream";
+    const mime = { woff2: "font/woff2", woff: "font/woff", ttf: "font/ttf", otf: "font/otf" }[format] || "application/octet-stream";
     return URL.createObjectURL(new Blob([bytes], { type: mime }));
+}
+
+function notify() {
+    window.dispatchEvent(new CustomEvent("mm-content-font-changed", {
+        detail: { fonts: listFonts(), activeId: currentFont()?.id || null },
+    }));
 }
 
 // --- public API -------------------------------------------------------------
 
 export function listFonts() {
-    const pref = readPref();
-    return pref ? [pref] : [];
+    return readStore().fonts;
 }
 
 export function currentFont() {
-    return readPref();
+    const store = readStore();
+    return store.fonts.find(f => f.id === store.activeId) || null;
 }
 
-// Import a set of font files as one family. Files with the same role replace
-// the old one. Returns the stored preference.
 export async function importFonts(files, familyName) {
     const list = Array.from(files || []).filter(Boolean);
     if (!list.length) throw new Error("Select at least one font file.");
     const total = list.reduce((n, f) => n + (f.size || 0), 0);
-    if (total > MAX_TOTAL) throw new Error("Font files exceed 60 MB total.");
+    if (total > MAX_FONT) throw new Error("Font files exceed 60 MB total.");
+    const store = readStore();
+    const storedTotal = store.fonts.reduce((n, f) => n + (f.files || []).reduce((m, x) => m + (x.size || 0), 0), 0);
+    if (storedTotal + total > MAX_TOTAL) throw new Error("Total imported font storage exceeds 240 MB.");
 
-    const existing = readPref() || {};
-    const id = sanitizeId(existing.id || familyName || list[0]?.name || "content-font");
+    const baseId = sanitizeId(familyName || list[0]?.name || "content-font").replace(/-?\d+$/, "");
+    let id = baseId || "content-font";
+    let n = 1;
+    while (store.fonts.some(f => f.id === id)) { id = `${baseId}-${++n}`; }
+
     const filesMeta = [];
     for (const f of list) {
         const format = formatOf(f.name);
@@ -147,57 +161,78 @@ export async function importFonts(files, familyName) {
         const role = roleFromName(f.name);
         const name = `${role}.${format}`;
         const bytes = new Uint8Array(await f.arrayBuffer());
-        if (isNative()) {
-            await tauriInvoke("write_font_file", { id, name, data: Array.from(bytes) });
-        } else {
-            await webWriteBytes(`font:${id}:${name}`, bytes);
-        }
+        if (isNative()) await tauriInvoke("write_font_file", { id, name, data: Array.from(bytes) });
+        else await webWriteBytes(`font:${id}:${name}`, bytes);
         const meta = faceMeta(role);
-        filesMeta.push({ role, name, format, weight: meta.weight, style: meta.style });
+        filesMeta.push({ role, name, format, weight: meta.weight, style: meta.style, size: f.size });
     }
-    const pref = {
+    const font = {
         id,
-        family: String(familyName || existing.family || id).trim() || id,
+        family: String(familyName || list[0]?.name || id).replace(/\.[^.]+$/, "").trim() || id,
         enabled: true,
         files: filesMeta,
     };
-    writePref(pref);
+    store.fonts.push(font);
+    store.activeId = id;
+    writeStore(store);
     await applyContentFont();
-    window.dispatchEvent(new CustomEvent("mm-content-font-changed", { detail: pref }));
-    return pref;
+    notify();
+    return font;
 }
 
-export async function deleteFont() {
-    const pref = readPref();
-    if (!pref) return;
+export async function deleteFont(id) {
+    const store = readStore();
+    const targetId = id || store.activeId;
+    if (!targetId) return;
+    const font = store.fonts.find(f => f.id === targetId);
+    if (!font) return;
     try {
-        if (isNative()) await tauriInvoke("delete_font_files", { id: pref.id });
-        else await webDeletePrefix(`font:${pref.id}:`);
+        if (isNative()) await tauriInvoke("delete_font_files", { id: targetId });
+        else await webDeletePrefix(`font:${targetId}:`);
     } catch (e) {
-        logger.warn("[content-fonts] delete failed", e);
+        logger.warn("[content-fonts] delete failed", targetId, e);
     }
-    writePref(null);
-    applyContentFont();
-    window.dispatchEvent(new CustomEvent("mm-content-font-changed", { detail: null }));
+    store.fonts = store.fonts.filter(f => f.id !== targetId);
+    if (store.activeId === targetId) store.activeId = store.fonts[0]?.id || null;
+    writeStore(store);
+    await applyContentFont();
+    notify();
 }
 
-export async function setFontEnabled(enabled) {
-    const pref = readPref();
-    if (!pref) return;
-    pref.enabled = !!enabled;
-    writePref(pref);
+export async function setFontEnabled(id, enabled) {
+    // Back-compat: setFontEnabled(boolean) toggles the active font.
+    if (typeof id === "boolean") { enabled = id; id = readStore().activeId; }
+    const store = readStore();
+    const font = store.fonts.find(f => f.id === id);
+    if (!font) return;
+    font.enabled = !!enabled;
+    if (font.enabled) store.activeId = font.id;
+    else if (store.activeId === font.id) store.activeId = store.fonts.find(f => f.enabled)?.id || null;
+    writeStore(store);
     await applyContentFont();
-    window.dispatchEvent(new CustomEvent("mm-content-font-changed", { detail: pref }));
+    notify();
+}
+
+export async function selectFont(id) {
+    const store = readStore();
+    if (!store.fonts.some(f => f.id === id)) return;
+    store.activeId = id;
+    const font = store.fonts.find(f => f.id === id);
+    if (font) font.enabled = true;
+    writeStore(store);
+    await applyContentFont();
+    notify();
 }
 
 // Rebuild @font-face rules from stored bytes. Blob URLs are revoked first so
-// repeated applies (import/enable/disable/boot) never leak memory.
+// repeated applies never leak memory. Only the active font is injected —
+// selecting another font swaps the family at runtime without needing reload.
 export async function applyContentFont() {
     for (const url of urls) {
         try { URL.revokeObjectURL(url); } catch (_) {}
     }
     urls = [];
-    const pref = readPref();
+    const font = currentFont();
     const root = document.documentElement;
     if (!styleEl) {
         styleEl = document.createElement("style");
@@ -207,18 +242,17 @@ export async function applyContentFont() {
     styleEl.textContent = "";
     root.classList.remove("mm-content-font");
     root.style.removeProperty("--mm-content-font-family");
-    if (!pref || !pref.enabled || !Array.isArray(pref.files) || !pref.files.length) return;
+    if (!font || !font.enabled || !Array.isArray(font.files) || !font.files.length) return;
 
     const rules = [];
-    for (const file of pref.files) {
+    for (const file of font.files) {
         try {
-            const bytes = await readBytes(pref, file);
+            const bytes = await readBytes(font, file);
             const url = makeUrl(bytes, file.format);
             urls.push(url);
             const meta = faceMeta(file.role);
-            rules.push(
-                `@font-face{font-family:"MMUserContentFont";src:url("${url}") format("${file.format === "ttf" ? "truetype" : file.format === "otf" ? "opentype" : file.format}");font-weight:${meta.weight};font-style:${meta.style};font-display:swap;}`
-            );
+            const fmt = file.format === "ttf" ? "truetype" : file.format === "otf" ? "opentype" : file.format;
+            rules.push(`@font-face{font-family:"MMUserContentFont";src:url("${url}") format("${fmt}");font-weight:${meta.weight};font-style:${meta.style};font-display:swap;}`);
         } catch (e) {
             logger.warn("[content-fonts] failed to load face", file.name, e);
         }

@@ -34,3 +34,38 @@ html.mm-content-font .mm-html-table-body,
 html.mm-content-font .mm-html-table-body * {
     font-family: var(--mm-content-font-family) !important;
 }
+
+/* Quiz DB content often carries inline font-size attributes from the source
+   database. With a custom content font active, force ordinary body text to
+   follow the quiz root font-size setting instead. Headings/tables keep their
+   relative sizes; only body-level elements are normalized. */
+html.mm-content-font .nbme-quiz .nbme-question-content p,
+html.mm-content-font .nbme-quiz .nbme-question-content div,
+html.mm-content-font .nbme-quiz .nbme-question-content li,
+html.mm-content-font .nbme-quiz .nbme-question-content span,
+html.mm-content-font .nbme-quiz .nbme-explanation-content p,
+html.mm-content-font .nbme-quiz .nbme-explanation-content div,
+html.mm-content-font .nbme-quiz .nbme-explanation-content li,
+html.mm-content-font .nbme-quiz .nbme-explanation-content span,
+html.mm-content-font .nbme-quiz .nbme-answer-content p,
+html.mm-content-font .nbme-quiz .nbme-answer-content div,
+html.mm-content-font .nbme-quiz .nbme-answer-content li,
+html.mm-content-font .nbme-quiz .nbme-answer-content span,
+html.mm-content-font .amboss-question-content p,
+html.mm-content-font .amboss-question-content div,
+html.mm-content-font .amboss-question-content li,
+html.mm-content-font .amboss-question-content span,
+html.mm-content-font .amboss-explanation-content p,
+html.mm-content-font .amboss-explanation-content div,
+html.mm-content-font .amboss-explanation-content li,
+html.mm-content-font .amboss-explanation-content span,
+html.mm-content-font .uworld-question-content p,
+html.mm-content-font .uworld-question-content div,
+html.mm-content-font .uworld-question-content li,
+html.mm-content-font .uworld-question-content span,
+html.mm-content-font .uworld-explanation-content p,
+html.mm-content-font .uworld-explanation-content div,
+html.mm-content-font .uworld-explanation-content li,
+html.mm-content-font .uworld-explanation-content span {
+    font-size: inherit !important;
+}

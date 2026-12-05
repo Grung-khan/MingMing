@@ -17,7 +17,7 @@ const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = [ "./index.js
 import { b as e, ad as t, aI as a, _ as s, r, U as i, B as n, X as o, bd as l, aB as c, E as d, H as m, ba as x, aZ as u, be as p, a9 as h, bf as v, a2 as g, C as b, y, L as f, ap as j, bg as w, a7 as N, bh as k, fileDown as FileDownIcon, fileUp as FileUpIcon, bj as S, a6 as E, bk as I, aQ as P, aX as D, bl as _, az as T, a8 as M, af as F, ae as U, ak as L, bm as R, bn as z, aA as B, al as $, R as O } from "./vendor.js";
 
 import { assetUrl, safeLocalStorage as X, useHaptics as J, LoadingScreen as ee, LS_KEYS as ae, logger as ne, darkThemes as xe, isElectron as ue, UPDATE_MESSAGES as pe, getElectronAPI as he, dataExportService as ve, cn as ge, offlineSession as be, initSoundSettings as je, DEFAULT_SOUND_SETTINGS as we, saveSoundSettings as Ne, unifiedResourceManager as unifiedResourceManager } from "./index.js";
-import { importContentFonts, deleteContentFont, setContentFontEnabled, currentContentFont } from "./index.js";
+import { importContentFonts, deleteContentFont, setContentFontEnabled, currentContentFont, listContentFonts, selectContentFont } from "./index.js";
 import { deleteDatabaseFile, storageBreakdown } from "./wasm-runtime.js";
 import { readImportedResources, writeImportedResources } from "./unified-resource-manager.js";
 
@@ -1521,77 +1521,56 @@ const KeyboardCursorSettingsCard = () => {
 // library/session defaults and the AI key live here; more default behaviours
 // land here as single cards.
 const ContentFontCard = () => {
-    const [font, setFont] = r.useState(() => currentContentFont());
+    const [fonts, setFonts] = r.useState(() => listContentFonts());
+    const [activeId, setActiveId] = r.useState(() => currentContentFont()?.id || "");
     const [family, setFamily] = r.useState("");
-    const [busy, setBusy] = r.useState(!1);
+    const [busy, setBusy] = r.useState("");
     const [err, setErr] = r.useState("");
     const fileRef = r.useRef(null);
-    const refresh = () => setFont(currentContentFont());
+    const refresh = () => { setFonts(listContentFonts()); setActiveId(currentContentFont()?.id || ""); };
     r.useEffect(() => {
         const onChange = () => refresh();
         window.addEventListener("mm-content-font-changed", onChange);
         return () => window.removeEventListener("mm-content-font-changed", onChange);
     }, []);
-    const onImport = async (ev) => {
+    const run = async (label, fn) => {
+        setBusy(label); setErr("");
+        try { await fn(); refresh(); }
+        catch (e) { setErr(String(e && e.message || e)); }
+        finally { setBusy(""); }
+    };
+    const onImport = (ev) => {
         const files = Array.from(ev.target.files || []);
         if (!files.length) return;
-        setBusy(!0); setErr("");
-        try {
+        run("import", async () => {
             await importContentFonts(files, family);
             setFamily("");
             if (fileRef.current) fileRef.current.value = "";
-            refresh();
-        } catch (e) { setErr(String(e && e.message || e)); }
-        finally { setBusy(!1); }
-    };
-    const remove = async () => {
-        setBusy(!0); setErr("");
-        try { await deleteContentFont(); refresh(); }
-        catch (e) { setErr(String(e && e.message || e)); }
-        finally { setBusy(!1); }
-    };
-    const toggle = async () => {
-        setBusy(!0); setErr("");
-        try { await setContentFontEnabled(!(font && font.enabled)); refresh(); }
-        catch (e) { setErr(String(e && e.message || e)); }
-        finally { setBusy(!1); }
+        });
     };
     return e.jsxs(SettingsCard, {
-        title: "Content font",
-        description: "Import your own font for article and quiz content. No fonts are bundled with the app.",
+        title: "Content fonts",
+        description: "Import your own fonts for article and quiz content. All imported fonts stay available; select one to apply. No fonts are bundled with the app.",
         icon: e.jsx("svg", { xmlns: "http://www.w3.org/2000/svg", width: "16", height: "16", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", children: e.jsxs("g", { children: [ e.jsx("path", { d: "M4 7V4h16v3" }), e.jsx("path", { d: "M9 20h6" }), e.jsx("path", { d: "M12 4v16" }) ] }) }),
         children: [
-            font && e.jsxs("div", { className: "mb-3 p-3 rounded-lg border border-[var(--border-color)]", children: [
-                e.jsxs("div", { className: "text-sm font-semibold text-[var(--text-primary)]", children: [ "Active: ", font.family || font.id, font.enabled ? "" : " (disabled)" ] }),
-                e.jsx("div", { className: "text-xs text-[var(--text-secondary)] mt-1", children: (font.files || []).map(f => f.role).join(" · ") }),
-                e.jsxs("div", { className: "flex flex-wrap gap-2 mt-3", children: [
-                    e.jsx("button", { onClick: toggle, disabled: busy, className: "px-3 py-1.5 text-xs rounded-lg border border-[var(--border-color)] text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] disabled:opacity-50", children: font.enabled ? "Disable" : "Enable" }),
-                    e.jsx("button", { onClick: remove, disabled: busy, className: "px-3 py-1.5 text-xs rounded-lg border border-[var(--border-color)] text-[var(--incorrect,#ef4444)] hover:bg-[var(--bg-tertiary)] disabled:opacity-50", children: "Delete font" })
-                ] })
-            ] }),
+            fonts.length > 0 && e.jsxs("div", { className: "space-y-2 mb-4", children: fonts.map(f => e.jsxs("div", {
+                className: "p-3 rounded-lg border " + (f.id === activeId ? "border-[var(--accent-primary)]" : "border-[var(--border-color)]"),
+                children: [
+                    e.jsxs("div", { className: "flex items-center justify-between gap-2", children: [
+                        e.jsxs("span", { className: "text-sm font-semibold text-[var(--text-primary)] truncate", children: [ f.family || f.id, f.id === activeId ? " — active" : "" ] }),
+                        e.jsxs("div", { className: "flex gap-2", children: [
+                            f.id !== activeId && e.jsx("button", { onClick: () => run("select-" + f.id, () => selectContentFont(f.id)), disabled: !!busy, className: "px-2 py-1 text-xs rounded-lg border border-[var(--border-color)] text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]", children: "Use" }),
+                            e.jsx("button", { onClick: () => run("toggle-" + f.id, () => setContentFontEnabled(f.id, !f.enabled)), disabled: !!busy, className: "px-2 py-1 text-xs rounded-lg border border-[var(--border-color)] text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]", children: f.enabled ? "Disable" : "Enable" }),
+                            e.jsx("button", { onClick: () => run("delete-" + f.id, () => deleteContentFont(f.id)), disabled: !!busy, className: "px-2 py-1 text-xs rounded-lg border border-[var(--border-color)] text-[var(--incorrect,#ef4444)] hover:bg-[var(--bg-tertiary)]", children: busy === "delete-" + f.id ? "Deleting…" : "Delete" })
+                        ] })
+                    ] }),
+                    e.jsx("div", { className: "text-xs text-[var(--text-secondary)] mt-1", children: (f.files || []).map(x => x.role).join(" · ") })
+                ]
+            }, f.id)) }),
             e.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
-                e.jsx("input", {
-                    ref: fileRef,
-                    type: "file",
-                    multiple: !0,
-                    accept: ".woff2,.woff,.ttf,.otf",
-                    onChange: onImport,
-                    disabled: busy,
-                    className: "hidden"
-                }),
-                e.jsx("input", {
-                    type: "text",
-                    value: family,
-                    onChange: e => setFamily(e.target.value),
-                    placeholder: "Font family name (optional)",
-                    className: "px-3 py-2 text-sm rounded-lg bg-[var(--bg-primary)] border border-[var(--border-color)] text-[var(--text-primary)] flex-1 min-w-[180px]"
-                }),
-                e.jsx("button", {
-                    onClick: () => fileRef.current && fileRef.current.click(),
-                    disabled: busy,
-                    className: "px-4 py-2 text-sm rounded-lg bg-[var(--accent-primary)] text-white font-semibold disabled:opacity-50",
-                    children: busy ? "Importing…" : (font ? "Replace font" : "Import font files")
-                })
+                e.jsx("input", { ref: fileRef, type: "file", multiple: !0, accept: ".woff2,.woff,.ttf,.otf", onChange: onImport, disabled: !!busy, className: "hidden" }),
+                e.jsx("input", { type: "text", value: family, onChange: e => setFamily(e.target.value), placeholder: "Font family name (optional)", className: "px-3 py-2 text-sm rounded-lg bg-[var(--bg-primary)] border border-[var(--border-color)] text-[var(--text-primary)] flex-1 min-w-[180px]" }),
+                e.jsx("button", { onClick: () => fileRef.current && fileRef.current.click(), disabled: !!busy, className: "px-4 py-2 text-sm rounded-lg bg-[var(--accent-primary)] text-white font-semibold disabled:opacity-50", children: busy === "import" ? "Importing…" : "Import font files" })
             ] }),
             e.jsx("p", { className: "text-xs text-[var(--text-secondary)] mt-2 leading-relaxed", children: "Use .woff2/.woff/.ttf/.otf. Roles are detected from filenames (bold, italic). Only import fonts you own or are licensed to use. Changes affect article and quiz content only, not the app interface." }),
             err && e.jsx("p", { className: "text-xs mt-2", style: { color: "var(--incorrect,#ef4444)" }, children: err })
