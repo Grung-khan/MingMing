@@ -445,6 +445,7 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
     s.useEffect(() => {
         setMmApplied([...(articleHighlightsStore.getHighlights(mmArticleId) || [])]);
     }, [ mmArticleId, mmHighlightTick ]);
+    const mmContentStyle = s.useMemo(() => ({ color: "var(--text-primary)", fontSize: `${lexiSettings.fontSize}px` }), [lexiSettings.fontSize]);
     const mmUnwrapMarks = s.useCallback(root => {
         if (!root) return;
         root.querySelectorAll("mark[data-highlight]").forEach(mark => {
@@ -501,7 +502,7 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
                 catch (_) { mark.appendChild(range.extractContents()); range.insertNode(mark); }
             } catch (_) {}
         }
-    }, [ o, mmApplied, mmUnwrapMarks ]);
+    }, [ o, mmApplied, mmUnwrapMarks, mmContentStyle ]);
     const mmOnSelection = s.useCallback(() => {
         try {
             const sel = window.getSelection();
@@ -528,19 +529,39 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
     }, []);
     const mmHighlight = s.useCallback(color => {
         if (!mmSel) return;
-        articleHighlightsStore.saveHighlight({
+        const hlColor = color || lexiSettings.defaultHighlighter || "#fff59d";
+        const rec = {
             id: "lexi-hl-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
             articleId: mmArticleId,
             sectionId: mmSel.sectionId,
             startOffset: mmSel.start,
             endOffset: mmSel.end,
-            color: color || lexiSettings.defaultHighlighter || "#fff59d",
+            color: hlColor,
             text: mmSel.text,
             textAnchor: articleHighlightsStore.createTextAnchor(mmSel.full, mmSel.start, mmSel.end)
-        });
+        };
+        articleHighlightsStore.saveHighlight(rec);
+        try {
+            const range = mmSel.range && mmSel.range.cloneRange ? mmSel.range.cloneRange() : null;
+            if (range && !range.collapsed) {
+                const mark = document.createElement("mark");
+                mark.style.backgroundColor = hlColor;
+                mark.style.color = "#000000";
+                mark.style.fontWeight = "inherit";
+                mark.style.padding = "2px 0";
+                mark.style.borderRadius = "2px";
+                mark.style.cursor = "pointer";
+                mark.setAttribute("data-highlight", "true");
+                mark.setAttribute("data-highlight-id", rec.id);
+                mark.setAttribute("data-color", hlColor);
+                mark.title = "Click to remove highlight";
+                try { range.surroundContents(mark); }
+                catch (_) { const frag = range.extractContents(); mark.appendChild(frag); range.insertNode(mark); }
+            }
+        } catch (_) {}
+        setMmApplied(prev => [...(prev || []), rec]);
         setMmSel(null);
         window.getSelection()?.removeAllRanges();
-        setMmHighlightTick(t => t + 1);
     }, [ mmSel, mmArticleId, lexiSettings.defaultHighlighter ]);
     const mmRemoveHighlight = s.useCallback(e => {
         const mark = e.target && e.target.closest && e.target.closest("mark[data-highlight-id]");
@@ -750,19 +771,13 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
                                     html: e.htmlContent,
                                     sanitizeLevel: "MEDICAL_NO_COLORS",
                                     className: "lexi-drug-content",
-                                    style: {
-                                        color: "var(--text-primary)",
-                                        fontSize: `${lexiSettings.fontSize}px`
-                                    }
+                                    style: mmContentStyle
                                 })
                             }) : r.jsx(J, {
                                 html: e.htmlContent,
                                 sanitizeLevel: "MEDICAL_NO_COLORS",
                                 className: "lexi-drug-content",
-                                style: {
-                                    color: "var(--text-primary)",
-                                    fontSize: `${lexiSettings.fontSize}px`
-                                }
+                                style: mmContentStyle
                             })
                         })
                     }) ]
