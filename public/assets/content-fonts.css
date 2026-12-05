@@ -1,0 +1,36 @@
+/* User-imported content font scope. Only content surfaces get the custom
+   family; app chrome, buttons, navigation, settings and dashboards keep their
+   own fonts. Inline font-family styles in the renderer are overridden here by
+   !important — this is deliberate and scoped tightly. */
+html.mm-content-font .article-content-area,
+html.mm-content-font .article-content-area *,
+html.mm-content-font .library-article-content,
+html.mm-content-font .library-article-content *,
+html.mm-content-font .lexi-drug-content,
+html.mm-content-font .lexi-drug-content *,
+html.mm-content-font .uworld-question-content,
+html.mm-content-font .uworld-question-content *,
+html.mm-content-font .uworld-answer-content,
+html.mm-content-font .uworld-answer-content *,
+html.mm-content-font .uworld-explanation-content,
+html.mm-content-font .uworld-explanation-content *,
+html.mm-content-font .nbme-question-content,
+html.mm-content-font .nbme-question-content *,
+html.mm-content-font .nbme-answer-content,
+html.mm-content-font .nbme-answer-content *,
+html.mm-content-font .nbme-answer-choices,
+html.mm-content-font .nbme-answer-choices *,
+html.mm-content-font .nbme-explanation-content,
+html.mm-content-font .nbme-explanation-content *,
+html.mm-content-font .amboss-question-content,
+html.mm-content-font .amboss-question-content *,
+html.mm-content-font .amboss-explanation-content,
+html.mm-content-font .amboss-explanation-content *,
+html.mm-content-font .prose,
+html.mm-content-font .prose *,
+html.mm-content-font .explanation-content,
+html.mm-content-font .explanation-content *,
+html.mm-content-font .mm-html-table-body,
+html.mm-content-font .mm-html-table-body * {
+    font-family: var(--mm-content-font-family) !important;
+}
