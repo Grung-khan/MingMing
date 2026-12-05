@@ -25,7 +25,7 @@ var e = Object.defineProperty, t = (t, s, r) => ((t, s, r) => s in t ? e(t, s, {
 // Used by: ui-components.js (lazy import)
 // ----------------------------------------------------------------
 
-import { r as s, b as r, aX as a, b2 as o, X as n, aQ as l, C as i, b3 as c, b4 as d, an as u, b5 as x, b6 as m, _ as h, b7 as p, b8 as g, aR as f, z as y, b9 as b, ba as v, R as j, aC as w, a9 as N, y as k, aA as S, aZ as I } from "./vendor.js";
+import { r as s, b as r, aX as a, b2 as o, X as n, aQ as l, C as i, b3 as c, b4 as d, an as u, b5 as x, b6 as m, _ as h, b7 as p, b8 as g, aR as f, z as y, b9 as b, ba as v, R as j, aC as w, a9 as N, y as k, aA as S, aZ as I, a_ as MmGearIcon } from "./vendor.js";
 
 import { readerService as D, getCachedCatalogItems as L, buildCatalogItems as E, IsDatabaseItem as T, GetItemDatabaseConfig as R, ArticleReader as M, invalidateCatalogCache as A, DatabaseReaderAdapter as F, ReaderSettingsModal as ReaderSettingsModal, SelectionToolbar as SelectionToolbar, articleHighlightsStore as articleHighlightsStore, HIGHLIGHT_COLOR_PRESETS as HIGHLIGHT_COLOR_PRESETS, useNotebookStore as mmNotebookStore } from "./DatabaseReaderAdapter.js";
 
@@ -616,13 +616,6 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
                     },
                     children: e.pronunciation
                 }) ]
-            }), r.jsx("button", {
-                onClick: () => setSettingsOpen(!0),
-                className: "flex items-center justify-center shrink-0 rounded-lg transition-colors",
-                style: { width: "36px", height: "36px", color: "var(--text-secondary)" },
-                "aria-label": "Reading settings",
-                title: "Reading settings",
-                children: r.jsx("svg", { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", children: r.jsxs("g", { children: [ r.jsx("path", { d: "M4 7V4h16v3" }), r.jsx("path", { d: "M9 20h6" }), r.jsx("path", { d: "M12 4v16" }) ] }) })
             }), e.hasAudio && r.jsx("button", {
                 onClick: j,
                 disabled: p,
@@ -655,6 +648,13 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
                 },
                 title: e.chapterName,
                 children: e.chapterName
+            }), r.jsx("button", {
+                onClick: () => setSettingsOpen(!0),
+                className: "flex items-center justify-center shrink-0 rounded-lg transition-colors",
+                style: { width: "36px", height: "36px", color: "var(--text-secondary)" },
+                "aria-label": "Open settings",
+                title: "Settings",
+                children: r.jsx(MmGearIcon, { size: 16 })
             }) ]
         }), r.jsxs("div", {
             className: "flex items-center justify-between shrink-0",

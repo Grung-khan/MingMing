@@ -2096,8 +2096,11 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
 }
 
 /* AMBOSS library documents embed a fixed `font-size:16px` on their root
-   article-canvas element. Make that wrapper inherit the reader setting so the
-   body text actually follows Text size. */
-.article-content-area [name="article-canvas"] {
+   article-canvas element. DOMPurify strips the `name` attribute, so target the
+   inline font-size wrapper itself. Make it inherit the reader setting so body
+   text actually follows Text size. */
+.article-content-area > section > div[style*="font-size"],
+.article-content-area div[style*="font-size: 16px"],
+.article-content-area div[style*="font-size:16px"] {
   font-size: inherit !important;
 }
