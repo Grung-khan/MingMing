@@ -2077,3 +2077,20 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
   .mm-pwa-update-banner { flex-wrap: wrap; justify-content: center; }
   .mm-pwa-update-text { white-space: normal; width: 100%; text-align: center; }
 }
+
+/* AMBOSS (and other) library content often ships inline font-size attributes
+   in the DB HTML. Make ordinary body text follow the reader's Text size
+   setting. Headings (h1-h6) and tables keep their own relative sizes. */
+.article-content-area .lexi-drug-content p,
+.article-content-area .lexi-drug-content div,
+.article-content-area .lexi-drug-content li,
+.article-content-area .lexi-drug-content span,
+.article-content-area .amboss-library-content p,
+.article-content-area .amboss-library-content div,
+.article-content-area .amboss-library-content li,
+.article-content-area .amboss-library-content span,
+.article-content-area p:not(.amboss-image-caption):not(.amboss-caption-title):not(.amboss-caption-meta),
+.article-content-area li,
+.article-content-area span:not([data-mm-static-size]) {
+  font-size: inherit !important;
+}

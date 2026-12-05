@@ -6203,7 +6203,7 @@ const Separator = r.forwardRef(({className: e, orientation: t = "horizontal", de
 // ----------------------------------------------------------------
 // SettingsModal — reader settings & appearance controls
 // ----------------------------------------------------------------
-function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settings, onSettingsChange: onSettingsChange, showTimerOption: showTimerOption, showTimer: showTimer, onShowTimerChange: onShowTimerChange, splitScreenOption: splitScreenOption, splitScreenExplanations: splitScreenExplanations, onSplitScreenChange: onSplitScreenChange, showQuestionStatsOption: showQuestionStatsOption, showQuestionStats: showQuestionStats, onShowQuestionStatsChange: onShowQuestionStatsChange, accentBoldOption: accentBoldOption, accentBoldText: accentBoldText, onAccentBoldChange: onAccentBoldChange, appearanceOption: appearanceOption, appearance: appearance, onAppearanceChange: onAppearanceChange, pageThemeOption: pageThemeOption, pageTheme: pageTheme, pageThemeOptions: pageThemeOptions, onPageThemeChange: onPageThemeChange, questionNavSideOption: questionNavSideOption, questionNavSide: questionNavSide, onQuestionNavSideChange: onQuestionNavSideChange, showIconLabelsOption: showIconLabelsOption, showIconLabels: showIconLabels, onShowIconLabelsChange: onShowIconLabelsChange}) {
+function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settings, onSettingsChange: onSettingsChange, showTimerOption: showTimerOption, showTimer: showTimer, onShowTimerChange: onShowTimerChange, splitScreenOption: splitScreenOption, splitScreenExplanations: splitScreenExplanations, onSplitScreenChange: onSplitScreenChange, showQuestionStatsOption: showQuestionStatsOption, showQuestionStats: showQuestionStats, onShowQuestionStatsChange: onShowQuestionStatsChange, accentBoldOption: accentBoldOption, accentBoldText: accentBoldText, onAccentBoldChange: onAccentBoldChange, appearanceOption: appearanceOption, appearance: appearance, onAppearanceChange: onAppearanceChange, pageThemeOption: pageThemeOption, pageTheme: pageTheme, pageThemeOptions: pageThemeOptions, onPageThemeChange: onPageThemeChange, questionNavSideOption: questionNavSideOption, questionNavSide: questionNavSide, onQuestionNavSideChange: onQuestionNavSideChange, showIconLabelsOption: showIconLabelsOption, showIconLabels: showIconLabels, onShowIconLabelsChange: onShowIconLabelsChange, toolsOption: toolsOption = !0}) {
     const [contentReady, setContentReady] = r.useState(!1);
     r.useEffect(() => {
         if (isOpen) {
@@ -6217,8 +6217,10 @@ function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settin
         small: 14,
         normal: 16,
         large: 18,
-        xlarge: 20
-    }, fontSizeKeys = [ "xsmall", "small", "normal", "large", "xlarge" ], currentFontSizeIndex = () => {
+        xlarge: 20,
+        xxlarge: 24,
+        xxxlarge: 28
+    }, fontSizeKeys = [ "xsmall", "small", "normal", "large", "xlarge", "xxlarge", "xxxlarge" ], currentFontSizeIndex = () => {
         const e = Object.values(fontSizeMap).indexOf(settings.fontSize);
         return e >= 0 ? e : 2;
     }, adjustFontSize = e => {
@@ -6539,7 +6541,7 @@ function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settin
                                         style: {
                                             color: activePalette.textSecondary
                                         },
-                                        children: fontSizeKeys[currentFontSizeIndex()]
+                                        children: fontSizeKeys[currentFontSizeIndex()] + " · " + (Math.round(Object.values(fontSizeMap)[currentFontSizeIndex()] * 0.75 * 10) / 10) + " pt"
                                     }) ]
                                 }), n.jsx("button", {
                                     onClick: () => adjustFontSize(1),
@@ -6561,7 +6563,8 @@ function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settin
                         style: {
                             backgroundColor: activePalette.border
                         }
-                    }), n.jsxs("div", {
+                    }), toolsOption && n.jsxs("div", {
+
                         children: [ n.jsx("h3", {
                             className: "text-sm font-medium mb-4",
                             style: {

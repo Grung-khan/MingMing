@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+- **Reader text-size controls.** AMBOSS library body text now follows the reader Text size setting; Lexi drug reader has a Reading settings side menu; Text size scale extended to 28px with pt labels.
 - **User-imported content fonts.** Settings → Preferences → Content font accepts `.woff2/.woff/.ttf/.otf` files (regular/bold/italic detected from names). Applied only to article and quiz content; app chrome untouched. Native files live in app-data `MingMing/fonts/` via Rust commands; web/PWA stores them in IndexedDB. No fonts bundled. Plan: `docs/superpowers/plans/2026-12-05-user-content-fonts.md`.
 - **Web/PWA content DB support (Rust WASM).** `dbInvoke` now falls back to a browser WASM DB worker when `window.__TAURI__` is absent, so `npm run dev` and static PWA builds can open content databases. Uses official `sqlite-wasm` with `opfs-sahpool` (no COOP/COEP headers; Safari 16.4+) plus an in-memory + IndexedDB fallback for WebKit. Rust pure logic is shared via `wasm/mm-core` + `wasm/mm-web-core`; build artifacts via `npm run build:wasm`. Plan: `docs/superpowers/plans/2026-12-03-pwa-ios-wasm-plan.md`.
 - **PWA update + storage controls.** Web builds check a deployed `version.json` and offer a voluntary "Update now" reload (clears SW caches); Settings → Browser storage shows usage/quota and lets you delete imported databases; native release modal no longer suggests .exe/.apk downloads on the web.
@@ -346,6 +347,7 @@ module-graph bundling / SVG icon follow-ups.
 ## [Unreleased]
 
 ### Added
+- **Reader text-size controls.** AMBOSS library body text now follows the reader Text size setting; Lexi drug reader has a Reading settings side menu; Text size scale extended to 28px with pt labels.
 - **User-imported content fonts.** Settings → Preferences → Content font accepts `.woff2/.woff/.ttf/.otf` files (regular/bold/italic detected from names). Applied only to article and quiz content; app chrome untouched. Native files live in app-data `MingMing/fonts/` via Rust commands; web/PWA stores them in IndexedDB. No fonts bundled. Plan: `docs/superpowers/plans/2026-12-05-user-content-fonts.md`.
 - **Linux arm64 deb/rpm build.** `npm run tauri:build:linux:arm64` cross-builds arm64 bundles from an amd64 host (`ARM64_SYSROOT` supported for an extracted sysroot).
 - **Accent-coloured bold text in explanations.** Bold / strong words in the
