@@ -2104,3 +2104,13 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
 .article-content-area div[style*="font-size:16px"] {
   font-size: inherit !important;
 }
+
+/* Reader sidebar: Text size control applies to TOC/nav text too, not just the
+   article body. Root font-size is set inline by DatabaseReaderAdapter.
+   Descendants inherit so .text-sm/.text-xs don't pin a fixed size. */
+html .mm-reader-nav-sidebar * {
+  font-size: inherit !important;
+}
+html .mm-reader-nav-sidebar .mm-reader-nav-badge {
+  font-size: 10px !important;
+}

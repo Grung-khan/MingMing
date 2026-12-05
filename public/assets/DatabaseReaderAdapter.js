@@ -6806,7 +6806,7 @@ function filterTreeByQuery(e, t) {
 // ----------------------------------------------------------------
 // MedicalLibraryViewer — category navigation & TOC sidebar
 // ----------------------------------------------------------------
-function LibraryNavigationSidebar({isOpen: e, categories: t, tocEntries: o, navigationTree: s, currentArticleId: i, currentArticleTitle: l, onSectionSelect: c, onArticleSelect: m, onTOCExpand: u, databaseConfig: h, isMobile: p = !1, width: sidebarWidth}) {
+function LibraryNavigationSidebar({isOpen: e, categories: t, tocEntries: o, navigationTree: s, currentArticleId: i, currentArticleTitle: l, onSectionSelect: c, onArticleSelect: m, onTOCExpand: u, databaseConfig: h, isMobile: p = !1, width: sidebarWidth, fontSize: mmTocFontSize}) {
     const [activeView, setActiveView] = r.useState("toc"), [searchQuery, setSearchQuery] = r.useState(""), [expandedCategories, setExpandedCategories] = r.useState(new Set([ "allergy" ])), [expandedHeadings, setExpandedHeadings] = r.useState(new Set), {bookmarks: bookmarks} = useBookmarks(h?.id), tocDrilldown = resolveReaderCapabilities(h).has(READER_CAPABILITY.TOC_DRILLDOWN) && o && o.length > 0, [drillPath, setDrillPath] = r.useState([]), [tocSearchResults, setTocSearchResults] = r.useState([]), searchInputRef = r.useRef(null);
     r.useEffect(() => {
         if ("search" === activeView) searchInputRef.current?.focus();
@@ -7050,7 +7050,8 @@ function LibraryNavigationSidebar({isOpen: e, categories: t, tocEntries: o, navi
             borderRight: "1px solid var(--reader-border-color)",
             backdropFilter: "blur(12px)",
             WebkitBackdropFilter: "blur(12px)",
-            containerType: "inline-size"
+            containerType: "inline-size",
+            fontSize: `${mmTocFontSize || 16}px`
         } : {
             position: "relative",
             width: (sidebarWidth || 320) + "px",
@@ -7058,7 +7059,8 @@ function LibraryNavigationSidebar({isOpen: e, categories: t, tocEntries: o, navi
             flexShrink: 0,
             backgroundColor: "transparent",
             borderRight: "1px solid var(--reader-border-color)",
-            containerType: "inline-size"
+            containerType: "inline-size",
+            fontSize: `${mmTocFontSize || 16}px`
         },
         children: [ n.jsxs("div", {
             className: "p-3 flex-shrink-0 flex flex-col gap-2",
@@ -7472,7 +7474,8 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                     onTOCExpand: onTOCExpand,
                     databaseConfig: databaseConfig,
                     isMobile: !1,
-                    width: tocWidth
+                    width: tocWidth,
+                    fontSize: readerSettings.fontSize
                 }), n.jsx("div", {
                     role: "separator",
                     "aria-orientation": "vertical",
