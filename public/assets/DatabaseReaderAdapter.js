@@ -7033,7 +7033,7 @@ function LibraryNavigationSidebar({isOpen: e, categories: t, tocEntries: o, navi
         return 0 === valid.length ? n.jsx("div", { className: "px-4 py-8 text-center text-sm", style: { color: "var(--reader-text-secondary)" }, children: "No bookmarks yet" }) : n.jsx("div", { className: "px-2", children: valid.map(e => n.jsxs("button", { onClick: () => { const id = e.article_id ?? e.articleId; if (m && null != id && id !== "" && id !== "undefined" && id !== "null") m(String(id)); }, className: "flex items-center gap-2 w-full px-4 py-2 transition-colors text-sm rounded-md", style: { color: "var(--reader-text-primary)", textAlign: "left" }, onMouseEnter: e => e.currentTarget.style.backgroundColor = "var(--reader-bg-tertiary)", onMouseLeave: e => e.currentTarget.style.backgroundColor = "transparent", children: [ n.jsx(G, { size: 16, className: "flex-shrink-0" }), n.jsx("span", { className: "truncate", children: e.article_title || e.articleTitle || "Untitled" }) ] }, e.id || e.article_id || e.articleId)) });
     })();
     return e ? n.jsxs("aside", {
-        className: "flex flex-col overflow-hidden " + (p && e ? "animate-slideInLeft" : ""),
+        className: "mm-reader-nav-sidebar flex flex-col overflow-hidden " + (p && e ? "animate-slideInLeft" : ""),
         style: p ? {
             position: "fixed",
             left: 0,
