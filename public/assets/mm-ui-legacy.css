@@ -2094,3 +2094,10 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
 .article-content-area span:not([data-mm-static-size]) {
   font-size: inherit !important;
 }
+
+/* AMBOSS library documents embed a fixed `font-size:16px` on their root
+   article-canvas element. Make that wrapper inherit the reader setting so the
+   body text actually follows Text size. */
+.article-content-area [name="article-canvas"] {
+  font-size: inherit !important;
+}

@@ -6541,7 +6541,7 @@ function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settin
                                         style: {
                                             color: activePalette.textSecondary
                                         },
-                                        children: fontSizeKeys[currentFontSizeIndex()] + " · " + (Math.round(Object.values(fontSizeMap)[currentFontSizeIndex()] * 0.75 * 10) / 10) + " pt"
+                                        children: fontSizeKeys[currentFontSizeIndex()] + " · " + Object.values(fontSizeMap)[currentFontSizeIndex()] + " px"
                                     }) ]
                                 }), n.jsx("button", {
                                     onClick: () => adjustFontSize(1),
