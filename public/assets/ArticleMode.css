@@ -34,7 +34,10 @@
   word-wrap:break-word;
   overflow-wrap:anywhere;
 }
-.lexi-drug-content * {
+/*Neutralise inline colours from the source database, but never touch the
+   <mark data-highlight> elements the highlight service injects — those carry
+   the user's highlight colour inline and must stay visible.*/
+.lexi-drug-content *:not(mark[data-highlight]) {
   color:inherit !important;
   background-color:transparent !important;
 }
@@ -207,10 +210,10 @@
   max-height:none;
   opacity:1;
 }
-.lexi-drug-content [style*=color]:not(.lexi-badge) {
+.lexi-drug-content [style*=color]:not(.lexi-badge):not(mark[data-highlight]) {
   color:var(--lexi-text-primary) !important;
 }
-.lexi-drug-content [style*=background]:not(.lexi-badge) {
+.lexi-drug-content [style*=background]:not(.lexi-badge):not(mark[data-highlight]) {
   background-color:transparent !important;
 }
 .lexi-drug-content [style*=width] {
