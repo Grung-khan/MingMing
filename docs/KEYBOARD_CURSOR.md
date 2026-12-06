@@ -7,7 +7,10 @@ by default and toggled from **Settings → Preferences → Keyboard cursor**.
 - Engine: `public/assets/keyboard-caret.js`
 - Prefs: `keyboardCaret`, `selectToHighlight` and `multicolorCaret` inside `LS_KEYS.QBANK_QUIZ_SETTINGS` (`MM_qbank_quiz_settings`), read/written by `readKeyboardCaretEnabled` / `writeKeyboardCaretEnabled`, `readSelectToHighlight` / `writeSelectToHighlight` and `readMulticolorCaret` / `writeMulticolorCaret`. `readHighlightFullWords()` (`highlight-word.js`) decides horizontal word movement.
 - Init: `index.js` calls `initKeyboardCaret()` once at boot
-- Settings card: `KeyboardCursorSettingsCard` in `UserSettings.js`
+- Settings card: `KeyboardCursorSettingsCard` in `UserSettings.js`. The key list
+  is not inline any more — the `?` button in the card header opens a popup
+  (`.mm-shortcuts-overlay` / `.mm-shortcuts-card`, class-based so the global
+  `[style*="--bg-primary"]` neutralizer cannot make it transparent).
 - Styles: `.mm-keyboard-caret` block at the end of `mm-ui-legacy.css`
 
 ## Why an overlay

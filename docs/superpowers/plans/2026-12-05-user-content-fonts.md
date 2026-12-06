@@ -33,3 +33,17 @@ Let users import their own font files. Apply them **only** to article content an
 - `cargo test`
 - Chromium + WebKit: import font → computed `font-family` on article body and qbank question/explanation uses imported family; sidebar/buttons unchanged; reload persists; delete reverts.
 - No font binaries committed.
+
+## Post-implementation notes (2026-12-06)
+
+- The store is now **multi-font**: `{ fonts, activeId }` under
+  `LS_KEYS.CONTENT_FONT`. An imported font stays available after another font is
+  selected; `selectContentFont` swaps the active family at runtime.
+- The article reader TOC/sidebar (`.mm-reader-nav-sidebar`) is included in the
+  content-font scope, alongside article/quiz content.
+- Preferences shows an **immutable** preview for the **active font only**
+  ("The quick brown fox jumps over the lazy dog 123"). Preview faces use
+  separate `MMPreview_*` families so previewing never alters the reader font.
+- Disabling or deleting the active font clears `activeId`, returning content to
+  the app's default font; it no longer falls back to another imported font.
+- See `docs/READER_TYPOGRAPHY_AND_HIGHLIGHTS.md` for the reader-wide contract.

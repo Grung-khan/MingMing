@@ -12,6 +12,7 @@
 - **`docs/ADAPTER_AND_SESSION_MODE_AUDIT.md`** — adapters, platform strings, quiz UI modes, the four key namespaces. Canonical keys (`PLATFORM` / `DB_TYPE` / `ADAPTER_KEY` / `APPEARANCE`) live in `public/assets/platform-keys.js` — import them, never re-type string literals.
 - `docs/QBANK_SESSION_FILTERING_AND_ORDER.md` — how the session builder’s filters produce the matched question set and session order (Rust/JS paths, client-side marked/status, no `ORDER BY`).
 - `docs/DATABASE_LIFECYCLE.md` — import / discovery / type-detection / opening regressions.
+- `docs/READER_TYPOGRAPHY_AND_HIGHLIGHTS.md` — reader text size, TOC/AMBOSS/Lexi typography, highlights, page colours, BYO fonts, Preferences layout.
 - `docs/APP_LAUNCH_PERFORMANCE.md` — boot timings, what the boot loader actually waits for, measured boot budget, and the open `vendor.js` split plan.
 - `README.md` is user-facing product guidance, **not** architecture truth.
 - Design specs & plans: `docs/superpowers/specs/` and `docs/superpowers/plans/`.
