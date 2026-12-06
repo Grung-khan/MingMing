@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **Web/PWA BYO database import.** Web import now accepts `.db/.sqlite/.sqlite3/.zip` files into browser storage (OPFS/IndexedDB) instead of the old folder-picker flow. ZIP manifests/media are preserved; imported DBs are discoverable after reload.
 - **Lexi page colours.** The Lexi drug reader now exposes the shared Page color picker and applies the selected theme through `page-themes.js`, like the article reader and MingMing/NBME quiz skins.
 - **Font preview in Preferences.** Content fonts shows an immutable sample in the active font only; preview faces are separate from the applied font.
+- **Unified keyboard shortcuts.** Quiz sessions support `A`–`L` (or `1`–`9`) answer selection, `Enter` submit, `S` settings, `P` pause/resume timer, `G` + number + `Enter` jump to a question, arrows for previous/next, `M` to mark and `Q` to leave to Home without ending the session. `S` also opens/closes settings in the article reader and Lexi viewer. A Preferences → Keyboard shortcuts card lists quiz, reader and keyboard-cursor bindings in one modal. Registry: `public/assets/app-shortcuts.js`; contract: `docs/KEYBOARD_SHORTCUTS.md`.
 
 ### Changed
 - **Reader text size now applies to the TOC sidebar** in every library, not just the article body. AMBOSS inline `font-size` wrappers inherit the setting (DOMPurify strips `name`).
@@ -25,15 +26,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **Lexi highlighting.** Fixed the whole chain: stale React state, a highlight toolbar anchored off-screen, `autoHighlight` being ignored, a colourless toolbar when multicolor was off, and `!important` content CSS painting injected marks transparent. Multi-line/bold-run selections now wrap per text node; marks survive reload.
 - **`SelectionToolbar` viewport clamp.** The toolbar is centred with `translateX(-50%)`; its anchor is now clamped to its measured half-width so the default Yellow swatch stays clickable near a narrow article column.
 - **Lexi highlight key.** Removed a vendor icon alias that could be used as the document-id fallback in the highlight key.
+- **Shortcuts modal fits the screen.** Capped to the viewport with scrolling instead of clipping its top; `S` now toggles settings closed as well as open.
+- **Go-to-question hint.** Restyled as an accent pill (label, number chip, key hint) instead of plain text.
 
 Contract notes: `docs/READER_TYPOGRAPHY_AND_HIGHLIGHTS.md`.
-
-### Added
-- **Unified keyboard shortcuts.** Quiz sessions now support `A`–`L` (or `1`–`9`) answer selection, `Enter` submit, `S` settings, `P` pause/resume timer, `G` + number + `Enter` jump to a question, arrows for previous/next and `M` to mark. `S` also opens/closes settings in the article reader and Lexi viewer. A new Preferences → Keyboard shortcuts card lists quiz, reader and keyboard-cursor bindings in one modal. Registry: `public/assets/app-shortcuts.js`; contract: `docs/KEYBOARD_SHORTCUTS.md`.
-
-### Fixed
-- **Shortcuts modal fits the screen.** The list is capped to the viewport and scrolls instead of clipping its top. `S` now toggles settings closed as well as open.
-- **Go-to-question hint.** Restyled as an accent pill (label, number chip, key hint) instead of plain text.
 
 ## [0.14.14] - 2026-11-30
 
