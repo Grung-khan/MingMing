@@ -193,7 +193,9 @@ export async function deleteFont(id) {
         logger.warn("[content-fonts] delete failed", targetId, e);
     }
     store.fonts = store.fonts.filter(f => f.id !== targetId);
-    if (store.activeId === targetId) store.activeId = store.fonts[0]?.id || null;
+    // Removing the active font returns content to the app's default font; do
+    // not silently fall back to another imported font.
+    if (store.activeId === targetId) store.activeId = null;
     writeStore(store);
     await applyContentFont();
     notify();
@@ -207,7 +209,9 @@ export async function setFontEnabled(id, enabled) {
     if (!font) return;
     font.enabled = !!enabled;
     if (font.enabled) store.activeId = font.id;
-    else if (store.activeId === font.id) store.activeId = store.fonts.find(f => f.enabled)?.id || null;
+    // Disabling the active font means "give me the default font back", not
+    // "switch to the next imported font".
+    else if (store.activeId === font.id) store.activeId = null;
     writeStore(store);
     await applyContentFont();
     notify();
