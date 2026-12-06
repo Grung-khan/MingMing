@@ -55,6 +55,8 @@ import { imageCacheService as Ic } from "./ImageCacheService.js";
 import { Switch as wt } from "./switch.js";
 
 import { MINGMING_PAGE_THEMES, getPageThemeCssVars, buildPageThemeOptions, normalizePageTheme, readPageTheme, writePageTheme } from "./page-themes.js";
+
+import { onOpenSettings as onOpenSettings } from "./app-shortcuts.js";
 import { expandRangeToWord, readHighlightFullWords } from "./highlight-word.js";
 
 function useDebouncedValue(e, t = 300) {
@@ -7230,6 +7232,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
             return base;
         }
     });
+    r.useEffect(() => onOpenSettings(() => setReaderSettingsOpen(v => !v)), []);
     const [notebookOpen, setNotebookOpen] = r.useState(!1), [notebookMinimized, setNotebookMinimized] = r.useState(!1), {openNotebook: openNotebook} = useNotebookStore(), [notebookPrefill, setNotebookPrefill] = r.useState({
         active: !1,
         side: "front"

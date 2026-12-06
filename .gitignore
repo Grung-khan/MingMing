@@ -104,6 +104,7 @@ public/assets/*-[A-Z0-9]*.js
 !public/assets/qbank-library-map.js
 !public/assets/qbank-appearance-map.js
 !public/assets/qbank-session-prefs.js
+!public/assets/app-shortcuts.js
 .vendor-build/
 
 # Personal/machine-specific config

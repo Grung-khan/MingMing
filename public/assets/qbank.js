@@ -64,6 +64,7 @@ import { bankIdentity as bankIdentity, listReaderLibraries as listReaderLibrarie
 import { readAppearanceMap as readAppearanceMap, resolveAppearanceChoice as resolveAppearanceChoice, DEFAULT_APPEARANCE as DEFAULT_APPEARANCE } from "./qbank-appearance-map.js";
 
 import { getQbankSessionMaxQuestions as getQbankSessionMaxQuestions } from "./qbank-session-prefs.js";
+import { answerIndexForKey as mmAnswerIndexForKey, onOpenSettings as mmOnOpenSettings, getGoToBuffer as mmGetGoToBuffer, setGoToBuffer as mmSetGoToBuffer } from "./app-shortcuts.js";
 
 import { MINGMING_PAGE_THEMES, MINGMING_PAGE_THEME_LABELS, MINGMING_PAGE_THEME_SWATCHES, getPageThemeCssVars, buildPageThemeOptions, normalizePageTheme, readPageTheme, writePageTheme } from "./page-themes.js";
 
@@ -4249,21 +4250,34 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
             questionTimeRef.current = t, answeredFlagRef.current = !!selectedAnswerByIndex[e], setQuestionSeconds(t), setRevealedExplanationIds(new Set), setShowAttendingTip(!1), setShowKeyInfo(!1);
         }
     }, [ currentQuestionIndex, saveQuestionSeconds, selectedAnswerByIndex ]);
+    i.useEffect(() => mmOnOpenSettings(() => setIsSettingsOpen(v => !v)), []);
     i.useEffect(() => {
         const e = e => {
             const t = e.target;
             if ("INPUT" === t.tagName || "TEXTAREA" === t.tagName || t.isContentEditable) return;
             if (isAddNotesModalOpen || isLabValuesOpen || isEndBlockModalOpen || showResults || isSettingsOpen) return;
+            if (mmGetGoToBuffer() !== null) {
+                if (/^[0-9]$/.test(e.key)) return e.preventDefault(), mmSetGoToBuffer(mmGetGoToBuffer() + e.key);
+                if ("Enter" === e.key) {
+                    e.preventDefault();
+                    const t = Number(mmGetGoToBuffer()) - 1;
+                    if (Number.isInteger(t) && t >= 0 && t < questions.length) isReviewMode ? (setReviewPosition(t), setCurrentQuestionIndex(reviewQueue[t])) : setCurrentQuestionIndex(t);
+                    return void mmSetGoToBuffer(null);
+                }
+                if ("Escape" === e.key) return e.preventDefault(), void mmSetGoToBuffer(null);
+            }
             const s = e.key.toUpperCase(), r = answersByQuestionId[questions[currentQuestionIndex]?.id] || [];
+            if ("G" === s) return e.preventDefault(), void mmSetGoToBuffer("");
+            if ("P" === s) return e.preventDefault(), void setIsTimerPaused(v => !v);
             if (!answeredByIndex[currentQuestionIndex] && r.length > 0) {
-                const t = "ABCDEFG".indexOf(s), a = "1234567".indexOf(e.key), n = t >= 0 ? t : a;
-                if (n >= 0 && n < r.length) return e.preventDefault(), void handleAnswerSelection(r[n].id);
+                const t = mmAnswerIndexForKey(e.key);
+                if (t >= 0 && t < r.length) return e.preventDefault(), void handleAnswerSelection(r[t].id);
             }
             return "ArrowRight" === e.key || "ArrowDown" === e.key ? (e.preventDefault(), void goToNextQuestion()) : "ArrowLeft" === e.key || "ArrowUp" === e.key ? (e.preventDefault(), 
             void goToPrevQuestion()) : void 0;
         };
         return window.addEventListener("keydown", e), () => window.removeEventListener("keydown", e);
-    }, [ currentQuestionIndex, questions, answersByQuestionId, answeredByIndex, handleAnswerSelection, goToNextQuestion, goToPrevQuestion, isAddNotesModalOpen, isLabValuesOpen, isEndBlockModalOpen, showResults, isSettingsOpen ]);
+    }, [ currentQuestionIndex, questions, answersByQuestionId, answeredByIndex, handleAnswerSelection, goToNextQuestion, goToPrevQuestion, isAddNotesModalOpen, isLabValuesOpen, isEndBlockModalOpen, showResults, isSettingsOpen, isReviewMode, reviewQueue, questions.length ]);
     const handleImageClick = e => {
         setClickedImageSrc(e);
     }, ensureImageCursorStyle = e => e ? e.replace(/<img([^>]*)>/g, (e, t) => t.includes("cursor: pointer") || t.includes("cursor:pointer") ? e : t.includes('style="') ? e.replace('style="', 'style="cursor: pointer; ') : `<img${t} style="cursor: pointer;">`) : "", processQuestionImageHtml = e => {
@@ -11837,7 +11851,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             const e = parseMediaList(currentQuestion.other_medias);
             setQuestionAudioFiles(e.audio), setExplanationAudioFiles(e.audio);
         } else setQuestionAudioFiles([]), setExplanationAudioFiles([]);
-    }, [ currentQuestion ]), i.useEffect(() => {
+    }, [ currentQuestion ]), i.useEffect(() => mmOnOpenSettings(() => setIsSettingsOpen(v => !v)), []), i.useEffect(() => {
         const e = e => {
             if (e.target instanceof HTMLTextAreaElement) return;
             if (e.target instanceof HTMLInputElement) {
@@ -11845,8 +11859,35 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                 if ([ "text", "search", "email", "password", "url", "tel", "number" ].includes(t)) return;
             }
             if (e.target instanceof HTMLElement && e.target.isContentEditable) return;
+            if (isSettingsOpen || showResults) return;
             const {isOpen: t} = _t.getState();
-            if (!isFlashcardCreatorOpen && !t) switch (e.key) {
+            if (isFlashcardCreatorOpen || t) return;
+            if (mmGetGoToBuffer() !== null) {
+                if (/^[0-9]$/.test(e.key)) return e.preventDefault(), void mmSetGoToBuffer(mmGetGoToBuffer() + e.key);
+                if ("Enter" === e.key) {
+                    e.preventDefault();
+                    const n = Number(mmGetGoToBuffer()) - 1;
+                    if (Number.isInteger(n) && n >= 0 && n < questions.length) isReviewMode ? (setReviewPosition(n), setCurrentQuestionIndex(reviewQueue[n])) : setCurrentQuestionIndex(n);
+                    return void mmSetGoToBuffer(null);
+                }
+                if ("Escape" === e.key) return e.preventDefault(), void mmSetGoToBuffer(null);
+            }
+            const n = mmAnswerIndexForKey(e.key);
+            if (n >= 0 && n < currentAnswerOptions.length && !isAnswered && !submittedInExam[currentQuestionIndex]) return e.preventDefault(), void setSelectedAnswerByIndex(t => ({
+                ...t,
+                [currentQuestionIndex]: currentAnswerOptions[n].answer_key
+            }));
+            switch (e.key) {
+              case "g":
+              case "G":
+                e.preventDefault(), mmSetGoToBuffer("");
+                break;
+
+              case "p":
+              case "P":
+                e.preventDefault(), setIsTimerPaused(v => !v);
+                break;
+
               case "ArrowLeft":
                 e.preventDefault(), goToPrevQuestion();
                 break;
@@ -11865,7 +11906,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             }
         };
         return window.addEventListener("keydown", e), () => window.removeEventListener("keydown", e);
-    }, [ currentQuestionIndex, questions.length, selectedAnswer, isAnswered, markedQuestionIndexes, isFlashcardCreatorOpen, isReviewMode, reviewPosition, reviewQueue ]), i.useEffect(() => {
+    }, [ currentQuestionIndex, questions.length, selectedAnswer, isAnswered, markedQuestionIndexes, isFlashcardCreatorOpen, isReviewMode, reviewPosition, reviewQueue, currentAnswerOptions, submittedInExam, setIsTimerPaused, isSettingsOpen, showResults ]), i.useEffect(() => {
         !activeSessionId || showResults || previewMode || It.updateCurrentQuestion(activeSessionId, currentQuestionIndex, elapsedTimeRef.current).catch(() => {});
     }, [ currentQuestionIndex, activeSessionId ]), i.useEffect(() => {
         if (!activeSessionId || showResults || previewMode || isTimerPaused) return;
@@ -17075,7 +17116,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             const sr = questionContentRef.current;
             if (sr) { sr.scrollTop = 0; sr.querySelectorAll(".overflow-y-auto,.overflow-auto").forEach(e => { e.scrollTop = 0; }); }
         }
-    }, [ currentQuestionIndex, answeredByIndex ]), i.useEffect(() => {
+    }, [ currentQuestionIndex, answeredByIndex ]), i.useEffect(() => mmOnOpenSettings(() => setIsSettingsOpen(v => !v)), []), i.useEffect(() => {
         const e = e => {
             if (e.target instanceof HTMLTextAreaElement) return;
             if (e.target instanceof HTMLInputElement) {
@@ -17083,8 +17124,35 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                 if ([ "text", "search", "email", "password", "url", "tel", "number" ].includes(t)) return;
             }
             if (e.target instanceof HTMLElement && e.target.isContentEditable) return;
+            if (isSettingsOpen || showResults) return;
             const {isOpen: t} = _t.getState();
-            if (!isFlashcardCreatorOpen && !t) switch (e.key) {
+            if (isFlashcardCreatorOpen || t) return;
+            if (mmGetGoToBuffer() !== null) {
+                if (/^[0-9]$/.test(e.key)) return e.preventDefault(), void mmSetGoToBuffer(mmGetGoToBuffer() + e.key);
+                if ("Enter" === e.key) {
+                    e.preventDefault();
+                    const n = Number(mmGetGoToBuffer()) - 1;
+                    if (Number.isInteger(n) && n >= 0 && n < questions.length) isReviewMode ? (setReviewPosition(n), setCurrentQuestionIndex(reviewQueue[n])) : setCurrentQuestionIndex(n);
+                    return void mmSetGoToBuffer(null);
+                }
+                if ("Escape" === e.key) return e.preventDefault(), void mmSetGoToBuffer(null);
+            }
+            const n = mmAnswerIndexForKey(e.key);
+            if (n >= 0 && n < currentAnswerOptions.length && !isAnswered && !submittedInExam[currentQuestionIndex]) return e.preventDefault(), void setSelectedAnswerByIndex(t => ({
+                ...t,
+                [currentQuestionIndex]: currentAnswerOptions[n].answer_key
+            }));
+            switch (e.key) {
+              case "g":
+              case "G":
+                e.preventDefault(), mmSetGoToBuffer("");
+                break;
+
+              case "p":
+              case "P":
+                e.preventDefault(), setIsTimerPaused(v => !v);
+                break;
+
               case "ArrowLeft":
                 e.preventDefault(), goToPrevQuestion();
                 break;
@@ -17103,7 +17171,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             }
         };
         return window.addEventListener("keydown", e), () => window.removeEventListener("keydown", e);
-    }, [ currentQuestionIndex, selectedAnswer, isAnswered, markedQuestionIndexes, isFlashcardCreatorOpen ]), i.useEffect(() => () => {
+    }, [ currentQuestionIndex, selectedAnswer, isAnswered, markedQuestionIndexes, isFlashcardCreatorOpen, questions.length, currentAnswerOptions, submittedInExam, isReviewMode, reviewQueue, setIsTimerPaused, isSettingsOpen, showResults ]), i.useEffect(() => () => {
         it.dismiss();
     }, []);
     const activeSessionIdRef = i.useRef(null), currentQuestionIndexRef = i.useRef(0), showResultsRef = i.useRef(!1), questionOrderRef = i.useRef(null), sessionStartedRef = i.useRef(!1);
