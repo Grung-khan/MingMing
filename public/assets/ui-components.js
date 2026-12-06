@@ -1417,7 +1417,7 @@ function useIndexedDBMigration() {
             }
         }, [ e, t ]);
     })(i.gameMode.toString());
-    const [m, h] = s.useState(!1), [p, g] = s.useState(!1), [v, b] = s.useState("profile");
+    const [m, h] = s.useState(!1), [p, g] = s.useState(!1), [v, b] = s.useState("profile"), [chromeHidden, setChromeHidden] = s.useState(!1);
     // Deep link to a Settings tab from anywhere in the app ("Open Preferences"
     // on a session with no linked reference library, etc.).
     s.useEffect(() => {
@@ -1936,7 +1936,7 @@ function useIndexedDBMigration() {
             maxWidth: "100vw",
             width: "100%"
         },
-        children: [ !m && a.jsx(AppTopBar, {
+        children: [ !m && !chromeHidden && a.jsx(AppTopBar, {
             setGameMode: i.setGameMode,
             onToggleSidebar: () => g(e => !e)
         }), a.jsx("main", {
@@ -1967,7 +1967,8 @@ function useIndexedDBMigration() {
                 setTheme: _,
                 onVideoPlayerStateChange: h,
                 onFooterVisiviPortallityChange: () => {},
-                profileInitialTab: v
+                profileInitialTab: v,
+                onChromeHiddenChange: setChromeHidden
             })
         }), a.jsx(AppSidebar, {
             currentMode: i.gameMode,
@@ -2237,7 +2238,7 @@ const Wa = Ta(() => I(() => import("./FlashcardModeWrapper.js"), __vite__mapDeps
 const Va = () => null;
 
 // ---- Ga (AppContentRouter) ----
-const Ga = ({gameMode: e, setupMode: t, filterOptions: r, gameLogic: n, theme: o, onStartSetup: i, onStartSession: c, onSessionEnd: l, onReturnToSetup: d, onLogout: u, setGameMode: m, setTheme: h, onVideoPlayerStateChange: g, onFooterVisiviPortallityChange: f, profileInitialTab: y}) => {
+const Ga = ({gameMode: e, setupMode: t, filterOptions: r, gameLogic: n, theme: o, onStartSetup: i, onStartSession: c, onSessionEnd: l, onReturnToSetup: d, onLogout: u, setGameMode: m, setTheme: h, onVideoPlayerStateChange: g, onFooterVisiviPortallityChange: f, profileInitialTab: y, onChromeHiddenChange: chromeHiddenCb}) => {
     const w = { username: "Dr. MingMing" };
     return a.jsx(s.Suspense, {
         fallback: null,
@@ -2246,11 +2247,11 @@ const Ga = ({gameMode: e, setupMode: t, filterOptions: r, gameLogic: n, theme: o
               case SCREEN_INDEX_MAP.SessionSetup:
                 return a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Session Setup...", fullScreen: !0 }), children: a.jsx(Oa, { onStart: (e, t) => { c(e, t || "random"); }, onBack: l, baseMode: t, onLogout: u, completedCaseIds: n.completedCaseIds || [] }) });
               case SCREEN_INDEX_MAP.ArticleReview:
-                return a.jsx(Hs, { modeName: "Study Articles", onReset: l, children: a.jsx(s.Suspense, { fallback: a.jsx("div", { className: "flex items-center justify-center h-screen", children: a.jsx(Pa, { text: "Loading Libraries", size: "md" }) }), children: a.jsx("div", { className: "h-full", children: a.jsx(Ua, { onBack: l }) }) }) });
+                return a.jsx(Hs, { modeName: "Study Articles", onReset: l, children: a.jsx(s.Suspense, { fallback: a.jsx("div", { className: "flex items-center justify-center h-screen", children: a.jsx(Pa, { text: "Loading Libraries", size: "md" }) }), children: a.jsx("div", { className: "h-full", children: a.jsx(Ua, { onBack: l, onChromeHiddenChange: chromeHiddenCb }) }) }) });
               case SCREEN_INDEX_MAP.Profile:
                 return a.jsx(Da, { featureName: "Profile", children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Profile...", fullScreen: !0 }), children: a.jsx(qa, { gameLogic: n, onLogout: u, username: w?.username || "User", currentTheme: o, setTheme: h, setGameMode: m, initialTab: y }) }) });
               case SCREEN_INDEX_MAP.Qbanks:
-                return a.jsx(Hs, { modeName: "QBanks", onReset: () => m(SCREEN_INDEX_MAP.Home), children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Qbanks...", fullScreen: !0 }), children: a.jsx(za, { onBack: () => m(SCREEN_INDEX_MAP.Home), onNavigateToArticleMode: () => m(SCREEN_INDEX_MAP.ArticleReview), recordQbankSession: n.recordQbankSession }) }) });
+                return a.jsx(Hs, { modeName: "QBanks", onReset: () => m(SCREEN_INDEX_MAP.Home), children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Qbanks...", fullScreen: !0 }), children: a.jsx(za, { onBack: () => m(SCREEN_INDEX_MAP.Home), onNavigateToArticleMode: () => m(SCREEN_INDEX_MAP.ArticleReview), recordQbankSession: n.recordQbankSession, onChromeHiddenChange: chromeHiddenCb }) }) });
               case SCREEN_INDEX_MAP.Flashcards:
                 return a.jsx(Da, { featureName: "Flashcards", children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Flashcards...", fullScreen: !0 }), children: a.jsx(Wa, { onBack: () => m(SCREEN_INDEX_MAP.Home), onViewStateChange: g, recordFlashcardSession: n.recordFlashcardSession }) }) });
               default:
