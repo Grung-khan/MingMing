@@ -1848,6 +1848,28 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
   display: none !important;
 }
 
+/*---- Keyboard shortcuts popup (Preferences) ----*/
+/* Class-based on purpose: an inline `background-color: var(--bg-primary)`
+   matches the theme safety net `[style*="--bg-primary"]` above and gets
+   forced transparent, so the dialog would show the page through it. */
+.mm-shortcuts-overlay {
+  position:fixed;
+  inset:0;
+  z-index:100000;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:16px;
+  background:rgba(0,0,0,.45);
+}
+.mm-shortcuts-card {
+  width:100%;
+  max-width:520px;
+  border-radius:16px;
+  border:1px solid var(--border-color);
+  background-color:var(--bg-primary);
+  box-shadow:0 10px 40px rgba(0,0,0,.35);
+}
 /*---- App update modal ----*/
 /* Class-based surfaces on purpose. The modal used inline
    `background: var(--bg-primary)`, which the theme safety net above

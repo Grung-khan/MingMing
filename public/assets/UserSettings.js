@@ -260,12 +260,13 @@ function AiSettingsPanel() {
     }, [ a, i ]), E = (i.trim().length > 10 ? 1 : 0) + l.filter(e => e.trim().length > 10).length;
     return e.jsxs(SettingsCard, {
         title: "AI features",
-        description: "Gemini-powered explanations, hints and walkthroughs. Needs your own API key.",
+        description: "Gemini explanations and hints using your own API key.",
+        collapsible: !0,
         icon: e.jsx(c, {
             size: 16
         }),
         children: [ e.jsxs("div", {
-            className: "space-y-5 max-w-lg",
+            className: "space-y-3 max-w-lg",
             children: [ e.jsxs("div", {
                 className: "flex items-center justify-between",
                 children: [ e.jsxs("div", {
@@ -387,32 +388,63 @@ function AiSettingsPanel() {
     });
 }
 
-// One shell for every settings panel: same surface, padding, header and
-// description, so the page reads as one list instead of seven designs.
-// `tone: "danger"` only recolours the icon badge.
-const SettingsCard = ({icon: t, title: a, description: s, tone: i, children: n}) => e.jsxs("section", {
-    className: "bg-[var(--bg-tertiary)] border border-[var(--border-color)]/60 rounded-2xl p-5 shadow-soft",
-    children: [ e.jsxs("div", {
-        className: "flex items-start gap-3 mb-4",
-        children: [ e.jsx("span", {
-            className: "w-8 h-8 shrink-0 rounded-lg flex items-center justify-center",
-            style: {
-                backgroundColor: "danger" === i ? "var(--incorrect, #ef4444)" : "var(--accent-primary)",
-                color: "#ffffff"
-            },
-            children: t
-        }), e.jsxs("div", {
-            className: "min-w-0",
-            children: [ e.jsx("h2", {
-                className: "text-base font-semibold text-[var(--text-primary)] leading-tight",
-                children: a
-            }), s && e.jsx("p", {
-                className: "text-xs text-[var(--text-secondary)] mt-1 leading-relaxed",
-                children: s
-            }) ]
+// One compact shell for every settings panel. `collapsible` starts closed so
+// long, resource-driven lists don't push the rest of the page away; the user
+// opens them only when they want to make a change.
+const SettingsCard = ({icon: t, title: a, description: s, tone: i, children: n, collapsible: c = !1, badge: l, headerAction: A}) => {
+    const [open, setOpen] = r.useState(!c);
+    const titleNode = e.jsxs(e.Fragment, {
+        children: [ e.jsx("h2", {
+            className: "text-sm font-semibold text-[var(--text-primary)] leading-tight truncate",
+            children: a
+        }), !c && s && e.jsx("p", {
+            className: "text-xs text-[var(--text-secondary)] mt-0.5 leading-snug",
+            children: s
         }) ]
-    }), n ]
-});
+    });
+    return e.jsxs("section", {
+        className: "rounded-xl border border-[var(--border-color)]/60 bg-[var(--bg-tertiary)]",
+        style: { overflow: "hidden" },
+        children: [ e.jsxs("div", {
+            className: "flex items-center gap-3 px-3 py-2",
+            children: [ e.jsx("span", {
+                className: "w-6 h-6 shrink-0 rounded-lg flex items-center justify-center",
+                style: {
+                    backgroundColor: "danger" === i ? "var(--incorrect, #ef4444)" : "var(--accent-primary)",
+                    color: "#ffffff"
+                },
+                children: t
+            }), c ? e.jsx("button", {
+                type: "button",
+                onClick: () => setOpen(v => !v),
+                className: "min-w-0 flex-1 text-left",
+                children: titleNode
+            }) : e.jsx("div", { className: "min-w-0 flex-1", children: titleNode }), l != null && e.jsx("span", {
+                className: "text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0",
+                style: { backgroundColor: "var(--bg-primary)", color: "var(--text-secondary)" },
+                children: l
+            }), A, c && e.jsx("button", {
+                type: "button",
+                onClick: () => setOpen(v => !v),
+                className: "shrink-0 p-1 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)]",
+                "aria-label": (open ? "Collapse " : "Expand ") + a,
+                "aria-expanded": open,
+                children: e.jsx("svg", {
+                    width: 16, height: 16, viewBox: "0 0 24 24", fill: "none",
+                    stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round",
+                    style: { transform: open ? "rotate(180deg)" : "rotate(0deg)", transition: "transform .15s ease" },
+                    children: e.jsx("path", { d: "m6 9 6 6 6-6" })
+                })
+            }) ]
+        }), (!c || open) && e.jsx("div", {
+            className: "px-3 pb-3",
+            children: [ c && s && e.jsx("p", {
+                className: "text-xs text-[var(--text-secondary)] mb-3 leading-snug",
+                children: s
+            }), n ]
+        }) ]
+    });
+};
 
 const DisplayNameCard = ({username: t}) => {
     const [a, s] = r.useState(() => localStorage.getItem("MM_username") || t || ""), [i, n] = r.useState(!1), l = J();
@@ -1148,7 +1180,9 @@ const ReferenceLibrarySettings = () => {
     };
     return e.jsx(SettingsCard, {
         title: "Question bank libraries",
-        description: "The Library button in a quiz session opens the current question's topic. Link each publisher to the library it should open.",
+        description: "Which library the session Library button opens for each bank.",
+        collapsible: !0,
+        badge: null === resources ? null : banks.length + " banks",
         icon: e.jsx("svg", {
             xmlns: "http://www.w3.org/2000/svg",
             width: "16",
@@ -1242,7 +1276,9 @@ const DefaultSessionScreenSettings = () => {
     };
     return e.jsx(SettingsCard, {
         title: "Default session screen",
-        description: "Which session screen a question bank opens in. If you don't choose, it opens in MingMing mode.",
+        description: "Session skin for each bank. Defaults to MingMing.",
+        collapsible: !0,
+        badge: null === resources ? null : banks.length + " banks",
         icon: e.jsx("svg", {
             xmlns: "http://www.w3.org/2000/svg",
             width: "16",
@@ -1316,7 +1352,7 @@ const SessionQuestionLimitSettings = () => {
     };
     return e.jsx(SettingsCard, {
         title: "Max questions per session",
-        description: "Upper limit when creating a question-bank session. You can pick up to this many questions (default " + DEFAULT_QBANK_SESSION_MAX_QUESTIONS + ").",
+        description: "Session question cap (default " + DEFAULT_QBANK_SESSION_MAX_QUESTIONS + ").",
         icon: e.jsx("svg", {
             xmlns: "http://www.w3.org/2000/svg",
             width: "16",
@@ -1366,7 +1402,7 @@ const HighlightSettingsCard = () => {
     const [on, setOn] = r.useState(readHighlightFullWords);
     return e.jsx(SettingsCard, {
         title: "Highlight full words",
-        description: "When you highlight part of a text, the whole word is highlighted instead of just the letters you selected. Applies everywhere (article reader and quiz screens).",
+        description: "Select part of a word and the whole word is highlighted. Applies to readers and quizzes.",
         icon: e.jsx("svg", {
             xmlns: "http://www.w3.org/2000/svg",
             width: "16",
@@ -1386,10 +1422,10 @@ const HighlightSettingsCard = () => {
             children: [ e.jsxs("div", {
                 className: "flex items-center gap-3",
                 children: [ e.jsx("div", {
-                    className: "text-[var(--text-primary)] font-medium",
-                    children: "Highlight full words"
+                    className: "text-sm text-[var(--text-primary)] font-medium",
+                    children: "Enabled"
                 }), e.jsx("div", {
-                    className: "text-[var(--text-secondary)] text-sm",
+                    className: "text-xs text-[var(--text-secondary)]",
                     children: on ? "On" : "Off"
                 }) ]
             }), e.jsx("div", {
@@ -1407,14 +1443,74 @@ const HighlightSettingsCard = () => {
 
 // Keyboard cursor is a global reading preference: it follows the user between
 // the article reader and every question bank, like "Highlight full words".
+const KEYBOARD_CURSOR_KEYS = [ [ "Arrows", "Character / line (word with Highlight full words)" ], [ "Shift + Arrows", "Select" ], [ "Ctrl + ←/→", "Word (always)" ], [ "Ctrl + ↑/↓", "Paragraph" ], [ "Home / End", "Line start / end" ], [ "Enter", "Highlight selection" ], [ "Backspace / Delete", "Remove highlight under cursor" ], [ "Esc", "Clear selection" ], [ "Alt + ←/→", "Previous / next question" ] ];
+
+const KeyboardShortcutsDialog = ({open, onClose}) => {
+    const ref = r.useRef(null);
+    if (!open) return null;
+    return h.createPortal(e.jsx("div", {
+        ref: ref,
+        className: "mm-shortcuts-overlay",
+        onClick: ev => { ev.target === ref.current && onClose(); },
+        children: e.jsxs("div", {
+            className: "mm-shortcuts-card",
+            children: [ e.jsxs("div", {
+                className: "flex items-center justify-between px-5 py-4",
+                style: { borderBottom: "1px solid var(--border-color)" },
+                children: [ e.jsx("h3", {
+                    className: "text-sm font-bold text-[var(--text-primary)]",
+                    children: "Keyboard cursor shortcuts"
+                }), e.jsx("button", {
+                    onClick: onClose,
+                    className: "p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)]",
+                    "aria-label": "Close shortcuts",
+                    children: e.jsx(o, { size: 18 })
+                }) ]
+            }), e.jsx("div", {
+                className: "px-5 py-4",
+                children: e.jsx("div", {
+                    className: "space-y-2",
+                    children: KEYBOARD_CURSOR_KEYS.map(([key, action]) => e.jsxs("div", {
+                        className: "flex items-center gap-3 text-xs",
+                        children: [ e.jsx("span", {
+                            className: "font-mono shrink-0 px-2 py-1 rounded-md",
+                            style: { backgroundColor: "var(--bg-tertiary)", color: "var(--text-primary)", minWidth: "124px", textAlign: "center" },
+                            children: key
+                        }), e.jsx("span", {
+                            className: "text-[var(--text-secondary)]",
+                            children: action
+                        }) ]
+                    }, key))
+                })
+            }) ]
+        })
+    }), document.body);
+};
+
 const KeyboardCursorSettingsCard = () => {
     const [on, setOn] = r.useState(readKeyboardCaretEnabled);
     const [autoHighlight, setAutoHighlight] = r.useState(readSelectToHighlight);
     const [multicolor, setMulticolor] = r.useState(readMulticolorCaret);
-    const keys = [ [ "Arrows", "Character / line (word with Highlight full words)" ], [ "Shift + Arrows", "Select" ], [ "Ctrl + ←/→", "Word (always)" ], [ "Ctrl + ↑/↓", "Paragraph" ], [ "Home / End", "Line start / end" ], [ "Enter", "Highlight selection" ], [ "Backspace / Delete", "Remove highlight under cursor" ], [ "Esc", "Clear selection" ] ];
+    const [helpOpen, setHelpOpen] = r.useState(!1);
+    const row = (label, checked, write) => e.jsxs("div", {
+        className: "flex items-center justify-between py-1.5",
+        children: [ e.jsx("div", {
+            className: "text-sm text-[var(--text-primary)] font-medium",
+            children: label
+        }), e.jsx("div", {
+            className: "shrink-0 ml-4",
+            children: e.jsx(Ce, {
+                checked: checked,
+                onCheckedChange: v => {
+                    write(v);
+                    window.dispatchEvent(new CustomEvent("mm-keyboard-caret-changed"));
+                }
+            })
+        }) ]
+    });
     return e.jsxs(SettingsCard, {
         title: "Keyboard cursor",
-        description: "A read-only cursor you can drive without the mouse. It appears in article text and quiz content. Enter highlights the selection; Backspace/Delete removes the highlight under the cursor. Select to highlight applies a keyboard selection as soon as you release Shift. Multicolor cursor cycles the caret through several colours as it blinks. Alt+←/→ still changes questions.",
+        description: "A read-only cursor for article and quiz content, driven entirely from the keyboard.",
         icon: e.jsx("svg", {
             xmlns: "http://www.w3.org/2000/svg",
             width: "16",
@@ -1426,94 +1522,18 @@ const KeyboardCursorSettingsCard = () => {
             strokeLinecap: "round",
             strokeLinejoin: "round",
             children: e.jsxs("g", {
-                children: [ e.jsx("path", {
-                    d: "M12 2v20"
-                }), e.jsx("path", {
-                    d: "M8 6l4-4 4 4"
-                }), e.jsx("path", {
-                    d: "M8 18l4 4 4-4"
-                }) ]
+                children: [ e.jsx("path", { d: "M12 2v20" }), e.jsx("path", { d: "M8 6l4-4 4 4" }), e.jsx("path", { d: "M8 18l4 4 4-4" }) ]
             })
         }),
-        children: [ e.jsxs("div", {
-            className: "flex items-center justify-between",
-            children: [ e.jsxs("div", {
-                className: "flex items-center gap-3",
-                children: [ e.jsx("div", {
-                    className: "text-[var(--text-primary)] font-medium",
-                    children: "Enable keyboard cursor"
-                }), e.jsx("div", {
-                    className: "text-[var(--text-secondary)] text-sm",
-                    children: on ? "On" : "Off"
-                }) ]
-            }), e.jsx("div", {
-                className: "shrink-0 ml-4",
-                children: e.jsx(Ce, {
-                    checked: on,
-                    onCheckedChange: v => {
-                        setOn(v), writeKeyboardCaretEnabled(v), window.dispatchEvent(new CustomEvent("mm-keyboard-caret-changed"));
-                    }
-                })
-            }) ]
-        }), on && e.jsxs("div", {
-            className: "flex items-center justify-between mt-3",
-            children: [ e.jsxs("div", {
-                className: "flex items-center gap-3",
-                children: [ e.jsx("div", {
-                    className: "text-[var(--text-primary)] font-medium",
-                    children: "Select to highlight"
-                }), e.jsx("div", {
-                    className: "text-[var(--text-secondary)] text-sm",
-                    children: autoHighlight ? "On" : "Off"
-                }) ]
-            }), e.jsx("div", {
-                className: "shrink-0 ml-4",
-                children: e.jsx(Ce, {
-                    checked: autoHighlight,
-                    onCheckedChange: v => {
-                        setAutoHighlight(v), writeSelectToHighlight(v), window.dispatchEvent(new CustomEvent("mm-keyboard-caret-changed"));
-                    }
-                })
-            }) ]
-        }), on && e.jsxs("div", {
-            className: "flex items-center justify-between mt-3",
-            children: [ e.jsxs("div", {
-                className: "flex items-center gap-3",
-                children: [ e.jsx("div", {
-                    className: "text-[var(--text-primary)] font-medium",
-                    children: "Multicolor cursor"
-                }), e.jsx("div", {
-                    className: "text-[var(--text-secondary)] text-sm",
-                    children: multicolor ? "On" : "Off"
-                }) ]
-            }), e.jsx("div", {
-                className: "shrink-0 ml-4",
-                children: e.jsx(Ce, {
-                    checked: multicolor,
-                    onCheckedChange: v => {
-                        setMulticolor(v), writeMulticolorCaret(v), window.dispatchEvent(new CustomEvent("mm-keyboard-caret-changed"));
-                    }
-                })
-            }) ]
-        }), on && e.jsxs("div", {
-            className: "mt-3 rounded-xl border border-[var(--border-color)]/60 p-3",
-            children: [ e.jsx("div", {
-                className: "text-xs font-semibold text-[var(--text-primary)] mb-2",
-                children: "Keys"
-            }), e.jsx("div", {
-                className: "grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1",
-                children: keys.map(([ key, action ]) => e.jsxs("div", {
-                    className: "flex items-baseline gap-2 text-xs",
-                    children: [ e.jsx("span", {
-                        className: "font-mono shrink-0 text-[var(--text-primary)]",
-                        children: key
-                    }), e.jsx("span", {
-                        className: "text-[var(--text-secondary)]",
-                        children: action
-                    }) ]
-                }, key))
-            }) ]
-        }) ]
+        headerAction: e.jsx("button", {
+            type: "button",
+            onClick: () => setHelpOpen(!0),
+            className: "shrink-0 w-6 h-6 rounded-full border border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-xs font-bold",
+            title: "Keyboard shortcuts",
+            "aria-label": "Keyboard shortcuts",
+            children: "?"
+        }),
+        children: [ row("Cursor", on, v => { setOn(v); writeKeyboardCaretEnabled(v); }), on && row("Select to highlight", autoHighlight, v => { setAutoHighlight(v); writeSelectToHighlight(v); }), on && row("Multicolor cursor", multicolor, v => { setMulticolor(v); writeMulticolorCaret(v); }), e.jsx(KeyboardShortcutsDialog, { open: helpOpen, onClose: () => setHelpOpen(!1) }) ]
     });
 };
 
@@ -1562,7 +1582,7 @@ const ContentFontCard = () => {
     };
     return e.jsxs(SettingsCard, {
         title: "Content fonts",
-        description: "Import your own fonts for article and quiz content. All imported fonts stay available; select one to apply. No fonts are bundled with the app.",
+        description: "Bring your own fonts for article and quiz content. Select one to apply; none are bundled.",
         icon: e.jsx("svg", { xmlns: "http://www.w3.org/2000/svg", width: "16", height: "16", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", children: e.jsxs("g", { children: [ e.jsx("path", { d: "M4 7V4h16v3" }), e.jsx("path", { d: "M9 20h6" }), e.jsx("path", { d: "M12 4v16" }) ] }) }),
         children: [
             fonts.length > 0 && e.jsxs("div", { className: "space-y-2 mb-4", children: fonts.map(f => e.jsxs("div", {
@@ -1592,28 +1612,22 @@ const ContentFontCard = () => {
                 e.jsx("input", { type: "text", value: family, onChange: e => setFamily(e.target.value), placeholder: "Font family name (optional)", className: "px-3 py-2 text-sm rounded-lg bg-[var(--bg-primary)] border border-[var(--border-color)] text-[var(--text-primary)] flex-1 min-w-[180px]" }),
                 e.jsx("button", { onClick: () => fileRef.current && fileRef.current.click(), disabled: !!busy, className: "px-4 py-2 text-sm rounded-lg bg-[var(--accent-primary)] text-white font-semibold disabled:opacity-50", children: busy === "import" ? "Importing…" : "Import font files" })
             ] }),
-            e.jsx("p", { className: "text-xs text-[var(--text-secondary)] mt-2 leading-relaxed", children: "Use .woff2/.woff/.ttf/.otf. Roles are detected from filenames (bold, italic). Only import fonts you own or are licensed to use. Changes affect article and quiz content only, not the app interface." }),
+            e.jsx("p", { className: "text-xs text-[var(--text-secondary)] mt-2 leading-snug", children: ".woff2/.woff/.ttf/.otf. Roles come from filenames. Import only fonts you own. Content only — never app chrome." }),
             err && e.jsx("p", { className: "text-xs mt-2", style: { color: "var(--incorrect,#ef4444)" }, children: err })
         ]
     });
 };
 
-const PreferencesDefaultsNote = () => e.jsxs("section", {
-    className: "rounded-2xl border border-dashed border-[var(--border-color)] p-5",
-    children: [ e.jsx("h2", {
-        className: "text-sm font-semibold text-[var(--text-primary)]",
-        children: "Universal defaults"
-    }), e.jsx("p", {
-        className: "text-xs text-[var(--text-secondary)] mt-1 leading-relaxed",
-        children: "Preferences apply across every question bank and are stored on this device. They are used by quiz sessions, not by the library reader itself."
-    }) ]
+const PreferencesDefaultsNote = () => e.jsx("p", {
+    className: "text-xs text-center text-[var(--text-secondary)] leading-snug pt-2",
+    children: "Preferences are universal: they apply to quiz sessions and to the article and Lexi library readers, and are stored on this device."
 });
 
 const SETTINGS_TABS = [ [ "general", "General" ], [ "preferences", "Preferences" ] ];
 
 const SETTINGS_TAB_BLURB = {
     general: "Your profile, appearance, databases and data.",
-    preferences: "Defaults every question bank shares."
+    preferences: "Universal defaults for quizzes and readers."
 };
 
 const normalizeSettingsTab = tab => {
@@ -1642,7 +1656,7 @@ const UserSettingsScreen = O.memo(({gameLogic: t, onLogout: a, username: s, curr
         children: e.jsxs("div", {
             className: "max-w-2xl mx-auto animate-slideUp",
             children: [ e.jsxs("div", {
-                className: "flex items-center justify-between gap-3 mb-6",
+                className: "flex items-center justify-between gap-3 mb-5",
                 children: [ e.jsx("div", {
                     className: "flex-1 min-w-0 text-center",
                     children: [ e.jsx("h1", {
@@ -1675,7 +1689,7 @@ const UserSettingsScreen = O.memo(({gameLogic: t, onLogout: a, username: s, curr
                     })
                 }) ]
             }), e.jsx("div", {
-                className: "flex items-center gap-1 mb-6 p-1 rounded-xl bg-[var(--bg-tertiary)] border border-[var(--border-color)]",
+                className: "flex items-center gap-1 mb-5 p-1 rounded-xl bg-[var(--bg-tertiary)] border border-[var(--border-color)]",
                 children: SETTINGS_TABS.map(([tab, label]) => e.jsx("button", {
                     onClick: () => D({
                         activeTab: tab
@@ -1684,7 +1698,7 @@ const UserSettingsScreen = O.memo(({gameLogic: t, onLogout: a, username: s, curr
                     children: label
                 }, tab))
             }), e.jsxs("div", {
-                className: "space-y-6",
+                className: "space-y-3",
                 children: "preferences" === activeTab ? [ e.jsx(ReferenceLibrarySettings, {
                     key: "library"
                 }), e.jsx(DefaultSessionScreenSettings, {
