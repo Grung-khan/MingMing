@@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **Lexi highlight key.** Removed a vendor icon alias that could be used as the document-id fallback in the highlight key.
 - **Shortcuts modal fits the screen.** Capped to the viewport with scrolling instead of clipping its top; `S` now toggles settings closed as well as open.
 - **Go-to-question hint.** Restyled as an accent pill (label, number chip, key hint) instead of plain text.
+- **App header under full-screen screens.** The header is no longer rendered at all beneath the qbank bank-detail/session/review portals or full-screen library readers (VisualDx, Lexi, article reader); it was previously mounted hidden under their `z-9999` overlays. It still renders wherever it is visible on top.
 
 Contract notes: `docs/READER_TYPOGRAPHY_AND_HIGHLIGHTS.md`.
 

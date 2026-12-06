@@ -1683,7 +1683,7 @@ const readerContentTypeLabel = e => {
             }) ]
         }) ]
     });
-}, ArticleMode = j.memo(({onBack: e}) => {
+}, ArticleMode = j.memo(({onBack: e, onChromeHiddenChange: onChromeHiddenChange}) => {
     // 2026-10-30: the type-filter state ("All"/"Libraries"/"Books"/"Notes") and its
     // single read in the catalog useMemo were removed — no control ever wrote it,
     // so the filter evaluated to "All" on every render since the page shipped.
@@ -1793,6 +1793,16 @@ const readerContentTypeLabel = e => {
     }, fe = (e, t) => {
         v(e), g(!1), h(!0);
     };
+    // Full-screen reader portals (VisualDx, Lexi document/search/topics, article
+    // reader) are `fixed inset-0 z-9999` over the app header. Do not render the
+    // header under them; bring it back when the reader closes.
+    const readerOverlayActive = !!(se || (f && T(f) && (null !== ee || Q || p || m)));
+    s.useEffect(() => {
+        onChromeHiddenChange && onChromeHiddenChange(readerOverlayActive);
+        return () => {
+            onChromeHiddenChange && onChromeHiddenChange(!1);
+        };
+    }, [ readerOverlayActive, onChromeHiddenChange ]);
     if (s.useEffect(() => {
         if (m) return document.documentElement.style.overflow = "hidden", document.body.style.overflow = "hidden", 
         () => {

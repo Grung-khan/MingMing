@@ -19555,7 +19555,7 @@ SelectItem.displayName = Qe.displayName, i.forwardRef(({className: e, ...t}, r) 
 
 
 // ---- Cross-Bank Analytics & QBank Root ----
-const QBank = ({token: token, onBack: onBack, onNavigateToArticleMode: onNavigateToArticleMode, recordQbankSession: recordQbankSession}) => {
+const QBank = ({token: token, onBack: onBack, onNavigateToArticleMode: onNavigateToArticleMode, recordQbankSession: recordQbankSession, onChromeHiddenChange: onChromeHiddenChange}) => {
     const [screenState, setScreenState] = i.useState({
         type: "dashboard"
     }), [activeAppearance, setActiveAppearance] = i.useState(null), switchAppearance = e => {
@@ -19594,6 +19594,17 @@ const QBank = ({token: token, onBack: onBack, onNavigateToArticleMode: onNavigat
             resumeSessionId: e.resumeSessionId
         });
     }
+    // The app header must not render underneath a full-screen qbank screen:
+    // bank detail (session setup, filters, sessions, preview) and quiz/review
+    // are portaled over the whole viewport, so a header below them is pure
+    // hidden chrome. It stays rendered on the qbank dashboard, where visible.
+    i.useEffect(() => {
+        const hidden = "quiz" === screenState.type || "questionBank" === screenState.type;
+        onChromeHiddenChange && onChromeHiddenChange(hidden);
+        return () => {
+            onChromeHiddenChange && onChromeHiddenChange(!1);
+        };
+    }, [ screenState.type, onChromeHiddenChange ]);
     if (i.useEffect(() => {
         if ("quiz" === screenState.type || "questionBank" === screenState.type) return document.documentElement.style.overflow = "hidden", 
         document.body.style.overflow = "hidden", () => {
