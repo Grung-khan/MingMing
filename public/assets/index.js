@@ -36,6 +36,7 @@ import { assetUrl, iconUrl, iconPath } from "./utils.js";
 
 import "./local-resource-resolver.js";
 
+import "./app-shortcuts.js";
 import { LS_KEYS as He } from "./constants.js";
 
 import { loggerService as Qe, logger, loggerModule } from "./logger.js";

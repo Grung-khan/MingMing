@@ -30,6 +30,7 @@ import { getQbankSessionMaxQuestions, setQbankSessionMaxQuestions, DEFAULT_QBANK
 import { readHighlightFullWords, writeHighlightFullWords } from "./highlight-word.js";
 
 import { readKeyboardCaretEnabled, writeKeyboardCaretEnabled, readSelectToHighlight, writeSelectToHighlight, readMulticolorCaret, writeMulticolorCaret } from "./keyboard-caret.js";
+import { SHORTCUT_SECTIONS as ALL_SHORTCUT_SECTIONS, KEYBOARD_CURSOR_SHORTCUTS as KEYBOARD_CURSOR_KEYS } from "./app-shortcuts.js";
 
 import { Switch as Ce } from "./switch.js";
 
@@ -1443,9 +1444,7 @@ const HighlightSettingsCard = () => {
 
 // Keyboard cursor is a global reading preference: it follows the user between
 // the article reader and every question bank, like "Highlight full words".
-const KEYBOARD_CURSOR_KEYS = [ [ "Arrows", "Character / line (word with Highlight full words)" ], [ "Shift + Arrows", "Select" ], [ "Ctrl + ←/→", "Word (always)" ], [ "Ctrl + ↑/↓", "Paragraph" ], [ "Home / End", "Line start / end" ], [ "Enter", "Highlight selection" ], [ "Backspace / Delete", "Remove highlight under cursor" ], [ "Esc", "Clear selection" ], [ "Alt + ←/→", "Previous / next question" ] ];
-
-const KeyboardShortcutsDialog = ({open, onClose}) => {
+const ShortcutsDialog = ({open, onClose, sections = ALL_SHORTCUT_SECTIONS, title = "Keyboard shortcuts"}) => {
     const ref = r.useRef(null);
     if (!open) return null;
     return h.createPortal(e.jsx("div", {
@@ -1459,7 +1458,7 @@ const KeyboardShortcutsDialog = ({open, onClose}) => {
                 style: { borderBottom: "1px solid var(--border-color)" },
                 children: [ e.jsx("h3", {
                     className: "text-sm font-bold text-[var(--text-primary)]",
-                    children: "Keyboard cursor shortcuts"
+                    children: title
                 }), e.jsx("button", {
                     onClick: onClose,
                     className: "p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)]",
@@ -1467,21 +1466,26 @@ const KeyboardShortcutsDialog = ({open, onClose}) => {
                     children: e.jsx(o, { size: 18 })
                 }) ]
             }), e.jsx("div", {
-                className: "px-5 py-4",
-                children: e.jsx("div", {
-                    className: "space-y-2",
-                    children: KEYBOARD_CURSOR_KEYS.map(([key, action]) => e.jsxs("div", {
-                        className: "flex items-center gap-3 text-xs",
-                        children: [ e.jsx("span", {
-                            className: "font-mono shrink-0 px-2 py-1 rounded-md",
-                            style: { backgroundColor: "var(--bg-tertiary)", color: "var(--text-primary)", minWidth: "124px", textAlign: "center" },
-                            children: key
-                        }), e.jsx("span", {
-                            className: "text-[var(--text-secondary)]",
-                            children: action
-                        }) ]
-                    }, key))
-                })
+                className: "px-5 py-4 space-y-4",
+                children: sections.map(section => e.jsxs("div", {
+                    children: [ e.jsx("div", {
+                        className: "text-[10px] font-bold uppercase tracking-wide text-[var(--text-secondary)] mb-2",
+                        children: section.title
+                    }), e.jsx("div", {
+                        className: "space-y-2",
+                        children: section.items.map(([key, action]) => e.jsxs("div", {
+                            className: "flex items-center gap-3 text-xs",
+                            children: [ e.jsx("span", {
+                                className: "font-mono shrink-0 px-2 py-1 rounded-md",
+                                style: { backgroundColor: "var(--bg-tertiary)", color: "var(--text-primary)", minWidth: "124px", textAlign: "center" },
+                                children: key
+                            }), e.jsx("span", {
+                                className: "text-[var(--text-secondary)]",
+                                children: action
+                            }) ]
+                        }, key))
+                    }) ]
+                }, section.title))
             }) ]
         })
     }), document.body);
@@ -1533,7 +1537,7 @@ const KeyboardCursorSettingsCard = () => {
             "aria-label": "Keyboard shortcuts",
             children: "?"
         }),
-        children: [ row("Cursor", on, v => { setOn(v); writeKeyboardCaretEnabled(v); }), on && row("Select to highlight", autoHighlight, v => { setAutoHighlight(v); writeSelectToHighlight(v); }), on && row("Multicolor cursor", multicolor, v => { setMulticolor(v); writeMulticolorCaret(v); }), e.jsx(KeyboardShortcutsDialog, { open: helpOpen, onClose: () => setHelpOpen(!1) }) ]
+        children: [ row("Cursor", on, v => { setOn(v); writeKeyboardCaretEnabled(v); }), on && row("Select to highlight", autoHighlight, v => { setAutoHighlight(v); writeSelectToHighlight(v); }), on && row("Multicolor cursor", multicolor, v => { setMulticolor(v); writeMulticolorCaret(v); }), e.jsx(ShortcutsDialog, { open: helpOpen, onClose: () => setHelpOpen(!1), sections: [ { title: "Keyboard cursor", items: KEYBOARD_CURSOR_KEYS } ], title: "Keyboard cursor shortcuts" }) ]
     });
 };
 
@@ -1615,6 +1619,25 @@ const ContentFontCard = () => {
             e.jsx("p", { className: "text-xs text-[var(--text-secondary)] mt-2 leading-snug", children: ".woff2/.woff/.ttf/.otf. Roles come from filenames. Import only fonts you own. Content only — never app chrome." }),
             err && e.jsx("p", { className: "text-xs mt-2", style: { color: "var(--incorrect,#ef4444)" }, children: err })
         ]
+    });
+};
+
+const AppShortcutsCard = () => {
+    const [open, setOpen] = r.useState(!1);
+    return e.jsx(SettingsCard, {
+        title: "Keyboard shortcuts",
+        description: "Quiz, reader and keyboard-cursor shortcuts in one place.",
+        icon: e.jsx("svg", {
+            xmlns: "http://www.w3.org/2000/svg", width: "16", height: "16", viewBox: "0 0 24 24",
+            fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round",
+            children: e.jsxs("g", { children: [ e.jsx("rect", { x: "2", y: "6", width: "20", height: "12", rx: "2" }), e.jsx("path", { d: "M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8" }) ] })
+        }),
+        children: [ e.jsx("button", {
+            onClick: () => setOpen(!0),
+            className: "px-3 py-1.5 text-xs font-semibold rounded-lg text-white",
+            style: { backgroundColor: "var(--accent-primary)" },
+            children: "View all shortcuts"
+        }), e.jsx(ShortcutsDialog, { open: open, onClose: () => setOpen(!1) }) ]
     });
 };
 
@@ -1713,6 +1736,8 @@ const UserSettingsScreen = O.memo(({gameLogic: t, onLogout: a, username: s, curr
                     key: "ai"
                 }), e.jsx(ContentFontCard, {
                     key: "content-font"
+                }), e.jsx(AppShortcutsCard, {
+                    key: "shortcuts"
                 }), e.jsx(PreferencesDefaultsNote, {
                     key: "note"
                 }) ] : [ e.jsx(DisplayNameCard, {

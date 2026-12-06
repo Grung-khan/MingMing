@@ -28,6 +28,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 Contract notes: `docs/READER_TYPOGRAPHY_AND_HIGHLIGHTS.md`.
 
+### Added
+- **Unified keyboard shortcuts.** Quiz sessions now support `A`–`L` (or `1`–`9`) answer selection, `Enter` submit, `S` settings, `P` pause/resume timer, `G` + number + `Enter` jump to a question, arrows for previous/next and `M` to mark. `S` also opens/closes settings in the article reader and Lexi viewer. A new Preferences → Keyboard shortcuts card lists quiz, reader and keyboard-cursor bindings in one modal. Registry: `public/assets/app-shortcuts.js`; contract: `docs/KEYBOARD_SHORTCUTS.md`.
+
+### Fixed
+- **Shortcuts modal fits the screen.** The list is capped to the viewport and scrolls instead of clipping its top. `S` now toggles settings closed as well as open.
+- **Go-to-question hint.** Restyled as an accent pill (label, number chip, key hint) instead of plain text.
+
 ## [0.14.14] - 2026-11-30
 
 ### Added

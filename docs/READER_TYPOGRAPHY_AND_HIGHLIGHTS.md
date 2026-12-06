@@ -84,7 +84,9 @@ by `articleHighlightsStore` under `lexi:<configId>:<documentId>`.
   `mm-shortcuts-card` in `mm-ui-legacy.css`), not inline in the card. The
   overlay/card use **classes**: inline `background-color: var(--bg-primary)`
   matches the global `[style*="--bg-primary"]` neutralizer and renders
-  transparent.
+  transparent. The card also has a "Keyboard shortcuts" entry that opens the
+  same modal with the quiz, reader and keyboard-cursor sections; the card is
+  capped to the viewport and scrolls. Full list: `docs/KEYBOARD_SHORTCUTS.md`.
 - The footer note states that preferences are universal: quiz sessions **and**
   the article/Lexi readers use them, stored on this device.
 

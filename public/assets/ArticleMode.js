@@ -33,6 +33,8 @@ import { resolveReaderCapabilities, READER_CAPABILITY } from "./reader-capabilit
 
 import { MINGMING_PAGE_THEMES, getPageThemeCssVars, normalizePageTheme, buildPageThemeOptions, readPageTheme, writePageTheme } from "./page-themes.js";
 
+import { onOpenSettings as onOpenSettings } from "./app-shortcuts.js";
+
 import { unifiedResourceManager as z, logger as B, resolveErrorKind as O, toastApi as U, resourceEventEmitter as P, useDeviceViewport as _, LoadingScreen as V, platformDetector as H, unifiedDatabaseService as Me } from "./index.js";
 
 import { LexiDrugsDatabaseAdapter as G } from "./LexiDrugsDatabaseAdapter.js";
@@ -501,6 +503,7 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
         setMmApplied([...(articleHighlightsStore.getHighlights(mmArticleId) || [])]);
     }, [ mmArticleId, mmHighlightTick ]);
     const mmContentStyle = s.useMemo(() => ({ color: "var(--text-primary)", fontSize: `${lexiSettings.fontSize}px` }), [lexiSettings.fontSize]);
+    s.useEffect(() => onOpenSettings(() => setSettingsOpen(v => !v)), []);
     const mmUnwrapMarks = s.useCallback(root => {
         if (!root) return;
         root.querySelectorAll("mark[data-highlight]").forEach(mark => {
