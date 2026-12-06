@@ -505,6 +505,42 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
             } catch (_) {}
         }
     }, [ o, mmApplied, mmUnwrapMarks, mmContentStyle ]);
+    const mmApplyHighlight = s.useCallback((color, sel) => {
+        if (!sel) return;
+        const hlColor = color || lexiSettings.defaultHighlighter || "#fff59d";
+        const rec = {
+            id: "lexi-hl-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+            articleId: mmArticleId,
+            sectionId: sel.sectionId,
+            startOffset: sel.start,
+            endOffset: sel.end,
+            color: hlColor,
+            text: sel.text,
+            textAnchor: articleHighlightsStore.createTextAnchor(sel.full, sel.start, sel.end)
+        };
+        articleHighlightsStore.saveHighlight(rec);
+        try {
+            const range = sel.range && sel.range.cloneRange ? sel.range.cloneRange() : null;
+            if (range && !range.collapsed) {
+                const mark = document.createElement("mark");
+                mark.style.backgroundColor = hlColor;
+                mark.style.color = "#000000";
+                mark.style.fontWeight = "inherit";
+                mark.style.padding = "2px 0";
+                mark.style.borderRadius = "2px";
+                mark.style.cursor = "pointer";
+                mark.setAttribute("data-highlight", "true");
+                mark.setAttribute("data-highlight-id", rec.id);
+                mark.setAttribute("data-color", hlColor);
+                mark.title = "Click to remove highlight";
+                try { range.surroundContents(mark); }
+                catch (_) { const frag = range.extractContents(); mark.appendChild(frag); range.insertNode(mark); }
+            }
+        } catch (_) {}
+        setMmApplied(prev => [...(prev || []), rec]);
+        setMmSel(null);
+        window.getSelection()?.removeAllRanges();
+    }, [ mmArticleId, lexiSettings.defaultHighlighter ]);
     const mmOnSelection = s.useCallback(() => {
         try {
             const sel = window.getSelection();
@@ -526,45 +562,18 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
             const finalStart = guessedStart >= 0 ? guessedStart : start;
             const finalEnd = finalStart + text.length;
             const rect = range.getBoundingClientRect();
-            setMmSel({ x: rect.left + rect.width / 2, y: rect.top - 8, text, start: finalStart, end: finalEnd, sectionId: section.id.replace("lexi-section-", ""), full: fullText, range: range.cloneRange() });
-        } catch (_) {}
-    }, []);
-    const mmHighlight = s.useCallback(color => {
-        if (!mmSel) return;
-        const hlColor = color || lexiSettings.defaultHighlighter || "#fff59d";
-        const rec = {
-            id: "lexi-hl-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
-            articleId: mmArticleId,
-            sectionId: mmSel.sectionId,
-            startOffset: mmSel.start,
-            endOffset: mmSel.end,
-            color: hlColor,
-            text: mmSel.text,
-            textAnchor: articleHighlightsStore.createTextAnchor(mmSel.full, mmSel.start, mmSel.end)
-        };
-        articleHighlightsStore.saveHighlight(rec);
-        try {
-            const range = mmSel.range && mmSel.range.cloneRange ? mmSel.range.cloneRange() : null;
-            if (range && !range.collapsed) {
-                const mark = document.createElement("mark");
-                mark.style.backgroundColor = hlColor;
-                mark.style.color = "#000000";
-                mark.style.fontWeight = "inherit";
-                mark.style.padding = "2px 0";
-                mark.style.borderRadius = "2px";
-                mark.style.cursor = "pointer";
-                mark.setAttribute("data-highlight", "true");
-                mark.setAttribute("data-highlight-id", rec.id);
-                mark.setAttribute("data-color", hlColor);
-                mark.title = "Click to remove highlight";
-                try { range.surroundContents(mark); }
-                catch (_) { const frag = range.extractContents(); mark.appendChild(frag); range.insertNode(mark); }
+            const payload = { x: rect.left + rect.width / 2, y: rect.top - 8, text, start: finalStart, end: finalEnd, sectionId: section.id.replace("lexi-section-", ""), full: fullText, range: range.cloneRange() };
+            // Auto-highlight mirrors the article reader: apply the default
+            // colour immediately and never open the selection toolbar.
+            if (lexiSettings.autoHighlight) {
+                mmApplyHighlight(lexiSettings.defaultHighlighter, payload);
+                return;
             }
+            setMmSel(payload);
         } catch (_) {}
-        setMmApplied(prev => [...(prev || []), rec]);
-        setMmSel(null);
-        window.getSelection()?.removeAllRanges();
-    }, [ mmSel, mmArticleId, lexiSettings.defaultHighlighter ]);
+    }, [ mmApplyHighlight, lexiSettings.autoHighlight, lexiSettings.defaultHighlighter ]);
+    const mmHighlight = s.useCallback(color => mmApplyHighlight(color, mmSel), [ mmApplyHighlight, mmSel ]);
+    s.useEffect(() => { if (lexiSettings.autoHighlight) setMmSel(null); }, [ lexiSettings.autoHighlight ]);
     const mmRemoveHighlight = s.useCallback(e => {
         const mark = e.target && e.target.closest && e.target.closest("mark[data-highlight-id]");
         if (!mark || !f.current || !f.current.contains(mark)) return;

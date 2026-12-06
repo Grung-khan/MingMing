@@ -4176,7 +4176,16 @@ function SelectionToolbar({position: e, selectedText: t, onHighlight: onHighligh
                     },
                     title: t
                 }, e))
-            }), l && n.jsx("div", {
+            }), !l && n.jsx("button", {
+                onClick: () => onHighlight(defaultColor),
+                className: "w-8 h-8 rounded-full border-2 transition-all hover:scale-110 active:scale-95",
+                style: {
+                    backgroundColor: defaultColor,
+                    borderColor: "var(--border-color)"
+                },
+                title: "Highlight",
+                "aria-label": "Highlight"
+            }), n.jsx("div", {
                 className: "w-px h-6",
                 style: {
                     backgroundColor: "var(--border-color)"
