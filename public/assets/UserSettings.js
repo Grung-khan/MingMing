@@ -17,7 +17,7 @@ const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = [ "./index.js
 import { b as e, ad as t, aI as a, _ as s, r, U as i, B as n, X as o, bd as l, aB as c, E as d, H as m, ba as x, aZ as u, be as p, a9 as h, bf as v, a2 as g, C as b, y, L as f, ap as j, bg as w, a7 as N, bh as k, fileDown as FileDownIcon, fileUp as FileUpIcon, bj as S, a6 as E, bk as I, aQ as P, aX as D, bl as _, az as T, a8 as M, af as F, ae as U, ak as L, bm as R, bn as z, aA as B, al as $, R as O } from "./vendor.js";
 
 import { assetUrl, safeLocalStorage as X, useHaptics as J, LoadingScreen as ee, LS_KEYS as ae, logger as ne, darkThemes as xe, isElectron as ue, UPDATE_MESSAGES as pe, getElectronAPI as he, dataExportService as ve, cn as ge, offlineSession as be, initSoundSettings as je, DEFAULT_SOUND_SETTINGS as we, saveSoundSettings as Ne, unifiedResourceManager as unifiedResourceManager } from "./index.js";
-import { importContentFonts, deleteContentFont, setContentFontEnabled, currentContentFont, listContentFonts, selectContentFont } from "./index.js";
+import { importContentFonts, deleteContentFont, setContentFontEnabled, currentContentFont, listContentFonts, selectContentFont, previewFontFamily, releaseFontPreviewFaces } from "./index.js";
 import { deleteDatabaseFile, storageBreakdown } from "./wasm-runtime.js";
 import { readImportedResources, writeImportedResources } from "./unified-resource-manager.js";
 
@@ -1526,6 +1526,8 @@ const ContentFontCard = () => {
     const [family, setFamily] = r.useState("");
     const [busy, setBusy] = r.useState("");
     const [err, setErr] = r.useState("");
+    const [sample, setSample] = r.useState("The quick brown fox jumps over the lazy dog 123");
+    const [previews, setPreviews] = r.useState({});
     const fileRef = r.useRef(null);
     const refresh = () => { setFonts(listContentFonts()); setActiveId(currentContentFont()?.id || ""); };
     r.useEffect(() => {
@@ -1533,6 +1535,15 @@ const ContentFontCard = () => {
         window.addEventListener("mm-content-font-changed", onChange);
         return () => window.removeEventListener("mm-content-font-changed", onChange);
     }, []);
+    r.useEffect(() => {
+        let cancelled = !1;
+        releaseFontPreviewFaces();
+        setPreviews({});
+        Promise.all(fonts.map(async f => [ f.id, await previewFontFamily(f.id) ])).then(pairs => {
+            if (!cancelled) setPreviews(Object.fromEntries(pairs.filter(pair => pair[1])));
+        }).catch(() => {});
+        return () => { cancelled = !0; };
+    }, [ fonts ]);
     const run = async (label, fn) => {
         setBusy(label); setErr("");
         try { await fn(); refresh(); }
@@ -1553,6 +1564,10 @@ const ContentFontCard = () => {
         description: "Import your own fonts for article and quiz content. All imported fonts stay available; select one to apply. No fonts are bundled with the app.",
         icon: e.jsx("svg", { xmlns: "http://www.w3.org/2000/svg", width: "16", height: "16", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", children: e.jsxs("g", { children: [ e.jsx("path", { d: "M4 7V4h16v3" }), e.jsx("path", { d: "M9 20h6" }), e.jsx("path", { d: "M12 4v16" }) ] }) }),
         children: [
+            fonts.length > 0 && e.jsxs("div", { className: "mb-4", children: [
+                e.jsx("label", { className: "block text-xs text-[var(--text-secondary)] mb-1", children: "Preview text" }),
+                e.jsx("input", { type: "text", value: sample, onChange: ev => setSample(ev.target.value), placeholder: "Type text to preview your fonts", className: "w-full px-3 py-2 text-sm rounded-lg bg-[var(--bg-primary)] border border-[var(--border-color)] text-[var(--text-primary)]" })
+            ] }),
             fonts.length > 0 && e.jsxs("div", { className: "space-y-2 mb-4", children: fonts.map(f => e.jsxs("div", {
                 className: "p-3 rounded-lg border " + (f.id === activeId ? "border-[var(--accent-primary)]" : "border-[var(--border-color)]"),
                 children: [
@@ -1564,7 +1579,15 @@ const ContentFontCard = () => {
                             e.jsx("button", { onClick: () => run("delete-" + f.id, () => deleteContentFont(f.id)), disabled: !!busy, className: "px-2 py-1 text-xs rounded-lg border border-[var(--border-color)] text-[var(--incorrect,#ef4444)] hover:bg-[var(--bg-tertiary)]", children: busy === "delete-" + f.id ? "Deleting…" : "Delete" })
                         ] })
                     ] }),
-                    e.jsx("div", { className: "text-xs text-[var(--text-secondary)] mt-1", children: (f.files || []).map(x => x.role).join(" · ") })
+                    e.jsx("div", { className: "text-xs text-[var(--text-secondary)] mt-1", children: (f.files || []).map(x => x.role).join(" · ") }),
+                    e.jsx("div", {
+                        className: "mt-2 px-3 py-2 rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)]",
+                        style: previews[f.id] ? { fontFamily: `"${previews[f.id]}", Georgia, serif` } : undefined,
+                        children: e.jsxs("div", { className: "flex flex-col gap-1", children: [
+                            e.jsx("span", { className: "text-base break-words", children: sample || "Aa Bb Cc 123" }),
+                            e.jsx("span", { className: "text-xs text-[var(--text-secondary)]", children: `${f.family || f.id} — preview only; content uses the active font` })
+                        ] })
+                    })
                 ]
             }, f.id)) }),
             e.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [

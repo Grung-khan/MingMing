@@ -266,3 +266,52 @@ export async function applyContentFont() {
 export async function applyContentFontOnBoot() {
     try { await applyContentFont(); } catch (e) { logger.warn("[content-fonts] boot apply failed", e); }
 }
+
+// --- settings preview faces -----------------------------------------------
+// Preview faces are intentionally separate from the active content face: the
+// settings card can show every imported font without changing what the reader
+// actually uses. Only the active font gets the MMUserContentFont family.
+const previewFaces = new Map(); // font id -> { family, urls }
+let previewStyleEl = null;
+
+export async function getFontPreviewFamily(id) {
+    const font = readStore().fonts.find(f => f.id === id);
+    if (!font || !Array.isArray(font.files) || !font.files.length) return null;
+    const cached = previewFaces.get(id);
+    if (cached) return cached.family;
+    const family = `MMPreview_${String(id).replace(/[^A-Za-z0-9_-]/g, "_")}`;
+    const rules = [];
+    const urls = [];
+    for (const file of font.files) {
+        try {
+            const bytes = await readBytes(font, file);
+            const url = makeUrl(bytes, file.format);
+            urls.push(url);
+            const meta = faceMeta(file.role);
+            const fmt = file.format === "ttf" ? "truetype" : file.format === "otf" ? "opentype" : file.format;
+            rules.push(`@font-face{font-family:"${family}";src:url("${url}") format("${fmt}");font-weight:${meta.weight};font-style:${meta.style};font-display:swap;}`);
+        } catch (e) {
+            logger.warn("[content-fonts] preview face failed", file.name, e);
+        }
+    }
+    if (!rules.length) {
+        for (const url of urls) { try { URL.revokeObjectURL(url); } catch (_) {} }
+        return null;
+    }
+    if (!previewStyleEl) {
+        previewStyleEl = document.createElement("style");
+        previewStyleEl.id = "mm-font-preview-face";
+        document.head.appendChild(previewStyleEl);
+    }
+    previewStyleEl.textContent = [previewStyleEl.textContent, ...rules].filter(Boolean).join("\n");
+    previewFaces.set(id, { family, urls });
+    return family;
+}
+
+export function releaseFontPreviews() {
+    for (const { urls } of previewFaces.values()) {
+        for (const url of urls) { try { URL.revokeObjectURL(url); } catch (_) {} }
+    }
+    previewFaces.clear();
+    if (previewStyleEl) previewStyleEl.textContent = "";
+}
