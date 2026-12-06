@@ -12,6 +12,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **Web/PWA content DB support (Rust WASM).** `dbInvoke` now falls back to a browser WASM DB worker when `window.__TAURI__` is absent, so `npm run dev` and static PWA builds can open content databases. Uses official `sqlite-wasm` with `opfs-sahpool` (no COOP/COEP headers; Safari 16.4+) plus an in-memory + IndexedDB fallback for WebKit. Rust pure logic is shared via `wasm/mm-core` + `wasm/mm-web-core`; build artifacts via `npm run build:wasm`. Plan: `docs/superpowers/plans/2026-12-03-pwa-ios-wasm-plan.md`.
 - **PWA update + storage controls.** Web builds check a deployed `version.json` and offer a voluntary "Update now" reload (clears SW caches); Settings → Browser storage shows usage/quota and lets you delete imported databases; native release modal no longer suggests .exe/.apk downloads on the web.
 - **Web/PWA BYO database import.** Web import now accepts `.db/.sqlite/.sqlite3/.zip` files into browser storage (OPFS/IndexedDB) instead of the old folder-picker flow. ZIP manifests/media are preserved; imported DBs are discoverable after reload.
+- **Lexi page colours.** The Lexi drug reader now exposes the shared Page color picker and applies the selected theme through `page-themes.js`, like the article reader and MingMing/NBME quiz skins.
+- **Font preview in Preferences.** Content fonts shows an immutable sample in the active font only; preview faces are separate from the applied font.
+
+### Changed
+- **Reader text size now applies to the TOC sidebar** in every library, not just the article body. AMBOSS inline `font-size` wrappers inherit the setting (DOMPurify strips `name`).
+- **Content fonts are multi-font.** All imported fonts stay available; selecting one swaps the active family. Disabling or deleting the active font returns content to the default font instead of falling back to another imported font. The reader TOC follows the custom family too.
+- **Preferences redesigned.** Cards are compact; the bank mapping cards and AI features start collapsed with a count badge. Keyboard-cursor shortcuts moved into a `?` popup. The footer note now says preferences apply to quiz sessions **and** library readers.
+- **Highlight text is black everywhere**, including Lexi, for consistent contrast with the highlighter palette.
+
+### Fixed
+- **Lexi highlighting.** Fixed the whole chain: stale React state, a highlight toolbar anchored off-screen, `autoHighlight` being ignored, a colourless toolbar when multicolor was off, and `!important` content CSS painting injected marks transparent. Multi-line/bold-run selections now wrap per text node; marks survive reload.
+- **`SelectionToolbar` viewport clamp.** The toolbar is centred with `translateX(-50%)`; its anchor is now clamped to its measured half-width so the default Yellow swatch stays clickable near a narrow article column.
+- **Lexi highlight key.** Removed a vendor icon alias that could be used as the document-id fallback in the highlight key.
+
+Contract notes: `docs/READER_TYPOGRAPHY_AND_HIGHLIGHTS.md`.
 
 ## [0.14.14] - 2026-11-30
 

@@ -1,0 +1,96 @@
+# Reader typography, highlights and Preferences (2026-12)
+
+Contract for the article reader, AMBOSS/Lexi library readers and the Preferences
+screen. Source of truth is the code; this doc records the judgement calls that
+were easy to break during the 2026-12 pass.
+
+## Text size
+
+- `ReaderSettingsModal` (`public/assets/DatabaseReaderAdapter.js`) owns the scale:
+  **12 / 14 / 16 / 18 / 20 / 24 / 28 px**, labeled in px.
+- The article body, AMBOSS body and Lexi drug content all follow the setting.
+- AMBOSS content carries an inline `font-size:16px` wrapper. DOMPurify strips
+  `name`, so the override targets `div[style*="font-size"]` in
+  `mm-ui-legacy.css` and makes it `font-size: inherit !important`.
+- The library TOC/sidebar follows the same setting. `LibraryNavigationSidebar`
+  receives `fontSize={readerSettings.fontSize}` and sets it as an **inline**
+  root style; `mm-ui-legacy.css` then applies
+  `html .mm-reader-nav-sidebar * { font-size: inherit !important; }` so
+  `.text-sm` / `.text-xs` cannot pin a fixed size. The small count badge keeps
+  `10px`. Do **not** put `font-size: inherit !important` on the sidebar root —
+  that overwrites the inline value and silently restores 16px.
+
+## Page colour
+
+- `public/assets/page-themes.js` is the single palette registry; canonical pref
+  is `LS_KEYS.PAGE_THEME` (`MM_page_theme`), with compat reads/writes for
+  `MM_qbank_quiz_settings.mingmingPageTheme` and `MM_reader_settings.pageTheme`.
+- Shared `ReaderSettingsModal` renders the picker when `pageThemeOption` is
+  passed. The article reader, **Lexi drug reader** and NBME/Mingming quiz skins
+  pass it; AMBOSS stays presentation-only.
+- Lexi applies `getPageThemeCssVars(...)` on `.lexi-drugs-viewer` root and keeps
+  `MM_reader_settings.pageTheme` in sync through `writePageTheme`.
+
+## Lexi highlighting
+
+`public/assets/ArticleMode.js` → `LexiDrugDetailScreen`. Highlights are stored
+by `articleHighlightsStore` under `lexi:<configId>:<documentId>`.
+
+- **Auto-highlight**: when `autoHighlight` is on, a selection applies
+  `defaultHighlighter` immediately through `mmApplyHighlight` and never opens
+  the selection toolbar. When it is off, the toolbar opens; if
+  `multicolorHighlighting` is off there is still one default-colour
+  **Highlight** button, never a colourless toolbar.
+- **Toolbar position**: `SelectionToolbar` (`DatabaseReaderAdapter.js`) is
+  centred with `translateX(-50%)`. Its anchor is clamped using the **measured**
+  half-width in `useLayoutEffect`; clamping only to 16px put the first
+  (Yellow) colour button off-screen for Lexi's left-side article column.
+- **Multi-line / multi-node selections**: `mmMarkHighlight` wraps **each
+  intersecting text node** in its own `<mark data-highlight>` instead of
+  wrapping the whole `Range`. One wrapper breaks across bold runs, list items
+  and line breaks. `box-decoration-break: clone` paints the background on each
+  visual line. The restore effect and the immediate apply share this helper.
+- **Visibility**: `public/assets/ArticleMode.css` neutralises source-database
+  inline colours with `background-color: transparent !important`; those rules
+  all exclude `mark[data-highlight]`. `.lexi-drug-content mark[data-highlight]`
+  forces `color: #000 !important` (inline marks also set it), matching every
+  other highlight surface in the app. Always verify **computed** style, not
+  just `mark.style.backgroundColor`: the transparent override hid marks that
+  looked correct inline.
+
+## User content fonts
+
+- BYO only, `.woff2/.woff/.ttf/.otf`. Store shape in `LS_KEYS.CONTENT_FONT` is
+  `{ fonts: [...], activeId }`; several fonts can be imported, one is active.
+- `public/assets/content-fonts.js` injects the active family as
+  `MMUserContentFont` behind `html.mm-content-font`; `content-fonts.css` scopes
+  overrides to article/quiz content **and the reader TOC sidebar**, never app
+  chrome.
+- Settings → Preferences → Content fonts shows an immutable preview
+  ("The quick brown fox jumps over the lazy dog 123") **only for the active
+  font**. Preview faces use separate `MMPreview_*` families via
+  `getFontPreviewFamily` / `releaseFontPreviews`, so previewing never changes
+  what the reader uses.
+- Disabling or deleting the active font sets `activeId = null` → the app's
+  default font returns. It does **not** fall back to another imported font.
+
+## Preferences screen
+
+- `SettingsCard` (`public/assets/UserSettings.js`) is the single compact shell.
+  `collapsible` cards start closed and show a small count badge; the bank
+  mapping cards ("Question bank libraries", "Default session screen") and
+  "AI features" use it, so imported publishers no longer inflate the page.
+- Keyboard-cursor shortcuts live in a `?` popup (`mm-shortcuts-overlay` /
+  `mm-shortcuts-card` in `mm-ui-legacy.css`), not inline in the card. The
+  overlay/card use **classes**: inline `background-color: var(--bg-primary)`
+  matches the global `[style*="--bg-primary"]` neutralizer and renders
+  transparent.
+- The footer note states that preferences are universal: quiz sessions **and**
+  the article/Lexi readers use them, stored on this device.
+
+## Verification
+
+- `npm run gate`
+- Drive the real app: select text in Lexi (single-line, bold-run and multi-line),
+  check computed mark colour, reload to confirm persistence, toggle
+  auto-highlight, open the shortcuts popup, expand a collapsed card.
