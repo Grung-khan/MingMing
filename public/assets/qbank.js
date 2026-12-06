@@ -4269,6 +4269,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
             const s = e.key.toUpperCase(), r = answersByQuestionId[questions[currentQuestionIndex]?.id] || [];
             if ("G" === s) return e.preventDefault(), void mmSetGoToBuffer("");
             if ("P" === s) return e.preventDefault(), void setIsTimerPaused(v => !v);
+            if ("Q" === s) return e.preventDefault(), void onHome?.();
             if (!answeredByIndex[currentQuestionIndex] && r.length > 0) {
                 const t = mmAnswerIndexForKey(e.key);
                 if (t >= 0 && t < r.length) return e.preventDefault(), void handleAnswerSelection(r[t].id);
@@ -11888,6 +11889,11 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                 e.preventDefault(), setIsTimerPaused(v => !v);
                 break;
 
+              case "q":
+              case "Q":
+                e.preventDefault(), onHome?.();
+                break;
+
               case "ArrowLeft":
                 e.preventDefault(), goToPrevQuestion();
                 break;
@@ -17151,6 +17157,11 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
               case "p":
               case "P":
                 e.preventDefault(), setIsTimerPaused(v => !v);
+                break;
+
+              case "q":
+              case "Q":
+                e.preventDefault(), onHome?.();
                 break;
 
               case "ArrowLeft":

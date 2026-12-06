@@ -15,6 +15,7 @@ displayed shortcut and the implemented one cannot drift.
 | `G`, then a number, then `Enter` | Jump to a question by its navigation-bar number |
 | `←` / `→` | Previous / next question |
 | `M` | Mark / unmark the current question |
+| `Q` | Leave the session view (same as the bottom-bar Home button; the session stays saved) |
 
 The same bindings run in all three session screens (`AmbossSessionScreen`,
 `UWorldSessionScreen`, `MingmingSessionScreen`) in `qbank.js`. Choice keys map

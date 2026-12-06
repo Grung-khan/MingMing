@@ -13,7 +13,8 @@ export const QUIZ_SHORTCUTS = [
     [ "P", "Pause / resume the timer" ],
     [ "G, then no. + Enter", "Jump to a question by its navigation-bar number" ],
     [ "← / →", "Previous / next question" ],
-    [ "M", "Mark / unmark the current question" ]
+    [ "M", "Mark / unmark the current question" ],
+    [ "Q", "Leave the session view (Home; session stays saved)" ]
 ];
 
 export const READER_SHORTCUTS = [
