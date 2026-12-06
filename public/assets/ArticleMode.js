@@ -31,6 +31,8 @@ import { readerService as D, getCachedCatalogItems as L, buildCatalogItems as E,
 
 import { resolveReaderCapabilities, READER_CAPABILITY } from "./reader-capabilities.js";
 
+import { MINGMING_PAGE_THEMES, getPageThemeCssVars, normalizePageTheme, buildPageThemeOptions, readPageTheme, writePageTheme } from "./page-themes.js";
+
 import { unifiedResourceManager as z, logger as B, resolveErrorKind as O, toastApi as U, resourceEventEmitter as P, useDeviceViewport as _, LoadingScreen as V, platformDetector as H, unifiedDatabaseService as Me } from "./index.js";
 
 import { LexiDrugsDatabaseAdapter as G } from "./LexiDrugsDatabaseAdapter.js";
@@ -433,12 +435,12 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
     const {isMobile: l} = _({
         listenForResize: !0,
         componentName: "LexiDrugsViewer"
-    }), [i, x] = s.useState(new Set(ee)), [m, h] = s.useState(!1), [p, g] = s.useState(!1), [settingsOpen, setSettingsOpen] = s.useState(!1), [lexiSettings, setLexiSettings] = s.useState(() => {
+    }), [i, x] = s.useState(new Set(ee)), [m, h] = s.useState(!1), [p, g] = s.useState(!1), [settingsOpen, setSettingsOpen] = s.useState(!1), [lexiPageTheme, setLexiPageTheme] = s.useState(() => readPageTheme()), [lexiSettings, setLexiSettings] = s.useState(() => {
         try {
             const raw = window.localStorage.getItem("MM_reader_settings");
             return { fontSize: 16, colorTheme: "app", defaultHighlighter: "#fff59d", multicolorHighlighting: !0, autoHighlight: !1, addToFlashcard: !0, addToNotebook: !0, aiChatbot: !1, showMediaSidebar: !0, ...(raw ? JSON.parse(raw) : {}) };
         } catch { return { fontSize: 16, colorTheme: "app", defaultHighlighter: "#fff59d", multicolorHighlighting: !0, autoHighlight: !1, addToFlashcard: !0, addToNotebook: !0, aiChatbot: !1, showMediaSidebar: !0 }; }
-    }), f = s.useRef(null), [mmSel, setMmSel] = s.useState(null), [mmApplied, setMmApplied] = s.useState([]), [mmHighlightTick, setMmHighlightTick] = s.useState(0), mmArticleId = "lexi:" + String((t && t.id) || "lexi") + ":" + String(e.documentId || u), y = s.useMemo(() => e.sections.filter(e => !te.has(e.divId)), [ e.sections ]);
+    }), f = s.useRef(null), [mmSel, setMmSel] = s.useState(null), [mmApplied, setMmApplied] = s.useState([]), [mmHighlightTick, setMmHighlightTick] = s.useState(0), mmArticleId = "lexi:" + String((t && t.id) || "lexi") + ":" + String(e.documentId || "unknown"), y = s.useMemo(() => e.sections.filter(e => !te.has(e.divId)), [ e.sections ]);
     s.useEffect(() => {
         x(new Set(ee)), h(!1), setMmSel(null), f.current?.scrollTo(0, 0);
     }, [ e.documentId ]);
@@ -595,7 +597,8 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
         className: "flex flex-col h-full lexi-drugs-viewer",
         style: {
             backgroundColor: "var(--bg-primary)",
-            color: "var(--text-primary)"
+            color: "var(--text-primary)",
+            ...getPageThemeCssVars(MINGMING_PAGE_THEMES[normalizePageTheme(lexiPageTheme)])
         },
         children: [ r.jsxs("div", {
             className: "flex items-center gap-2 shrink-0",
@@ -809,6 +812,18 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
                 const next = { ...lexiSettings, ...e };
                 setLexiSettings(next);
                 try { window.localStorage.setItem("MM_reader_settings", JSON.stringify(next)); } catch (_) {}
+            },
+            pageThemeOption: true,
+            pageTheme: lexiPageTheme,
+            pageThemeOptions: buildPageThemeOptions(),
+            onPageThemeChange: themeId => {
+                const next = writePageTheme(themeId);
+                setLexiPageTheme(next);
+                setLexiSettings(prev => {
+                    const merged = { ...prev, pageTheme: next };
+                    try { window.localStorage.setItem("MM_reader_settings", JSON.stringify(merged)); } catch (_) {}
+                    return merged;
+                });
             }
         }) ]
     });
