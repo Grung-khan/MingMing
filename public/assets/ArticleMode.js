@@ -431,6 +431,56 @@ const AudioPlayerManager = new class {
     }
 }, ee = new Set([ "nam", "use", "doa" ]), te = new Set([ "internal-comment" ]), se = new Set([ "black-box-warn", "spa", "mst", "war" ]);
 
+// Wrap every text fragment of a highlight in its own <mark>. A selection can
+// span several text nodes (bold runs, list items, multiple rendered lines);
+// one <mark> around the whole Range breaks on those boundaries. Per-text-node
+// marks keep inline formatting, paint on every line, and never force a text
+// colour — the content colour inherits through the mark instead.
+function mmMarkHighlight(root, rec) {
+    if (!root || !rec || !rec.text) return 0;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), nodes = [];
+    let node, total = 0;
+    while ((node = walker.nextNode())) {
+        const parent = node.parentElement;
+        if (parent && [ "MARK", "SCRIPT", "STYLE" ].includes(parent.tagName)) continue;
+        const len = (node.textContent || "").length;
+        nodes.push({ node, start: total, end: total + len });
+        total += len;
+    }
+    if (!nodes.length) return 0;
+    const full = nodes.map(item => item.node.textContent || "").join("");
+    const from = rec.textAnchor && articleHighlightsStore.findByTextAnchor(full, rec.textAnchor);
+    const start = from ? from.startOffset : full.indexOf(String(rec.text));
+    if (start < 0) return 0;
+    const end = Math.min(full.length, start + String(rec.text).length);
+    if (end <= start) return 0;
+    let applied = 0;
+    for (const item of nodes) {
+        const a = Math.max(start, item.start), b = Math.min(end, item.end);
+        if (b <= a) continue;
+        try {
+            const range = document.createRange();
+            range.setStart(item.node, a - item.start);
+            range.setEnd(item.node, b - item.start);
+            const mark = document.createElement("mark");
+            mark.style.backgroundColor = rec.color || "#fff59d";
+            mark.style.fontWeight = "inherit";
+            mark.style.padding = "2px 0";
+            mark.style.borderRadius = "2px";
+            mark.style.boxDecorationBreak = "clone";
+            mark.style.webkitBoxDecorationBreak = "clone";
+            mark.style.cursor = "pointer";
+            mark.setAttribute("data-highlight", "true");
+            mark.setAttribute("data-highlight-id", rec.id);
+            mark.setAttribute("data-color", rec.color || "#fff59d");
+            mark.title = "Click to remove highlight";
+            range.surroundContents(mark);
+            applied++;
+        } catch (_) {}
+    }
+    return applied;
+}
+
 function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNavigate: n}) {
     const {isMobile: l} = _({
         listenForResize: !0,
@@ -465,44 +515,7 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
             if (!h || !h.text) continue;
             const section = f.current && f.current.querySelector("#lexi-section-" + CSS.escape(String(h.sectionId || "")));
             const root = section && section.querySelector(".lexi-drug-content");
-            if (!root) continue;
-            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), nodes = [];
-            let node, total = 0;
-            while ((node = walker.nextNode())) {
-                const parent = node.parentElement;
-                if (parent && ["MARK", "SCRIPT", "STYLE"].includes(parent.tagName)) continue;
-                const len = (node.textContent || "").length;
-                nodes.push({ node, start: total });
-                total += len;
-            }
-            const from = h.textAnchor && articleHighlightsStore.findByTextAnchor(root.textContent || "", h.textAnchor);
-            const start = from ? from.startOffset : (root.textContent || "").indexOf(h.text);
-            if (start < 0) continue;
-            const end = start + String(h.text).length;
-            let sn = null, so = 0, en = null, eo = 0;
-            for (const item of nodes) {
-                const e2 = item.start + (item.node.textContent || "").length;
-                if (!sn && start >= item.start && start < e2) { sn = item.node; so = start - item.start; }
-                if (end > item.start && end <= e2) { en = item.node; eo = end - item.start; }
-            }
-            if (!sn || !en) continue;
-            try {
-                const range = document.createRange();
-                range.setStart(sn, so); range.setEnd(en, eo);
-                const mark = document.createElement("mark");
-                mark.style.backgroundColor = h.color || "#fff59d";
-                mark.style.color = "#000000";
-                mark.style.fontWeight = "inherit";
-                mark.style.padding = "2px 0";
-                mark.style.borderRadius = "2px";
-                mark.style.cursor = "pointer";
-                mark.setAttribute("data-highlight", "true");
-                mark.setAttribute("data-highlight-id", h.id);
-                mark.setAttribute("data-color", h.color || "#fff59d");
-                mark.title = "Click to remove highlight";
-                try { range.surroundContents(mark); }
-                catch (_) { mark.appendChild(range.extractContents()); range.insertNode(mark); }
-            } catch (_) {}
+            if (root) mmMarkHighlight(root, h);
         }
     }, [ o, mmApplied, mmUnwrapMarks, mmContentStyle ]);
     const mmApplyHighlight = s.useCallback((color, sel) => {
@@ -520,22 +533,9 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
         };
         articleHighlightsStore.saveHighlight(rec);
         try {
-            const range = sel.range && sel.range.cloneRange ? sel.range.cloneRange() : null;
-            if (range && !range.collapsed) {
-                const mark = document.createElement("mark");
-                mark.style.backgroundColor = hlColor;
-                mark.style.color = "#000000";
-                mark.style.fontWeight = "inherit";
-                mark.style.padding = "2px 0";
-                mark.style.borderRadius = "2px";
-                mark.style.cursor = "pointer";
-                mark.setAttribute("data-highlight", "true");
-                mark.setAttribute("data-highlight-id", rec.id);
-                mark.setAttribute("data-color", hlColor);
-                mark.title = "Click to remove highlight";
-                try { range.surroundContents(mark); }
-                catch (_) { const frag = range.extractContents(); mark.appendChild(frag); range.insertNode(mark); }
-            }
+            const section = f.current && f.current.querySelector("#lexi-section-" + CSS.escape(String(sel.sectionId || "")));
+            const root = section && section.querySelector(".lexi-drug-content");
+            if (root) mmMarkHighlight(root, rec);
         } catch (_) {}
         setMmApplied(prev => [...(prev || []), rec]);
         setMmSel(null);

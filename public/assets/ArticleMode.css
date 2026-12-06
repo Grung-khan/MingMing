@@ -34,6 +34,11 @@
   word-wrap:break-word;
   overflow-wrap:anywhere;
 }
+/*Highlights keep their inline background; text colour inherits from the
+   content instead of the browser's default black `marktext`.*/
+.lexi-drug-content mark[data-highlight] {
+  color:inherit;
+}
 /*Neutralise inline colours from the source database, but never touch the
    <mark data-highlight> elements the highlight service injects — those carry
    the user's highlight colour inline and must stay visible.*/
