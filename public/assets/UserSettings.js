@@ -1526,7 +1526,6 @@ const ContentFontCard = () => {
     const [family, setFamily] = r.useState("");
     const [busy, setBusy] = r.useState("");
     const [err, setErr] = r.useState("");
-    const [sample, setSample] = r.useState("The quick brown fox jumps over the lazy dog 123");
     const [previews, setPreviews] = r.useState({});
     const fileRef = r.useRef(null);
     const refresh = () => { setFonts(listContentFonts()); setActiveId(currentContentFont()?.id || ""); };
@@ -1539,8 +1538,10 @@ const ContentFontCard = () => {
         let cancelled = !1;
         releaseFontPreviewFaces();
         setPreviews({});
-        Promise.all(fonts.map(async f => [ f.id, await previewFontFamily(f.id) ])).then(pairs => {
-            if (!cancelled) setPreviews(Object.fromEntries(pairs.filter(pair => pair[1])));
+        const active = fonts.find(f => f.id === activeId);
+        if (!active) return () => { cancelled = !0; };
+        previewFontFamily(active.id).then(family => {
+            if (!cancelled && family) setPreviews({ [active.id]: family });
         }).catch(() => {});
         return () => { cancelled = !0; };
     }, [ fonts ]);
@@ -1564,10 +1565,6 @@ const ContentFontCard = () => {
         description: "Import your own fonts for article and quiz content. All imported fonts stay available; select one to apply. No fonts are bundled with the app.",
         icon: e.jsx("svg", { xmlns: "http://www.w3.org/2000/svg", width: "16", height: "16", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", children: e.jsxs("g", { children: [ e.jsx("path", { d: "M4 7V4h16v3" }), e.jsx("path", { d: "M9 20h6" }), e.jsx("path", { d: "M12 4v16" }) ] }) }),
         children: [
-            fonts.length > 0 && e.jsxs("div", { className: "mb-4", children: [
-                e.jsx("label", { className: "block text-xs text-[var(--text-secondary)] mb-1", children: "Preview text" }),
-                e.jsx("input", { type: "text", value: sample, onChange: ev => setSample(ev.target.value), placeholder: "Type text to preview your fonts", className: "w-full px-3 py-2 text-sm rounded-lg bg-[var(--bg-primary)] border border-[var(--border-color)] text-[var(--text-primary)]" })
-            ] }),
             fonts.length > 0 && e.jsxs("div", { className: "space-y-2 mb-4", children: fonts.map(f => e.jsxs("div", {
                 className: "p-3 rounded-lg border " + (f.id === activeId ? "border-[var(--accent-primary)]" : "border-[var(--border-color)]"),
                 children: [
@@ -1580,11 +1577,11 @@ const ContentFontCard = () => {
                         ] })
                     ] }),
                     e.jsx("div", { className: "text-xs text-[var(--text-secondary)] mt-1", children: (f.files || []).map(x => x.role).join(" · ") }),
-                    e.jsx("div", {
+                    f.id === activeId && e.jsx("div", {
                         className: "mt-2 px-3 py-2 rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)]",
                         style: previews[f.id] ? { fontFamily: `"${previews[f.id]}", Georgia, serif` } : undefined,
                         children: e.jsxs("div", { className: "flex flex-col gap-1", children: [
-                            e.jsx("span", { className: "text-base break-words", children: sample || "Aa Bb Cc 123" }),
+                            e.jsx("span", { className: "text-base break-words", children: "The quick brown fox jumps over the lazy dog 123" }),
                             e.jsx("span", { className: "text-xs text-[var(--text-secondary)]", children: `${f.family || f.id} — preview only; content uses the active font` })
                         ] })
                     })
