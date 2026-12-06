@@ -34,10 +34,10 @@
   word-wrap:break-word;
   overflow-wrap:anywhere;
 }
-/*Highlights keep their inline background; text colour inherits from the
-   content instead of the browser's default black `marktext`.*/
+/*Highlights keep their inline background and always paint their text black,
+   like every other highlight surface in the app.*/
 .lexi-drug-content mark[data-highlight] {
-  color:inherit;
+  color:#000 !important;
 }
 /*Neutralise inline colours from the source database, but never touch the
    <mark data-highlight> elements the highlight service injects — those carry

@@ -464,6 +464,9 @@ function mmMarkHighlight(root, rec) {
             range.setEnd(item.node, b - item.start);
             const mark = document.createElement("mark");
             mark.style.backgroundColor = rec.color || "#fff59d";
+            // Black always reads well on the highlighter palette — same as the
+            // rest of the app's highlights.
+            mark.style.color = "#000000";
             mark.style.fontWeight = "inherit";
             mark.style.padding = "2px 0";
             mark.style.borderRadius = "2px";
