@@ -43,3 +43,27 @@ See `docs/KEYBOARD_CURSOR.md`. Its shortcuts are part of the same registry
 - Settings modals suppress quiz shortcuts while open (except `S`, which
   closes them).
 - Do not re-type key lists in UI code: import from `app-shortcuts.js`.
+
+## Implementation map
+
+| Piece | Location |
+|---|---|
+| Registry + helpers (`answerIndexForKey`, `isTypingTarget`, `onOpenSettings`, `setGoToBuffer`) | `public/assets/app-shortcuts.js` |
+| Quiz key handlers (3 session screens) | `public/assets/qbank.js` (`AmbossSessionScreen`, `UWorldSessionScreen`, `MingmingSessionScreen`) |
+| Article reader `S` listener | `public/assets/DatabaseReaderAdapter.js` (`ArticleReader`) |
+| Lexi `S` listener | `public/assets/ArticleMode.js` (`LexiDrugDetailScreen`) |
+| Preferences card + modal | `public/assets/UserSettings.js` (`AppShortcutsCard`, `ShortcutsDialog`) |
+| Hint + modal styles | `public/assets/mm-ui-legacy.css` (`.mm-goto-hint`, `.mm-shortcuts-*`) |
+
+Notes:
+
+- `S` dispatches the `mm:open-app-settings` event once (guarded by
+  `window.__mmAppShortcutsInstalled`); each mounted surface toggles its own
+  settings state, so `S` opens and closes.
+- The `G` buffer is module state (only one quiz screen is mounted at a time) so
+  the three minified session screens need no extra React state. The floating
+  hint shows the typed number and the `Enter`/`Esc` hint.
+- In exam mode `Enter` submits the selected choice; in study mode the choice
+  click/letter already records the answer, matching the existing UI behaviour.
+- The answer letter maps to display position, not to `answer_key` text:
+  `currentAnswerOptions[n]` is the nth rendered choice.
