@@ -1,6 +1,6 @@
 [package]
 name = "mingming"
-version = "0.14.14"
+version = "0.14.15"
 description = "MingMing - Free medical resources app"
 license = "AGPL-3.0-or-later"
 authors = ["GulRungKhan <gulrungkhan@mingming.app>"]

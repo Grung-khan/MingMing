@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [0.14.15] - 2026-12-06
+
 ### Added
 - **Reader text-size controls.** AMBOSS library body text now follows the reader Text size setting; Lexi drug reader has a Reading settings side menu; Text size scale extended to 28px with px labels; AMBOSS font size fixed; Lexi reader gets full side menu with highlighting.
 - **User-imported content fonts.** Settings → Preferences → Content font accepts `.woff2/.woff/.ttf/.otf` files (regular/bold/italic detected from names). Applied only to article and quiz content; app chrome untouched. Native files live in app-data `MingMing/fonts/` via Rust commands; web/PWA stores them in IndexedDB. No fonts bundled. Plan: `docs/superpowers/plans/2026-12-05-user-content-fonts.md`.
@@ -31,6 +33,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **App header under full-screen screens.** The header is no longer rendered at all beneath the qbank bank-detail/session/review portals or full-screen library readers (VisualDx, Lexi, article reader); it was previously mounted hidden under their `z-9999` overlays. It still renders wherever it is visible on top.
 
 Contract notes: `docs/READER_TYPOGRAPHY_AND_HIGHLIGHTS.md`.
+
+### Downloads
+
+| Platform | File | Download |
+|---|---|---|
+| Android | `MingMing-0.14.15.apk` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.15/MingMing-0.14.15.apk) |
+| Windows | `MingMing_0.14.15_x64-setup.exe` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.15/MingMing_0.14.15_x64-setup.exe) |
+| Linux (deb) | `MingMing_0.14.15_amd64.deb` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.15/MingMing_0.14.15_amd64.deb) |
+| Linux (rpm) | `MingMing-0.14.15-1.x86_64.rpm` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.15/MingMing-0.14.15-1.x86_64.rpm) |
+
 
 ## [0.14.14] - 2026-11-30
 
