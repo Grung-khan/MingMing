@@ -4105,7 +4105,21 @@ const HIGHLIGHT_COLOR_PRESETS = [ {
 // HighlightMenu — floating toolbar for text highlights
 // ----------------------------------------------------------------
 function SelectionToolbar({position: e, selectedText: t, onHighlight: onHighlight, onAddToFlashcard: o, onAddToNotebook: a, onClose: s, settings: i}) {
-    const l = i.multicolorHighlighting, c = i.addToFlashcard, d = i.addToNotebook, m = Math.max(16, Math.min(e.x, "undefined" != typeof window ? window.innerWidth - 16 : e.x)), u = Math.max(8, e.y);
+    const l = i.multicolorHighlighting, c = i.addToFlashcard, d = i.addToNotebook, u = Math.max(8, e.y);
+    // The toolbar is centred with translateX(-50%). Clamp its anchor to its
+    // measured half-width so the first (default Yellow) colour button never
+    // lands off-screen for selections near the left edge — Lexi's article
+    // column sits right beside the TOC, where this happened every time.
+    const toolbarRef = r.useRef(null);
+    const [mmLeft, setMmLeft] = r.useState(() => Math.max(16, Math.min(e.x, "undefined" != typeof window ? window.innerWidth - 16 : e.x)));
+    r.useLayoutEffect(() => {
+        const el = toolbarRef.current;
+        if (!el || "undefined" == typeof window) return;
+        const half = (el.offsetWidth || 320) / 2;
+        const lo = half + 8;
+        const hi = Math.max(lo, window.innerWidth - half - 8);
+        setMmLeft(Math.max(lo, Math.min(e.x, hi)));
+    }, [ e.x, l, c, d, i ]);
     const defaultColor = i && i.defaultHighlighter || "#fff59d";
     // Keyboard path: the read-only caret asks for the user's default colour
     // through this event, and Enter/Esc work on any selection even when the
@@ -4133,6 +4147,7 @@ function SelectionToolbar({position: e, selectedText: t, onHighlight: onHighligh
         return window.addEventListener("keydown", onKey, true), () => window.removeEventListener("keydown", onKey, true);
     }, [ r, s, defaultColor ]);
     return n.jsx("div", {
+        ref: toolbarRef,
         className: "highlighting-toolbar fixed rounded-xl shadow-lg",
         onMouseDown: e => {
             e.preventDefault(), e.stopPropagation();
@@ -4141,7 +4156,7 @@ function SelectionToolbar({position: e, selectedText: t, onHighlight: onHighligh
             e.stopPropagation();
         },
         style: {
-            left: `${m}px`,
+            left: `${mmLeft}px`,
             top: `${u}px`,
             transform: "translateX(-50%)",
             zIndex: 1e4,
