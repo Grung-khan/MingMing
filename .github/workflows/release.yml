@@ -44,7 +44,24 @@ jobs:
             libxdo-dev \
             libssl-dev \
             libayatana-appindicator3-dev \
-            librsvg2-dev
+            librsvg2-dev \
+            clang \
+            lld \
+            llvm
+
+      - name: Expose LLVM tools for the Windows cross-build
+        run: |
+          sudo mkdir -p /usr/local/bin
+          for tool in llvm-ar llvm-rc llvm-ranlib clang-cl lld-link; do
+            src="$(command -v "$tool" || ls /usr/bin/"$tool"-* 2>/dev/null | sort -V | tail -1)"
+            if [ -n "$src" ]; then
+              sudo ln -sf "$src" "/usr/local/bin/$tool"
+              echo "$tool -> $src"
+            else
+              echo "warning: $tool not found"
+            fi
+          done
+          llvm-ar --version | head -1
 
       - name: Set up Java
         uses: actions/setup-java@v4
