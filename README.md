@@ -148,8 +148,12 @@ MingMing is an independent study tool. It is **not affiliated with, endorsed
 by, or sponsored by** any publisher, exam board, or educational institution
 (including, but not limited to, NBME, AMBOSS, UWorld, UpToDate, Lexicomp,
 AccessMedicine, or VisualDx). Product and company names are used only to
-describe compatibility with user-supplied resources. MingMing ships no content
-of its own; question banks, libraries and flashcard decks are supplied by the
-user, who is responsible for ensuring they have the right to use them.
+describe the interface style a screen resembles, or as internal function and
+component names in the code. They do not indicate compatibility with any
+publisher's database: MingMing defines its own schema, and user-supplied
+resources must follow it. Names may be changed if a rights holder requires it.
+MingMing ships no content of its own; question banks, libraries and flashcard
+decks are supplied by the user, who is responsible for ensuring they have the
+right to use them.
 
 Third-party icon and asset credits: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
