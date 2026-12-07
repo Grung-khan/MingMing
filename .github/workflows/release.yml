@@ -63,6 +63,13 @@ jobs:
           done
           llvm-ar --version | head -1
 
+      - name: Install NSIS for the Windows bundle
+        run: |
+          sudo apt-get install -y nsis
+          # The bundler spawns the Windows binary name even on Linux hosts.
+          sudo ln -sf "$(command -v makensis)" /usr/local/bin/makensis.exe
+          makensis -VERSION
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
