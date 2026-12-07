@@ -105,6 +105,18 @@ public/assets/*-[A-Z0-9]*.js
 !public/assets/qbank-appearance-map.js
 !public/assets/qbank-session-prefs.js
 !public/assets/app-shortcuts.js
+!public/assets/cache-service.js
+!public/assets/dropdown-menu.js
+!public/assets/local-menu.js
+!public/assets/local-resource-resolver.js
+!public/assets/local-storage-service.js
+!public/assets/platform-keys.js
+!public/assets/resource-event-emitter.js
+!public/assets/runtime-bridge.js
+!public/assets/runtime-tauri.js
+!public/assets/session-services.js
+!public/assets/shared-components.js
+!public/assets/update-checker.js
 .vendor-build/
 
 # Personal/machine-specific config
