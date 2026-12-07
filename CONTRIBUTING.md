@@ -10,8 +10,11 @@ released under the same license.
   banks, libraries, flashcard decks) or copyrighted material.
 - Keep changes focused: one concern per commit.
 - Run `npm run gate` before submitting; all gates must pass.
-- Commit author must be `GulRungKhan <gulrungkhan@mingming.app>` for
-  project commits.
+- Keep your own authorship. Commits made by the maintainer's automation or
+  assistant use the project identity
+  `GulRungKhan <gulrungkhan@mingming.app>`; that is not a rule for human
+  contributors. If a maintainer co-writes your work, credit them with a
+  `Co-authored-by:` trailer instead of replacing you as the author.
 
 ## Before you start
 
