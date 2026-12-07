@@ -140,14 +140,6 @@ git tag vX.Y.Z
 git push origin master vX.Y.Z
 ```
 
-Release builds require four **repository secrets** configured by maintainers
-under *Settings → Secrets and variables → Actions*: `GH_TOKEN`,
-`ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD` and `ANDROID_KEY_PASSWORD`.
-They are encrypted GitHub secrets owned by the repository maintainers: they are
-never committed, never printed in logs, and are not readable by the public even
-though the repository is public. Contributors do not need them for local
-development. See `RELEASE.md` for details.
-
 ## License
 
 [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0).
