@@ -4,7 +4,7 @@ const path = require('path');
 const propsFile = path.join(__dirname, '..', 'src-tauri', 'gen', 'android', 'app', 'tauri.properties');
 const abi = process.argv[2] || '';
 
-let content = fs.readFileSync(propsFile, 'utf8');
+let content = fs.existsSync(propsFile) ? fs.readFileSync(propsFile, 'utf8') : '';
 content = content.replace(/\n?tauri\.target\.abi=.*/g, '');
 
 if (abi) {
