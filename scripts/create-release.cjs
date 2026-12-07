@@ -129,8 +129,17 @@ const tauriDeb = stageArtifact(tauriDebSrc, `MingMing_${version}_amd64.deb`);
 const tauriRpmSrc = path.join(ROOT, 'src-tauri', 'target', 'release', 'bundle', 'rpm', `MingMing-${version}-1.x86_64.rpm`);
 const tauriRpm = stageArtifact(tauriRpmSrc, `MingMing-${version}-1.x86_64.rpm`);
 
+// --- 5. Linux DEB (arm64) ---
+// Built by the linux-arm64 job and downloaded into the aarch64 target dir.
+const tauriDebArmSrc = path.join(ROOT, 'src-tauri', 'target', 'aarch64-unknown-linux-gnu', 'release', 'bundle', 'deb', `MingMing_${version}_arm64.deb`);
+const tauriDebArm = stageArtifact(tauriDebArmSrc, `MingMing_${version}_arm64.deb`);
+
+// --- 6. Linux RPM (arm64) ---
+const tauriRpmArmSrc = path.join(ROOT, 'src-tauri', 'target', 'aarch64-unknown-linux-gnu', 'release', 'bundle', 'rpm', `MingMing-${version}-1.aarch64.rpm`);
+const tauriRpmArm = stageArtifact(tauriRpmArmSrc, `MingMing-${version}-1.aarch64.rpm`);
+
 // --- Check we have at least something ---
-const artifacts = [tauriWin, tauriApk, tauriDeb, tauriRpm].filter(Boolean);
+const artifacts = [tauriWin, tauriApk, tauriDeb, tauriRpm, tauriDebArm, tauriRpmArm].filter(Boolean);
 if (artifacts.length === 0) {
   console.error('No build artifacts found.');
   console.error('Expected:');
@@ -138,6 +147,8 @@ if (artifacts.length === 0) {
   console.error(`  Android: src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk`);
   console.error(`  Linux DEB: src-tauri/target/release/bundle/deb/MingMing_${version}_amd64.deb`);
   console.error(`  Linux RPM: src-tauri/target/release/bundle/rpm/MingMing-${version}-1.x86_64.rpm`);
+  console.error(`  Linux DEB (arm64, optional): src-tauri/target/aarch64-unknown-linux-gnu/release/bundle/deb/MingMing_${version}_arm64.deb`);
+  console.error(`  Linux RPM (arm64, optional): src-tauri/target/aarch64-unknown-linux-gnu/release/bundle/rpm/MingMing-${version}-1.aarch64.rpm`);
   process.exit(1);
 }
 
