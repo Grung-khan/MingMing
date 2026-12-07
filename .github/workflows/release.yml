@@ -117,7 +117,10 @@ jobs:
           EOF
 
       - name: Build Android APK
-        run: npm run tauri:android:build
+        # arm64 only, matching the released APK (the universal flavor then
+        # contains just arm64-v8a). The plain build asks Gradle for every Rust
+        # target while the Android template only defines the arm64 flavor.
+        run: npm run tauri:android:build:arm64
 
       - name: Publish GitHub Release
         run: npm run release:public
