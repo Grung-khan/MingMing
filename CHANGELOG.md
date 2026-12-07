@@ -42,6 +42,7 @@ Contract notes: `docs/READER_TYPOGRAPHY_AND_HIGHLIGHTS.md`.
 | Windows | `MingMing_0.14.15_x64-setup.exe` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.15/MingMing_0.14.15_x64-setup.exe) |
 | Linux (deb) | `MingMing_0.14.15_amd64.deb` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.15/MingMing_0.14.15_amd64.deb) |
 | Linux (rpm) | `MingMing-0.14.15-1.x86_64.rpm` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.15/MingMing-0.14.15-1.x86_64.rpm) |
+| PWA (iOS / macOS / any browser) | `MingMing PWA` | [Open PWA](https://grung-khan.github.io/MingMing-pwa/) |
 
 
 ## [0.14.14] - 2026-11-30
