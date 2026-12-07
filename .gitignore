@@ -78,8 +78,12 @@ tests/electron/fixtures/.generation
 # Generated knowledge graph (regenerable via graphify update .)
 graphify-out/
 
-# Tauri codegen output (regenerated on build)
-src-tauri/gen/
+# Tauri codegen output (regenerated on build). The Android project is the
+# exception: it carries hand-written Kotlin plugins and the signing config, so
+# it is checked in for reproducible CI builds. Its own .gitignore (and the
+# build-dir rules above) keeps build outputs and local.properties out.
+src-tauri/gen/*
+!src-tauri/gen/android/
 
 # Generated vendor bundles (rebuilt via npm run build-vendor)
 public/assets/vendor.js
