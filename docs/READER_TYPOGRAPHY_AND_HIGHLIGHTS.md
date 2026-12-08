@@ -58,6 +58,28 @@ by `articleHighlightsStore` under `lexi:<configId>:<documentId>`.
   just `mark.style.backgroundColor`: the transparent override hid marks that
   looked correct inline.
 
+## Highlight toolbar
+
+`SelectionToolbar` in `public/assets/DatabaseReaderAdapter.js` is shared by
+the article reader, Lexi and the quiz screens.
+
+- `HIGHLIGHT_COLOR_PRESETS` has seven pastel colours, all with black text:
+  Yellow, Green, Blue, Orange, Purple, **Pink** (`#f8bbd0`) and **Red**
+  (`#ef9a9a`). Highlights store the hex value, so changing a preset never
+  recolours existing highlights.
+- Toolbar layout is a global preference: `highlightToolbarLayout` in
+  `LS_KEYS.QBANK_QUIZ_SETTINGS`, read/written through
+  `readHighlightToolbarLayout` / `writeHighlightToolbarLayout`
+  (`highlight-word.js`). `slide` (default) keeps one row and scrolls the
+  swatches horizontally; `wrap` shows them on multiple rows. The action
+  buttons stay visible in both. The control lives in Preferences →
+  Highlights.
+- There is no close button. The toolbar dismisses on `Escape` or on any
+  `mousedown` / `touchstart` outside it.
+- Sizes are responsive (`.mm-highlight-*` in `mm-ui-legacy.css`): swatches
+  clamp to `22–28px` and icon buttons/padding shrink at `≤640px` so the
+  toolbar fits a phone instead of overflowing.
+
 ## User content fonts
 
 - BYO only, `.woff2/.woff/.ttf/.otf`. Store shape in `LS_KEYS.CONTENT_FONT` is
@@ -95,6 +117,8 @@ by `articleHighlightsStore` under `lexi:<configId>:<documentId>`.
   capped to the viewport and scrolls. Full list: `docs/KEYBOARD_SHORTCUTS.md`.
 - The footer note states that preferences are universal: quiz sessions **and**
   the article/Lexi readers use them, stored on this device.
+- The "Highlights" card holds both highlight preferences: the full-word toggle
+  and the toolbar layout (Wrap / Slide).
 
 ## Verification
 

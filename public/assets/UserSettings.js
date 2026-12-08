@@ -27,7 +27,7 @@ import { readAppearanceMap, setAppearanceLink, clearAppearanceLink, APPEARANCE_O
 
 import { getQbankSessionMaxQuestions, setQbankSessionMaxQuestions, DEFAULT_QBANK_SESSION_MAX_QUESTIONS, QBANK_SESSION_MAX_QUESTIONS_LIMIT } from "./qbank-session-prefs.js";
 
-import { readHighlightFullWords, writeHighlightFullWords } from "./highlight-word.js";
+import { readHighlightFullWords, writeHighlightFullWords, readHighlightToolbarLayout, writeHighlightToolbarLayout, HIGHLIGHT_TOOLBAR_LAYOUT } from "./highlight-word.js";
 
 import { readKeyboardCaretEnabled, writeKeyboardCaretEnabled, readSelectToHighlight, writeSelectToHighlight, readMulticolorCaret, writeMulticolorCaret } from "./keyboard-caret.js";
 import { SHORTCUT_SECTIONS as ALL_SHORTCUT_SECTIONS, KEYBOARD_CURSOR_SHORTCUTS as KEYBOARD_CURSOR_KEYS } from "./app-shortcuts.js";
@@ -1401,9 +1401,17 @@ const SessionQuestionLimitSettings = () => {
 // of a word. Applies across the article reader and quiz screens.
 const HighlightSettingsCard = () => {
     const [on, setOn] = r.useState(readHighlightFullWords);
+    const [layout, setLayout] = r.useState(readHighlightToolbarLayout);
+    const layoutOptions = [ {
+        value: HIGHLIGHT_TOOLBAR_LAYOUT.WRAP,
+        label: "Wrap"
+    }, {
+        value: HIGHLIGHT_TOOLBAR_LAYOUT.SLIDE,
+        label: "Slide"
+    } ];
     return e.jsx(SettingsCard, {
-        title: "Highlight full words",
-        description: "Select part of a word and the whole word is highlighted. Applies to readers and quizzes.",
+        title: "Highlights",
+        description: "Applies to readers and quizzes.",
         icon: e.jsx("svg", {
             xmlns: "http://www.w3.org/2000/svg",
             width: "16",
@@ -1419,24 +1427,56 @@ const HighlightSettingsCard = () => {
             })
         }),
         children: e.jsxs("div", {
-            className: "flex items-center justify-between",
+            className: "space-y-3",
             children: [ e.jsxs("div", {
-                className: "flex items-center gap-3",
-                children: [ e.jsx("div", {
-                    className: "text-sm text-[var(--text-primary)] font-medium",
-                    children: "Enabled"
+                className: "flex items-center justify-between",
+                children: [ e.jsxs("div", {
+                    className: "flex items-center gap-3",
+                    children: [ e.jsx("div", {
+                        className: "text-sm text-[var(--text-primary)] font-medium",
+                        children: "Highlight full words"
+                    }), e.jsx("div", {
+                        className: "text-xs text-[var(--text-secondary)]",
+                        children: on ? "On" : "Off"
+                    }) ]
                 }), e.jsx("div", {
-                    className: "text-xs text-[var(--text-secondary)]",
-                    children: on ? "On" : "Off"
+                    className: "shrink-0 ml-4",
+                    children: e.jsx(Ce, {
+                        checked: on,
+                        onCheckedChange: v => {
+                            setOn(v), writeHighlightFullWords(v);
+                        }
+                    })
                 }) ]
-            }), e.jsx("div", {
-                className: "shrink-0 ml-4",
-                children: e.jsx(Ce, {
-                    checked: on,
-                    onCheckedChange: v => {
-                        setOn(v), writeHighlightFullWords(v);
-                    }
-                })
+            }), e.jsxs("div", {
+                className: "flex items-center justify-between gap-3",
+                children: [ e.jsxs("div", {
+                    className: "min-w-0",
+                    children: [ e.jsx("div", {
+                        className: "text-sm text-[var(--text-primary)] font-medium",
+                        children: "Toolbar layout"
+                    }), e.jsx("div", {
+                        className: "text-xs text-[var(--text-secondary)]",
+                        children: layout === HIGHLIGHT_TOOLBAR_LAYOUT.WRAP ? "Wrap: every colour is shown" : "Slide: the colour row scrolls sideways"
+                    }) ]
+                }), e.jsx("div", {
+                    className: "flex shrink-0 rounded-lg overflow-hidden",
+                    style: {
+                        border: "1px solid var(--border-color)"
+                    },
+                    children: layoutOptions.map(opt => e.jsx("button", {
+                        onClick: () => {
+                            setLayout(opt.value), writeHighlightToolbarLayout(opt.value);
+                        },
+                        className: "px-3 py-1.5 text-xs font-medium transition-colors",
+                        style: {
+                            backgroundColor: layout === opt.value ? "var(--accent-primary)" : "var(--bg-tertiary)",
+                            color: layout === opt.value ? "#fff" : "var(--text-secondary)"
+                        },
+                        "aria-pressed": layout === opt.value,
+                        children: opt.label
+                    }, opt.value))
+                }) ]
             }) ]
         })
     });
