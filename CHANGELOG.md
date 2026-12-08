@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+- **Font import on Android.** Imported fonts are written to the app's writable files directory instead of a read-only path. `get_fonts_dir()` now derives from `get_app_files_dir()` (external files dir on Android, the `MingMing` app-data dir on desktop) rather than assuming `dirs::data_dir()` is writable.
+
 ## [0.14.15] - 2026-12-06
 
 ### Added

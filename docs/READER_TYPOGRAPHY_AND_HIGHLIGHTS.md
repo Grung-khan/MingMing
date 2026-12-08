@@ -73,6 +73,12 @@ by `articleHighlightsStore` under `lexi:<configId>:<documentId>`.
   what the reader uses.
 - Disabling or deleting the active font sets `activeId = null` → the app's
   default font returns. It does **not** fall back to another imported font.
+- Native font bytes live under the app data directory in `fonts/<id>/<file>`
+  (`~/.local/share/MingMing` on Linux, `%APPDATA%\MingMing` on Windows). On
+  Android that directory is the app's external files directory
+  (`/storage/emulated/0/Android/data/com.mingming.app/files/fonts`), resolved by
+  `get_app_files_dir()` in `src-tauri/src/commands.rs` — never `dirs::data_dir()`,
+  which is not writable there.
 
 ## Preferences screen
 
