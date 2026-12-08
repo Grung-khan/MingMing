@@ -48,3 +48,39 @@ export function writeHighlightFullWords(value) {
         window.localStorage.setItem(HIGHLIGHT_FULL_WORDS_STORE_KEY, JSON.stringify(store));
     } catch {}
 }
+
+// ---- Global highlight toolbar layout preference (shared by readers + quiz screens) ----
+// "slide" keeps the toolbar one row and scrolls the colour swatches horizontally;
+// "wrap" puts them on multiple rows. Both keep the action buttons visible.
+export const HIGHLIGHT_TOOLBAR_LAYOUT = {
+    WRAP: "wrap",
+    SLIDE: "slide"
+};
+
+export function readHighlightToolbarLayout() {
+    try {
+        const raw = window.localStorage.getItem(HIGHLIGHT_FULL_WORDS_STORE_KEY);
+        if (!raw) return HIGHLIGHT_TOOLBAR_LAYOUT.SLIDE;
+        const parsed = JSON.parse(raw);
+        return parsed && parsed.highlightToolbarLayout === HIGHLIGHT_TOOLBAR_LAYOUT.WRAP
+            ? HIGHLIGHT_TOOLBAR_LAYOUT.WRAP
+            : HIGHLIGHT_TOOLBAR_LAYOUT.SLIDE;
+    } catch {
+        return HIGHLIGHT_TOOLBAR_LAYOUT.SLIDE;
+    }
+}
+
+export function writeHighlightToolbarLayout(value) {
+    try {
+        const store = {};
+        const raw = window.localStorage.getItem(HIGHLIGHT_FULL_WORDS_STORE_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed) Object.assign(store, parsed);
+        }
+        store.highlightToolbarLayout = value === HIGHLIGHT_TOOLBAR_LAYOUT.WRAP
+            ? HIGHLIGHT_TOOLBAR_LAYOUT.WRAP
+            : HIGHLIGHT_TOOLBAR_LAYOUT.SLIDE;
+        window.localStorage.setItem(HIGHLIGHT_FULL_WORDS_STORE_KEY, JSON.stringify(store));
+    } catch {}
+}

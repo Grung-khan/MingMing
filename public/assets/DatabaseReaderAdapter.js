@@ -57,7 +57,7 @@ import { Switch as wt } from "./switch.js";
 import { MINGMING_PAGE_THEMES, getPageThemeCssVars, buildPageThemeOptions, normalizePageTheme, readPageTheme, writePageTheme } from "./page-themes.js";
 
 import { onOpenSettings as onOpenSettings } from "./app-shortcuts.js";
-import { expandRangeToWord, readHighlightFullWords } from "./highlight-word.js";
+import { expandRangeToWord, readHighlightFullWords, readHighlightToolbarLayout, HIGHLIGHT_TOOLBAR_LAYOUT } from "./highlight-word.js";
 
 function useDebouncedValue(e, t = 300) {
     const [n, o] = r.useState(e);
@@ -4101,6 +4101,16 @@ const HIGHLIGHT_COLOR_PRESETS = [ {
     color: "#ce93d8",
     name: "Purple",
     textColor: "#000000"
+}, {
+    id: "pink",
+    color: "#f8bbd0",
+    name: "Pink",
+    textColor: "#000000"
+}, {
+    id: "red",
+    color: "#ef9a9a",
+    name: "Red",
+    textColor: "#000000"
 } ];
 
 // ----------------------------------------------------------------
@@ -4123,6 +4133,7 @@ function SelectionToolbar({position: e, selectedText: t, onHighlight: onHighligh
         setMmLeft(Math.max(lo, Math.min(e.x, hi)));
     }, [ e.x, l, c, d, i ]);
     const defaultColor = i && i.defaultHighlighter || "#fff59d";
+    const toolbarLayout = readHighlightToolbarLayout();
     // Keyboard path: the read-only caret asks for the user's default colour
     // through this event, and Enter/Esc work on any selection even when the
     // caret is off (keyboard-only selection is useful on its own).
@@ -4147,7 +4158,16 @@ function SelectionToolbar({position: e, selectedText: t, onHighlight: onHighligh
             }
         };
         return window.addEventListener("keydown", onKey, true), () => window.removeEventListener("keydown", onKey, true);
-    }, [ r, s, defaultColor ]);
+    }, [ r, s, defaultColor ]), r.useEffect(() => {
+        const onPointerDown = event => {
+            const el = toolbarRef.current;
+            if (el && event.target instanceof Node && el.contains(event.target)) return;
+            s();
+        };
+        return document.addEventListener("mousedown", onPointerDown, true), document.addEventListener("touchstart", onPointerDown, true), () => {
+            document.removeEventListener("mousedown", onPointerDown, true), document.removeEventListener("touchstart", onPointerDown, true);
+        };
+    }, [ s ]);
     return n.jsx("div", {
         ref: toolbarRef,
         className: "highlighting-toolbar fixed rounded-xl shadow-lg",
@@ -4167,28 +4187,31 @@ function SelectionToolbar({position: e, selectedText: t, onHighlight: onHighligh
             maxWidth: "calc(100vw - 32px)"
         },
         children: n.jsxs("div", {
-            className: "flex items-center gap-1 p-2",
-            children: [ l && n.jsx(n.Fragment, {
-                children: HIGHLIGHT_COLOR_PRESETS.map(({color: e, name: t}) => n.jsx("button", {
-                    onClick: () => onHighlight(e),
-                    className: "w-8 h-8 rounded-full border-2 transition-all hover:scale-110 active:scale-95",
+            className: "mm-highlight-toolbar-row flex items-center gap-1 p-2",
+            children: [ n.jsxs("div", {
+                className: `mm-highlight-swatches ${toolbarLayout === HIGHLIGHT_TOOLBAR_LAYOUT.WRAP ? "mm-highlight-swatches--wrap" : "mm-highlight-swatches--slide"}`,
+                children: [ l && n.jsx(n.Fragment, {
+                    children: HIGHLIGHT_COLOR_PRESETS.map(({color: e, name: t}) => n.jsx("button", {
+                        onClick: () => onHighlight(e),
+                        className: "mm-highlight-swatch w-8 h-8 rounded-full border-2 transition-all hover:scale-110 active:scale-95",
+                        style: {
+                            backgroundColor: e,
+                            borderColor: "var(--border-color)"
+                        },
+                        title: t
+                    }, e))
+                }), !l && n.jsx("button", {
+                    onClick: () => onHighlight(defaultColor),
+                    className: "mm-highlight-swatch w-8 h-8 rounded-full border-2 transition-all hover:scale-110 active:scale-95",
                     style: {
-                        backgroundColor: e,
+                        backgroundColor: defaultColor,
                         borderColor: "var(--border-color)"
                     },
-                    title: t
-                }, e))
-            }), !l && n.jsx("button", {
-                onClick: () => onHighlight(defaultColor),
-                className: "w-8 h-8 rounded-full border-2 transition-all hover:scale-110 active:scale-95",
-                style: {
-                    backgroundColor: defaultColor,
-                    borderColor: "var(--border-color)"
-                },
-                title: "Highlight",
-                "aria-label": "Highlight"
+                    title: "Highlight",
+                    "aria-label": "Highlight"
+                }) ]
             }), n.jsx("div", {
-                className: "w-px h-6",
+                className: "mm-highlight-divider w-px h-6",
                 style: {
                     backgroundColor: "var(--border-color)"
                 }
@@ -4197,7 +4220,7 @@ function SelectionToolbar({position: e, selectedText: t, onHighlight: onHighligh
                     navigator.clipboard.writeText(t).then(() => Ee.success("Copied"), () => Ee.error("Failed to copy"));
                     s();
                 },
-                className: "p-2 rounded-lg transition-colors hover:opacity-80",
+                className: "mm-highlight-action p-2 rounded-lg transition-colors hover:opacity-80",
                 style: {
                     color: "var(--text-primary)"
                 },
@@ -4224,7 +4247,7 @@ function SelectionToolbar({position: e, selectedText: t, onHighlight: onHighligh
                 })
             }), c && n.jsx("button", {
                 onClick: o,
-                className: "p-2 rounded-lg transition-colors hover:opacity-80",
+                className: "mm-highlight-action p-2 rounded-lg transition-colors hover:opacity-80",
                 style: {
                     color: "var(--text-primary)"
                 },
@@ -4234,27 +4257,12 @@ function SelectionToolbar({position: e, selectedText: t, onHighlight: onHighligh
                 })
             }), d && n.jsx("button", {
                 onClick: a,
-                className: "p-2 rounded-lg transition-colors hover:opacity-80",
+                className: "mm-highlight-action p-2 rounded-lg transition-colors hover:opacity-80",
                 style: {
                     color: "var(--text-primary)"
                 },
                 title: "Add to Notebook",
                 children: n.jsx(Y, {
-                    size: 18
-                })
-            }), n.jsx("div", {
-                className: "w-px h-6",
-                style: {
-                    backgroundColor: "var(--border-color)"
-                }
-            }), n.jsx("button", {
-                onClick: s,
-                className: "p-2 rounded-lg transition-colors hover:opacity-80",
-                style: {
-                    color: "var(--text-secondary)"
-                },
-                title: "Close",
-                children: n.jsx(k, {
                     size: 18
                 })
             }) ]
