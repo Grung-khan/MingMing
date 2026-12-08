@@ -2097,51 +2097,86 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
 /* ---- Highlight selection toolbar -----------------------------------------
    Swatch row of the reader/quiz highlight toolbar. Settings -> Preferences ->
    Highlights switches it between a sideways-scrolling row (default) and a
-   wrapped multi-row. Sizes shrink on narrow screens so the toolbar stays
-   proportionate to the device instead of overflowing it. */
+   wrapped multi-row. The slide row shows the five most recently used colours;
+   the rest are one swipe away. Sizes shrink on narrow screens so the toolbar
+   stays proportionate to the device instead of overflowing it. */
+/* `left` + translateX centring leaves only half the viewport for the
+   shrink-to-fit width, which forced the actions onto extra rows. */
+.highlighting-toolbar {
+  width:max-content;
+}
 .mm-highlight-swatches {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  flex: 1 1 auto;
+  --mm-highlight-swatch-size:32px;
+  display:flex;
+  align-items:center;
+  gap:4px;
+  min-width:0;
+  flex:1 1 auto;
 }
 .mm-highlight-swatches--slide {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior-x: contain;
+  flex-wrap:nowrap;
+  overflow-x:auto;
+  overflow-y:hidden;
+  scrollbar-width:none;
+  -webkit-overflow-scrolling:touch;
+  overscroll-behavior-x:contain;
+  max-width:calc(var(--mm-highlight-swatch-size) * 5 + 16px);
 }
 .mm-highlight-swatches--slide::-webkit-scrollbar {
-  display: none;
+  display:none;
 }
 .mm-highlight-swatches--wrap {
-  flex-wrap: wrap;
+  flex-wrap:wrap;
 }
 .mm-highlight-swatch {
-  flex: 0 0 auto;
+  flex:0 0 auto;
 }
-@media (max-width: 640px) {
-  .mm-highlight-toolbar-row {
-    gap: 2px !important;
-    padding: 6px !important;
+.mm-highlight-toolbar-row {
+  flex-wrap:wrap;
+  row-gap:4px;
+}
+@media (max-width:768px) {
+  .highlighting-toolbar {
+    border-radius:10px !important;
   }
+  .mm-highlight-toolbar-row {
+    gap:1px !important;
+    padding:4px 5px !important;
+  }
+  .mm-highlight-swatches {
+    --mm-highlight-swatch-size:clamp(22px, 6vw, 28px);
+  }
+  /* index.css forces every mobile button to a 44px touch target; override it
+     only inside this compact toolbar, or the swatches stay huge. */
   .mm-highlight-swatch {
-    width: clamp(22px, 6.5vw, 28px) !important;
-    height: clamp(22px, 6.5vw, 28px) !important;
-    border-width: 1px !important;
+    width:var(--mm-highlight-swatch-size) !important;
+    height:var(--mm-highlight-swatch-size) !important;
+    min-width:0 !important;
+    min-height:0 !important;
+    border-width:1px !important;
   }
   .mm-highlight-action {
-    padding: 5px !important;
+    min-width:28px !important;
+    min-height:28px !important;
+  }
+  /* Wrap needs the full width, otherwise it collapses into a vertical stack
+     squeezed beside the action buttons. Actions move to the next row. */
+  .mm-highlight-swatches--wrap {
+    flex-basis:100%;
+    order:-1;
+  }
+  .mm-highlight-swatches--wrap+.mm-highlight-divider {
+    display:none;
+  }
+  .mm-highlight-action {
+    padding:4px !important;
   }
   .mm-highlight-toolbar-row svg {
-    width: 15px !important;
-    height: 15px !important;
+    width:14px !important;
+    height:14px !important;
   }
   .mm-highlight-divider {
-    height: 18px !important;
+    height:16px !important;
   }
 }
 

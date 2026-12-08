@@ -74,11 +74,21 @@ the article reader, Lexi and the quiz screens.
   swatches horizontally; `wrap` shows them on multiple rows. The action
   buttons stay visible in both. The control lives in Preferences →
   Highlights.
+- Swatches are ordered by most-recent use (`highlightRecentColors` in the
+  same settings store, capped at `MAX_RECENT_HIGHLIGHT_COLORS = 5`). The
+  slide layout is capped to five swatches wide, so the recent five are
+  visible and the rest are one swipe away; `wrap` shows all of them.
 - There is no close button. The toolbar dismisses on `Escape` or on any
   `mousedown` / `touchstart` outside it.
-- Sizes are responsive (`.mm-highlight-*` in `mm-ui-legacy.css`): swatches
-  clamp to `22–28px` and icon buttons/padding shrink at `≤640px` so the
-  toolbar fits a phone instead of overflowing.
+- `.highlighting-toolbar { width: max-content }`: with `left` + `translateX`
+  centring, the fixed element's shrink-to-fit width was capped at half the
+  viewport, which pushed the action buttons onto extra rows.
+- Sizes are responsive (`.mm-highlight-*` in `mm-ui-legacy.css`): at
+  `≤768px` swatches clamp to `22–28px`, padding/icon sizes shrink, and the
+  global 44px mobile touch-target rule is overridden only inside this
+  toolbar. In `wrap` mode on mobile the swatches take the full row with the
+  actions below, so colours never collapse into a one-per-line vertical
+  strip.
 
 ## User content fonts
 
