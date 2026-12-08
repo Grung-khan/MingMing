@@ -253,11 +253,27 @@ pub async fn remove_temp_file(path: String) -> Result<(), String> {
 // with sanitized ids/names. Renderer reads them back raw and turns them into
 // blob URLs for @font-face.
 // ---------------------------------------------------------------------------
+// Base directory for app-owned data that must live next to the content
+// databases. On Android `dirs::data_dir()` is not the app's writable storage
+// (it can be missing entirely, which made code fall back to "." - a read-only
+// filesystem), so use the same external files directory as the DB layer.
+fn get_app_files_dir() -> PathBuf {
+    #[cfg(target_os = "android")]
+    {
+        let ext = PathBuf::from("/storage/emulated/0/Android/data/com.mingming.app/files");
+        let _ = fs::create_dir_all(&ext);
+        return ext;
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        dirs::data_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("MingMing")
+    }
+}
+
 fn get_fonts_dir() -> PathBuf {
-    dirs::data_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("MingMing")
-        .join("fonts")
+    get_app_files_dir().join("fonts")
 }
 
 fn safe_font_component(value: &str) -> Result<String, String> {
@@ -532,22 +548,9 @@ pub async fn open_external_url(url: String, app: tauri::AppHandle) -> Result<Val
 
 #[tauri::command]
 pub async fn get_app_data_path() -> Result<Value, String> {
-    // Match Electron's app.getPath('userData') which returns %APPDATA%/MingMing
-    #[cfg(target_os = "android")]
-    {
-        // dirs::data_dir() returns .local/share on Android — wrong
-        // Return external files dir (parent of local-databases/)
-        let ext = PathBuf::from("/storage/emulated/0/Android/data/com.mingming.app/files");
-        let _ = fs::create_dir_all(&ext);
-        return Ok(json!(ext.to_string_lossy()));
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        let roaming = dirs::data_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join("MingMing");
-        Ok(json!(roaming.to_string_lossy()))
-    }
+    // Match Electron's app.getPath('userData') which returns %APPDATA%/MingMing.
+    // On Android this resolves to the app's external files directory.
+    Ok(json!(get_app_files_dir().to_string_lossy()))
 }
 
 /// Roadmap §P2c item 5 — raw bytes, see read_local_db_file.
