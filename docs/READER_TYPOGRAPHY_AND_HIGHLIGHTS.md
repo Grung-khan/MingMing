@@ -105,6 +105,12 @@ the article reader, Lexi and the quiz screens.
   what the reader uses.
 - Disabling or deleting the active font sets `activeId = null` → the app's
   default font returns. It does **not** fall back to another imported font.
+- Imported families are **weight-normalised**: `buildFaceRules` declares the
+  face nearest 400 as regular and the face nearest 700 as bold, per style
+  (normal/italic). A family with a single face is declared as the
+  `400 700` range so the browser uses it everywhere instead of synthesising
+  extra-bold text. The original hint comes from the file name
+  (`sourceWeight`, stored on import); old entries fall back to their role.
 - Native font bytes live under the app data directory in `fonts/<id>/<file>`
   (`~/.local/share/MingMing` on Linux, `%APPDATA%\MingMing` on Windows). On
   Android that directory is the app's external files directory

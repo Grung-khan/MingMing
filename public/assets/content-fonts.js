@@ -71,6 +71,57 @@ function faceMeta(role) {
     return { weight: "400", style: "normal" };
 }
 
+// Weight hint from the file name. Imported families are normalised to the
+// 400-700 range below, so a "Light" or "Black" file cannot make the whole
+// reader thin or heavy.
+function weightFromName(name) {
+    const n = String(name || "").toLowerCase();
+    if (/thin|hairline/.test(n)) return 100;
+    if (/extra-?light|ultra-?light/.test(n)) return 200;
+    if (/semi-?bold|demi-?bold|\bdemi\b/.test(n)) return 600;
+    if (/extra-?bold|ultra-?bold/.test(n)) return 800;
+    if (/black|heavy/.test(n)) return 900;
+    if (/\blight\b/.test(n)) return 300;
+    if (/\bmedium\b/.test(n)) return 500;
+    if (/\bbold\b|\bbld\b/.test(n)) return 700;
+    return 400;
+}
+
+function faceWeight(file) {
+    if (file && typeof file.sourceWeight === "number") return file.sourceWeight;
+    return file && (file.role === "bold" || file.role === "bolditalic") ? 700 : 400;
+}
+
+// Build @font-face rules for one family, normalised to exactly 400 (regular)
+// and 700 (bold) per style. A single face is declared as the 400-700 range so
+// the browser uses it everywhere instead of synthesising extra-bold text.
+async function buildFaceRules(font, family, urls) {
+    const faces = [];
+    for (const file of font.files || []) {
+        try {
+            const bytes = await readBytes(font, file);
+            const url = makeUrl(bytes, file.format);
+            urls.push(url);
+            const fmt = file.format === "ttf" ? "truetype" : file.format === "otf" ? "opentype" : file.format;
+            faces.push({ file, url, fmt });
+        } catch (e) {
+            logger.warn("[content-fonts] failed to load face", file.name, e);
+        }
+    }
+    const rules = [];
+    for (const style of ["normal", "italic"]) {
+        const group = faces.filter(face => (face.file.style === "italic" ? "italic" : "normal") === style);
+        if (!group.length) continue;
+        const nearest = target => group.reduce((best, face) =>
+            Math.abs(faceWeight(face.file) - target) < Math.abs(faceWeight(best.file) - target) ? face : best, group[0]);
+        const regular = nearest(400), bold = nearest(700);
+        const rule = (face, weight) => `@font-face{font-family:"${family}";src:url("${face.url}") format("${face.fmt}");font-weight:${weight};font-style:${style};font-display:swap;}`;
+        if (bold === regular) rules.push(rule(regular, "400 700"));
+        else rules.push(rule(regular, 400), rule(bold, 700));
+    }
+    return rules;
+}
+
 function tauriInvoke(cmd, args) {
     const w = typeof window !== "undefined" ? window.__TAURI__ : null;
     const invoke = w && (w.core?.invoke || w.invoke);
@@ -164,7 +215,7 @@ export async function importFonts(files, familyName) {
         if (isNative()) await tauriInvoke("write_font_file", { id, name, data: Array.from(bytes) });
         else await webWriteBytes(`font:${id}:${name}`, bytes);
         const meta = faceMeta(role);
-        filesMeta.push({ role, name, format, weight: meta.weight, style: meta.style, size: f.size });
+        filesMeta.push({ role, name, format, weight: meta.weight, style: meta.style, sourceWeight: weightFromName(f.name), size: f.size });
     }
     const font = {
         id,
@@ -248,19 +299,7 @@ export async function applyContentFont() {
     root.style.removeProperty("--mm-content-font-family");
     if (!font || !font.enabled || !Array.isArray(font.files) || !font.files.length) return;
 
-    const rules = [];
-    for (const file of font.files) {
-        try {
-            const bytes = await readBytes(font, file);
-            const url = makeUrl(bytes, file.format);
-            urls.push(url);
-            const meta = faceMeta(file.role);
-            const fmt = file.format === "ttf" ? "truetype" : file.format === "otf" ? "opentype" : file.format;
-            rules.push(`@font-face{font-family:"MMUserContentFont";src:url("${url}") format("${fmt}");font-weight:${meta.weight};font-style:${meta.style};font-display:swap;}`);
-        } catch (e) {
-            logger.warn("[content-fonts] failed to load face", file.name, e);
-        }
-    }
+    const rules = await buildFaceRules(font, "MMUserContentFont", urls);
     if (!rules.length) return;
     styleEl.textContent = rules.join("\n");
     root.style.setProperty("--mm-content-font-family", `"MMUserContentFont", Georgia, serif`);
@@ -284,20 +323,8 @@ export async function getFontPreviewFamily(id) {
     const cached = previewFaces.get(id);
     if (cached) return cached.family;
     const family = `MMPreview_${String(id).replace(/[^A-Za-z0-9_-]/g, "_")}`;
-    const rules = [];
     const urls = [];
-    for (const file of font.files) {
-        try {
-            const bytes = await readBytes(font, file);
-            const url = makeUrl(bytes, file.format);
-            urls.push(url);
-            const meta = faceMeta(file.role);
-            const fmt = file.format === "ttf" ? "truetype" : file.format === "otf" ? "opentype" : file.format;
-            rules.push(`@font-face{font-family:"${family}";src:url("${url}") format("${fmt}");font-weight:${meta.weight};font-style:${meta.style};font-display:swap;}`);
-        } catch (e) {
-            logger.warn("[content-fonts] preview face failed", file.name, e);
-        }
-    }
+    const rules = await buildFaceRules(font, family, urls);
     if (!rules.length) {
         for (const url of urls) { try { URL.revokeObjectURL(url); } catch (_) {} }
         return null;

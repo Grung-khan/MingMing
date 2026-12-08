@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **Highlight toolbar scales to the screen.** At ≤768px swatches shrink to 22–28px (overriding the global 44px mobile touch target only inside the toolbar), the toolbar sizes to its content instead of half the viewport, and `wrap` puts the colours on a full-width row above the actions. The close button is gone: the toolbar dismisses on an outside click or `Escape`.
 
 ### Fixed
+- **Imported font weights.** User fonts are normalised to 400/700 per style instead of being used at whatever weight the file implied; a single-face family is declared as the 400–700 range so text is neither faux-bold nor inconsistent across screens.
 - **Font import on Android.** Imported fonts are written to the app's writable files directory instead of a read-only path. `get_fonts_dir()` now derives from `get_app_files_dir()` (external files dir on Android, the `MingMing` app-data dir on desktop) rather than assuming `dirs::data_dir()` is writable.
 
 ## [0.14.15] - 2026-12-06
