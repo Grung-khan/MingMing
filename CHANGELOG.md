@@ -7,11 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
-- **More highlight colours.** Pink (`#f8bbd0`) and Red (`#ef9a9a`) added to the shared highlighter palette.
+- **More highlight colours.** Pink (`#f8bbd0`) and Red (`#ef9a9a`) added to the shared highlighter palette. The row is ordered by most-recent use (last five kept), and the slide layout shows five at a time.
 - **Highlight toolbar layout preference.** Settings → Preferences → Highlights chooses between a slidably scrolling colour row (default) and a wrapped multi-row. Stored as `highlightToolbarLayout` in `MM_qbank_quiz_settings`.
 
 ### Changed
-- **Highlight toolbar scales to the screen.** Swatches and action buttons shrink on narrow screens instead of overflowing, and the close button is gone: the toolbar dismisses on an outside click or `Escape`.
+- **Highlight toolbar scales to the screen.** At ≤768px swatches shrink to 22–28px (overriding the global 44px mobile touch target only inside the toolbar), the toolbar sizes to its content instead of half the viewport, and `wrap` puts the colours on a full-width row above the actions. The close button is gone: the toolbar dismisses on an outside click or `Escape`.
 
 ### Fixed
 - **Font import on Android.** Imported fonts are written to the app's writable files directory instead of a read-only path. `get_fonts_dir()` now derives from `get_app_files_dir()` (external files dir on Android, the `MingMing` app-data dir on desktop) rather than assuming `dirs::data_dir()` is writable.

@@ -57,7 +57,7 @@ import { Switch as wt } from "./switch.js";
 import { MINGMING_PAGE_THEMES, getPageThemeCssVars, buildPageThemeOptions, normalizePageTheme, readPageTheme, writePageTheme } from "./page-themes.js";
 
 import { onOpenSettings as onOpenSettings } from "./app-shortcuts.js";
-import { expandRangeToWord, readHighlightFullWords, readHighlightToolbarLayout, HIGHLIGHT_TOOLBAR_LAYOUT } from "./highlight-word.js";
+import { expandRangeToWord, readHighlightFullWords, readHighlightToolbarLayout, HIGHLIGHT_TOOLBAR_LAYOUT, readHighlightRecentColors, recordHighlightColor } from "./highlight-word.js";
 
 function useDebouncedValue(e, t = 300) {
     const [n, o] = r.useState(e);
@@ -4134,13 +4134,31 @@ function SelectionToolbar({position: e, selectedText: t, onHighlight: onHighligh
     }, [ e.x, l, c, d, i ]);
     const defaultColor = i && i.defaultHighlighter || "#fff59d";
     const toolbarLayout = readHighlightToolbarLayout();
+    // Most-recently used colours first. The row keeps every preset, but the
+    // slide layout only shows five at a time (see mm-ui-legacy.css).
+    const orderedColorPresets = (() => {
+        const recent = readHighlightRecentColors(), seen = new Set, ordered = [];
+        for (const c of recent) {
+            const preset = HIGHLIGHT_COLOR_PRESETS.find(p => p.color.toLowerCase() === String(c).toLowerCase());
+            if (preset && !seen.has(preset.color)) {
+                seen.add(preset.color), ordered.push(preset);
+            }
+        }
+        for (const preset of HIGHLIGHT_COLOR_PRESETS) {
+            if (!seen.has(preset.color)) ordered.push(preset);
+        }
+        return ordered;
+    })();
+    const chooseColor = color => {
+        recordHighlightColor(color), onHighlight(color);
+    };
     // Keyboard path: the read-only caret asks for the user's default colour
     // through this event, and Enter/Esc work on any selection even when the
     // caret is off (keyboard-only selection is useful on its own).
     r.useEffect(() => {
         const onDefaultHighlight = event => {
             if (event.detail) event.detail.handled = true;
-            onHighlight(defaultColor);
+            chooseColor(defaultColor);
         };
         return window.addEventListener("mm:default-highlight", onDefaultHighlight), () => window.removeEventListener("mm:default-highlight", onDefaultHighlight);
     }, [ r, defaultColor ]), r.useEffect(() => {
@@ -4152,7 +4170,7 @@ function SelectionToolbar({position: e, selectedText: t, onHighlight: onHighligh
             if ("Enter" === event.key) {
                 const selection = window.getSelection();
                 if (!selection || 0 === selection.rangeCount || selection.isCollapsed) return;
-                event.preventDefault(), event.stopImmediatePropagation(), onHighlight(defaultColor);
+                event.preventDefault(), event.stopImmediatePropagation(), chooseColor(defaultColor);
             } else if ("Escape" === event.key) {
                 event.preventDefault(), event.stopImmediatePropagation(), s();
             }
@@ -4191,8 +4209,8 @@ function SelectionToolbar({position: e, selectedText: t, onHighlight: onHighligh
             children: [ n.jsxs("div", {
                 className: `mm-highlight-swatches ${toolbarLayout === HIGHLIGHT_TOOLBAR_LAYOUT.WRAP ? "mm-highlight-swatches--wrap" : "mm-highlight-swatches--slide"}`,
                 children: [ l && n.jsx(n.Fragment, {
-                    children: HIGHLIGHT_COLOR_PRESETS.map(({color: e, name: t}) => n.jsx("button", {
-                        onClick: () => onHighlight(e),
+                    children: orderedColorPresets.map(({color: e, name: t}) => n.jsx("button", {
+                        onClick: () => chooseColor(e),
                         className: "mm-highlight-swatch w-8 h-8 rounded-full border-2 transition-all hover:scale-110 active:scale-95",
                         style: {
                             backgroundColor: e,
@@ -4201,7 +4219,7 @@ function SelectionToolbar({position: e, selectedText: t, onHighlight: onHighligh
                         title: t
                     }, e))
                 }), !l && n.jsx("button", {
-                    onClick: () => onHighlight(defaultColor),
+                    onClick: () => chooseColor(defaultColor),
                     className: "mm-highlight-swatch w-8 h-8 rounded-full border-2 transition-all hover:scale-110 active:scale-95",
                     style: {
                         backgroundColor: defaultColor,

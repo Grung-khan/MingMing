@@ -70,6 +70,41 @@ export function readHighlightToolbarLayout() {
     }
 }
 
+// ---- Recently used highlight colours (shared by readers + quiz screens) ----
+// The toolbar shows the most recent five first so the common choices are
+// reachable without sliding; the rest stay available in the row.
+export const MAX_RECENT_HIGHLIGHT_COLORS = 5;
+
+export function readHighlightRecentColors() {
+    try {
+        const raw = window.localStorage.getItem(HIGHLIGHT_FULL_WORDS_STORE_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        const list = parsed && parsed.highlightRecentColors;
+        return Array.isArray(list) ? list.filter(c => typeof c === "string" && c) : [];
+    } catch {
+        return [];
+    }
+}
+
+export function recordHighlightColor(color) {
+    if (typeof color !== "string" || !color) return;
+    try {
+        const store = {};
+        const raw = window.localStorage.getItem(HIGHLIGHT_FULL_WORDS_STORE_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed) Object.assign(store, parsed);
+        }
+        const key = color.toLowerCase();
+        const list = (Array.isArray(store.highlightRecentColors) ? store.highlightRecentColors : [])
+            .filter(c => typeof c === "string" && c.toLowerCase() !== key);
+        list.unshift(color);
+        store.highlightRecentColors = list.slice(0, MAX_RECENT_HIGHLIGHT_COLORS);
+        window.localStorage.setItem(HIGHLIGHT_FULL_WORDS_STORE_KEY, JSON.stringify(store));
+    } catch {}
+}
+
 export function writeHighlightToolbarLayout(value) {
     try {
         const store = {};
