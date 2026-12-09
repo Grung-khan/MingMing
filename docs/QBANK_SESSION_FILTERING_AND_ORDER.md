@@ -91,6 +91,29 @@ Session screens (e.g. MingMing-style around `qbank.js:10860+`, NBME-style varian
 3. User starts: setup expands the pool to whole sets, orders/shuffles **units**, fills to the exact requested count, and passes the built `questionIds` (§7).
 4. Session fetches those ids (`qbank_questions` ids branch), restores the requested order, groups sets, and persists the session (`qbankSessionService`).
 
+## System names: `Main (Subsystem)` grouping (2026-12)
+
+`Systems` is a flat table `(id, name, count)`; the hierarchy is a string convention,
+not a column. `SessionSetupScreen` groups the names returned by `getSystems` with
+`groupSystemNames` (`qbank.js`):
+
+- Split only at a top-level `" ("` (depth-aware), so
+  `Cardiovascular System (Vasculitis conditions (Vasculitides))` belongs to
+  `Cardiovascular System`.
+- A name that is itself a prefix of other names is a main
+  (`Reproductive (Female)`, `Biochemistry (General Principles)`).
+- Otherwise the longest prefix that is a known system or shared by two or more names
+  wins; names without parentheses are single-entry groups.
+
+The Source modal's parent checkbox expands to every child name - `selectedSystems`
+stays a flat list of leaf names - so the existing `Systems` / `q.sysId` CSV filter
+needs no change. Children render with the main prefix stripped (a bare main row shows
+as "General"), and the Filter Questions system `<select>` uses the same groups as
+`<optgroup>`.
+
+Caveat: `qbank_systems` lists only the first component of `Questions.sysId`, while the
+question filter matches the id anywhere in the CSV.
+
 ## Notes / caveats
 - **Status/marked are progress-based:** because they’re applied client-side, the session’s fetch strategy sometimes over-fetches (or fetches all) to avoid losing matches that would be filtered out after the fact.
 - **Determinism:** without `ORDER BY`, “which N” and their sequence are not contractually deterministic across engines/datasets/vacuum states, even if they appear stable.
