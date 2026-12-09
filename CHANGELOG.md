@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [0.14.16] - 2026-12-09
+
 ### Added
 - **More highlight colours.** Pink (`#f8bbd0`) and Red (`#ef9a9a`) added to the shared highlighter palette. The row is ordered by most-recent use (last five kept), and the slide layout shows five at a time.
 - **Highlight toolbar layout preference.** Settings → Preferences → Highlights chooses between a slidably scrolling colour row (default) and a wrapped multi-row. Stored as `highlightToolbarLayout` in `MM_qbank_quiz_settings`.
@@ -21,6 +23,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Fixed
 - **Imported font weights.** User fonts are normalised to 400/700 per style instead of being used at whatever weight the file implied; a single-face family is declared as the 400–700 range so text is neither faux-bold nor inconsistent across screens.
 - **Font import on Android.** Imported fonts are written to the app's writable files directory instead of a read-only path. `get_fonts_dir()` now derives from `get_app_files_dir()` (external files dir on Android, the `MingMing` app-data dir on desktop) rather than assuming `dirs::data_dir()` is writable.
+
+### Downloads
+
+| Platform | File | Download |
+|---|---|---|
+| Android | `MingMing-0.14.16.apk` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.16/MingMing-0.14.16.apk) |
+| Windows | `MingMing_0.14.16_x64-setup.exe` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.16/MingMing_0.14.16_x64-setup.exe) |
+| Linux (deb, x86_64) | `MingMing_0.14.16_amd64.deb` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.16/MingMing_0.14.16_amd64.deb) |
+| Linux (rpm, x86_64) | `MingMing-0.14.16-1.x86_64.rpm` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.16/MingMing-0.14.16-1.x86_64.rpm) |
+| Linux (deb, arm64) | `MingMing_0.14.16_arm64.deb` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.16/MingMing_0.14.16_arm64.deb) |
+| Linux (rpm, arm64) | `MingMing-0.14.16-1.aarch64.rpm` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.16/MingMing-0.14.16-1.aarch64.rpm) |
+| PWA (iOS / macOS / any browser) | `MingMing PWA` | [Open PWA](https://grung-khan.github.io/MingMing-pwa/) |
 
 ## [0.14.15] - 2026-12-06
 
