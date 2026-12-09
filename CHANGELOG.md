@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **Highlight toolbar layout preference.** Settings → Preferences → Highlights chooses between a slidably scrolling colour row (default) and a wrapped multi-row. Stored as `highlightToolbarLayout` in `MM_qbank_quiz_settings`.
 
 ### Changed
+- **Bank header on phones.** Manifest tags/version badges are hidden below 640px and a long bank name is clamped to two lines, so the header no longer crowds the question count on narrow screens. Wide screens are unchanged.
 - **Topic filter is optional.** Settings → Preferences → Topic filter hides the Topic source in the session builder. When off, topic filtering is fully disabled: the Topic selector is not rendered, saved topic selections are ignored, and questions under the selected subject/system are not filtered by topic.
 - **Grouped system filters.** Systems named `Main (Subsystem)` now show as one expandable entry in the Source filter (and as `<optgroup>`s in the Filter Questions system select). Selecting the main selects every subsystem, individual subsystems can still be selected, and plain system names stay flat.
 - **Question bank tabs.** "Create Quiz" is now "Create Session", and the order is Create Session, Sessions, Filter Questions, Progress, Analysis.

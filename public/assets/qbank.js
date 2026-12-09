@@ -18837,10 +18837,10 @@ const SESSION_STATUS_LABELS = [ "Correct", "Incorrect", "Marked for Review", "No
                         }), s.jsxs("div", {
                             className: "min-w-0",
                             children: [ s.jsx("h1", {
-                                className: "text-xl sm:text-2xl leading-tight font-bold tracking-tight text-[var(--text-primary)] break-words",
+                                className: "mm-bank-header-title text-xl sm:text-2xl leading-tight font-bold tracking-tight text-[var(--text-primary)] break-words",
                                 children: bankInfo.name
                             }), (bankInfo.version || bankInfo.manifestTags.length > 0) && s.jsx("div", {
-                                className: "mt-1.5 flex flex-wrap gap-1 mm-badge-qbank",
+                                className: "mm-bank-header-badges mt-1.5 flex flex-wrap gap-1 mm-badge-qbank",
                                 children: buildManifestBadges(bankInfo.version, bankInfo.manifestTags)
                             }) ]
                         }) ]
