@@ -25,7 +25,7 @@ import { listQbankIdentities, listReaderLibraries, readLibraryMap, setLibraryLin
 
 import { readAppearanceMap, setAppearanceLink, clearAppearanceLink, APPEARANCE_OPTIONS, DEFAULT_APPEARANCE } from "./qbank-appearance-map.js";
 
-import { getQbankSessionMaxQuestions, setQbankSessionMaxQuestions, DEFAULT_QBANK_SESSION_MAX_QUESTIONS, QBANK_SESSION_MAX_QUESTIONS_LIMIT } from "./qbank-session-prefs.js";
+import { getQbankSessionMaxQuestions, setQbankSessionMaxQuestions, DEFAULT_QBANK_SESSION_MAX_QUESTIONS, QBANK_SESSION_MAX_QUESTIONS_LIMIT, readTopicFilterEnabled, writeTopicFilterEnabled } from "./qbank-session-prefs.js";
 
 import { readHighlightFullWords, writeHighlightFullWords, readHighlightToolbarLayout, writeHighlightToolbarLayout, HIGHLIGHT_TOOLBAR_LAYOUT } from "./highlight-word.js";
 
@@ -1399,6 +1399,49 @@ const SessionQuestionLimitSettings = () => {
 
 // Universal default: highlight the whole word when the user highlights part
 // of a word. Applies across the article reader and quiz screens.
+const TopicFilterSettings = () => {
+    const [on, setOn] = r.useState(readTopicFilterEnabled);
+    return e.jsx(SettingsCard, {
+        title: "Topic filter",
+        description: "Show the Topic selector when building a session. When off, session questions are not filtered by topic.",
+        icon: e.jsx("svg", {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "16",
+            height: "16",
+            viewBox: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            strokeWidth: "2",
+            strokeLinecap: "round",
+            strokeLinejoin: "round",
+            children: e.jsxs("g", {
+                children: [ e.jsx("path", { d: "M3 5h18" }), e.jsx("path", { d: "M6 12h12" }), e.jsx("path", { d: "M10 19h4" }) ]
+            })
+        }),
+        children: e.jsxs("div", {
+            className: "flex items-center justify-between",
+            children: [ e.jsxs("div", {
+                className: "flex items-center gap-3",
+                children: [ e.jsx("div", {
+                    className: "text-sm text-[var(--text-primary)] font-medium",
+                    children: "Enabled"
+                }), e.jsx("div", {
+                    className: "text-xs text-[var(--text-secondary)]",
+                    children: on ? "On" : "Off"
+                }) ]
+            }), e.jsx("div", {
+                className: "shrink-0 ml-4",
+                children: e.jsx(Ce, {
+                    checked: on,
+                    onCheckedChange: v => {
+                        setOn(v), writeTopicFilterEnabled(v);
+                    }
+                })
+            }) ]
+        })
+    });
+};
+
 const HighlightSettingsCard = () => {
     const [on, setOn] = r.useState(readHighlightFullWords);
     const [layout, setLayout] = r.useState(readHighlightToolbarLayout);
@@ -1768,6 +1811,8 @@ const UserSettingsScreen = O.memo(({gameLogic: t, onLogout: a, username: s, curr
                     key: "session-screen"
                 }), e.jsx(SessionQuestionLimitSettings, {
                     key: "session-limit"
+                }), e.jsx(TopicFilterSettings, {
+                    key: "topic-filter"
                 }), e.jsx(HighlightSettingsCard, {
                     key: "highlight-full-words"
                 }), e.jsx(KeyboardCursorSettingsCard, {

@@ -9,6 +9,30 @@
 
 import { LS_KEYS } from "./constants.js";
 
+// Optional Topic filter in the session builder. On by default; when off the
+// Topic source is not rendered and no topic filter reaches the database query.
+const TOPIC_FILTER_KEY = "topicFilterEnabled";
+
+export function readTopicFilterEnabled() {
+    try {
+        const raw = localStorage.getItem(LS_KEYS.QBANK_QUIZ_SETTINGS);
+        if (!raw) return true;
+        const parsed = JSON.parse(raw);
+        return !parsed || parsed[TOPIC_FILTER_KEY] !== false;
+    } catch (_) {
+        return true;
+    }
+}
+
+export function writeTopicFilterEnabled(value) {
+    try {
+        const raw = localStorage.getItem(LS_KEYS.QBANK_QUIZ_SETTINGS);
+        const store = raw ? (JSON.parse(raw) || {}) : {};
+        store[TOPIC_FILTER_KEY] = !!value;
+        localStorage.setItem(LS_KEYS.QBANK_QUIZ_SETTINGS, JSON.stringify(store));
+    } catch (_) {}
+}
+
 export const DEFAULT_QBANK_SESSION_MAX_QUESTIONS = 100;
 export const QBANK_SESSION_MAX_QUESTIONS_LIMIT = 2000;
 
