@@ -14396,12 +14396,19 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
         bankId: bankId,
         bankName: bankName,
         dbPath: dbPath
-    }), [sessionTitle, setSessionTitle] = i.useState(() => {
-        const e = new Date, t = e.toLocaleString("en-US", {
-            month: "short"
-        }), s = e.getDate(), r = e.getHours();
-        return `Custom session from ${t} ${s}, ${r % 12 || 12}${r >= 12 ? "PM" : "AM"}`;
-    }), [isAutoTitle, setIsAutoTitle] = i.useState(!1), [questionCount, setQuestionCount] = i.useState(40), [sessionMode, setSessionMode] = i.useState("study"), [usmlePattern, setUsmlePattern] = i.useState(isStep2BankResult ? "step2-ck" : "post-may-2026"), [matchedQuestionCount, setMatchedQuestionCount] = i.useState(0), [filteredQuestionIds, setFilteredQuestionIds] = i.useState([]), [qidsCopied, setQidsCopied] = i.useState(!1), [selectedDisciplines, setSelectedDisciplines] = i.useState([]), [selectedSystems, setSelectedSystems] = i.useState([]), [selectedTopics, setSelectedTopics] = i.useState([]), [availableDisciplines, setAvailableDisciplines] = i.useState([]), [availableSystems, setAvailableSystems] = i.useState([]), [availableTopics, setAvailableTopics] = i.useState([]), [markedOnly, setMarkedOnly] = i.useState(!1), [imagesOnly, setImagesOnly] = i.useState(!1), [selectedDifficulties, setSelectedDifficulties] = i.useState([ 1, 2, 3, 4, 5 ]), [isDifficultyFilterOpen, setIsDifficultyFilterOpen] = i.useState(!1), [isStatusFilterOpen, setIsStatusFilterOpen] = i.useState(!1), [showAdvancedFilters, setShowAdvancedFilters] = i.useState(!1), [orderChaos, setOrderChaos] = i.useState(!0), [orderPriorities, setOrderPriorities] = i.useState([]), [selectedStatuses, setSelectedStatuses] = i.useState(() => {
+    }), sessionSeqBankKey = String(bankId || dbPath || "bank"), [sessionTitle, setSessionTitle] = i.useState(() => {
+        let seq = 1;
+        try {
+            const map = JSON.parse(localStorage.getItem(Ze.SESSION_SEQUENCE) || "{}");
+            seq = (Number(map[sessionSeqBankKey]) || 0) + 1;
+        } catch (_) {}
+        const date = new Date().toLocaleDateString("en-US", {
+            month: "short",
+            day: "numeric",
+            year: "numeric"
+        });
+        return `Session ${seq} - ${date}`;
+    }), [questionCount, setQuestionCount] = i.useState(40), [sessionMode, setSessionMode] = i.useState("study"), [usmlePattern, setUsmlePattern] = i.useState(isStep2BankResult ? "step2-ck" : "post-may-2026"), [matchedQuestionCount, setMatchedQuestionCount] = i.useState(0), [filteredQuestionIds, setFilteredQuestionIds] = i.useState([]), [qidsCopied, setQidsCopied] = i.useState(!1), [selectedDisciplines, setSelectedDisciplines] = i.useState([]), [selectedSystems, setSelectedSystems] = i.useState([]), [selectedTopics, setSelectedTopics] = i.useState([]), [availableDisciplines, setAvailableDisciplines] = i.useState([]), [availableSystems, setAvailableSystems] = i.useState([]), [availableTopics, setAvailableTopics] = i.useState([]), [markedOnly, setMarkedOnly] = i.useState(!1), [imagesOnly, setImagesOnly] = i.useState(!1), [selectedDifficulties, setSelectedDifficulties] = i.useState([ 1, 2, 3, 4, 5 ]), [isDifficultyFilterOpen, setIsDifficultyFilterOpen] = i.useState(!1), [isStatusFilterOpen, setIsStatusFilterOpen] = i.useState(!1), [showAdvancedFilters, setShowAdvancedFilters] = i.useState(!1), [orderChaos, setOrderChaos] = i.useState(!0), [orderPriorities, setOrderPriorities] = i.useState([]), [selectedStatuses, setSelectedStatuses] = i.useState(() => {
         return [ "not-answered", "answered-incorrect", "answered-correct", "answered-hints" ];
     }), [appearanceMode, setAppearanceMode] = i.useState(() => appearanceForBank(platform, dbPath)), [qids, setQids] = i.useState(""), parsedQids = i.useMemo(() => {
         if (!qids.trim()) return [];
@@ -14594,50 +14601,25 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
         className: "min-h-screen bg-[var(--bg-primary)]",
         children: [ s.jsxs("div", {
             className: "max-w-4xl mx-auto p-4 sm:p-6 md:p-8",
-            children: [ s.jsx("div", {
-                className: "mb-6",
-                children: s.jsx("h3", {
-                    className: "text-lg font-semibold mb-1",
-                    style: {
-                        color: "var(--text-primary)"
-                    },
-                    children: "Build Session"
-                })
-            }), s.jsxs("div", {
+            children: [ s.jsxs("div", {
                 className: "bg-[var(--bg-secondary)] border border-[var(--border-color)]/50 rounded-2xl shadow-soft p-5 sm:p-6 mb-6",
-                children: [ s.jsxs("div", {
-                    className: "flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-0 mb-4",
-                    children: [ s.jsx("h2", {
-                        className: "text-sm font-semibold text-[var(--text-secondary)] uppercase tracking-wide",
-                        children: "Title"
-                    }), s.jsxs("label", {
-                        className: "flex items-center gap-2 text-sm text-[var(--text-secondary)]",
-                        children: [ s.jsx("span", {
-                            className: "whitespace-nowrap",
-                            children: "Automatic Title"
-                        }), s.jsxs("div", {
-                            className: "relative",
-                            children: [ s.jsx("input", {
-                                type: "checkbox",
-                                checked: isAutoTitle,
-                                onChange: e => setIsAutoTitle(e.target.checked),
-                                className: "sr-only peer"
-                            }), s.jsx("div", {
-                                className: "w-11 h-6 bg-[var(--bg-tertiary)] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[var(--bg-secondary)] after:border-[var(--border-color)] after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"
-                            }) ]
-                        }) ]
-                    }) ]
+                children: [ s.jsx("h2", {
+                    className: "text-xs sm:text-sm font-semibold text-[var(--text-secondary)] uppercase tracking-wide mb-3",
+                    children: "Session Title"
                 }), s.jsxs("div", {
                     className: "relative",
                     children: [ s.jsx("input", {
                         type: "text",
                         value: sessionTitle,
                         onChange: e => setSessionTitle(e.target.value),
-                        disabled: isAutoTitle,
-                        className: "w-full px-4 py-3 pr-12 text-sm border border-[var(--border-color)] bg-[var(--bg-primary)] text-[var(--text-primary)] rounded focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
+                        placeholder: "Session title",
+                        className: "w-full px-4 py-3 pr-12 text-sm border border-[var(--border-color)] bg-[var(--bg-primary)] text-[var(--text-primary)] rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
                     }), s.jsx(ye, {
                         className: "absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none"
                     }) ]
+                }), s.jsx("p", {
+                    className: "mt-2 text-xs text-[var(--text-tertiary)]",
+                    children: "Named automatically from your session history - edit it to use your own title."
                 }) ]
             }), s.jsxs("div", {
                 className: "bg-[var(--bg-secondary)] border border-[var(--border-color)]/50 rounded-2xl shadow-soft p-5 sm:p-6 mb-6",
@@ -14782,10 +14764,7 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                             className: "w-4 h-4 text-[var(--text-secondary)] flex-shrink-0"
                         }) ]
                     }) ]
-                }) ]
-            }), s.jsxs("div", {
-                className: "bg-[var(--bg-secondary)] border border-[var(--border-color)]/50 rounded-2xl shadow-soft p-5 sm:p-6 mb-6",
-                children: [ s.jsx("h2", {
+                }) , s.jsxs("div", { className: "mt-6 pt-6 border-t border-[var(--border-color)]", children: [  s.jsx("h2", {
                     className: "text-xs sm:text-sm font-semibold text-[var(--text-secondary)] uppercase tracking-wide mb-4",
                     children: "Question Filters"
                 }), qidFilterActive && s.jsx("div", {
@@ -14957,7 +14936,7 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                         }) ]
                     }) ]
                 })
-]
+ ] }) ]
             }), s.jsxs("div", {
                 className: "bg-[var(--bg-secondary)] border border-[var(--border-color)]/50 rounded-2xl shadow-soft p-5 sm:p-6",
                 children: [ s.jsx("h2", {
@@ -15225,6 +15204,11 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                             } else {
                                 finalIds = fillUnits(toUnits(shuffleArr(candidateIds)), take);
                             }
+                            try {
+                                const seqMap = JSON.parse(localStorage.getItem(Ze.SESSION_SEQUENCE) || "{}");
+                                seqMap[sessionSeqBankKey] = (Number(seqMap[sessionSeqBankKey]) || 0) + 1;
+                                localStorage.setItem(Ze.SESSION_SEQUENCE, JSON.stringify(seqMap));
+                            } catch (_) {}
                             onStart({
                                 title: sessionTitle,
                                 mode: sessionMode,

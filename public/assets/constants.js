@@ -49,6 +49,7 @@ const LS_KEYS = {
     QBANK_APPEARANCE_MAP: "MM_qbank_appearance_map",
     QBANK_SESSION_MAX_QUESTIONS: "MM_qbank_session_max_questions",
     QBANK_QUIZ_SETTINGS: "MM_qbank_quiz_settings",
+    SESSION_SEQUENCE: "MM_session_sequence",
     PAGE_THEME: "MM_page_theme",
     LAST_OPENED_ARTICLE: "MM_last_opened_article",
     BACKUP_REMINDER_ENABLED: "MM_backup_reminder_enabled",

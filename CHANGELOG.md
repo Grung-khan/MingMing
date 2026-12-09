@@ -11,6 +11,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **Highlight toolbar layout preference.** Settings → Preferences → Highlights chooses between a slidably scrolling colour row (default) and a wrapped multi-row. Stored as `highlightToolbarLayout` in `MM_qbank_quiz_settings`.
 
 ### Changed
+- **Question bank tabs.** "Create Quiz" is now "Create Session", and the order is Create Session, Sessions, Filter Questions, Progress, Analysis.
+- **Session setup page.** Removed the redundant "Build Session" heading and the "Automatic Title" switch. The title is editable and auto-named `Session N - <date>` from a per-bank counter. Question Source and Question Filters now share one card.
 - **Highlight toolbar scales to the screen.** At ≤768px swatches shrink to 22–28px (overriding the global 44px mobile touch target only inside the toolbar), the toolbar sizes to its content instead of half the viewport, and `wrap` puts the colours on a full-width row above the actions. The close button is gone: the toolbar dismisses on an outside click or `Escape`.
 
 ### Fixed
