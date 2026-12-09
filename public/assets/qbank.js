@@ -15417,7 +15417,7 @@ function QbankDashboard({platform: platform, questionBank: questionBank, onResum
                 style: {
                     color: "var(--text-secondary)"
                 },
-                children: "Start a quiz from the Create Quiz tab. Your session history will appear here."
+                children: "Start a session from the Create Session tab. Your session history will appear here."
             }) ]
         }) ]
     }) : s.jsxs("div", {
@@ -18769,7 +18769,16 @@ const SESSION_STATUS_LABELS = [ "Correct", "Incorrect", "Marked for Review", "No
                                         className: "w-4 h-4 mr-1 sm:mr-2"
                                     }), s.jsx("span", {
                                         className: "text-xs sm:text-sm",
-                                        children: "Create Quiz"
+                                        children: "Create Session"
+                                    }) ]
+                                }), s.jsxs(TabsTrigger, {
+                                    value: "sessions",
+                                    className: "data-[state=active]:bg-[var(--accent-primary)] data-[state=active]:text-white transition-all duration-200 whitespace-nowrap flex-shrink-0 px-3 sm:px-4 snap-start",
+                                    children: [ s.jsx(be, {
+                                        className: "w-4 h-4 mr-1 sm:mr-2"
+                                    }), s.jsx("span", {
+                                        className: "text-xs sm:text-sm",
+                                        children: "Sessions"
                                     }) ]
                                 }), s.jsxs(TabsTrigger, {
                                     value: "filter-questions",
@@ -18788,15 +18797,6 @@ const SESSION_STATUS_LABELS = [ "Correct", "Incorrect", "Marked for Review", "No
                                     }), s.jsx("span", {
                                         className: "text-xs sm:text-sm",
                                         children: "Progress"
-                                    }) ]
-                                }), s.jsxs(TabsTrigger, {
-                                    value: "sessions",
-                                    className: "data-[state=active]:bg-[var(--accent-primary)] data-[state=active]:text-white transition-all duration-200 whitespace-nowrap flex-shrink-0 px-3 sm:px-4 snap-start",
-                                    children: [ s.jsx(be, {
-                                        className: "w-4 h-4 mr-1 sm:mr-2"
-                                    }), s.jsx("span", {
-                                        className: "text-xs sm:text-sm",
-                                        children: "Sessions"
                                     }) ]
                                 }), isAnalysisAvailable && s.jsxs(TabsTrigger, {
                                     value: "analysis",
