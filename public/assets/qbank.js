@@ -14603,29 +14603,29 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
             className: "max-w-4xl mx-auto p-4 sm:p-6 md:p-8",
             children: [ s.jsxs("div", {
                 className: "bg-[var(--bg-secondary)] border border-[var(--border-color)]/50 rounded-2xl shadow-soft p-5 sm:p-6 mb-6",
-                children: [ s.jsx("h2", {
-                    className: "text-xs sm:text-sm font-semibold text-[var(--text-secondary)] uppercase tracking-wide mb-3",
-                    children: "Session Title"
-                }), s.jsxs("div", {
-                    className: "relative",
-                    children: [ s.jsx("input", {
-                        type: "text",
-                        value: sessionTitle,
-                        onChange: e => setSessionTitle(e.target.value),
-                        placeholder: "Session title",
-                        className: "w-full px-4 py-3 pr-12 text-sm border border-[var(--border-color)] bg-[var(--bg-primary)] text-[var(--text-primary)] rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    }), s.jsx(ye, {
-                        className: "absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none"
+                children: [ s.jsxs("div", {
+                    className: "flex items-center gap-3",
+                    children: [ s.jsx("h2", {
+                        className: "text-xs sm:text-sm font-semibold text-[var(--text-secondary)] uppercase tracking-wide whitespace-nowrap",
+                        children: "Session Title"
+                    }), s.jsxs("div", {
+                        className: "relative flex-1 min-w-0",
+                        children: [ s.jsx("input", {
+                            type: "text",
+                            value: sessionTitle,
+                            onChange: e => setSessionTitle(e.target.value),
+                            placeholder: "Session title",
+                            className: "w-full px-4 py-3 pr-12 text-sm border border-[var(--border-color)] bg-[var(--bg-primary)] text-[var(--text-primary)] rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        }), s.jsx(ye, {
+                            className: "absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none"
+                        }) ]
                     }) ]
-                }), s.jsx("p", {
-                    className: "mt-2 text-xs text-[var(--text-tertiary)]",
-                    children: "Named automatically from your session history - edit it to use your own title."
                 }) ]
             }), s.jsxs("div", {
                 className: "bg-[var(--bg-secondary)] border border-[var(--border-color)]/50 rounded-2xl shadow-soft p-5 sm:p-6 mb-6",
                 children: [ s.jsx("h2", {
                     className: "text-xs sm:text-sm font-semibold text-[var(--text-secondary)] uppercase tracking-wide mb-4",
-                    children: "Question Source"
+                    children: "Source"
                 }), s.jsxs("div", {
                     className: "grid grid-cols-1 sm:grid-cols-2 gap-4",
                     children: [ s.jsxs("button", {
@@ -14766,7 +14766,7 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                     }) ]
                 }) , s.jsxs("div", { className: "mt-6 pt-6 border-t border-[var(--border-color)]", children: [  s.jsx("h2", {
                     className: "text-xs sm:text-sm font-semibold text-[var(--text-secondary)] uppercase tracking-wide mb-4",
-                    children: "Question Filters"
+                    children: "Filters"
                 }), qidFilterActive && s.jsx("div", {
                     className: "mb-3 px-3 py-2 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs dark:bg-blue-900/20 dark:border-blue-800 dark:text-blue-300",
                     children: "QID filter active \u2014 other filters are ignored"
@@ -14901,7 +14901,7 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                                             children: inList ? (pIdx + 1) : "–"
                                         }), s.jsxs("div", {
                                             className: "flex-1 min-w-0",
-                                            children: [ s.jsx("div", { className: "text-sm text-[var(--text-primary)]", children: ok.label }), needsSel ? s.jsx("div", { className: "text-xs text-red-500", children: "Select items first" }) : (ok.key === "difficulty" ? s.jsx("div", { className: "text-xs text-[var(--text-tertiary)]", children: "Easiest → hardest (1–5)" }) : (inList && sel && sel.length > 0 ? s.jsx("div", { className: "text-xs text-[var(--text-tertiary)] truncate", children: "Uses Question Source order" }) : null)) ]
+                                            children: [ s.jsx("div", { className: "text-sm text-[var(--text-primary)]", children: ok.label }), needsSel ? s.jsx("div", { className: "text-xs text-red-500", children: "Select items first" }) : (ok.key === "difficulty" ? s.jsx("div", { className: "text-xs text-[var(--text-tertiary)]", children: "Easiest → hardest (1–5)" }) : (inList && sel && sel.length > 0 ? s.jsx("div", { className: "text-xs text-[var(--text-tertiary)] truncate", children: "Uses Source order" }) : null)) ]
                                         }), s.jsxs("div", {
                                             className: "flex items-center gap-1 flex-shrink-0",
                                             children: [ s.jsx("button", { type: "button", "aria-label": "Higher priority", disabled: !inList || pIdx <= 0, onClick: () => moveOrderKey(ok.key, -1), className: "w-7 h-7 rounded border border-[var(--border-color)] text-[var(--text-secondary)] disabled:opacity-30", children: "↑" }), s.jsx("button", { type: "button", "aria-label": "Lower priority", disabled: !inList || pIdx < 0 || pIdx >= orderPriorities.length - 1, onClick: () => moveOrderKey(ok.key, 1), className: "w-7 h-7 rounded border border-[var(--border-color)] text-[var(--text-secondary)] disabled:opacity-30", children: "↓" }), s.jsx("button", { type: "button", "aria-label": isRand ? "Add to ordering" : "Set random", onClick: () => toggleOrderKey(ok.key), className: "px-2 h-7 rounded border text-xs " + (isRand ? "border-[var(--border-color)] text-[var(--text-secondary)]" : "border-[var(--accent-primary)]/50 text-[var(--accent-primary)]"), children: isRand ? "Random" : "Random" }) ]
