@@ -14,6 +14,8 @@ Collects: `selectedDisciplines`, `selectedSystems`, `selectedTopics`, `selectedD
 
 Cascading options: systems are loaded for selected disciplines; topics for selected systems+disciplines (`loadSystems`/`loadTopics`). A debounced filter preset is saved/restored per bank (`LS_KEYS`/preset storage; UI state only).
 
+The Topic source is optional: `topicFilterEnabled` (`MM_qbank_quiz_settings`, Settings → Preferences → Topic filter, default on, helpers in `qbank-session-prefs.js`). When off, the Topic button/modal are not rendered, `loadTopics` clears the options and selection, restored preset topics are dropped, the Topic ordering key is hidden, and no `topics` parameter reaches the database query.
+
 ## 2. Computing the matched set (`recomputeFilteredQuestions`)
 Runs when filters / `dbPath` / QID state change. Resolves `dbId` from `dbPath` via `unifiedDatabaseService` (`ft`).
 
