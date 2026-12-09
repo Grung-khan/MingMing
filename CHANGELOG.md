@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **Highlight toolbar layout preference.** Settings → Preferences → Highlights chooses between a slidably scrolling colour row (default) and a wrapped multi-row. Stored as `highlightToolbarLayout` in `MM_qbank_quiz_settings`.
 
 ### Changed
+- **Topic filter is optional.** Settings → Preferences → Topic filter hides the Topic source in the session builder. When off, topic filtering is fully disabled: the Topic selector is not rendered, saved topic selections are ignored, and questions under the selected subject/system are not filtered by topic.
 - **Grouped system filters.** Systems named `Main (Subsystem)` now show as one expandable entry in the Source filter (and as `<optgroup>`s in the Filter Questions system select). Selecting the main selects every subsystem, individual subsystems can still be selected, and plain system names stay flat.
 - **Question bank tabs.** "Create Quiz" is now "Create Session", and the order is Create Session, Sessions, Filter Questions, Progress, Analysis.
 - **Session setup page.** Removed the redundant "Build Session" heading and the "Automatic Title" switch. The title is editable and auto-named `Session N - <date>` from a per-bank counter. Source and Filters now share one card.

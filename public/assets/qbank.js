@@ -63,7 +63,7 @@ import { bankIdentity as bankIdentity, listReaderLibraries as listReaderLibrarie
 
 import { readAppearanceMap as readAppearanceMap, resolveAppearanceChoice as resolveAppearanceChoice, DEFAULT_APPEARANCE as DEFAULT_APPEARANCE } from "./qbank-appearance-map.js";
 
-import { getQbankSessionMaxQuestions as getQbankSessionMaxQuestions } from "./qbank-session-prefs.js";
+import { getQbankSessionMaxQuestions as getQbankSessionMaxQuestions, readTopicFilterEnabled as readTopicFilterEnabled } from "./qbank-session-prefs.js";
 import { answerIndexForKey as mmAnswerIndexForKey, onOpenSettings as mmOnOpenSettings, getGoToBuffer as mmGetGoToBuffer, setGoToBuffer as mmSetGoToBuffer } from "./app-shortcuts.js";
 
 import { MINGMING_PAGE_THEMES, MINGMING_PAGE_THEME_LABELS, MINGMING_PAGE_THEME_SWATCHES, getPageThemeCssVars, buildPageThemeOptions, normalizePageTheme, readPageTheme, writePageTheme } from "./page-themes.js";
@@ -14510,7 +14510,7 @@ const appearanceForBank = (platform, dbPath) => {
 
 // ---- Session Builder ----
 function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId, bankName: bankName, onStart: onStart}) {
-    const maxQuestionsPerSession = getQbankSessionMaxQuestions();
+    const maxQuestionsPerSession = getQbankSessionMaxQuestions(), topicFilterEnabled = readTopicFilterEnabled();
     const isStep1BankDetected = isStep1Bank({
         bankId: bankId,
         bankName: bankName,
@@ -14588,7 +14588,7 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
             }(bankId, dbPath);
             if (s) {
                 const e = s.disciplines.filter(e => t.includes(e));
-                setSelectedDisciplines(e), setSelectedSystems(s.systems), setSelectedTopics(s.topics), setSelectedDifficulties(s.difficulties), setSelectedStatuses(s.statuses), setMarkedOnly(s.markedOnly), 
+                setSelectedDisciplines(e), setSelectedSystems(s.systems), setSelectedTopics(topicFilterEnabled ? s.topics : []), setSelectedDifficulties(s.difficulties), setSelectedStatuses(s.statuses), setMarkedOnly(s.markedOnly), 
                 setImagesOnly(s.imagesOnly), setSessionMode(s.mode), setQuestionCount(s.questionCount), setQids(s.qids || "");
             }
         }
@@ -14641,6 +14641,7 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
             }
         } else setAvailableSystems([]);
     }, loadTopics = async () => {
+        if (!topicFilterEnabled) { setAvailableTopics([]); setSelectedTopics([]); return; }
         if (dbPath) {
             const e = resolveDatabaseId();
             if (e) {
@@ -14698,7 +14699,7 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
             }
         } else setMatchedQuestionCount(0), setFilteredQuestionIds([]);
     };
-    const ORDER_KEYS = [{ key: "subject", label: "Subject" }, { key: "system", label: "System" }, { key: "topic", label: "Topic" }, { key: "difficulty", label: "Difficulty" }];
+    const ORDER_KEYS = [{ key: "subject", label: "Subject" }, { key: "system", label: "System" }, ...(topicFilterEnabled ? [{ key: "topic", label: "Topic" }] : []), { key: "difficulty", label: "Difficulty" }];
     const isOrderApplicable = "study" === sessionMode && !qidFilterActive;
     const orderActive = isOrderApplicable && !orderChaos;
     const setOrderChaosMode = (chaos) => { setOrderChaos(chaos); if (chaos) setOrderPriorities([]); };
@@ -14718,7 +14719,7 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
     };
     const orderSelectionFor = (key) => key === "subject" ? selectedDisciplines : key === "system" ? selectedSystems : key === "topic" ? selectedTopics : null;
     const orderLabelFor = (key) => key === "subject" ? "Subject" : key === "system" ? "System" : key === "topic" ? "Topic" : "Difficulty";
-    const orderingMissing = orderActive ? (selectedDisciplines.length === 0 ? "Subject" : selectedSystems.length === 0 ? "System" : selectedTopics.length === 0 ? "Topic" : null) : null;
+    const orderingMissing = orderActive ? (selectedDisciplines.length === 0 ? "Subject" : selectedSystems.length === 0 ? "System" : topicFilterEnabled && selectedTopics.length === 0 ? "Topic" : null) : null;
 
     return s.jsxs("div", {
         className: "min-h-screen bg-[var(--bg-primary)]",
@@ -14841,7 +14842,7 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                         }), s.jsx(z, {
                             className: "w-4 h-4 text-[var(--text-secondary)] flex-shrink-0"
                         }) ]
-                    }), s.jsxs("button", {
+                    }), topicFilterEnabled && s.jsxs("button", {
                         onClick: () => setActiveFilterKind("topic"),
                         className: "flex items-center justify-between p-3 sm:p-4 border rounded hover:border-[var(--accent-primary)] transition-colors text-left " + (selectedTopics.length > 0 ? "border-2 border-[var(--accent-primary)]" : "border-[var(--border-color)]"),
                         children: [ s.jsxs("div", {
@@ -15031,7 +15032,7 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                                         }) ]
                                     }, ok.key);
                                 })
-                            }), orderActive && ["subject","system","topic"].some(k => orderPriorities.includes(k) && (orderSelectionFor(k)||[]).length === 0) && s.jsx("div", { className: "text-xs text-red-500", children: "Select items in Subject/System/Topic for each active sort key before starting." }) ]
+                            }), orderActive && ["subject","system","topic"].some(k => orderPriorities.includes(k) && (orderSelectionFor(k)||[]).length === 0) && s.jsx("div", { className: "text-xs text-red-500", children: `Select items in ${topicFilterEnabled ? "Subject/System/Topic" : "Subject/System"} for each active sort key before starting.` }) ]
                         }), s.jsxs("div", {
                             className: "mt-3 space-y-3",
                             children: [ s.jsxs("div", {
@@ -15383,7 +15384,7 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
             onMove: (e, dir) => setSelectedSystems(t => { const i = t.indexOf(e); if (i < 0) return t; const j = i + dir; if (j < 0 || j >= t.length) return t; const n = [...t]; const x = n[i]; n[i] = n[j]; n[j] = x; return n; }),
             onSelectAll: () => setSelectedSystems([ ...availableSystems ]),
             onClearAll: () => setSelectedSystems([])
-        }), s.jsx(FilterListModal, {
+        }), topicFilterEnabled && s.jsx(FilterListModal, {
             isOpen: "topic" === activeFilterKind,
             onClose: () => setActiveFilterKind(null),
             title: "Topic",
