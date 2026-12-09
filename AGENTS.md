@@ -18,7 +18,6 @@
 - `README.md` is user-facing product guidance, **not** architecture truth.
 - Design specs & plans: `docs/superpowers/specs/` and `docs/superpowers/plans/`.
 
-
 ## Platform & Build Reality (2026-10)
 - **Tauri is the ONLY build target — all platforms** (Windows NSIS, Linux deb/rpm, Android APK/AAB). No exceptions.
 - **AppImage is not built.** Linux ships deb + rpm only; `tauri:build:linux` pins `--bundles deb,rpm`.
@@ -101,7 +100,6 @@
 
 - **App is offline/free except two live network paths: Gemini AI** (user-provided API key, `geminiService.js` + `secure-key-manager.js`) **and the startup update check** (`public/assets/update-checker.js` → `Grung-khan/MingMing-releases/releases/latest`; see `docs/UPDATE_CHECKER.md`). Every user is owner. No server sync, auth, analytics, avatar, Supabase/Firebase/Sentry calls — all dead. Do NOT delete the Gemini AI path.
 
-
 - **`_` is Device (Capacitor), `s` is React** — vendor aliases; true even though Capacitor is removed.
 - **`at` = `safeLocalStorage` from `helpers.js`** — NOT from `local-storage-service.js`.
 - **`cn` = className merge utility** — defined locally in `ui-components.js` and separately in `index.js`.
@@ -118,16 +116,15 @@
 - **`mm-ui-legacy.css` is the single home for runtime patch CSS** — section banners inside it: app drawer/about modal, resource tab grid, theme safety nets, drawer nav items + chrome + qbank surface bars.
 - **Format app CSS files** with `node scripts/prettify-css.cjs <file.css>...` (postcss AST, token-preserving, verified by token-dump diff). Back up a file that currently parses before formatting it.
 
-
 ## Versioning & Git
 - `package.json` `"version"` is the single source of truth, synced to Tauri via `scripts/sync-version.cjs` → `Cargo.toml` + `tauri.conf.json` (runs automatically via `version:bump:*` and `tauri:build*`). It does **not** touch `Cargo.lock` — update that yourself.
 - Bump version: `npm run version:bump:patch` / `:minor` / `:major` (no auto-tag).
 - After bumping: update `CHANGELOG.md` (include the Downloads table at the end of the release section), commit `Release vX.Y.Z`, tag `vX.Y.Z` if releasing.
 - `RELEASE.md` has the release checklist (Tauri-only).
-- **Commit author:** Always `GulRungKhan <gulrungkhan@mingming.app>`.
 
 ## Release Workflow
 - Code repo (public): `Grung-khan/MingMing`. Public distribution repo: `Grung-khan/MingMing-releases` (README documents download + DB schema).
+- Release workflow reads `secrets.ACTIONS_TOKEN` for `GH_TOKEN`; `RELEASE.md` still says `GH_TOKEN` — the workflow file wins. Android: `ANDROID_KEYSTORE_BASE64` + store/key passwords.
 - Build artifacts (Tauri): Windows NSIS + Linux deb/rpm under `src-tauri/target/release/bundle/`; Android APK/AAB via `tauri:android:build*`.
 - `npm run release:public` creates the public GitHub Release via `scripts/create-release.cjs` — sources Windows NSIS, Linux deb/rpm, and the Tauri Android APK from `src-tauri/target/` + `src-tauri/gen/android/`.
 - **Changelog downloads table (required):** every release section in `CHANGELOG.md` must end with a `### Downloads` table so users can pick the right file. Use this format (replace `X.Y.Z`):
@@ -159,17 +156,15 @@
 | `node scripts/prettify-css.cjs public/**/*.css` | Format/beautify CSS (postcss AST; back up before use; verify via parse + token-dump diff) |
 | `npm run version:bump:patch` / `:minor` / `:major` | Bump version (no git tag) |
 | `npm run test:electron` | Source-level test suite (see Testing) |
-| `npm run gate` | One-shot full pre-commit gate: syntax → check-exports → check-imports → check-mapdeps → tauri-lint → test:electron |
+| `npm run gate` | One-shot full pre-commit gate: syntax → check-exports → check-imports → check-mapdeps → tauri-lint → react-types → test:electron |
 | `npm run export-coverage` | Zero-consumer export report across `public/assets` (dead-code hints; verify before deleting — consumers can live outside the module graph) |
 
-
 ## Testing
-- **Primary gate:** `npm run gate` — runs in order: `node --check` every `public/assets/*.js` + root IIFEs → `scripts/check-exports.cjs` → `scripts/check-imports.cjs` → `scripts/check-mapdeps.cjs` (mapDeps catalog/index integrity) → `scripts/tauri-lint.cjs` (custom-scheme fetch + dev-only route tripwires) → `npm run test:electron`. One failure = exit 1. `--skip <name,step>` skips a step.
+- **Primary gate:** `npm run gate` — 7 steps in order: `node --check` every `public/assets/*.js` + root IIFEs → `scripts/check-exports.cjs` → `scripts/check-imports.cjs` → `scripts/check-mapdeps.cjs` (mapDeps catalog/index integrity) → `scripts/tauri-lint.cjs` (custom-scheme fetch + dev-only route tripwires) → `scripts/check-react-types.cjs` (jsx-type/tdz/unref guard) → `npm run test:electron`. One failure = exit 1. `--skip <step>` skips a step.
 - Tests: `node --test tests/electron/*.test.cjs` (CommonJS despite `"type": "module"`).
 - Run one: `node --test tests/electron/<name>.test.cjs`. Run all: `npm run test:electron`.
 - **These tests are largely obsolete** — cheap source-grep assertions, several reference superseded architecture (Electron packaging, Capacitor importers). Keep them green when trivial, but they are NOT proof of correctness. Real verification = drive the running app.
 - Some tests grep source anchors by symbol name — update anchors when renaming (pattern: `tests/electron/ai-menu-tooltip-label.test.cjs`, `lab-values-nbme-reference.test.cjs`).
-- For runtime evidence (console/pageerror/network): `npm run capture-logs -- --url http://localhost:5123 --routes "/"`. Needs `npx playwright install chromium` once (the browser is not bundled with the npm package).
 - **Proxy gotcha:** `http_proxy`/`https_proxy` are set in this environment and break localhost — use `curl --noproxy '*'`.
 - **Adapter behaviour can be exercised headlessly:** adapters are importable in Node if you stub `window`, `__TAURI__.core.invoke` (route `db_query` to a `node:sqlite` `DatabaseSync`), `navigator` and `document`. **Bind params** — a hand-rolled sqlite stub that ignores `params` makes every `WHERE name IN (?)` return nothing, which looks exactly like a broken discipline filter.
 
@@ -204,9 +199,8 @@
 - **Use `logger`, not `console`.** In classic scripts without imports, fall back to `console.log(LOG, …)` with a file-level prefix.
 
 ## OpenCode Config
-- `.opencode/opencode.json` is minimal; the graphify plugin is wired through `.opencode/plugins/graphify.js` (it prepends a graphify reminder to the first bash call of a session).
-- `.opencode/mcp.json` configures a Playwright MCP server (`npx @playwright/mcp`).
-- **Playwright MCP** — use for ANY UI/UX verification in the running app: navigate `http://localhost:5123`, screenshot, read console output, probe network. It beats reading `.md` files. It cannot exercise Tauri-only paths (`mingming-local://`, native DB open) or open a question-bank session — for those use a real `tauri:dev` run.
+- `.opencode/opencode.json` holds the Playwright MCP server; the graphify plugin in `.opencode/plugins/graphify.js` prepends one reminder to the first `bash` tool call of a session.
+- **Playwright MCP** — use for ANY UI/UX verification in the running app: navigate `http://localhost:5123`, screenshot, read console output, probe network. It beats reading `.md` files. Needs `npx playwright install chromium` once (browser not bundled). It cannot exercise Tauri-only paths (`mingming-local://`, native DB open) or open a question-bank session — for those use a real `tauri:dev` run.
 - `.opencode/agents/` holds repo-local subagents (code-reviewer, explore, reality-checker, evidence-collector, …). Additional global skills (caveman, cavecrew, graphify) come from the user config, not this repo.
 - `.opencode/plans/` holds working notes; `.serena/` holds Serena memory files (untracked, local-only).
 
