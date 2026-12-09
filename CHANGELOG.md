@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Changed
-- **Header toggle on the settings screen.** The top-right button now switches between Settings (on Home) and Home (on Settings), so it always takes you back instead of leaving you on the same screen.
+- **Header toggle on the settings screen.** The top-right button now switches between Settings (on Home) and Home (on Settings), so it always takes you back instead of leaving you on the same screen. Both icons come from the Lucide library, and the redundant Home button in the Settings heading has been removed.
 
 ## [0.14.16] - 2026-12-09
 
