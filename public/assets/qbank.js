@@ -14167,8 +14167,30 @@ function FlowingFilterLabel({text: text}) {
     });
 }
 
-function FilterListModal({isOpen: isOpen, onClose: onClose, title: title, items: items, selectedItems: selectedItems, onToggle: onToggle, onSelectAll: onSelectAll, onClearAll: onClearAll, orderingMode: orderingMode = !1, onMove: onMove}) {
-    const [searchQuery, setSearchQuery] = i.useState("");
+// Systems are often named "Main (Subsystem)". Split on the LAST parenthesised
+// group so mains that contain parentheses (e.g. "Social Sciences
+// (Ethics/Legal/Professional) (Patient safety)") stay intact. Plain names are
+// their own main with no subsystem.
+function parseSystemName(name) {
+    const raw = String(name || "").trim();
+    const m = raw.match(/^(.*)\s*\(([^()]+)\)\s*$/);
+    if (!m) return { main: raw, sub: null };
+    const main = m[1].trim(), sub = m[2].trim();
+    return main && sub ? { main, sub } : { main: raw, sub: null };
+}
+
+function groupSystemNames(names) {
+    const groups = new Map();
+    for (const name of names || []) {
+        const { main } = parseSystemName(name);
+        if (!groups.has(main)) groups.set(main, []);
+        groups.get(main).push(name);
+    }
+    return [ ...groups.entries() ].map(([ main, items ]) => ({ main, items }));
+}
+
+function FilterListModal({isOpen: isOpen, onClose: onClose, title: title, items: items, selectedItems: selectedItems, onToggle: onToggle, onSelectAll: onSelectAll, onClearAll: onClearAll, orderingMode: orderingMode = !1, onMove: onMove, groups: groups, onToggleGroup: onToggleGroup}) {
+    const [searchQuery, setSearchQuery] = i.useState(""), [expandedGroups, setExpandedGroups] = i.useState(() => new Set());
     if (!isOpen) return null;
     const query = searchQuery.toLowerCase();
     const sortedFilteredItems = items.filter(e => e.toLowerCase().includes(query)).sort((e, t) => {
@@ -14183,6 +14205,92 @@ function FilterListModal({isOpen: isOpen, onClose: onClose, title: title, items:
         return s === selectedItems.includes(t) ? 0 : s ? -1 : 1;
     });
     const isAllSelected = selectedItems.length === items.length && items.length > 0;
+    const grouped = Array.isArray(groups) && groups.length > 0;
+    const visibleGroups = grouped ? groups.map(group => {
+        const mainMatch = group.main.toLowerCase().includes(query);
+        const visibleItems = mainMatch ? group.items : group.items.filter(item => item.toLowerCase().includes(query));
+        return visibleItems.length ? { ...group, visibleItems: visibleItems } : null;
+    }).filter(Boolean) : [];
+    const renderItem = (name, nested) => {
+        const sIdx = selectedItems.indexOf(name), t = sIdx >= 0;
+        return s.jsxs("div", {
+            className: "flex items-center gap-2 p-2 sm:p-3 hover:bg-[var(--bg-tertiary)] rounded transition-colors w-full",
+            style: nested ? { marginLeft: 26 } : void 0,
+            children: [ s.jsxs("button", {
+                type: "button",
+                onClick: () => onToggle(name),
+                className: "flex items-center gap-3 flex-1 min-w-0 text-left",
+                children: [ orderingMode ? s.jsx("div", {
+                    className: "w-6 h-6 rounded flex items-center justify-center flex-shrink-0 text-xs font-semibold " + (t ? "bg-[var(--accent-primary)] text-white" : "border-2 border-[var(--text-secondary)] text-transparent"),
+                    children: t ? (sIdx + 1) : "·"
+                }) : s.jsx("div", {
+                    className: "w-6 h-6 rounded border-2 flex items-center justify-center flex-shrink-0 " + (t ? "bg-[var(--accent-primary)] border-[var(--accent-primary)]" : "border-[var(--text-secondary)]"),
+                    children: t && s.jsx(fe, {
+                        className: "w-4 h-4 text-white"
+                    })
+                }), s.jsx(FlowingFilterLabel, { text: nested ? (parseSystemName(name).sub || name) : name }) ]
+            }), orderingMode && t && onMove && s.jsxs("div", {
+                className: "flex items-center gap-1 flex-shrink-0",
+                children: [ s.jsx("button", { type: "button", "aria-label": "Higher", disabled: sIdx <= 0, onClick: (ev) => { ev.stopPropagation(); onMove(name, -1); }, className: "w-7 h-7 rounded border border-[var(--border-color)] text-[var(--text-secondary)] disabled:opacity-30", children: "↑" }), s.jsx("button", { type: "button", "aria-label": "Lower", disabled: sIdx >= selectedItems.length - 1, onClick: (ev) => { ev.stopPropagation(); onMove(name, 1); }, className: "w-7 h-7 rounded border border-[var(--border-color)] text-[var(--text-secondary)] disabled:opacity-30", children: "↓" }) ]
+            }) ]
+        }, name);
+    };
+    const renderGroup = group => {
+        const isLeaf = group.items.length === 1 && group.items[0] === group.main;
+        const selectedCount = group.items.filter(item => selectedItems.includes(item)).length;
+        const allSelected = selectedCount === group.items.length;
+        const someSelected = selectedCount > 0 && !allSelected;
+        const expanded = !!query || expandedGroups.has(group.main);
+        return s.jsxs("div", {
+            children: [ s.jsxs("div", {
+                className: "flex items-center gap-1 p-2 sm:p-3 hover:bg-[var(--bg-tertiary)] rounded transition-colors w-full",
+                children: [ !isLeaf && s.jsx("button", {
+                    type: "button",
+                    "aria-label": expanded ? "Collapse" : "Expand",
+                    onClick: () => setExpandedGroups(prev => {
+                        const next = new Set(prev);
+                        expanded && !query ? next.delete(group.main) : next.add(group.main);
+                        return next;
+                    }),
+                    className: "p-0.5 flex-shrink-0 text-[var(--text-secondary)]",
+                    children: s.jsx("svg", {
+                        width: 14,
+                        height: 14,
+                        viewBox: "0 0 24 24",
+                        fill: "none",
+                        stroke: "currentColor",
+                        strokeWidth: 2,
+                        strokeLinecap: "round",
+                        strokeLinejoin: "round",
+                        style: { transform: expanded ? "rotate(90deg)" : "none", transition: "transform .15s" },
+                        children: s.jsx("path", { d: "m9 18 6-6-6-6" })
+                    })
+                }), s.jsxs("button", {
+                    type: "button",
+                    onClick: () => isLeaf ? onToggle(group.main) : onToggleGroup && onToggleGroup(group.items, !allSelected),
+                    className: "flex items-center gap-3 flex-1 min-w-0 text-left",
+                    children: [ s.jsx("div", {
+                        className: "w-6 h-6 rounded border-2 flex items-center justify-center flex-shrink-0 " + (allSelected || someSelected ? "bg-[var(--accent-primary)] border-[var(--accent-primary)]" : "border-[var(--text-secondary)]"),
+                        children: allSelected ? s.jsx(fe, {
+                            className: "w-4 h-4 text-white"
+                        }) : someSelected ? s.jsx("div", { className: "w-2.5 h-0.5 rounded bg-white" }) : null
+                    }), s.jsxs("div", {
+                        className: "min-w-0",
+                        children: [ s.jsx("div", {
+                            className: "text-sm font-medium text-[var(--text-primary)] break-words",
+                            children: group.main
+                        }), !isLeaf && s.jsxs("div", {
+                            className: "text-xs text-[var(--text-tertiary)]",
+                            children: [ selectedCount, " of ", group.items.length, " subsystems selected" ]
+                        }) ]
+                    }) ]
+                }) ]
+            }), !isLeaf && expanded && s.jsx("div", {
+                children: group.visibleItems.map(item => renderItem(item, true))
+            }) ]
+        }, group.main);
+    };
+    const renderList = () => grouped ? visibleGroups.map(renderGroup) : sortedFilteredItems.map(e => renderItem(e, false));
     return s.jsx("div", {
         className: "fixed inset-0 bg-black/20 flex justify-center z-50 p-4 overflow-y-auto",
         style: { alignItems: "flex-start", paddingTop: "5rem" },
@@ -14229,30 +14337,7 @@ function FilterListModal({isOpen: isOpen, onClose: onClose, title: title, items:
                 children: "Ordering mode: click to select/deselect, use ↑↓ to set priority (1 = first)."
             }), s.jsx("div", {
                 className: "min-h-0 flex-1 overflow-y-auto p-2",
-                children: sortedFilteredItems.map(e => {
-                    const sIdx = selectedItems.indexOf(e);
-                    const t = sIdx >= 0;
-                    return s.jsxs("div", {
-                        className: "flex items-center gap-2 p-2 sm:p-3 hover:bg-[var(--bg-tertiary)] rounded transition-colors w-full",
-                        children: [ s.jsxs("button", {
-                            type: "button",
-                            onClick: () => onToggle(e),
-                            className: "flex items-center gap-3 flex-1 min-w-0 text-left",
-                            children: [ orderingMode ? s.jsx("div", {
-                                className: "w-6 h-6 rounded flex items-center justify-center flex-shrink-0 text-xs font-semibold " + (t ? "bg-[var(--accent-primary)] text-white" : "border-2 border-[var(--text-secondary)] text-transparent"),
-                                children: t ? (sIdx + 1) : "·"
-                            }) : s.jsx("div", {
-                                className: "w-6 h-6 rounded border-2 flex items-center justify-center flex-shrink-0 " + (t ? "bg-[var(--accent-primary)] border-[var(--accent-primary)]" : "border-[var(--text-secondary)]"),
-                                children: t && s.jsx(fe, {
-                                    className: "w-4 h-4 text-white"
-                                })
-                            }), s.jsx(FlowingFilterLabel, { text: e }) ]
-                        }), orderingMode && t && onMove && s.jsxs("div", {
-                            className: "flex items-center gap-1 flex-shrink-0",
-                            children: [ s.jsx("button", { type: "button", "aria-label": "Higher", disabled: sIdx <= 0, onClick: (ev) => { ev.stopPropagation(); onMove(e, -1); }, className: "w-7 h-7 rounded border border-[var(--border-color)] text-[var(--text-secondary)] disabled:opacity-30", children: "↑" }), s.jsx("button", { type: "button", "aria-label": "Lower", disabled: sIdx >= selectedItems.length - 1, onClick: (ev) => { ev.stopPropagation(); onMove(e, 1); }, className: "w-7 h-7 rounded border border-[var(--border-color)] text-[var(--text-secondary)] disabled:opacity-30", children: "↓" }) ]
-                        }) ]
-                    }, e);
-                })
+                children: renderList()
             }), s.jsx("div", {
                 className: "p-4 border-t border-[var(--border-color)]/50",
                 children: s.jsx("button", {
@@ -15249,6 +15334,10 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
             title: "Systems",
             items: availableSystems,
             selectedItems: selectedSystems,
+            groups: groupSystemNames(availableSystems),
+            onToggleGroup: (names, select) => {
+                setSelectedSystems(prev => select ? [ ...prev, ...names.filter(n => !prev.includes(n)) ] : prev.filter(n => !names.includes(n)));
+            },
             orderingMode: orderActive,
             onToggle: e => {
                 setSelectedSystems(t => t.includes(e) ? t.filter(t => t !== e) : [ ...t, e ]);
@@ -18916,10 +19005,16 @@ const SESSION_STATUS_LABELS = [ "Correct", "Incorrect", "Marked for Review", "No
                                             children: [ s.jsx("option", {
                                                 value: "all",
                                                 children: "All Systems"
-                                            }), Cn(systemOptions).map(e => s.jsx("option", {
-                                                value: e,
-                                                children: e
-                                            }, e)) ]
+                                            }), groupSystemNames(Cn(systemOptions)).map(group => group.items.length === 1 && group.items[0] === group.main ? s.jsx("option", {
+                                                value: group.main,
+                                                children: group.main
+                                            }, group.main) : s.jsxs("optgroup", {
+                                                label: group.main,
+                                                children: group.items.map(e => s.jsx("option", {
+                                                    value: e,
+                                                    children: parseSystemName(e).sub || e
+                                                }, e))
+                                            }, group.main)) ]
                                         }) ]
                                     }), s.jsxs("div", {
                                         children: [ s.jsx("label", {
