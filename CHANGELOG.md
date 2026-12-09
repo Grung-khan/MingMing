@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+- **Header toggle on the settings screen.** The top-right button now switches between Settings (on Home) and Home (on Settings), so it always takes you back instead of leaving you on the same screen.
+
 ## [0.14.16] - 2026-12-09
 
 ### Added
