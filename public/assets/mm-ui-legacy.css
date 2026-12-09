@@ -1049,6 +1049,24 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
   background-color:var(--nav-bg);
 }
 
+/* Bank detail header: on phones the manifest badges crowd the name and the
+   question count, so they are dropped there (kept from sm up) and a long bank
+   name is clamped to two lines. */
+@media (max-width:640px) {
+  .mm-bank-header-badges {
+    display:none !important;
+  }
+  .mm-bank-header-title {
+    display:-webkit-box;
+    -webkit-line-clamp:2;
+    -webkit-box-orient:vertical;
+    overflow:hidden;
+    font-size:1.05rem;
+    line-height:1.25;
+    overflow-wrap:anywhere;
+  }
+}
+
 /* === Boot + base rules extracted from index.html (2026-10-04) === */
 
       /* Sidebar nav buttons are now managed by the built-in AppSidebar component.
