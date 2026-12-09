@@ -14167,22 +14167,60 @@ function FlowingFilterLabel({text: text}) {
     });
 }
 
-// Systems are often named "Main (Subsystem)". Split on the LAST parenthesised
-// group so mains that contain parentheses (e.g. "Social Sciences
-// (Ethics/Legal/Professional) (Patient safety)") stay intact. Plain names are
-// their own main with no subsystem.
-function parseSystemName(name) {
+// Systems are often named "Main (Subsystem)", but both sides may contain
+// parentheses ("Social Sciences (Ethics/Legal/Professional) (Patient safety)",
+// "Cardiovascular System (Vasculitis conditions (Vasculitides))"). Split only
+// at a top-level " (" and prefer the longest prefix that is a known system or
+// shared by several names. Plain names are their own main with no subsystem.
+function depth0Prefixes(raw) {
+    const out = [];
+    let depth = 0;
+    for (let i = 0; i < raw.length; i++) {
+        const ch = raw[i];
+        if (ch === "(") {
+            if (depth === 0 && (0 === i || /\s/.test(raw[i - 1]))) out.push(raw.slice(0, i).trim());
+            depth++;
+        } else if (ch === ")") depth = Math.max(0, depth - 1);
+    }
+    return out.filter(Boolean);
+}
+
+function parseSystemName(name, allNames) {
     const raw = String(name || "").trim();
-    const m = raw.match(/^(.*)\s*\(([^()]+)\)\s*$/);
-    if (!m) return { main: raw, sub: null };
-    const main = m[1].trim(), sub = m[2].trim();
-    return main && sub ? { main, sub } : { main: raw, sub: null };
+    const list = Array.isArray(allNames) ? allNames.map(n => String(n).trim()) : null;
+    // A name that is itself a prefix of other systems is a main, even when it
+    // carries parentheses ("Reproductive (Female)", "Biochemistry (General Principles)").
+    if (list && list.some(n => n !== raw && n.startsWith(raw + " ("))) return { main: raw, sub: null };
+    const prefixes = depth0Prefixes(raw);
+    if (!prefixes.length) return { main: raw, sub: null };
+    let main = prefixes[0];
+    for (let i = prefixes.length - 1; i >= 0; i--) {
+        const candidate = prefixes[i];
+        if (list) {
+            const shared = list.filter(n => n === candidate || n.startsWith(candidate + " (")).length;
+            if (list.includes(candidate) || shared > 1) { main = candidate; break; }
+        }
+    }
+    const rest = raw.slice(main.length).trim();
+    const sub = rest.startsWith("(") && rest.endsWith(")") ? rest.slice(1, -1).trim() : rest;
+    return { main: main, sub: sub || null };
+}
+
+// Short label for a child row: the part after the main, without the wrapper
+// parentheses. A bare main row inside its own group reads as "General".
+function subsystemLabel(name, main) {
+    let rest = String(name || "");
+    if (main && rest.startsWith(main)) rest = rest.slice(main.length);
+    rest = rest.trim();
+    if (rest.startsWith("(") && rest.endsWith(")")) rest = rest.slice(1, -1).trim();
+    return rest || "General";
 }
 
 function groupSystemNames(names) {
+    const list = (names || []).map(n => String(n));
     const groups = new Map();
-    for (const name of names || []) {
-        const { main } = parseSystemName(name);
+    for (const name of list) {
+        const { main } = parseSystemName(name, list);
         if (!groups.has(main)) groups.set(main, []);
         groups.get(main).push(name);
     }
@@ -14211,8 +14249,8 @@ function FilterListModal({isOpen: isOpen, onClose: onClose, title: title, items:
         const visibleItems = mainMatch ? group.items : group.items.filter(item => item.toLowerCase().includes(query));
         return visibleItems.length ? { ...group, visibleItems: visibleItems } : null;
     }).filter(Boolean) : [];
-    const renderItem = (name, nested) => {
-        const sIdx = selectedItems.indexOf(name), t = sIdx >= 0;
+    const renderItem = (name, parentMain) => {
+        const nested = !!parentMain, sIdx = selectedItems.indexOf(name), t = sIdx >= 0;
         return s.jsxs("div", {
             className: "flex items-center gap-2 p-2 sm:p-3 hover:bg-[var(--bg-tertiary)] rounded transition-colors w-full",
             style: nested ? { marginLeft: 26 } : void 0,
@@ -14228,7 +14266,7 @@ function FilterListModal({isOpen: isOpen, onClose: onClose, title: title, items:
                     children: t && s.jsx(fe, {
                         className: "w-4 h-4 text-white"
                     })
-                }), s.jsx(FlowingFilterLabel, { text: nested ? (parseSystemName(name).sub || name) : name }) ]
+                }), s.jsx(FlowingFilterLabel, { text: nested ? subsystemLabel(name, parentMain) : name }) ]
             }), orderingMode && t && onMove && s.jsxs("div", {
                 className: "flex items-center gap-1 flex-shrink-0",
                 children: [ s.jsx("button", { type: "button", "aria-label": "Higher", disabled: sIdx <= 0, onClick: (ev) => { ev.stopPropagation(); onMove(name, -1); }, className: "w-7 h-7 rounded border border-[var(--border-color)] text-[var(--text-secondary)] disabled:opacity-30", children: "↑" }), s.jsx("button", { type: "button", "aria-label": "Lower", disabled: sIdx >= selectedItems.length - 1, onClick: (ev) => { ev.stopPropagation(); onMove(name, 1); }, className: "w-7 h-7 rounded border border-[var(--border-color)] text-[var(--text-secondary)] disabled:opacity-30", children: "↓" }) ]
@@ -14286,7 +14324,7 @@ function FilterListModal({isOpen: isOpen, onClose: onClose, title: title, items:
                     }) ]
                 }) ]
             }), !isLeaf && expanded && s.jsx("div", {
-                children: group.visibleItems.map(item => renderItem(item, true))
+                children: group.visibleItems.map(item => renderItem(item, group.main))
             }) ]
         }, group.main);
     };
@@ -19012,7 +19050,7 @@ const SESSION_STATUS_LABELS = [ "Correct", "Incorrect", "Marked for Review", "No
                                                 label: group.main,
                                                 children: group.items.map(e => s.jsx("option", {
                                                     value: e,
-                                                    children: parseSystemName(e).sub || e
+                                                    children: subsystemLabel(e, group.main)
                                                 }, e))
                                             }, group.main)) ]
                                         }) ]
