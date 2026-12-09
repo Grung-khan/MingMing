@@ -111,6 +111,7 @@
 
 ## CSS Sources & Editing
 - **Sidebar/drawer = ONE live component:** `ui-components.js` `AppSidebar` (chrome classes `.mm-app-sidebar`, `.mm-app-sidebar-footer`, nav items `.mm-nav-item`). The old radix `Sheet` `AppSidebar` in `index.js` was **deleted** (2026-09) — do not re-add. `qbank.js` chrome bars (`ReviewItemStatusBar` header / `ReviewBlockTimer`) share `.mm-surface-header`.
+- **Top bar (`AppTopBar` in `ui-components.js`)** is the only app header; it is not rendered under full-screen qbank/reader portals (see chrome-hidden rule above). Its right button toggles: Lucide Settings gear on Home → Lucide House on Settings (mode `6`), calling `setGameMode(6)` / `setGameMode(0)`. Do not re-add the removed Home button from the Settings page heading.
 - **`mm-ui-legacy.css` is the single home for runtime patch CSS** — section banners inside it: app drawer/about modal, resource tab grid, theme safety nets, drawer nav items + chrome + qbank surface bars.
 - **Format app CSS files** with `node scripts/prettify-css.cjs <file.css>...` (postcss AST, token-preserving, verified by token-dump diff). Back up a file that currently parses before formatting it.
 
