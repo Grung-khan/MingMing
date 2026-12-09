@@ -14,8 +14,10 @@
 - `docs/DATABASE_LIFECYCLE.md` — import / discovery / type-detection / opening regressions.
 - `docs/READER_TYPOGRAPHY_AND_HIGHLIGHTS.md` — reader text size, TOC/AMBOSS/Lexi typography, highlights, page colours, BYO fonts, Preferences layout.
 - `docs/APP_LAUNCH_PERFORMANCE.md` — boot timings, what the boot loader actually waits for, measured boot budget, and the open `vendor.js` split plan.
+
 - `README.md` is user-facing product guidance, **not** architecture truth.
 - Design specs & plans: `docs/superpowers/specs/` and `docs/superpowers/plans/`.
+
 
 ## Platform & Build Reality (2026-10)
 - **Tauri is the ONLY build target — all platforms** (Windows NSIS, Linux deb/rpm, Android APK/AAB). No exceptions.
@@ -98,6 +100,8 @@
 - `settings-config.js` `questionBankProgressService` owns the layout. `helpers.safeLocalStorage.entriesWithPrefix()` is how the rows are enumerated.
 
 - **App is offline/free except two live network paths: Gemini AI** (user-provided API key, `geminiService.js` + `secure-key-manager.js`) **and the startup update check** (`public/assets/update-checker.js` → `Grung-khan/MingMing-releases/releases/latest`; see `docs/UPDATE_CHECKER.md`). Every user is owner. No server sync, auth, analytics, avatar, Supabase/Firebase/Sentry calls — all dead. Do NOT delete the Gemini AI path.
+
+
 - **`_` is Device (Capacitor), `s` is React** — vendor aliases; true even though Capacitor is removed.
 - **`at` = `safeLocalStorage` from `helpers.js`** — NOT from `local-storage-service.js`.
 - **`cn` = className merge utility** — defined locally in `ui-components.js` and separately in `index.js`.
@@ -110,8 +114,10 @@
 
 ## CSS Sources & Editing
 - **Sidebar/drawer = ONE live component:** `ui-components.js` `AppSidebar` (chrome classes `.mm-app-sidebar`, `.mm-app-sidebar-footer`, nav items `.mm-nav-item`). The old radix `Sheet` `AppSidebar` in `index.js` was **deleted** (2026-09) — do not re-add. `qbank.js` chrome bars (`ReviewItemStatusBar` header / `ReviewBlockTimer`) share `.mm-surface-header`.
+
 - **`mm-ui-legacy.css` is the single home for runtime patch CSS** — section banners inside it: app drawer/about modal, resource tab grid, theme safety nets, drawer nav items + chrome + qbank surface bars.
 - **Format app CSS files** with `node scripts/prettify-css.cjs <file.css>...` (postcss AST, token-preserving, verified by token-dump diff). Back up a file that currently parses before formatting it.
+
 
 ## Versioning & Git
 - `package.json` `"version"` is the single source of truth, synced to Tauri via `scripts/sync-version.cjs` → `Cargo.toml` + `tauri.conf.json` (runs automatically via `version:bump:*` and `tauri:build*`). It does **not** touch `Cargo.lock` — update that yourself.
