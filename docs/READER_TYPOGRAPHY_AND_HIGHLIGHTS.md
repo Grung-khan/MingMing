@@ -71,6 +71,15 @@ before the selection (a `Range` from the section start), not by the immediately
 preceding text node alone. A phrase occurring several times in a long article
 therefore highlights the occurrence the user actually selected.
 
+Question-bank highlights use the same anchoring rules through
+`public/assets/highlight-anchor.js`. Their old restore path ignored stored
+offsets and used `textContent.indexOf(text)`, which hit the first copy of a
+repeated phrase. Qbank now saves `{globalStart, globalEnd, prefix, suffix}` in
+the per-question record and resolves that anchor back to a DOM range; legacy
+records with no global offsets fall back to prefix/suffix matching. The
+toolbar, colour presets, full-word expansion and black mark text remain shared
+— only the storage scope (article vs per-question) differs.
+
 ## Highlight toolbar
 
 `SelectionToolbar` in `public/assets/DatabaseReaderAdapter.js` is shared by

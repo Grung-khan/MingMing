@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Fixed
+- **Qbank highlights no longer jump to another copy of the same phrase.** Highlights now store a global text offset plus surrounding context, and restore resolves that anchor instead of taking the first `indexOf` match. Existing highlights without the new anchor still fall back to context matching.
 - **Article highlights now land on the occurrence you selected.** Repeated words/phrases in long articles are disambiguated by the full section prefix instead of the local text node. Keyboard highlights also use the live selection, so a multi-word Shift+arrow selection is no longer reduced to one word (which showed up with multicolor highlighting).
 
 ### Changed

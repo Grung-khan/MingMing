@@ -55,6 +55,7 @@ import { APPEARANCE as Pk, PLATFORM as Pv, isAppearance as Py } from "./platform
 import { resolveQbankCapabilities as qbankCapsFor, QBANK_CAPABILITY as QbCap } from "./reader-capabilities.js";
 
 import { expandRangeToWord, readHighlightFullWords } from "./highlight-word.js";
+import { anchorForRange, resolveHighlightAnchor, wrapHighlightRange } from "./highlight-anchor.js";
 import { useDebouncedValue as Lt, ArticleReader as qt, useNotebookStore as _t, DatabaseReaderAdapter as Pt, NotebookSidebar as Dt, ContextHeader as Bt, ReaderSettingsModal as Rt, SelectionToolbar as Ot, buildCatalogItems as Ft, readerService as $t, articleHighlightsStore as zt, HIGHLIGHT_COLOR_PRESETS as Qt } from "./DatabaseReaderAdapter.js";
 
 import { f as Yt, e as Jt, g as Zt, h as es, i as ts, TabPageHeader, TabSearchBar, TabCountLine, TabEmptyState, QbankBrainIcon } from "./shared-components.js";
@@ -817,6 +818,7 @@ function useHighlightSync(config) {
         if (n && 0 !== n.rangeCount) try {
             const o = n.getRangeAt(0), i = o.toString().trim();
             if (!i) return;
+            const anchor = anchorForRange(contentRef.current, o);
             const u = collectRangeTextNodes(o);
             if (0 === u.length) return;
             if (fullWords && u.length > 0) {
@@ -841,6 +843,7 @@ function useHighlightSync(config) {
                     startOffset: o.startOffset,
                     endOffset: o.endOffset,
                     text: fullWords ? x.slice().reverse().map(m => m.textContent || "").join("") : i,
+                    ...anchor,
                     color: e
                 };
                 Zs.addHighlight(userId, platform, bankId, questionId, n);
@@ -867,56 +870,9 @@ function useHighlightSync(config) {
             for (let t = 0; t < o.ranges.length; t++) {
                 const s = o.ranges[t];
                 try {
-                    const e = [], r = document.createTreeWalker(contentRef.current, NodeFilter.SHOW_TEXT, null);
-                    let a;
-                    for (;a = r.nextNode(); ) if (a.textContent && a.textContent.trim()) {
-                        const t = a.parentElement;
-                        if (t?.closest('mark[data-highlight="true"]')) continue;
-                        e.push(a);
-                    }
-                    let o = !1;
-                    for (const n of e) {
-                        const e = (n.textContent || "").indexOf(s.text);
-                        if (-1 !== e) {
-                            const r = document.createRange();
-                            r.setStart(n, e), r.setEnd(n, e + s.text.length);
-                            const a = r.extractContents(), i = document.createElement("mark");
-                            i.style.backgroundColor = s.color, i.style.color = "#000000", i.style.fontWeight = "inherit", 
-                            i.style.padding = "2px 0", i.style.borderRadius = "2px", i.style.cursor = "pointer", 
-                            i.title = "Click to remove highlight", i.setAttribute("data-highlight", "true"), 
-                            i.setAttribute("data-color", s.color), i.setAttribute("data-range-idx", String(t)), 
-                            i.appendChild(a), i.addEventListener("click", handleMarkClick), r.insertNode(i), appliedMarksRef.current.add(i), 
-                            o = !0;
-                            break;
-                        }
-                    }
-                    if (!o && e.length > 1) {
-                        let r = "";
-                        const a = [];
-                        for (const t of e) {
-                            const e = t.textContent || "", s = r.length;
-                            r += e, a.push({
-                                node: t,
-                                start: s,
-                                end: r.length
-                            });
-                        }
-                        const n = r.indexOf(s.text);
-                        if (-1 !== n) {
-                            const e = n + s.text.length, r = a.filter(t => t.start < e && t.end > n);
-                            for (let a = r.length - 1; a >= 0; a--) {
-                                const {node: o, start: i, end: c} = r[a], m = Math.max(0, n - i), u = Math.min(o.textContent.length, e - i);
-                                if (m >= u) continue;
-                                const x = document.createRange();
-                                x.setStart(o, m), x.setEnd(o, u);
-                                const h = x.extractContents(), p = document.createElement("mark");
-                                p.style.backgroundColor = s.color, p.style.color = "#000000", p.style.fontWeight = "inherit", 
-                                p.style.padding = "2px 0", p.style.borderRadius = "2px", p.style.cursor = "pointer", 
-                                p.title = "Click to remove highlight", p.setAttribute("data-highlight", "true"), 
-                                p.setAttribute("data-color", s.color), p.setAttribute("data-range-idx", String(t)), 
-                                p.appendChild(h), p.addEventListener("click", handleMarkClick), x.insertNode(p), appliedMarksRef.current.add(p);
-                            }
-                        }
+                    const resolved = resolveHighlightAnchor(contentRef.current, s);
+                    if (resolved) for (const mark of wrapHighlightRange(contentRef.current, resolved.start, resolved.end, s.color, t, createMarkElement)) {
+                        mark.addEventListener("click", handleMarkClick), appliedMarksRef.current.add(mark);
                     }
                 } catch (e) {}
             }
