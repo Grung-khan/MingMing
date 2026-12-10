@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Changed
+- **Keyboard selection no longer highlights the word it stops before.** *Highlight full words* now expands only boundaries that sit inside a word, so a caret resting at a word start leaves that word out of the highlight.
+- **Keyboard cursor follows the explanation.** Submitting an answer now places the caret at the start of the first visible paragraph of the explanation. Word-by-word movement always lands at the **start** of the next/previous word, instead of sometimes stopping at a word's end.
 - **Shorter update-prompt snooze.** Choosing "Ask later" now suppresses the startup update prompt for 8 hours instead of the rest of the calendar day (up to 24 hours). A manual "Check now" still always runs.
 - **Header toggle on the settings screen.** The top-right button now switches between Settings (on Home) and Home (on Settings), so it always takes you back instead of leaving you on the same screen. Both icons come from the Lucide library, and the redundant Home button in the Settings heading has been removed.
 

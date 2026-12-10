@@ -12009,7 +12009,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                 });
             });
         }
-        questionStartRef.current = Date.now(), "exam" !== mode ? setAnsweredByIndex(e => ({
+        questionStartRef.current = Date.now(), window.dispatchEvent(new CustomEvent("mm:focus-caret-on-explanation")), "exam" !== mode ? setAnsweredByIndex(e => ({
             ...e,
             [currentQuestionIndex]: !0
         })) : (setSubmittedInExam(e => ({
@@ -17186,7 +17186,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                     });
                 });
             }
-            questionStartRef.current = Date.now(), "exam" !== mode ? setAnsweredByIndex(e => ({
+            questionStartRef.current = Date.now(), window.dispatchEvent(new CustomEvent("mm:focus-caret-on-explanation")), "exam" !== mode ? setAnsweredByIndex(e => ({
                 ...e,
                 [currentQuestionIndex]: !0
             })) : (setSubmittedInExam(e => ({

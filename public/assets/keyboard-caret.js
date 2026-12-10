@@ -14,7 +14,8 @@
 // Esc = clear selection. Alt+arrows are deliberately left alone so the
 // question-bank screens keep their previous/next-question shortcuts.
 //
-// Exports: initKeyboardCaret, readKeyboardCaretEnabled, writeKeyboardCaretEnabled,
+// Exports: initKeyboardCaret, focusCaretOnExplanation,
+//          readKeyboardCaretEnabled, writeKeyboardCaretEnabled,
 //          readSelectToHighlight, writeSelectToHighlight,
 //          readMulticolorCaret, writeMulticolorCaret
 // Used by: index.js (init once), UserSettings.js (Preferences card)
@@ -391,6 +392,33 @@ function pointAtTextOffset(root, wanted) {
         total += length;
     }
     return null;
+}
+
+// `Selection.modify(..., "word")` stops at the *end* of a word when moving
+// forward on some engines and at the start on others. Word moves therefore
+// compute the next/previous word start directly over the root's text: every
+// jump lands at a word start, so consecutive moves read start → start → start.
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+
+function nextWordCaret(root, direction) {
+    const selection = window.getSelection();
+    if (!selection || !selection.rangeCount || !root) return null;
+    const at = textOffsetOf(root, selection.focusNode, selection.focusOffset);
+    if (at == null) return null;
+    const parts = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    let text;
+    while ((text = walker.nextNode())) parts.push(text.nodeValue || "");
+    const all = parts.join("");
+    let i = Math.max(0, Math.min(at, all.length));
+    if (direction > 0) {
+        while (i < all.length && WORD_CHAR.test(all[i])) i += 1;
+        while (i < all.length && !WORD_CHAR.test(all[i])) i += 1;
+    } else {
+        while (i > 0 && !WORD_CHAR.test(all[i - 1])) i -= 1;
+        while (i > 0 && WORD_CHAR.test(all[i - 1])) i -= 1;
+    }
+    return pointAtTextOffset(root, i);
 }
 
 // ---- Selection helpers ------------------------------------------
@@ -972,7 +1000,13 @@ function moveGranularity(granularity, direction, extend) {
         anchor = { node: selection.anchorNode, offset: selection.anchorOffset };
     }
     try {
-        selection.modify(extend ? "extend" : "move", direction < 0 ? "backward" : "forward", granularity);
+        if (granularity === "word") {
+            const target = nextWordCaret(originRoot, direction);
+            if (!target) return false;
+            setCaret(target.node, target.offset, extend);
+        } else {
+            selection.modify(extend ? "extend" : "move", direction < 0 ? "backward" : "forward", granularity);
+        }
     } catch {
         restoreRange(extend ? before : null);
         return false;
@@ -1182,9 +1216,46 @@ function boot() {
     if (isEnabled()) schedulePlacement(0);
 }
 
+// After submitting an answer the quiz screen focuses the explanation. Put the
+// caret at the start of the first paragraph of the first visible explanation
+// root (document order), falling back to its first non-empty text node.
+export function focusCaretOnExplanation() {
+    if (!isEnabled() || typeof document === "undefined") return false;
+    const roots = getRoots().filter(root =>
+        /explanation/i.test(root.className || "") || !!root.closest("[class*='explanation']"));
+    for (const root of roots) {
+        if (!visibleBox(root)) continue;
+        const para = Array.from(root.querySelectorAll("p, li")).find(isVisible) || root;
+        const first = firstCaretInRoot(para, false);
+        if (first) {
+            setCaret(first.node, first.offset, false);
+            anchor = { node: first.node, offset: first.offset };
+            goalX = null;
+            ensureCaretVisible();
+            markMoving();
+            return true;
+        }
+    }
+    return false;
+}
+
+// Submit re-renders the screen, so the explanation is not in the DOM yet when
+// the event fires. Retry across a few frames until its roots exist.
+function scheduleExplanationFocus() {
+    const generation = restoreGeneration;
+    let attempts = 0;
+    const tick = () => {
+        if (generation !== restoreGeneration) return;
+        if (focusCaretOnExplanation()) return;
+        if (++attempts < 8) window.setTimeout(tick, 60);
+    };
+    window.setTimeout(tick, 60);
+}
+
 export function initKeyboardCaret() {
     if (started || typeof window === "undefined" || typeof document === "undefined") return;
     started = true;
     if (document.body) boot();
     else document.addEventListener("DOMContentLoaded", boot, { once: true });
+    window.addEventListener("mm:focus-caret-on-explanation", scheduleExplanationFocus);
 }

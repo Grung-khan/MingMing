@@ -17,8 +17,15 @@ export function expandRangeToWord(text, start, end) {
     if (typeof text !== "string" || !(text.length > 0)) return { start: 0, end: 0 };
     let s = Math.max(0, Math.min(start, text.length));
     let e = Math.max(s, Math.min(end, text.length));
-    while (s > 0 && WORD_CHAR.test(text[s - 1])) s--;
-    while (e < text.length && WORD_CHAR.test(text[e])) e++;
+    // Only snap outward when a boundary actually sits *inside* a word. A
+    // boundary already on a word edge — e.g. the keyboard caret rests just
+    // before a word — must not pull that word into the selection.
+    if (s > 0 && WORD_CHAR.test(text[s - 1]) && WORD_CHAR.test(text[s] || "")) {
+        while (s > 0 && WORD_CHAR.test(text[s - 1])) s--;
+    }
+    if (e < text.length && WORD_CHAR.test(text[e]) && WORD_CHAR.test(text[e - 1] || "")) {
+        while (e < text.length && WORD_CHAR.test(text[e])) e++;
+    }
     return { start: s, end: e };
 }
 
