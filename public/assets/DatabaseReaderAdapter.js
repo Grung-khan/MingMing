@@ -5211,7 +5211,35 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
         justSelectedRef.current && selectedRange && (justSelectedRef.current = !1, applySelectedHighlight(settingsRef.current.defaultHighlighter));
     }, [ selectedRange ]);
     const applySelectedHighlight = t => {
-        if (selectedRange && selectedRange.sectionId) {
+        // The selection can grow while the 100 ms selectionchange debounce is
+        // still catching up (keyboard Shift+arrows, then Enter). Always anchor
+        // the highlight to the live DOM selection; the state copy is only a
+        // fallback for cases where the selection has already been cleared.
+        const liveRange = (() => {
+            try {
+                const sel = window.getSelection();
+                if (!sel || !sel.rangeCount || sel.isCollapsed) return null;
+                const range = sel.getRangeAt(0), area = document.querySelector(".article-content-area");
+                if (!area || !area.contains(range.commonAncestorContainer)) return null;
+                let sectionId = "", subsectionId = "";
+                let el = range.startContainer.nodeType === Node.TEXT_NODE ? range.startContainer.parentElement : range.startContainer;
+                for (; el && el !== area; ) {
+                    if ("SECTION" === el.tagName && el.id && !sectionId) sectionId = el.id;
+                    if (sectionId && "DIV" === el.tagName && el.id && !subsectionId && el.parentElement?.tagName === "SECTION") subsectionId = el.id;
+                    el = el.parentElement;
+                }
+                if (!sectionId) {
+                    const sec = (range.startContainer.nodeType === Node.TEXT_NODE ? range.startContainer.parentElement : range.startContainer)?.closest?.("section");
+                    if (sec?.id) sectionId = sec.id;
+                }
+                if (subsectionId && !sectionId) subsectionId = "";
+                if (!sectionId) return null;
+                return { startContainer: range.startContainer, startOffset: range.startOffset, endContainer: range.endContainer, endOffset: range.endOffset, text: sel.toString().trim(), sectionId, subsectionId };
+            } catch { return null; }
+        })();
+        const fallbackRange = selectedRange;
+        if ((liveRange || fallbackRange) && (liveRange || fallbackRange).sectionId) {
+            const selectedRange = liveRange || fallbackRange;
             try {
                 let r = selectedRange.text;
                 if (!r.trim()) return;
@@ -5294,7 +5322,18 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
 
                     d >= 0 && (l = d);
                     m = -1;
-                    const ctx = (selectedRange.startContainer.textContent || "").substring(Math.max(0, selectedRange.startOffset - 30), selectedRange.startOffset);
+                    // Use the whole section prefix, not just the local text
+                    // node: a repeated phrase can occur many times, and only
+                    // the preceding text disambiguates which one was picked.
+                    let ctx = "";
+                    try {
+                        const prefix = document.createRange();
+                        prefix.selectNodeContents(c);
+                        prefix.setEnd(selectedRange.startContainer, selectedRange.startOffset);
+                        ctx = prefix.toString().slice(-120);
+                    } catch {
+                        ctx = (selectedRange.startContainer.textContent || "").substring(Math.max(0, selectedRange.startOffset - 30), selectedRange.startOffset);
+                    }
                     const wantNorm = normWs(ctx + r).raw.trim();
                     const ctxNorm = normWs(ctx).raw.trimEnd();
                     const wantIdx = ni.raw.indexOf(wantNorm);

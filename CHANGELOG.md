@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+- **Article highlights now land on the occurrence you selected.** Repeated words/phrases in long articles are disambiguated by the full section prefix instead of the local text node. Keyboard highlights also use the live selection, so a multi-word Shift+arrow selection is no longer reduced to one word (which showed up with multicolor highlighting).
+
 ### Changed
 - **Keyboard selection no longer highlights the word it stops before.** *Highlight full words* now expands only boundaries that sit inside a word, so a caret resting at a word start leaves that word out of the highlight.
 - **Keyboard cursor follows the explanation.** Submitting an answer now places the caret at the start of the first visible paragraph of the explanation. Word-by-word movement always lands at the **start** of the next/previous word, instead of sometimes stopping at a word's end.
@@ -26,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **Session setup page.** Removed the redundant "Build Session" heading and the "Automatic Title" switch. The title is editable and auto-named `Session N - <date>` from a per-bank counter. Source and Filters now share one card.
 - **Highlight toolbar scales to the screen.** At ≤768px swatches shrink to 22–28px (overriding the global 44px mobile touch target only inside the toolbar), the toolbar sizes to its content instead of half the viewport, and `wrap` puts the colours on a full-width row above the actions. The close button is gone: the toolbar dismisses on an outside click or `Escape`.
 
+### Fixed
 - **Imported font weights.** User fonts are normalised to 400/700 per style instead of being used at whatever weight the file implied; a single-face family is declared as the 400–700 range so text is neither faux-bold nor inconsistent across screens.
 - **Font import on Android.** Imported fonts are written to the app's writable files directory instead of a read-only path. `get_fonts_dir()` now derives from `get_app_files_dir()` (external files dir on Android, the `MingMing` app-data dir on desktop) rather than assuming `dirs::data_dir()` is writable.
 
@@ -59,6 +63,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **Preferences redesigned.** Cards are compact; the bank mapping cards and AI features start collapsed with a count badge. Keyboard-cursor shortcuts moved into a `?` popup. The footer note now says preferences apply to quiz sessions **and** library readers.
 - **Highlight text is black everywhere**, including Lexi, for consistent contrast with the highlighter palette.
 
+### Fixed
 - **Lexi highlighting.** Fixed the whole chain: stale React state, a highlight toolbar anchored off-screen, `autoHighlight` being ignored, a colourless toolbar when multicolor was off, and `!important` content CSS painting injected marks transparent. Multi-line/bold-run selections now wrap per text node; marks survive reload.
 - **`SelectionToolbar` viewport clamp.** The toolbar is centred with `translateX(-50%)`; its anchor is now clamped to its measured half-width so the default Yellow swatch stays clickable near a narrow article column.
 - **Lexi highlight key.** Removed a vendor icon alias that could be used as the document-id fallback in the highlight key.
@@ -77,6 +82,7 @@ Contract notes: `docs/READER_TYPOGRAPHY_AND_HIGHLIGHTS.md`.
 | Linux (deb) | `MingMing_0.14.15_amd64.deb` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.15/MingMing_0.14.15_amd64.deb) |
 | Linux (rpm) | `MingMing-0.14.15-1.x86_64.rpm` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.15/MingMing-0.14.15-1.x86_64.rpm) |
 | PWA (iOS / macOS / any browser) | `MingMing PWA` | [Open PWA](https://grung-khan.github.io/MingMing-pwa/) |
+
 
 ## [0.14.14] - 2026-11-30
 
@@ -100,7 +106,9 @@ Contract notes: `docs/READER_TYPOGRAPHY_AND_HIGHLIGHTS.md`.
 
 ## [0.14.13] - 2026-11-27
 
+### Fixed
 - **Android/article highlight crash.** Fixed `SelectionToolbar` in `DatabaseReaderAdapter` shadowing the module React alias with the `onHighlight` prop, which caused `TypeError: r.useEffect is not a function` when highlighting on Android/debug builds.
+
 
 ### Added
 - **Keyboard cursor (read-only caret) for mouse-free reading.** New global *Settings → Preferences → Keyboard cursor* toggle (`keyboardCaret` in `MM_qbank_quiz_settings`). It puts a solid caret on article text and quiz stems, choices and explanations the moment the app is focused — no click needed. Arrows move by character/line, `Ctrl+Arrow` by word/paragraph, `Home`/`End` reach the line edges, `Shift+Arrow` selects, `Enter` highlights the selection with the default colour, `Backspace`/`Delete` removes the highlight under the caret, and `Esc` clears it. `Alt+←/→` is untouched, so question-bank previous/next navigation still works. The caret drives the native selection, so copy, highlight storage and the selection toolbar behave exactly as with the mouse. Contract: `docs/KEYBOARD_CURSOR.md`.
@@ -110,6 +118,7 @@ Contract notes: `docs/READER_TYPOGRAPHY_AND_HIGHLIGHTS.md`.
 
 ### Changed
 
+### Fixed
 - **Article highlights: cross-block selection, overlap merge, and no forced bold.** Highlight search is whitespace-normalized so selections spanning bullets/headings map to source offsets (no "Highlight text not found"); overlapping highlights merge into a union range; cross-block ranges render via per-text-node slices instead of invalid mark nesting; mark style no longer forces bold.
 - **Settings drawer opens faster.** Quiz/article settings sheet defers heavy body render one frame and uses 150ms sheet/overlay animation for snappier open.
 - **Quiz settings page-color placement.** Page color option appears immediately after Appearance in quiz settings (and still shows in article reader settings).
@@ -148,6 +157,7 @@ Contract notes: `docs/READER_TYPOGRAPHY_AND_HIGHLIGHTS.md`.
 ### Added
 - **Preferences tab in Settings.** Settings is now two tabs — *General* and *Preferences*. General holds profile, appearance (theme), databases, backup, updates and reset. Preferences holds: the question-bank → reference-library map (each installed publisher → an imported article-reader library, with an auto-detected suggestion, stored `MM_qbank_library_map`), the **default session screen per publisher** (MingMing / NBME / AMBOSS, stored `MM_qbank_appearance_map`), the **max questions per session** (default 100, stored `MM_qbank_session_max_questions`), AI features, and the universal-defaults note. Preferences are per-device and included in backup export/import. Deep link: `window.dispatchEvent(new CustomEvent("mm-open-settings", { detail: { tab: "preferences" } }))`.
 
+### Fixed
 - **Settings: one card style, clear tabs, readable dropdowns.** Every panel (display name, theme, library map, AI, local databases, backup, updates, reset) now uses one card shell with a matching header and description. Tabs are *General* (profile, appearance, data) and *Preferences* (question-bank defaults). Native `<select>` dropdowns were white-on-white in dark themes; `.mm-themed-select` pins the control and the option list to theme tokens and the matching `color-scheme`.
 - **The quiz-session Library button opens the linked library, for every bank.** It used to take whichever library the registry returned first, and it only existed for banks whose platform resolved to `uworld` — so with several libraries installed it opened an arbitrary one, and Mehlman/PassMedicine/MCC banks had no button at all. The button now shows for any bank, the reader resolves that bank's publisher to the library the user linked (explicit mapping → publisher suggestion → sole installed library), and an unlinked publisher gets an empty state with an *Open Preferences* action instead of a random library. Topic focus falls back from the first reference title to `question.topic` then `question.system`, and prefers an exact title match. The results-screen study recommendations resolve the same way. New pure module `public/assets/qbank-library-map.js`; contract in `docs/QBANK_LIBRARY_LINKS.md`.
 
@@ -177,6 +187,7 @@ Contract notes: `docs/READER_TYPOGRAPHY_AND_HIGHLIGHTS.md`.
   - **Session services generic:** question-bank image/media handling and article HTML asset rewrites are pattern/column/manifest driven (`manifest.reader.assets.mediaDir`/`localMediaDir`, `otherMedias` by column presence); compressed/missing DB articles fall back to a generic HTML-file loader. Publisher/platform branches removed from `session-services.js`.
   - **qbank answered-hints:** the "Correct with hint" status filter/count is no longer gated on a publisher platform string (available as a generic progress/used-hint status). Some remaining publisher-targeted behavior branches in `qbank.js` (article/library lookup, local-path handling) are follow-up.
 
+### Fixed
 - **Article "table N" links resolve strictly, and never open the wrong thing.** A table reference (`#id` anchor or bare numeric CMS id) resolves only when the id names a real table target — a `<table>`, an image wrapper (bitmap table), or a wrapper holding exactly one of those. A stale id, a keyword-span collision, or an ambiguous container now reports *"Table unavailable"* instead of silently doing nothing. Ordinal mapping (`table N` → Nth `<table>`) is deliberately not used: in a shipped library the counts disagree in 114 of 176 docs that have both. New pure module `public/assets/article-table-links.js`; finding + measurements in `docs/ARTICLE_TABLE_LINKS.md`.
 - **Reader TDZ crash:** `sectionProbeAvailable` declared before `sectionCollapseAvailable` in `MedicalLibraryViewer` (`94822d4`).
 - **TOC in-document headings:** expanding a TOC article no longer borrows another open document’s heading tree; synthetic in-document anchor children are replaced with the loaded document’s own headings, so sidebar subheadings match the article body (`8669c6b`).
@@ -194,6 +205,7 @@ Contract notes: `docs/READER_TYPOGRAPHY_AND_HIGHLIGHTS.md`.
 - **VisualDX separated from `ArticleMode.js`.** Data service, cache, config/asset loading, and all VisualDX screens/workflow now live in `public/assets/VisualDxWorkflow.js`; `ArticleMode.js` imports and renders `VisualDxWorkflowScreen` only.
 - **Article reader sidebar redesigned.** Top-bar toggle uses a sidebar (PanelLeft) icon instead of the three-bar menu. `LibraryNavigationSidebar` now has two sections: a view toggle (`TOC | Bookmarks | Search`, with bookmark count badge and search input shown in Search view) and a list responsive to the selected view (TOC, bookmarks, or search results). Narrow sidebars switch the toggle to icons-only via container query.
 
+### Fixed
 - **VisualDX library opens.** The workflow registered its two SQLite files with a `local-databases/` prefix, which `db_register` joins onto the local-databases root a second time, so initialisation failed with "database file not found"; the register calls were also missing the required `schema` argument. Paths are now folder-relative (`visualdx-core/VisualDX.db`, `visualdx-core/fcontentsearch.db`).
 - **VisualDX assets read from disk.** The module/body-location/search JSON configs, the finding icons and the `Medium/` condition images were read through `unifiedResourceManager.getResourceFile()`, which only reads the retired IndexedDB resource store (1-byte placeholders for local resources). They now go through the `local:` fetch bridge, the same one the media interceptor uses for every other library.
 - **`db_register` no longer redirects an explicitly named db to the folder manifest's `primaryDb`.** A folder can ship more than one DB (`visualdx-core` has `VisualDX.db` and `fcontentsearch.db`); the manifest override now only applies when the caller does not name a db, so the search registration opens the search file instead of the main one.
@@ -219,6 +231,7 @@ Contract notes: `docs/READER_TYPOGRAPHY_AND_HIGHLIGHTS.md`.
 - The setup screen reports both numbers when a filter drops a set member: `N matched, M with linked items`; the question-count ceiling uses the expanded pool.
 - `questionType` is carried through the adapter (column-guarded) and onto every session question object as `question_type`; the locked-sequential enforcement (`questionType = 6`) is still TODO (`ROADMAP.md`).
 
+### Fixed
 - **Hyperlinked video playback (qbank):** clicking a video link in question/explanation content now opens it in the media viewer as `<video>` (passes the media filename). Previously the blob URL was rendered as `<img>`, which on WebKitGTK could balloon web-process memory and crash the app; the gallery path was unaffected.
 - **Session setup (question count):** the count control now shows `chosen / total available (per applied filters)` instead of `chosen / session cap`; the per-session limit (cap) is unchanged.
 - **Session setup (Subject/System/Topic modals):** long category names flow once when the row becomes visible (2s delay, reveal then return to start) so the full name is readable without widening the modal.
@@ -237,6 +250,7 @@ Contract notes: `docs/READER_TYPOGRAPHY_AND_HIGHLIGHTS.md`.
 - **Links:** replaced the transparent border-bottom underline hack with `text-decoration: underline` everywhere content links appear.
 - **Settings drawer:** labels normalized, toggles use the accent colour, compact spacing, and a design plan added.
 
+### Fixed
 - NBME content bold/link colour now wins over the `*:not(mark[data-highlight])` wildcard via the `mm-content` class on the session root.
 - NBME Explanation heading underline now spans the content width (matching References and MingMing modes).
 - Bottom bar (nav-bg) now follows the MingMing page colour.
@@ -254,6 +268,7 @@ Contract notes: `docs/READER_TYPOGRAPHY_AND_HIGHLIGHTS.md`.
 - **Sidebars:** left TOC and right media/gallery sidebars resizable by drag (220–600px / 200–600px).
 - **Headings/lists:** consistent heading underlines (tighter `.15rem`), fixed Amboss double underline, distinct nested list markers (`ul` disc/circle/square, `ol` decimal/lower-alpha/lower-roman).
 
+### Fixed
 - **Section collapse:** Amboss toggle works reliably; global collapse/expand state respects user toggles per article/mode.
 - **Bookmarks:** implemented per-database storage (`LS_KEYS.ARTICLE_BOOKMARKS`), header toggle persists/removes correctly, sidebar lists valid bookmarks and opens them via current history doc id; ignores invalid/stale bookmark ids.
 
@@ -262,6 +277,7 @@ Contract notes: `docs/READER_TYPOGRAPHY_AND_HIGHLIGHTS.md`.
 ### Added
 - **Lexi-formatted library support (adapter/browser).** Lexi-Drugs adapter made versatile across Lexi-formatted products (e.g. Pediatric & Neonatal Lexi-Drugs / `43_pdh_f`, Nursing Lexi-Drugs, Lexi-Drugs Multinational, Dental Lexi-Drugs, Lexicomp Medical Calculators, Lexi-Tox): resolves primary drug chapter, viewfield `view_id`, and searchable chapters dynamically instead of hardcoding Lexi-Drugs chapter IDs (`2/3/5`) and `view_id=22731`.
 
+### Fixed
 - **Lexi monograph rendering:** `getDrugDetail` renders split-field monographs (one section per `field` row) as well as the assembled `fieldtype_id=14` layout (PDH-style).
 - **Lexi images:** `SafeHtml`/sanitizer now allows `blob:` URIs (Lexi media resolved from the DB `media` table); Lexi reader normalizes Buffer/array media blobs.
 - **Qbank detail header (narrow widths):** top-aligns header content so wrapped name/tags no longer vertically center the row and push Back/count down with empty space above.
@@ -276,6 +292,7 @@ Contract notes: `docs/READER_TYPOGRAPHY_AND_HIGHLIGHTS.md`.
 ### Added
 - QBank session builder (Study, new session): question ordering by priority over Subject/System/Topic/Difficulty (↑/↓/random per key) in Advanced Filters. Subject/System/Topic sort by Question Source selection order (up/down in modal, ordering mode only); Difficulty sorts easiest→hardest (1→5). Chaos mode (default) / Exam / USMLE / QID build with explicit random order. Session fetch reorders results to match the built ID sequence. Ordering not remembered between sessions.
 
+### Fixed
 - **Update check runs on every launch.** The 24-hour fetch cooldown is gone:
   every app start checks GitHub Releases. Choosing **Ask later** (or dismissing
   the prompt) skips further checks for the rest of that calendar day only.
@@ -349,6 +366,7 @@ module-graph bundling / SVG icon follow-ups.
   question text behind them stays readable. Windows open in their usual place
   and move with `left`/`top`, the same technique as the Medical Library window.
 
+### Fixed
 - **Android manifest reading.** The Kotlin discovery scanner now reads
   `manifest.json` (publisher, description, icon, primaryDb, tags, version) and
   attaches it to the resource, so cards no longer fall back to the bare
@@ -418,6 +436,7 @@ module-graph bundling / SVG icon follow-ups.
   both skins, clamped to 25–75%, and restored on the next question, the next
   session, skin switches and app restarts.
 
+### Fixed
 - **Mingming session navigator: flagged questions, current-question colour and
   the bottom bar.** The right-hand question sidebar now shows a flag icon for
   every marked question, keeps the current question blue even after it has
@@ -490,6 +509,7 @@ module-graph bundling / SVG icon follow-ups.
   Mingming skins; question stems, answer choices and highlighted / table-header
   text keep their existing treatment.
 
+### Fixed
 - **Consistent Explanation / References heading styles in both skins.** The
   explanation and references headings now share one style (same font, bold,
   bottom border line) across NBME and Mingming.
@@ -551,6 +571,7 @@ module-graph bundling / SVG icon follow-ups.
   attribution and falls through the same chain when cached copies lack
   `description`/`publisher`/`icon`.
 
+### Fixed
 - Bank cards no longer print "Imported resource (version)", the platform or
   display-name placeholders when a manifest is present — they render the
   manifest's `description` and `publisher` verbatim, or nothing.
@@ -606,6 +627,7 @@ module-graph bundling / SVG icon follow-ups.
   just those rows (1 671 in the entire library) turns it into an index seek:
   0.2 ms. It is created once, on the next open of each database, in ~0.1 s.
 
+### Fixed
 - Large question banks took seconds to open. The §P2c Rust port replaced the
   old JS category reader (three flat `SELECT`s + hash maps) with a single
   statement whose join predicate was an expression over the question row —
@@ -716,6 +738,8 @@ stays in one row each.
   string length instead of a whole extra Blob encode; the dead
   one-transaction-per-file `saveFileToIndexedDB` variant is removed.
 
+### Fixed
+
 - Settings → Data Backup was the only card on the page with a different
   fill: the other three use `bg-[var(--bg-tertiary)]`, it used
   `bg-[var(--bg-secondary)]`, so it read as a separate, dimmer panel. It now
@@ -786,6 +810,8 @@ decide "what kind of resource is this?" finally agree on the answer.
   an explanation never matched.
   The lookup answers in 3–6 ms where the equivalent scan took 327 ms.
 
+### Fixed
+
 - **A newly imported bank could not be opened.** The importer and the app
   sanitized a resource name differently — the importer kept underscores, the
   app turned them into dashes — so a bank imported from
@@ -824,6 +850,8 @@ decide "what kind of resource is this?" finally agree on the answer.
 The UpToDate library is now fully browsable, the app got noticeably lighter,
 and a few things that were quietly broken are fixed.
 
+### Fixed
+
 - **The UpToDate library showed almost nothing.** Its table of contents holds
   197 192 entries, and the list was cut at 200 rows taken in id order — so you
   saw 2 of the 28 categories and 198 articles out of 20 648, and a further
@@ -861,6 +889,7 @@ and a few things that were quietly broken are fixed.
 - **The app no longer ships a WebAssembly engine.** The Anki export now runs
   natively, which removes about 690 KB from the download.
 
+
 ## [0.13.3] - 2026-10-18
 
 ### Removed
@@ -869,6 +898,7 @@ and a few things that were quietly broken are fixed.
   nothing for you. AI chat, AI walkthroughs, and AI flashcards generated from library
   articles all work exactly as before.
 
+### Fixed
 - Question-bank sessions could fail to open, depending on what the page had already
   rendered.
 
@@ -888,6 +918,8 @@ base 0.13.2 builds on.
 - Question banks and libraries now load through a fast native engine rather
   than through the browser. They open sooner, and a large bank no longer
   eats up memory while you study.
+
+### Fixed
 
 - A bank or library could refuse to open, or open with the wrong content,
   depending on what the page had already rendered.
@@ -915,6 +947,8 @@ faster native engine, and makes every question bank behave the same way.
 - **Difficulty is now always calculated** from real student results, instead of being a
   fixed number for some banks.
 
+### Fixed
+
 - **Answer percentages never appeared.** Some question banks stored their percentages
   somewhere the reader never looked, so every option came up blank. Correct answers now
   show their real pass rate — typically around 80% — and the remaining options share
@@ -938,6 +972,7 @@ faster native engine, and makes every question bank behave the same way.
 
 ## [0.12.8] - 2026-10-10
 
+### Fixed
 - Storage quota failures are now loud (user-visible) instead of silent data loss; existing localStorage stores pruned to the minimal set (AI + notebook + non-Step2 banks deleted from oversized stores)
 - AI chat responses and walkthroughs are session-only — no longer written to localStorage (was a quota driver); legacy AI keys purged at startup
 - Drawer animation rework; removed page-transition flicker
@@ -957,6 +992,7 @@ faster native engine, and makes every question bank behave the same way.
 
 ## [0.11.0] - 2026-07-23
 
+### Fixed
 - Multicolor highlighting now works
 - Cursor no longer jumps in Flashcard/Notes editor
 
@@ -968,10 +1004,12 @@ faster native engine, and makes every question bank behave the same way.
 
 ## [0.10.2] - 2026-07-10
 
+### Fixed
 - Android pastest qbank images not loading — case-insensitive `media-e/` path matching in `imageInterceptor.js`; active resource ID capture in `fix_images.js` prevents stale cache fallback
 
 ## [0.10.1] - 2026-07-10
 
+### Fixed
 - Android/PWA image button not displaying images before answering — `fetchImageAsBlob` now receives full `/local-databases/` path via `DB_FILE_MAP` lookup, enabling PWA File System API and IndexedDB resolution paths
 
 ## [0.10.0] - 2026-07-09
@@ -979,6 +1017,7 @@ faster native engine, and makes every question bank behave the same way.
 ### Added
 - AI Overview PDF export saves to Downloads folder on Android (via MingMingExport plugin with base64 support)
 
+### Fixed
 - radref-pathology library appearing in qbanks section (resource type inference + catalog exclusion)
 - Transparent header bleed-through on biohazard/petri-dish/surgical-scrub/champion-gold themes (force opaque bg on header + full-screen overlays)
 
@@ -993,11 +1032,13 @@ faster native engine, and makes every question bank behave the same way.
 - GitHub Pages deploy workflow (`.github/workflows/deploy-pwa.yml`)
 - DevTools detection with `?inspect` bypass
 
+### Fixed
 - WebKitDirectory fallback in PWA import grouping files by root folder name (`parts[0]`) instead of actual subdirectory (`parts[1]`), causing URL-doubling bug
 - Stale imported resources persisting across re-imports — `writeImportedResources([])` now clears before import
 
 ## [0.9.6] - 2026-06-27
 
+### Fixed
 - Database loading failing on Infinix/Redmi custom WebViews where Capacitor Filesystem plugin lacks storage permissions — monkey-patched `CapacitorSqliteEngine.copyDatabaseFromAndroidFilesystem` to fall back to native Java file reads via `MingMingZipImporter.readLocalDbFile`
 - Image loading delay and spurious 404 errors on Android — try Java plugin before HTTP `fetch()`; MutationObserver rewrites `<img src>` to transparent placeholder to prevent initial HTTP request entirely
 
@@ -1007,16 +1048,19 @@ faster native engine, and makes every question bank behave the same way.
 - Build-time minification for all JS/CJS files via terser for both Electron and Android releases
 - F11 toggles native fullscreen in Electron app
 
+### Fixed
 - Global and per-qbank Reset buttons failing for local-only (unauthenticated) users — Supabase calls made best-effort, local cleanup always runs
 - Per-qbank reset showing stale progress after clearing — `getProgress` now reads from in-memory pending state before falling back to localStorage, avoiding a race with debounced writes
 - "Reset All Progress" on Android losing discovered qbanks — `loadCatalogResources()` now retries `listLocalDatabases()` up to 3 times with 500ms delays
 
 ## [0.9.4] - 2026-06-26
 
+### Fixed
 - Third-party qbanks (passmedicine, CanadaQBank, etc.) showing wrong correct answer — used loose equality (`==`) for corrAns comparison in all three question adapters to handle varchar vs integer type mismatch
 
 ## [0.9.3] - 2026-06-25
 
+### Fixed
 - Stale file locks preventing NSIS upgrade install — removed `forceAllApplicationsShouldCloseForUpdate` to let the installer detect and close the running app gracefully
 
 ## [0.9.2] - 2026-06-24
@@ -1067,6 +1111,7 @@ faster native engine, and makes every question bank behave the same way.
 - `docs/MINIFIED_NAMES.md` consolidated with all batch descriptions (DRA leftover notes, dead pairs, shadow refs).
 - `ROADMAP.md` / `graphify` updated after code changes.
 
+### Fixed
 - Accidental two-patch version bump corrected (`0.13.9` / `0.13.10` → `0.13.8`) across `package.json`, `Cargo.toml`, `tauri.conf.json`, `package-lock.json`.
 
 ### Verified

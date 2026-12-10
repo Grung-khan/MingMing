@@ -58,6 +58,19 @@ by `articleHighlightsStore` under `lexi:<configId>:<documentId>`.
   just `mark.style.backgroundColor`: the transparent override hid marks that
   looked correct inline.
 
+## Article highlight anchoring
+
+Article highlights are anchored to the **live DOM selection** at the moment a
+colour is applied, not to the debounced `selectedRange` state. Shift+arrows can
+keep growing a selection after the 100 ms `selectionchange` debounce last
+fired, so the state copy can lag by a word or two — with multicolor highlighting
+that could highlight just one word.
+
+Offsets for a repeated phrase are disambiguated by the **whole section prefix**
+before the selection (a `Range` from the section start), not by the immediately
+preceding text node alone. A phrase occurring several times in a long article
+therefore highlights the occurrence the user actually selected.
+
 ## Highlight toolbar
 
 `SelectionToolbar` in `public/assets/DatabaseReaderAdapter.js` is shared by
