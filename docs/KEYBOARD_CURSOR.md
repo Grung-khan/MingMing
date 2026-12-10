@@ -153,6 +153,16 @@ word.
   opacity animation — it is the reason the caret was invisible on WebKitGTK.
 - Shift held means no blink: the caret stays solid for the whole select/highlight
   gesture, then resumes blinking on release.
+- **A focused text editor owns the selection.** When an `input`, `textarea`,
+  `select`, `contenteditable`, or a widget that owns its keys has focus, the
+  caret never calls `setBaseAndExtent` and hides itself. On WebKitGTK,
+  `document.activeElement` can still report the editor while its insertion
+  focus is gone: keydowns arrive but nothing is typed. This guard keeps the AI
+  chat, notebook editor and flashcard creation tool working with the caret on.
+- The overlay paint path (`updateOverlay`) applies the same guard: while an
+  editor is focused the caret is hidden (`data-mm-caret-reason="editing-surface"`),
+  so the editor's own blinking caret is never doubled by the overlay's
+  multicolor one.
 
 ## Testing
 

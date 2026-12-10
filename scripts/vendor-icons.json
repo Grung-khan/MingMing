@@ -149,5 +149,15 @@
  "y": "refresh-cw",
  "z": "stethoscope",
  "dK": "sun-moon",
- "dP": "contrast"
+ "dP": "contrast",
+ "h1": "heading-1",
+ "h2": "heading-2",
+ "h3": "heading-3",
+ "lnk": "link",
+ "quo": "quote",
+ "cd": "code",
+ "un": "undo-2",
+ "rdo": "redo-2",
+ "mor": "more-horizontal",
+ "plc": "panel-left-close"
 }

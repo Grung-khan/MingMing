@@ -452,8 +452,9 @@ pub fn build_export(conn: &Connection, req: &BackupExportRequest) -> Result<Valu
     );
     data.insert(
         "notes".to_string(),
-        pick(req, "notes", || {
-            export_single(&store, "notebook", &["mingming_notebook"])
+        pick(req, "notes", || match crate::notes::export_notes_json_from_disk() {
+            Ok(Some(text)) => serde_json::from_str(&text).unwrap_or(Value::Null),
+            _ => export_single(&store, "notebook", &["mingming_notebook"]),
         }),
     );
     data.insert(
@@ -673,7 +674,15 @@ pub fn apply_import(
         plan.categories.push("Article Progress".to_string());
     }
     if present("notes") {
-        plan.push("mingming_notebook", data.get("notes").cloned().unwrap_or(Value::Null), groups);
+        let value = data.get("notes").cloned().unwrap_or(Value::Null);
+        if crate::notes::notes_db_exists() {
+            let text = value.to_string();
+            if let Err(e) = crate::notes::import_notes_json_to_disk(&text) {
+                return Err(format!("Notes import failed: {e}"));
+            }
+        } else {
+            plan.push("mingming_notebook", value, groups);
+        }
         plan.categories.push("Notes".to_string());
     }
     if let Some(qbank_progress) = object("qbankProgress").filter(|m| !m.is_empty()) {

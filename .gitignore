@@ -94,6 +94,9 @@ public/assets/*-[A-Z0-9]*.js
 !public/assets/toc-classify.js
 !public/assets/reader-profile.js
 !public/assets/highlight-anchor.js
+!public/assets/notes-service.js
+!public/assets/notes-editor.js
+!public/assets/notebook-screen.js
 !public/assets/reader-capabilities.js
 !public/assets/db-invoke.js
 !public/assets/db-worker.js

@@ -55,10 +55,25 @@ import { APPEARANCE as Pk, PLATFORM as Pv, isAppearance as Py } from "./platform
 import { resolveQbankCapabilities as qbankCapsFor, QBANK_CAPABILITY as QbCap } from "./reader-capabilities.js";
 
 import { expandRangeToWord, readHighlightFullWords } from "./highlight-word.js";
+import { NotesEditor } from "./notes-editor.js";
 import { anchorForRange, resolveHighlightAnchor, wrapHighlightRange } from "./highlight-anchor.js";
-import { useDebouncedValue as Lt, ArticleReader as qt, useNotebookStore as _t, DatabaseReaderAdapter as Pt, NotebookSidebar as Dt, ContextHeader as Bt, ReaderSettingsModal as Rt, SelectionToolbar as Ot, buildCatalogItems as Ft, readerService as $t, articleHighlightsStore as zt, HIGHLIGHT_COLOR_PRESETS as Qt } from "./DatabaseReaderAdapter.js";
+import { useDebouncedValue as Lt, ArticleReader as qt, useNotebookStore as _t, DatabaseReaderAdapter as Pt, NotebookSidebar as Dt, ReaderSettingsModal as Rt, SelectionToolbar as Ot, buildCatalogItems as Ft, readerService as $t, articleHighlightsStore as zt, HIGHLIGHT_COLOR_PRESETS as Qt } from "./DatabaseReaderAdapter.js";
 
 import { f as Yt, e as Jt, g as Zt, h as es, i as ts, TabPageHeader, TabSearchBar, TabCountLine, TabEmptyState, QbankBrainIcon } from "./shared-components.js";
+
+// Notebook panel: the compact notes editor, driven by the shared notebook store.
+const NotebookPanel = props => {
+    const isOpen = _t(e => e.isOpen), closeNotebook = _t(e => e.closeNotebook), pendingContent = _t(e => e.pendingContent);
+    return s.jsx(NotesEditor, {
+        isOpen: isOpen,
+        onClose: closeNotebook,
+        pendingContent: pendingContent,
+        onClearPending: () => _t.getState().setPendingContent(null),
+        contextType: props.contextType,
+        contextId: props.contextId,
+        contextTitle: props.contextTitle
+    });
+};
 
 import { bankIdentity as bankIdentity, listReaderLibraries as listReaderLibraries, resolveLibrarySelection as resolveLibrarySelection, readLibraryMap as readLibraryMap } from "./qbank-library-map.js";
 
@@ -1305,108 +1320,7 @@ function useSwipeNavigation(e = {}) {
     };
 }
 
-const noteAutoSaveService = new class {
-    generateId() {
-        return `note_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-    }
-    generateTitle(e) {
-        if (e.title) return e.title;
-        const {context: t} = e, s = [];
-        return s.push(t.platform.toUpperCase()), t.questionNumber && s.push(`Q${t.questionNumber}`), 
-        t.subject ? s.push(t.subject) : t.system ? s.push(t.system) : t.topic && s.push(t.topic), 
-        s.push(`(${e.contextType})`), s.join(" - ");
-    }
-    generateTags(e) {
-        const t = [ "qbank", e.context.platform, e.contextType ];
-        return e.context.subject && t.push(e.context.subject.toLowerCase()), e.context.system && t.push(e.context.system.toLowerCase()), 
-        e.context.topic && t.push(e.context.topic.toLowerCase()), e.additionalTags && t.push(...e.additionalTags), 
-        Array.from(new Set(t));
-    }
-    formatContent(e) {
-        const {content: t, context: s} = e, r = [];
-        if (s.questionText && r.push(`<p><strong>Question:</strong> ${s.questionText}...</p>`), 
-        s.questionNumber && r.push(`<p><strong>Question #:</strong> ${s.questionNumber}</p>`), 
-        s.subject || s.system || s.topic) {
-            const e = [];
-            s.subject && e.push(s.subject), s.system && e.push(s.system), s.topic && e.push(s.topic), 
-            r.push(`<p><strong>Topic:</strong> ${e.join(" > ")}</p>`);
-        }
-        return r.length > 0 && r.push("<hr>"), r.push(`<p>${t}</p>`), r.join("");
-    }
-    isDuplicate(e, t) {
-        const s = _t.getState(), {notes: r} = s;
-        return r.filter(s => {
-            const r = s.tags?.includes(t.questionId) || s.content?.includes(t.questionId), a = e.substring(0, 100), n = s.content?.substring(0, 100) || "", o = n.includes(a) || a.includes(n);
-            return r && o;
-        }).length > 0;
-    }
-    autoSaveNote(e) {
-        try {
-            if (this.isDuplicate(e.content, e.context)) return at.warn("Duplicate note detected, skipping save", {
-                questionId: e.context.questionId,
-                platform: e.context.platform
-            }), null;
-            const t = this.generateId(), s = this.generateTitle(e), r = this.generateTags(e), a = {
-                id: t,
-                title: s,
-                content: this.formatContent(e),
-                tags: r,
-                categoryId: "qbank",
-                createdAt: new Date,
-                updatedAt: new Date,
-                contextType: e.contextType || "general",
-                contextId: e.context?.contextId,
-                contextTitle: e.context?.contextTitle
-            };
-            return _t.getState().createNote({
-                title: a.title,
-                content: a.content,
-                tags: a.tags,
-                categoryId: a.categoryId
-            }), at.info("Note auto-saved", {
-                noteId: t,
-                questionId: e.context.questionId,
-                platform: e.context.platform,
-                contextType: e.contextType
-            }), t;
-        } catch (t) {
-            return at.error("Failed to auto-save note", {
-                questionId: e.context.questionId,
-                platform: e.context.platform,
-                error: t
-            }), null;
-        }
-    }
-    batchSave(e) {
-        let t = 0, s = 0, r = 0;
-        for (const a of e) try {
-            null === this.autoSaveNote(a) ? s++ : t++;
-        } catch {
-            r++;
-        }
-        return at.info("Batch save completed", {
-            saved: t,
-            skipped: s,
-            failed: r
-        }), {
-            saved: t,
-            skipped: s,
-            failed: r
-        };
-    }
-    getNotesForQuestion(e) {
-        const t = _t.getState(), {notes: s} = t;
-        return s.filter(t => t.tags?.includes(e) || t.content?.includes(e));
-    }
-    getNotesForPlatform(e) {
-        const t = _t.getState(), {notes: s} = t;
-        return s.filter(t => t.tags?.includes(e) || t.tags?.includes("qbank"));
-    }
-    exportNotes(e) {
-        const t = e ? this.getNotesForPlatform(e) : _t.getState().notes;
-        return JSON.stringify(t);
-    }
-}, APPEARANCE_SWITCH_STORAGE_KEY = "appearance-switch-state-", QUIZ_SETTINGS_STORAGE_KEY = Ze.QBANK_QUIZ_SETTINGS, APPEARANCE_SWITCH_STATE = {
+const APPEARANCE_SWITCH_STORAGE_KEY = "appearance-switch-state-", QUIZ_SETTINGS_STORAGE_KEY = Ze.QBANK_QUIZ_SETTINGS, APPEARANCE_SWITCH_STATE = {
     fontSize: 15,
     defaultHighlighter: "#fff59d",
     multicolorHighlighting: !0,
@@ -5811,7 +5725,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                         children: [ "Flashcard: ", "front" === pendingFlashcard.side ? "Front" : "Back", " side active" ]
                     }) ]
                 })
-            }), s.jsx(Bt, {
+            }), s.jsx(NotebookPanel, {
                 contextType: "question",
                 contextId: String(questions[currentQuestionIndex]?.question_id || questions[currentQuestionIndex]?.id),
                 contextTitle: `Question ${currentQuestionIndex + 1}${questions[currentQuestionIndex]?.system ? ` - ${questions[currentQuestionIndex].system}` : ""}`
@@ -12846,7 +12760,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             onClose: aiChat.close,
             onSendMessage: aiChat.sendMessage,
             onClearChat: aiChat.clearChat
-        }), s.jsx(Bt, {
+        }), s.jsx(NotebookPanel, {
             contextType: "question",
             contextId: String(questions[currentQuestionIndex]?.question_id || questions[currentQuestionIndex]?.id),
             contextTitle: `Question ${currentQuestionIndex + 1}${questions[currentQuestionIndex]?.system ? ` - ${questions[currentQuestionIndex].system}` : ""}`
@@ -18229,7 +18143,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             onClose: aiChat.close,
             onSendMessage: aiChat.sendMessage,
             onClearChat: aiChat.clearChat
-        }), s.jsx(Bt, {
+        }), s.jsx(NotebookPanel, {
             contextType: "question",
             contextId: String(questions[currentQuestionIndex]?.question_id || questions[currentQuestionIndex]?.id),
             contextTitle: `Question ${currentQuestionIndex + 1}${questions[currentQuestionIndex]?.system ? ` - ${questions[currentQuestionIndex].system}` : ""} `

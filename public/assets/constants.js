@@ -60,7 +60,10 @@ const LS_KEYS = {
     cache: (e, t) => `MM_cache_${e}_${t}`,
     partialDownload: e => `MM_partial_download_${e}`,
     resourceManifest: e => `MM_resource_manifest_${e}`,
-    tempKey: e => `MM_temp_key_${e}`
+    tempKey: e => `MM_temp_key_${e}`,
+    NOTES_MIGRATED: "mm_notes_migrated",
+    NOTE_DRAFT: e => `mm_note_draft_${e}`,
+    NOTES_SIDEBAR_COLLAPSED: "mm_notes_sidebar_collapsed"
 };
 
 export { LS_KEYS };

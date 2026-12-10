@@ -1,0 +1,75 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+
+function read(rel) {
+  return fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
+}
+
+const rust = read(path.join('src-tauri', 'src', 'notes.rs'));
+const service = read(path.join('public', 'assets', 'notes-service.js'));
+const editor = read(path.join('public', 'assets', 'notes-editor.js'));
+const screen = read(path.join('public', 'assets', 'notebook-screen.js'));
+const ui = read(path.join('public', 'assets', 'ui-components.js'));
+const index = read(path.join('public', 'assets', 'index.js'));
+const backup = read(path.join('src-tauri', 'src', 'backup.rs'));
+
+test('notes.db uses the library schema the article reader understands', () => {
+  assert.match(rust, /CREATE TABLE IF NOT EXISTS Docs/);
+  assert.match(rust, /CREATE TABLE IF NOT EXISTS TOC/);
+  assert.match(rust, /CREATE TABLE IF NOT EXISTS Search/);
+  assert.match(rust, /"resourceId": "notebook"/);
+  assert.match(rust, /"primaryDb": "notes.db"/);
+  assert.match(rust, /"adapter": "article"/);
+  assert.match(rust, /"docs": "Docs", "toc": "TOC", "search": "Search"/);
+  assert.match(rust, /ON TOC\(docId\) WHERE docId IS NOT NULL/,
+    'one TOC row per note keeps restore unambiguous');
+});
+
+test('legacy notes are only cleared after a verified import', () => {
+  assert.match(service, /if \(Number\(imported\) < expected\)/);
+  const importAt = service.indexOf('notes_import_legacy');
+  const removeAt = service.indexOf('safeLocalStorage.removeItem(NOTES_LEGACY_KEY)');
+  assert.ok(importAt !== -1 && removeAt !== -1 && importAt < removeAt,
+    'the legacy key must be removed only after the import call');
+  assert.match(service, /LS_KEYS\.NOTES_MIGRATED/);
+  assert.match(service, /LS_KEYS\.NOTE_DRAFT/);
+});
+
+test('editor: compact toolbar above the title, drafts and a warn dialog', () => {
+  const toolbar = editor.indexOf('mm-notes-toolbar');
+  const title = editor.indexOf('mm-notes-title-row');
+  assert.ok(toolbar !== -1 && title !== -1 && toolbar < title,
+    'the toolbar must come before the title row');
+  assert.match(editor, /writeDraft\(/);
+  assert.match(editor, /readDraft\(/);
+  assert.match(editor, /clearDraft\(/);
+  assert.match(editor, /Unsaved changes/);
+  assert.match(editor, /Keep draft/);
+  assert.match(editor, /Discard/);
+  assert.match(editor, /NOTES_SIDEBAR_COLLAPSED/);
+});
+
+test('notebook screen is a lazy route with a default export', () => {
+  assert.match(screen, /export function NotebookScreen/);
+  assert.match(screen, /export default NotebookScreen;/,
+    'React.lazy resolves the default export');
+  assert.match(screen, /buildCatalogItems/);
+  assert.match(screen, /initialDocId/);
+  assert.match(ui, /import\("\.\/notebook-screen\.js"\)/);
+});
+
+test('Notebook is mode 16 on home and in the drawer', () => {
+  assert.match(index, /Notebook: 16/);
+  assert.match(ui, /Notebook: 16/);
+  assert.match(ui, /label: "Notebook"/);
+  assert.match(read(path.join('public', 'assets', 'HomeScreen.js')), /id: PageType\.Notebook/);
+});
+
+test('backup reads and writes notes.db', () => {
+  assert.match(backup, /crate::notes::export_notes_json_from_disk\(\)/);
+  assert.match(backup, /crate::notes::import_notes_json_to_disk/);
+  assert.match(backup, /crate::notes::notes_db_exists\(\)/);
+  assert.match(ui, /getCachedNotesValue\(\)/);
+});
