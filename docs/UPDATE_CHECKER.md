@@ -16,11 +16,12 @@ Source of truth: `public/assets/update-checker.js` (ES module, imports
 
 ## Behaviour
 
-- **Every app launch checks once**, ~4 s after load. There is no cross-day
-  fetch cooldown.
-- **Ask later** (or dismissing the backdrop / starting a download) stores
-  today's date in `mm_update_last_prompt_date`; auto checks then stop until
-  the date changes. A manual check always runs.
+- **Every app launch checks once**, ~4 s after load. There is no fetch
+  cooldown.
+- **Ask later** (or dismissing the backdrop / starting a download) stores a
+  timestamp in `mm_update_last_prompt_date`; auto checks then stop for **8
+  hours**. A manual check always runs. Legacy `YYYY-M-D` values are treated as
+  expired, so no migration is needed.
 - `mm_update_auto_check === "false"` disables the startup check only.
 - Manual check: Settings → **Check now** → `window.checkForUpdates(true)`.
 - **Download now** opens the asset for the current platform (APK / setup.exe /
@@ -34,7 +35,7 @@ literals elsewhere.
 
 | Key | Value | Meaning |
 |---|---|---|
-| `mm_update_last_prompt_date` | `YYYY-M-D` | date the prompt was deferred |
+| `mm_update_last_prompt_date` | epoch ms (string) | time the prompt was deferred; auto checks skip for 8 hours |
 | `mm_update_auto_check` | `"false"` | disables the startup check |
 
 The retired `mm_update_last_check` key is no longer read.
@@ -59,5 +60,5 @@ gh release delete v0.14.3 --repo Grung-khan/MingMing-releases --yes
 gh api -X DELETE repos/Grung-khan/MingMing-releases/git/refs/tags/v0.14.3
 ```
 
-Then reload the app. Clear `mm_update_last_prompt_date` first if it already
-holds today's date.
+Then reload the app. Clear `mm_update_last_prompt_date` first if it was set
+within the last 8 hours.

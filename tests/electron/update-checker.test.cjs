@@ -26,27 +26,29 @@ test('update checker checks on every launch, not once per 24 hours', () => {
   assert.match(checker, /LS_KEYS\.UPDATE_LAST_PROMPT_DATE/,
     'the Ask later deferral key must be read from LS_KEYS');
 
-  const guard = checker.indexOf('if (!manual && deferredToday()) return;');
+  const guard = checker.indexOf('if (!manual && deferredRecently()) return;');
   const fetchAt = checker.indexOf('const latest = await fetchLatest();');
-  assert.notEqual(guard, -1, 'auto checks must stop only when deferred today');
+  assert.notEqual(guard, -1, 'auto checks must stop only when deferred recently');
   assert.notEqual(fetchAt, -1, 'checkForUpdates must still fetch the latest release');
   assert.ok(guard < fetchAt, 'the Ask-later guard must run before the network request');
 });
 
-test('Ask later records today so relaunches skip the check until tomorrow', () => {
+test('Ask later stores a timestamp so relaunches skip the check for 8 hours', () => {
+  assert.match(checker, /const DEFER_MS = 8 \* 60 \* 60 \* 1000;/,
+    'the deferral window must be 8 hours');
   assert.match(
     checker,
-    /function markDeferredToday\(\)\s*\{\s*try\s*\{\s*localStorage\.setItem\(LS_KEYS\.UPDATE_LAST_PROMPT_DATE, todayKey\(\)\)/,
-    'Ask later must persist today\'s date key'
+    /function markDeferred\(\)\s*\{\s*try\s*\{\s*localStorage\.setItem\(LS_KEYS\.UPDATE_LAST_PROMPT_DATE, String\(Date\.now\(\)\)\)/,
+    'Ask later must persist a timestamp'
   );
   assert.match(
     checker,
-    /function deferredToday\(\)\s*\{[\s\S]*?localStorage\.getItem\(LS_KEYS\.UPDATE_LAST_PROMPT_DATE\) === todayKey\(\)/,
-    'the guard must compare the stored date with today'
+    /function deferredRecently\(\)\s*\{[\s\S]*?localStorage\.getItem\(LS_KEYS\.UPDATE_LAST_PROMPT_DATE\)[\s\S]*?Date\.now\(\) - at < DEFER_MS/,
+    'the guard must compare the stored timestamp against the 8-hour window'
   );
   const laterHandler = checker.slice(checker.indexOf('mm-update-later'));
-  assert.match(laterHandler, /markDeferredToday\(\);/,
-    'the Ask later button must call markDeferredToday');
+  assert.match(laterHandler, /markDeferred\(\);/,
+    'the Ask later button must call markDeferred');
 });
 
 test('update modal is class-based and cannot be made transparent by the theme safety net', () => {
