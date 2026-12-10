@@ -5,8 +5,9 @@
 // default article reader (the notebook DB is a normal library resource),
 // and hosts the compact notes editor.
 //
-// Exports: NotebookScreen
+// Exports: NotebookScreen (named + default)
 // Imports: vendor.js, notes-service.js, notes-editor.js,
+//          shared-components.js (tab page primitives),
 //          DatabaseReaderAdapter.js (reader + catalog helpers)
 // Used by: ui-components.js (lazy screen for NAV_MODES.Notebook)
 // ----------------------------------------------------------------
@@ -14,9 +15,7 @@
 import {
     r as React,
     b as jsxRuntime,
-    aX as ArrowLeftIcon,
     ba as PlusIcon,
-    b2 as SearchIcon,
     bV as PencilIcon,
     aZ as TrashIcon,
     aQ as ChevronRightIcon,
@@ -27,7 +26,8 @@ import {
 } from "./vendor.js";
 import { logger } from "./logger.js";
 import * as Notes from "./notes-service.js";
-import { NotesEditor } from "./notes-editor.js";
+import { NotesEditor, NotesSelect } from "./notes-editor.js";
+import { TabPageHeader, TabCountLine, TabSearchBar, TabEmptyState } from "./shared-components.js";
 import { DatabaseReaderAdapter, buildCatalogItems, GetItemDatabaseConfig } from "./DatabaseReaderAdapter.js";
 
 const jsx = jsxRuntime.jsx;
@@ -104,8 +104,6 @@ export function NotebookScreen({ onBack }) {
         }
     };
 
-    const topicName = id => topics.find(t => String(t.id) === String(id))?.name || "";
-
     // topic -> subtopic -> notes
     const groups = React.useMemo(() => {
         const map = new Map();
@@ -120,68 +118,88 @@ export function NotebookScreen({ onBack }) {
         return Array.from(map.entries()).map(([topic, subs]) => [topic, Array.from(subs.entries())]);
     }, [notes]);
 
+    const readerNote = reader ? notes.find(n => String(n.id) === String(reader.docId)) : null;
+
     return jsx("div", {
-        className: "mm-nb-screen",
+        className: "h-full flex flex-col overflow-hidden mm-tab-root bg-[var(--bg-primary)]",
         children: [
-            jsx("header", { className: "mm-nb-header", children: [
-                onBack && jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "Back", "aria-label": "Back", onClick: onBack, children: jsx(ArrowLeftIcon, { size: 18 }) }),
-                jsx("h1", { className: "mm-nb-title", children: [jsx(NotebookIcon, { size: 20 }), " Notebook"] }),
-                jsx("button", { type: "button", className: "mm-notes-btn is-primary", onClick: () => setEditor({ open: true, noteId: null }), children: [jsx(PlusIcon, { size: 14 }), " New Note"] })
-            ] }),
-            jsx("div", { className: "mm-nb-toolbar", children: [
-                jsx("div", { className: "mm-notes-search", children: [
-                    jsx(SearchIcon, { size: 14 }),
-                    jsx("input", {
-                        value: query,
-                        placeholder: "Search notes, tags, topics",
-                        onChange: e => setQuery(e.target.value)
-                    })
-                ] }),
-                jsx("select", {
-                    className: "mm-nb-filter",
-                    value: topicFilter,
-                    onChange: e => setTopicFilter(e.target.value),
-                    children: [jsx("option", { value: "", children: "All topics" })].concat(
-                        topics.filter(t => t.parentId == null).map(t => jsx("option", { key: t.id, value: String(t.id), children: t.name }))
-                    )
+            jsx(TabPageHeader, {
+                onBack,
+                icon: jsx(NotebookIcon, { size: 20 }),
+                title: "Notebook",
+                subtitle: "Your personal notes",
+                actions: jsx("button", {
+                    type: "button",
+                    className: "mm-notes-btn is-primary",
+                    onClick: () => setEditor({ open: true, noteId: null }),
+                    children: [jsx(PlusIcon, { size: 14 }), " New Note"]
                 })
-            ] }),
-            jsx("div", { className: "mm-nb-body", children: [
-                error && jsx("p", { className: "mm-nb-error", children: error }),
-                loading && notes.length === 0 && jsx("p", { className: "mm-notes-empty", children: "Loading notes…" }),
-                !loading && notes.length === 0 && jsx("div", { className: "mm-nb-empty", children: [
-                    jsx(NotebookIcon, { size: 36 }),
-                    jsx("h2", { children: "No notes yet" }),
-                    jsx("p", { children: "Create your first note, or highlight something in a reader and send it here." }),
-                    jsx("button", { type: "button", className: "mm-notes-btn is-primary", onClick: () => setEditor({ open: true, noteId: null }), children: "Create a note" })
-                ] }),
-                groups.map(([topic, subs]) => jsx("section", { key: topic, className: "mm-nb-group", children: [
-                    jsx("h2", { className: "mm-nb-group-title", children: topic }),
-                    subs.map(([sub, rows]) => jsx("div", { key: sub || "_", className: "mm-nb-subgroup", children: [
-                        sub && jsx("h3", { className: "mm-nb-subgroup-title", children: [jsx(ChevronDownIcon, { size: 12 }), sub] }),
-                        rows.map(note => jsx("div", { key: String(note.id), className: "mm-nb-note", children: [
-                            jsx("button", { type: "button", className: "mm-nb-note-main", onClick: () => openReader(note.id), children: [
-                                jsx("span", { className: "mm-nb-note-title", children: note.title }),
-                                jsx("span", { className: "mm-nb-note-excerpt", children: note.excerpt || "Empty note" }),
-                                jsx("span", { className: "mm-nb-note-meta", children: [
-                                    formatDate(note.updatedAt),
-                                    note.tags.length > 0 ? note.tags.join(", ") : ""
-                                ].filter(Boolean).join(" · ") })
-                            ] }),
-                            jsx("div", { className: "mm-nb-note-actions", children: [
-                                jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "Open in reader", "aria-label": "Open in reader", onClick: () => openReader(note.id), children: jsx(ChevronRightIcon, { size: 16 }) }),
-                                jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "Edit note", "aria-label": "Edit note", onClick: () => setEditor({ open: true, noteId: note.id }), children: jsx(PencilIcon, { size: 15 }) }),
-                                deleteId === note.id
-                                    ? jsx(React.Fragment, { children: [
-                                        jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "Confirm delete", "aria-label": "Confirm delete", onClick: () => removeNote(note.id), children: jsx(CheckIcon, { size: 15 }) }),
-                                        jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "Cancel", "aria-label": "Cancel", onClick: () => setDeleteId(null), children: jsx(XIcon, { size: 15 }) })
+            }),
+            jsx("div", {
+                className: "flex-1 overflow-y-auto",
+                children: jsx("div", {
+                    className: "max-w-6xl mx-auto py-4 md:py-8 pb-8 px-4 sm:px-6 lg:px-8",
+                    children: [
+                        jsx("div", { className: "mb-6", children: jsx(TabSearchBar, {
+                            placeholder: "Search notes...",
+                            value: query,
+                            onChange: e => setQuery(e.target.value)
+                        }) }),
+                        jsx("div", { className: "mb-4 flex items-center gap-3 flex-wrap", children: [
+                            jsx(TabCountLine, { count: notes.length, singular: "note", plural: "notes" }),
+                            jsx("div", { className: "ml-auto", children: jsx(NotesSelect, {
+                                value: topicFilter,
+                                placeholder: "All topics",
+                                options: [{ value: "", label: "All topics" }].concat(
+                                    topics.filter(t => t.parentId == null).map(t => ({ value: t.id, label: t.name }))
+                                ),
+                                onChange: value => setTopicFilter(value == null ? "" : value)
+                            }) })
+                        ] }),
+                        error && jsx("p", { className: "mm-nb-error", children: error }),
+                        loading && notes.length === 0 && jsx("p", { className: "mm-notes-empty", children: "Loading notes…" }),
+                        !loading && notes.length === 0 && jsx(TabEmptyState, {
+                            icon: jsx(NotebookIcon, { size: 32 }),
+                            title: query || topicFilter ? "No notes found" : "No notes yet",
+                            message: query || topicFilter
+                                ? "Try a different search or topic."
+                                : "Create your first note, or highlight something in a reader and send it here.",
+                            action: !query && !topicFilter && jsx("button", {
+                                type: "button",
+                                className: "mm-notes-btn is-primary mt-2",
+                                onClick: () => setEditor({ open: true, noteId: null }),
+                                children: "Create a note"
+                            })
+                        }),
+                        groups.map(([topic, subs]) => jsx("section", { key: topic, className: "mm-nb-group", children: [
+                            jsx("h2", { className: "mm-nb-group-title", children: topic }),
+                            subs.map(([sub, rows]) => jsx("div", { key: sub || "_", className: "mm-nb-subgroup", children: [
+                                sub && jsx("h3", { className: "mm-nb-subgroup-title", children: [jsx(ChevronDownIcon, { size: 12 }), sub] }),
+                                rows.map(note => jsx("div", { key: String(note.id), className: "mm-nb-note", children: [
+                                    jsx("button", { type: "button", className: "mm-nb-note-main", onClick: () => openReader(note.id), children: [
+                                        jsx("span", { className: "mm-nb-note-title", children: note.title }),
+                                        jsx("span", { className: "mm-nb-note-excerpt", children: note.excerpt || "Empty note" }),
+                                        jsx("span", { className: "mm-nb-note-meta", children: [
+                                            formatDate(note.updatedAt),
+                                            note.tags.length > 0 ? note.tags.join(", ") : ""
+                                        ].filter(Boolean).join(" · ") })
+                                    ] }),
+                                    jsx("div", { className: "mm-nb-note-actions", children: [
+                                        jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "Open in reader", "aria-label": "Open in reader", onClick: () => openReader(note.id), children: jsx(ChevronRightIcon, { size: 16 }) }),
+                                        jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "Edit note", "aria-label": "Edit note", onClick: () => setEditor({ open: true, noteId: note.id }), children: jsx(PencilIcon, { size: 15 }) }),
+                                        deleteId === note.id
+                                            ? jsx(React.Fragment, { children: [
+                                                jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "Confirm delete", "aria-label": "Confirm delete", onClick: () => removeNote(note.id), children: jsx(CheckIcon, { size: 15 }) }),
+                                                jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "Cancel", "aria-label": "Cancel", onClick: () => setDeleteId(null), children: jsx(XIcon, { size: 15 }) })
+                                            ] })
+                                            : jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "Delete note", "aria-label": "Delete note", onClick: () => setDeleteId(note.id), children: jsx(TrashIcon, { size: 15 }) })
                                     ] })
-                                    : jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "Delete note", "aria-label": "Delete note", onClick: () => setDeleteId(note.id), children: jsx(TrashIcon, { size: 15 }) })
-                            ] })
+                                ] }))
+                            ] }))
                         ] }))
-                    ] }))
-                ] }))
-            ] }),
+                    ]
+                })
+            }),
             jsx(NotesEditor, {
                 isOpen: editor.open,
                 initialNoteId: editor.noteId,
@@ -197,7 +215,8 @@ export function NotebookScreen({ onBack }) {
                     key: `nb-reader-${reader.docId}-${reader.nonce}`,
                     config: reader.config,
                     initialDocId: reader.docId,
-                    libraryName: "My Notebook",
+                    libraryName: readerNote?.title || "Notebook",
+                    noteViewer: true,
                     onBack: () => setReader(null)
                 }),
                 jsx("button", {

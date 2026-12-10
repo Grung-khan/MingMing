@@ -9,9 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Added
 - **Notebook is a real feature.** Notes are stored in `local-databases/notebook/notes.db`, a normal library database the article reader can open. A **Notebook** card on Home (and a drawer item) lists every note by topic/subtopic, searches them, and opens one in the reader.
 - **Topics, subtopics and tags for notes**, editable in the editor and shown as a tree in the reader.
-- **Compact notes editor:** toolbar above the title, grouped icon buttons with an overflow menu, collapsible notes sidebar, per-note drafts, and Save / Cancel / Discard / Keep-draft that warns before losing edits.
+- **Compact notes editor:** toolbar above the title, grouped icon buttons with an overflow menu, themed dropdowns, per-note drafts, and Save / Cancel / Discard / Keep-draft that warns before losing edits.
 
 ### Changed
+- **The notes editor is just the editor.** The notes list/sidebar is gone from it; browsing stays in the Notebook tab.
+- **"My Notebook" is now "Take note"** on the question-bank note button.
 - Existing notes in `mingming_notebook` are imported into `notes.db` once (verified count) and the legacy key is cleared afterwards.
 - The JSON backup exports notes from `notes.db` and restores into it; backups made before this change still import.
 - The reader's notebook panel now uses the new editor.
@@ -20,6 +22,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - The old in-reader notebook editor and the unused qbank note auto-save service.
 
 ### Fixed
+- **Dark-mode dropdowns in the notebook are legible.** Native selects (white text on a white popup on WebKitGTK) are replaced with a themed dropdown list.
+- **The note viewer keeps only useful chrome.** The library sidebar, Notebook and Bookmark header buttons are hidden while reading a note, and the header shows the note's title instead of "My Notebook".
 - **Keyboard cursor no longer blocks typing in editors.** With the keyboard cursor on, the caret could take the insertion focus from the AI chat box, notebook editor or flashcard creation tool after a re-render, so keystrokes arrived but nothing was typed. A focused text editor now owns the selection and the caret stays out of the way.
 - **No duplicate blinking caret in the notebook editor.** The overlay caret (multicolor when enabled) is no longer painted on top of an editor's own caret while that editor is focused.
 - **Qbank highlights no longer jump to another copy of the same phrase.** Highlights now store a global text offset plus surrounding context, and restore resolves that anchor instead of taking the first `indexOf` match. Existing highlights without the new anchor still fall back to context matching.

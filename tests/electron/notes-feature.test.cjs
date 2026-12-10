@@ -48,7 +48,8 @@ test('editor: compact toolbar above the title, drafts and a warn dialog', () => 
   assert.match(editor, /Unsaved changes/);
   assert.match(editor, /Keep draft/);
   assert.match(editor, /Discard/);
-  assert.match(editor, /NOTES_SIDEBAR_COLLAPSED/);
+  assert.doesNotMatch(editor, /mm-notes-sidebar/,
+    'browsing notes belongs to the Notebook tab, not the editor');
 });
 
 test('notebook screen is a lazy route with a default export', () => {
