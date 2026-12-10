@@ -5765,8 +5765,8 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                         frontText: selectedText
                     }), setIsFlashcardCreatorOpen(!0), setIsFlashcardCreatorMinimized(!1))), setSelectionToolbarVisible(!1);
                 },
-                onAddToNotebook: () => {
-                    selectedText && (_t.getState().setPendingContent(selectedText), openNotebook());
+                onAddToNotebook: html => {
+                    (html || selectedText) && (_t.getState().setPendingContent(html || selectedText), openNotebook());
                     setSelectionToolbarVisible(!1);
                 },
                 onClose: () => setSelectionToolbarVisible(!1),
@@ -12676,8 +12676,8 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     frontText: selectedText
                 })), isFlashcardCreatorMinimized && setIsFlashcardCreatorMinimized(!1)), setSelectionToolbarVisible(!1);
             },
-            onAddToNotebook: () => {
-                selectedText && (_t.getState().setPendingContent(selectedText), openNotebook());
+            onAddToNotebook: html => {
+                (html || selectedText) && (_t.getState().setPendingContent(html || selectedText), openNotebook());
                 setSelectionToolbarVisible(!1);
             },
             onClose: () => setSelectionToolbarVisible(!1),
@@ -18055,8 +18055,8 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                     frontText: selectedText
                 })), isFlashcardCreatorMinimized && setIsFlashcardCreatorMinimized(!1)), setSelectionToolbarVisible(!1);
             },
-            onAddToNotebook: () => {
-                selectedText && (_t.getState().setPendingContent(selectedText), ot());
+            onAddToNotebook: html => {
+                (html || selectedText) && (_t.getState().setPendingContent(html || selectedText), ot());
                 setSelectionToolbarVisible(!1);
             },
             onClose: () => setSelectionToolbarVisible(!1),

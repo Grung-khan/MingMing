@@ -28,7 +28,7 @@ import { logger } from "./logger.js";
 import * as Notes from "./notes-service.js";
 import { NotesEditor, NotesSelect } from "./notes-editor.js";
 import { TabPageHeader, TabCountLine, TabSearchBar, TabEmptyState } from "./shared-components.js";
-import { DatabaseReaderAdapter, buildCatalogItems, GetItemDatabaseConfig } from "./DatabaseReaderAdapter.js";
+import { DatabaseReaderAdapter, buildCatalogItems, GetItemDatabaseConfig, readerService } from "./DatabaseReaderAdapter.js";
 
 const jsx = jsxRuntime.jsx;
 
@@ -206,8 +206,13 @@ export function NotebookScreen({ onBack }) {
                 onClose: () => {
                     setEditor({ open: false, noteId: null });
                     refresh();
-                    // Remount the reader so a saved edit is visible immediately.
-                    setReader(current => current ? { ...current, nonce: current.nonce + 1 } : current);
+                    // The reader caches documents for 30 minutes; drop the
+                    // entry and remount so a saved edit is visible immediately.
+                    setReader(current => {
+                        if (!current) return current;
+                        try { readerService.invalidateCache(current.config.id); } catch {}
+                        return { ...current, nonce: current.nonce + 1 };
+                    });
                 }
             }),
             reader && jsx("div", { className: "mm-nb-reader", children: [

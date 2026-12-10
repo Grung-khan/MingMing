@@ -26,7 +26,7 @@ var e = Object.defineProperty, t = (t, r, n) => ((t, r, n) => r in t ? e(t, r, {
     value: n
 }) : t[r] = n)(t, "symbol" != typeof r ? r + "" : r, n);
 
-import { r, b as n, A as o, b2 as a, az as s, B as i, y as l, _ as c, an as d, L as m, aB as u, ck as h, cl as p, cm as g, cn as x, co as f, bB as b, cp as y, cq as v, a$ as w, X as k, cr as j, ci as C, aZ as N, cs as S, ba as I, bV as A, bR as T, bS as E, ct as L, cu as M, cv as $, cw as D, cx as z, cy as O, cz as R, bC as H, cA as B, cB as F, a9 as _, aQ as q, a0 as W, cC as P, aN as U, bE as G, cD as V, b5 as Y, cE as K, aP as Q, cF as X, cG as J, aa as Z, aX as ee, cH as te, a_ as re, cI as ne, cJ as oe, cK as ae, cL as se, cM as ie, aC as le, cN as ce, C as de, ap as me, t as ue, b4 as ChevronsUpDown, aO as GraduationCap } from "./vendor.js";
+import { r, b as n, A as o, b2 as a, az as s, B as i, y as l, _ as c, an as d, L as m, aB as u, ck as h, cl as p, cm as g, cn as x, co as f, bB as b, cp as y, cq as v, c1 as NotebookIcon, a$ as w, X as k, cr as j, ci as C, aZ as N, cs as S, ba as I, bV as A, bR as T, bS as E, ct as L, cu as M, cv as $, cw as D, cx as z, cy as O, cz as R, bC as H, cA as B, cB as F, a9 as _, aQ as q, a0 as W,  aN as U, bE as G, cD as V, b5 as Y, cE as K, aP as Q, cF as X, cG as J, aa as Z, aX as ee, cH as te, a_ as re, cI as ne, cJ as oe, cK as ae, cL as se, cM as ie, aC as le, cN as ce, C as de, ap as me, t as ue, b4 as ChevronsUpDown, aO as GraduationCap } from "./vendor.js";
 
 import { I as he, C as pe, a as ge, B as xe, b as fe, c as be } from "./shared-components.js";
 
@@ -2589,7 +2589,7 @@ function ReaderToolbar({onHomeClick: e, onNotebookClick: t, onFlashcardClick: o,
             onClick: () => h("notebook", t),
             style: p("notebook"),
             "aria-label": "Open notebook",
-            children: [ n.jsx(P, {
+            children: [ n.jsx(NotebookIcon, {
                 size: 24,
                 strokeWidth: 1.5
             }), n.jsx("span", {
@@ -2997,12 +2997,24 @@ function SelectionToolbar({position: e, selectedText: t, onHighlight: onHighligh
                     size: 18
                 })
             }), d && n.jsx("button", {
-                onClick: a,
+                onClick: () => {
+                    if (!a) return;
+                    let html = "";
+                    try {
+                        const sel = window.getSelection();
+                        if (sel && sel.rangeCount && !sel.isCollapsed) {
+                            const holder = document.createElement("div");
+                            holder.appendChild(sel.getRangeAt(0).cloneContents());
+                            html = holder.innerHTML;
+                        }
+                    } catch {}
+                    a(html || t);
+                },
                 className: "mm-highlight-action p-2 rounded-lg transition-colors hover:opacity-80",
                 style: {
                     color: "var(--text-primary)"
                 },
-                title: "Add to Notebook",
+                title: "Add note",
                 children: n.jsx(Y, {
                     size: 18
                 })
@@ -3824,7 +3836,7 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
             t && t.startsWith("local:") && (e.setAttribute("data-local-src", t), e.setAttribute("src", localImagePlaceholder));
         }), t.innerHTML;
     }, [ databaseConfig?.path, localImagePlaceholder ]), prepareSectionHtml = r.useCallback(e => {
-        const needsFormat = readerCaps.has(READER_CAPABILITY.APP_ACTION_LINKS) || readerCaps.has(READER_CAPABILITY.HTML_NORMALIZATION), t = needsFormat ? prepareArticleHtml(e, readerCaps) : e, base = collapseBoldParagraphs(t);
+        const needsFormat = readerCaps.has(READER_CAPABILITY.APP_ACTION_LINKS) || readerCaps.has(READER_CAPABILITY.HTML_NORMALIZATION), t = needsFormat ? prepareArticleHtml(e, readerCaps) : e, base = noteViewer ? t : collapseBoldParagraphs(t);
         // Section collapsing is a structural capability (probed / profile-driven),
         // not publisher-gated. The same collapsible DOM structure is applied when
         // the content qualifies (≥2 section+h2/h3 groups).
@@ -3872,7 +3884,7 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
             return c(), o === r ? s.innerHTML : (o.innerHTML = s.innerHTML, r.innerHTML);
         }(base, sectionCollapseAvailable);
         return rewriteLocalImages(n);
-    }, [ sectionCollapseAvailable, readerCaps, rewriteLocalImages ]);
+    }, [ sectionCollapseAvailable, readerCaps, rewriteLocalImages, noteViewer ]);
     r.useEffect(() => {
         const e = contentRootRef.current;
         e && (e.querySelectorAll(".mm-collapsible-section.mm-section-expanded, .mm-collapsible-section.mm-section-user-collapsed").forEach(e => {
@@ -4248,8 +4260,8 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
             onAddToFlashcard: () => {
                 onAddToFlashcard && (onAddToFlashcard(selectedText), setShowSelectionToolbar(!1));
             },
-            onAddToNotebook: () => {
-                onAddToNotebook && (onAddToNotebook(selectedText), setShowSelectionToolbar(!1));
+            onAddToNotebook: html => {
+                onAddToNotebook && (onAddToNotebook(html), setShowSelectionToolbar(!1));
             },
             onClose: () => setShowSelectionToolbar(!1),
             settings: settings
@@ -4794,7 +4806,7 @@ const EXAM_EMPHASIS_OPTIONS = [ {
 // ----------------------------------------------------------------
 // Sidebar — navigation toolbar & key exam controls
 // ----------------------------------------------------------------
-function ReaderTopBar({onMenuClick: onMenuClick, canGoBackInHistory: canGoBackInHistory = !1, onHistoryBack: onHistoryBack, onFallbackBack: onFallbackBack, isHighlightsVisible: isHighlightsVisible, onToggleHighlights: onToggleHighlights, onSettingsClick: onSettingsClick, onBookmarkClick: onBookmarkClick, isBookmarked: isBookmarked = !1, sectionCollapseAvailable: sectionCollapseAvailable = !1, sectionsCollapsed: sectionsCollapsed = !1, onToggleSections: onToggleSections, readerProfile: readerProfile = null, markupState: markupState = {}, onMarkupChange: onMarkupChange, libraryName: libraryName, onNotebookClick: onNotebookClick, onFlashcardClick: onFlashcardClick}) {
+function ReaderTopBar({onMenuClick: onMenuClick, canGoBackInHistory: canGoBackInHistory = !1, onHistoryBack: onHistoryBack, onFallbackBack: onFallbackBack, isHighlightsVisible: isHighlightsVisible, onToggleHighlights: onToggleHighlights, onSettingsClick: onSettingsClick, onBookmarkClick: onBookmarkClick, isBookmarked: isBookmarked = !1, sectionCollapseAvailable: sectionCollapseAvailable = !1, sectionsCollapsed: sectionsCollapsed = !1, onToggleSections: onToggleSections, readerProfile: readerProfile = null, markupState: markupState = {}, onMarkupChange: onMarkupChange, libraryName: libraryName, onNotebookClick: onNotebookClick, onFlashcardClick: onFlashcardClick, noteViewer: noteViewer = !1}) {
     const actionBase = "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border text-xs font-medium transition-all whitespace-nowrap",
         actionIcon = actionBase + " w-8 px-0",
         actionLabel = actionBase + " px-2 sm:px-2.5",
@@ -4926,18 +4938,20 @@ function ReaderTopBar({onMenuClick: onMenuClick, canGoBackInHistory: canGoBackIn
                         onClick: onFallbackBack,
                         className: actionIcon,
                         style: actionInactive,
-                        "aria-label": "Libraries",
-                        title: "Libraries",
-                        children: n.jsx(le, {
+                        "aria-label": noteViewer ? "Notebook" : "Libraries",
+                        title: noteViewer ? "Notebook" : "Libraries",
+                        children: noteViewer ? n.jsx(NotebookIcon, {
+                            size: 16
+                        }) : n.jsx(le, {
                             size: 16
                         })
-                    }), n.jsx("button", {
+                    }), !noteViewer && n.jsx("button", {
                         onClick: onNotebookClick,
                         className: actionIcon,
                         style: actionInactive,
                         "aria-label": "Notebook",
                         title: "Notebook",
-                        children: n.jsx(P, {
+                        children: n.jsx(NotebookIcon, {
                             size: 16
                         })
                     }), n.jsx("button", {
@@ -6245,6 +6259,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                 onNotebookClick: noteViewer ? void 0 : () => {
                     openNotebook();
                 },
+                noteViewer: noteViewer,
                 onFlashcardClick: () => {
                     setNotebookOpen(!0);
                 }

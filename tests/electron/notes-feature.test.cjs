@@ -14,6 +14,8 @@ const screen = read(path.join('public', 'assets', 'notebook-screen.js'));
 const ui = read(path.join('public', 'assets', 'ui-components.js'));
 const index = read(path.join('public', 'assets', 'index.js'));
 const backup = read(path.join('src-tauri', 'src', 'backup.rs'));
+const articleMode = read(path.join('public', 'assets', 'ArticleMode.js'));
+const reader = read(path.join('public', 'assets', 'DatabaseReaderAdapter.js'));
 
 test('notes.db uses the library schema the article reader understands', () => {
   assert.match(rust, /CREATE TABLE IF NOT EXISTS Docs/);
@@ -73,4 +75,35 @@ test('backup reads and writes notes.db', () => {
   assert.match(backup, /crate::notes::import_notes_json_to_disk/);
   assert.match(backup, /crate::notes::notes_db_exists\(\)/);
   assert.match(ui, /getCachedNotesValue\(\)/);
+});
+
+test('notebook is hidden from the Libraries tab and keeps its manifest', () => {
+  assert.match(articleMode, /resourceId !== "notebook"/);
+  assert.match(articleMode, /path\.endsWith\(":notebook"\)/);
+});
+
+test('Add note keeps the selection formatting', () => {
+  assert.match(reader, /title: "Add note"/);
+  assert.match(reader, /sel\.getRangeAt\(0\)\.cloneContents\(\)/,
+    'the toolbar must pass the rich HTML of the selection');
+  assert.match(editor, /rich \? sanitizeHtml\(pendingContent\) : plainToHtml\(pendingContent\)/);
+});
+
+test('editor toolbar reflects the active formatting', () => {
+  assert.match(editor, /queryCommandState\("bold"\)/);
+  assert.match(editor, /queryCommandValue\("formatBlock"\)/);
+  assert.match(editor, /active: formatState\.h1/);
+  assert.match(editor, /active: formatState\.bold/);
+});
+
+test('note viewer keeps bold text and hides library chrome', () => {
+  assert.match(reader, /noteViewer \? t : collapseBoldParagraphs\(t\)/,
+    'whole-bold paragraphs must not be collapsed into headings in a note');
+  assert.match(reader, /onBookmarkClick: noteViewer \? void 0 : onBookmarkClick/);
+  assert.match(reader, /onNotebookClick: noteViewer \? void 0 :/);
+  assert.match(reader, /!embeddedShell && !noteViewer && sidebarOpen/);
+  assert.match(reader, /"aria-label": noteViewer \? "Notebook" : "Libraries"/,
+    'the library button becomes a Notebook button in the note viewer');
+  assert.match(reader, /!noteViewer && n\.jsx\("button", \{\s*onClick: onNotebookClick/,
+    'the duplicate notebook action must be hidden in the note viewer');
 });

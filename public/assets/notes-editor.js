@@ -152,7 +152,9 @@ export function NotesEditor({
     const [insertUrl, setInsertUrl] = React.useState("");
     const [showMore, setShowMore] = React.useState(false);
     const [topicDraft, setTopicDraft] = React.useState(null);
+    const [formatState, setFormatState] = React.useState({});
     const editorRef = React.useRef(null);
+    const readFormatStateRef = React.useRef(null);
     const formRef = React.useRef(form);
     formRef.current = form;
 
@@ -236,13 +238,15 @@ export function NotesEditor({
     // A selection sent from the reader becomes a new note draft.
     React.useEffect(() => {
         if (!isOpen || !pendingContent) return;
-        const next = { ...emptyForm(), content: plainToHtml(pendingContent), title: "" };
+        const rich = /<[a-z][\s\S]*>/i.test(String(pendingContent || ""));
+        const next = { ...emptyForm(), content: rich ? sanitizeHtml(pendingContent) : plainToHtml(pendingContent), title: "" };
         setNoteId(null);
         setForm(next);
         setBaseline(snapshot(emptyForm()));
         setStatus("From selection");
         if (editorRef.current) editorRef.current.innerHTML = next.content;
         onClearPending?.();
+        readFormatStateRef.current?.();
     }, [isOpen, pendingContent, onClearPending]);
 
     // Draft autosave (debounced).
@@ -272,10 +276,46 @@ export function NotesEditor({
         if (editorRef.current) setField("content", editorRef.current.innerHTML);
     };
 
+    // Keep the toolbar in sync with the formatting at the caret, so the
+    // active style (bold, italic, H1, …) is visible while editing.
+    const readFormatState = React.useCallback(() => {
+        const ed = editorRef.current;
+        const sel = window.getSelection();
+        if (!ed || !sel || !sel.rangeCount || !ed.contains(sel.anchorNode)) return;
+        try {
+            const block = String(document.queryCommandValue("formatBlock") || "").toLowerCase().replace(/[<>]/g, "");
+            setFormatState({
+                bold: document.queryCommandState("bold"),
+                italic: document.queryCommandState("italic"),
+                underline: document.queryCommandState("underline"),
+                strike: document.queryCommandState("strikeThrough"),
+                ul: document.queryCommandState("insertUnorderedList"),
+                ol: document.queryCommandState("insertOrderedList"),
+                h1: block === "h1",
+                h2: block === "h2",
+                h3: block === "h3",
+                quote: block === "blockquote",
+                code: block === "pre"
+            });
+        } catch {}
+    }, []);
+    readFormatStateRef.current = readFormatState;
+
+    React.useEffect(() => {
+        if (!isOpen) return;
+        document.addEventListener("selectionchange", readFormatState);
+        document.addEventListener("keyup", readFormatState);
+        return () => {
+            document.removeEventListener("selectionchange", readFormatState);
+            document.removeEventListener("keyup", readFormatState);
+        };
+    }, [isOpen, readFormatState]);
+
     const exec = (command, value = null) => {
         editorRef.current?.focus();
         try { document.execCommand(command, false, value); } catch (e) { logger.warn("Editor command failed", e, "NotesEditor"); }
         syncFromEditor();
+        readFormatState();
     };
 
     const doSave = async () => {
@@ -397,23 +437,23 @@ export function NotesEditor({
             children: [
                 jsx("section", { className: "mm-notes-main", children: [
                     jsx("div", { className: "mm-notes-toolbar", children: [
-                        jsx(ToolButton, { title: "Heading 1", onClick: () => exec("formatBlock", "<h1>"), children: jsx(H1Icon, { size: 15 }) }),
-                        jsx(ToolButton, { title: "Heading 2", onClick: () => exec("formatBlock", "<h2>"), children: jsx(H2Icon, { size: 15 }) }),
-                        jsx(ToolButton, { title: "Heading 3", onClick: () => exec("formatBlock", "<h3>"), children: jsx(H3Icon, { size: 15 }) }),
+                        jsx(ToolButton, { title: "Heading 1", active: formatState.h1, onClick: () => exec("formatBlock", "<h1>"), children: jsx(H1Icon, { size: 15 }) }),
+                        jsx(ToolButton, { title: "Heading 2", active: formatState.h2, onClick: () => exec("formatBlock", "<h2>"), children: jsx(H2Icon, { size: 15 }) }),
+                        jsx(ToolButton, { title: "Heading 3", active: formatState.h3, onClick: () => exec("formatBlock", "<h3>"), children: jsx(H3Icon, { size: 15 }) }),
                         jsx("span", { className: "mm-notes-toolbar-sep" }),
-                        jsx(ToolButton, { title: "Bold", onClick: () => exec("bold"), children: jsx(BoldIcon, { size: 15 }) }),
-                        jsx(ToolButton, { title: "Italic", onClick: () => exec("italic"), children: jsx(ItalicIcon, { size: 15 }) }),
-                        jsx(ToolButton, { title: "Underline", onClick: () => exec("underline"), children: jsx(UnderlineIcon, { size: 15 }) }),
-                        jsx(ToolButton, { title: "Strikethrough", onClick: () => exec("strikeThrough"), children: jsx(StrikeIcon, { size: 15 }) }),
+                        jsx(ToolButton, { title: "Bold", active: formatState.bold, onClick: () => exec("bold"), children: jsx(BoldIcon, { size: 15 }) }),
+                        jsx(ToolButton, { title: "Italic", active: formatState.italic, onClick: () => exec("italic"), children: jsx(ItalicIcon, { size: 15 }) }),
+                        jsx(ToolButton, { title: "Underline", active: formatState.underline, onClick: () => exec("underline"), children: jsx(UnderlineIcon, { size: 15 }) }),
+                        jsx(ToolButton, { title: "Strikethrough", active: formatState.strike, onClick: () => exec("strikeThrough"), children: jsx(StrikeIcon, { size: 15 }) }),
                         jsx("span", { className: "mm-notes-toolbar-sep" }),
-                        jsx(ToolButton, { title: "Bulleted list", onClick: () => exec("insertUnorderedList"), children: jsx(ListIcon, { size: 15 }) }),
-                        jsx(ToolButton, { title: "Numbered list", onClick: () => exec("insertOrderedList"), children: jsx(ListOrderedIcon, { size: 15 }) }),
-                        jsx(ToolButton, { title: "Quote", onClick: () => exec("formatBlock", "<blockquote>"), children: jsx(QuoteIcon, { size: 15 }) }),
+                        jsx(ToolButton, { title: "Bulleted list", active: formatState.ul, onClick: () => exec("insertUnorderedList"), children: jsx(ListIcon, { size: 15 }) }),
+                        jsx(ToolButton, { title: "Numbered list", active: formatState.ol, onClick: () => exec("insertOrderedList"), children: jsx(ListOrderedIcon, { size: 15 }) }),
+                        jsx(ToolButton, { title: "Quote", active: formatState.quote, onClick: () => exec("formatBlock", "<blockquote>"), children: jsx(QuoteIcon, { size: 15 }) }),
                         jsx("span", { className: "mm-notes-toolbar-sep" }),
                         jsx(ToolButton, { title: "Insert link", active: showInsert === "link", onClick: () => { setShowInsert(v => v === "link" ? null : "link"); setInsertUrl(""); }, children: jsx(LinkIcon, { size: 15 }) }),
                         jsx(ToolButton, { title: "Insert image URL", active: showInsert === "image", onClick: () => { setShowInsert(v => v === "image" ? null : "image"); setInsertUrl(""); }, children: jsx(ImageIcon, { size: 15 }) }),
                         jsx(ToolButton, { title: "Insert table", onClick: () => exec("insertHTML", "<table><thead><tr><th>Header</th><th>Header</th></tr></thead><tbody><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr></tbody></table><p><br></p>"), children: jsx(TableIcon, { size: 15 }) }),
-                        jsx(ToolButton, { title: "Inline code", onClick: () => exec("formatBlock", "<pre>"), children: jsx(CodeIcon, { size: 15 }) }),
+                        jsx(ToolButton, { title: "Inline code", active: formatState.code, onClick: () => exec("formatBlock", "<pre>"), children: jsx(CodeIcon, { size: 15 }) }),
                         jsx("span", { className: "mm-notes-toolbar-spacer" }),
                         jsx("button", { type: "button", className: "mm-notes-btn", disabled: saving, onClick: () => guard(closeNow), children: "Cancel" }),
                         jsx("button", { type: "button", className: "mm-notes-btn is-primary", disabled: saving, onClick: async () => { const id = await doSave(); if (id != null) setStatus("Saved"); }, children: saving ? "Saving…" : "Save" })

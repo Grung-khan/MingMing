@@ -813,8 +813,8 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
                 mmNotebookStore.getState().setPendingContent(mmSel.text);
                 setMmSel(null);
             },
-            onAddToNotebook: () => {
-                mmNotebookStore.getState().setPendingContent(mmSel.text);
+            onAddToNotebook: html => {
+                mmNotebookStore.getState().setPendingContent(html || mmSel.text);
                 setMmSel(null);
             },
             onClose: () => setMmSel(null),
@@ -1767,7 +1767,11 @@ const readerContentTypeLabel = e => {
         });
     }, [ he ]);
     const pe = s.useMemo(() => {
-        let e = D;
+        // The notebook has its own home tab; it is not a user-facing library.
+        let e = D.filter(entry => {
+            const path = String(entry._databaseConfig?.path || "");
+            return String(entry.id) !== "notebook" && entry.manifest?.resourceId !== "notebook" && !path.endsWith(":notebook");
+        });
         return "downloaded" === c && (e = e.filter(e => {
             if (e._isDatabaseItem && e._databaseConfig) {
                 const t = e._databaseConfig.path;
