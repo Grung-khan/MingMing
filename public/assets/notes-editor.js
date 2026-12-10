@@ -1,13 +1,12 @@
 // ----------------------------------------------------------------
 // notes-editor.js — Notebook editor (notes.db backed)
 // ----------------------------------------------------------------
-// Compact editor: toolbar above the title, collapsible notes sidebar,
-// topic/subtopic + tags, explicit Save/Cancel with per-note drafts and a
-// warn-before-losing-draft dialog. Works with notes.db on Tauri and with
-// the legacy JSON store in the browser (see notes-service.js).
+// Compact editor: toolbar above the title, topic/subtopic + tags, explicit
+// Save/Cancel with per-note drafts and a warn-before-losing-draft dialog.
+// Browsing notes belongs to the Notebook tab, not here.
 //
-// Exports: NotesEditor
-// Imports: vendor.js, constants.js, logger.js, notes-service.js
+// Exports: NotesEditor, NotesSelect
+// Imports: vendor.js, logger.js, notes-service.js
 // Used by: notebook-screen.js, qbank.js, DatabaseReaderAdapter.js
 // ----------------------------------------------------------------
 
@@ -24,9 +23,8 @@ import {
     a$ as ImageIcon,
     cw as TableIcon,
     ba as PlusIcon,
+    an as ChevronDownIcon,
     aZ as TrashIcon,
-    b2 as SearchIcon,
-    aa as MenuIcon,
     h1 as H1Icon,
     h2 as H2Icon,
     h3 as H3Icon,
@@ -35,10 +33,8 @@ import {
     cd as CodeIcon,
     un as UndoIcon,
     rdo as RedoIcon,
-    mor as MoreIcon,
-    plc as PanelCloseIcon
+    mor as MoreIcon
 } from "./vendor.js";
-import { LS_KEYS } from "./constants.js";
 import { logger } from "./logger.js";
 import * as Notes from "./notes-service.js";
 
@@ -76,14 +72,49 @@ function snapshot(form) {
     });
 }
 
-function SidebarToggle({ collapsed, onClick }) {
-    return jsx("button", {
-        type: "button",
-        className: "mm-notes-icon-btn",
-        title: collapsed ? "Show notes list" : "Hide notes list",
-        "aria-label": collapsed ? "Show notes list" : "Hide notes list",
-        onClick,
-        children: collapsed ? jsx(MenuIcon, { size: 16 }) : jsx(PanelCloseIcon, { size: 16 })
+// Themed dropdown. A native <select> popup renders white-on-white in dark mode
+// on WebKitGTK, so every notes dropdown uses this list instead.
+export function NotesSelect({ value, options, onChange, placeholder = "None", disabled = false, title }) {
+    const [open, setOpen] = React.useState(false);
+    const wrapRef = React.useRef(null);
+    React.useEffect(() => {
+        if (!open) return;
+        const onDown = e => {
+            if (!wrapRef.current?.contains(e.target)) setOpen(false);
+        };
+        document.addEventListener("pointerdown", onDown, true);
+        return () => document.removeEventListener("pointerdown", onDown, true);
+    }, [open]);
+    const current = (options || []).find(o => String(o.value) === String(value ?? ""));
+    return jsx("div", {
+        className: "mm-notes-select",
+        ref: wrapRef,
+        children: [
+            jsx("button", {
+                type: "button",
+                className: "mm-notes-select-btn",
+                disabled,
+                title: title || (current ? current.label : placeholder),
+                onClick: () => setOpen(v => !v),
+                children: [
+                    jsx("span", { children: current ? current.label : placeholder }),
+                    jsx(ChevronDownIcon, { size: 12 })
+                ]
+            }),
+            open && jsx("div", {
+                className: "mm-notes-select-menu",
+                children: (options || []).map(o => jsx("button", {
+                    key: String(o.value),
+                    type: "button",
+                    className: "mm-notes-select-option" + (String(o.value) === String(value ?? "") ? " is-active" : ""),
+                    onClick: () => {
+                        onChange(o.value);
+                        setOpen(false);
+                    },
+                    children: o.label
+                }))
+            })
+        ]
     });
 }
 
@@ -113,12 +144,7 @@ export function NotesEditor({
     const [noteId, setNoteId] = React.useState(null);
     const [baseline, setBaseline] = React.useState(snapshot(emptyForm()));
     const [topics, setTopics] = React.useState([]);
-    const [list, setList] = React.useState([]);
-    const [query, setQuery] = React.useState("");
     const [tagInput, setTagInput] = React.useState("");
-    const [sidebarCollapsed, setSidebarCollapsed] = React.useState(() => {
-        try { return window.localStorage.getItem(LS_KEYS.NOTES_SIDEBAR_COLLAPSED) === "1"; } catch { return false; }
-    });
     const [confirmAction, setConfirmAction] = React.useState(null);
     const [saving, setSaving] = React.useState(false);
     const [status, setStatus] = React.useState("");
@@ -131,15 +157,6 @@ export function NotesEditor({
     formRef.current = form;
 
     const dirty = snapshot(form) !== baseline;
-
-    const refreshList = React.useCallback(async () => {
-        try {
-            setList(await Notes.listNotes({ query, topicId: null }));
-        } catch (e) {
-            logger.warn("Failed to list notes", e, "NotesEditor");
-            setList([]);
-        }
-    }, [query]);
 
     const refreshTopics = React.useCallback(async () => {
         try {
@@ -184,7 +201,6 @@ export function NotesEditor({
             setBaseline(snapshot(next));
             setStatus("");
             if (editorRef.current) editorRef.current.innerHTML = sanitizeHtml(next.content);
-            // Restore a draft if it is newer than what the DB returned.
             const draft = Notes.readDraft(note.id);
             if (draft && (!draft.updatedAt || draft.updatedAt > Date.parse(note.updatedAt || 0))) {
                 const restored = {
@@ -203,22 +219,19 @@ export function NotesEditor({
         }
     }, []);
 
-    // Open: load topics + list, then the requested note or a blank one.
     React.useEffect(() => {
         if (!isOpen) return;
+        let cancelled = false;
         // A pending selection fills the editor from its own effect; loading the
         // initial note afterwards would race it and wipe the content.
         const pendingAtOpen = !!pendingContent;
-        let cancelled = false;
         (async () => {
             await refreshTopics();
-            if (cancelled) return;
-            await refreshList();
             if (cancelled || pendingAtOpen) return;
             await loadNote(initialNoteId);
         })();
         return () => { cancelled = true; };
-    }, [isOpen, initialNoteId, refreshTopics, refreshList, loadNote]);
+    }, [isOpen, initialNoteId, refreshTopics, loadNote]);
 
     // A selection sent from the reader becomes a new note draft.
     React.useEffect(() => {
@@ -291,7 +304,6 @@ export function NotesEditor({
             setForm(next);
             setBaseline(snapshot(next));
             setStatus("Saved");
-            await refreshList();
             return id;
         } catch (e) {
             logger.error("Failed to save note", e, "NotesEditor");
@@ -336,10 +348,6 @@ export function NotesEditor({
         else if (id != null) onClose?.();
     };
 
-    const selectNote = id => guard(() => { loadNote(id); });
-
-    const newNote = () => guard(() => { loadNote(null); setStatus(""); });
-
     const deleteCurrent = async () => {
         if (noteId == null) return;
         guard(async () => {
@@ -347,7 +355,6 @@ export function NotesEditor({
                 await Notes.deleteNote(noteId);
                 Notes.clearDraft(String(noteId));
                 await loadNote(null);
-                await refreshList();
             } catch (e) {
                 logger.error("Failed to delete note", e, "NotesEditor");
             }
@@ -382,57 +389,14 @@ export function NotesEditor({
 
     if (!isOpen) return null;
 
-    const sidebar = !sidebarCollapsed && jsx("aside", {
-        className: "mm-notes-sidebar",
-        children: [
-            jsx("div", { className: "mm-notes-side-head", children: [
-                jsx("span", { className: "mm-notes-side-title", children: "Notes" }),
-                jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "New note", "aria-label": "New note", onClick: newNote, children: jsx(PlusIcon, { size: 16 }) })
-            ] }),
-            jsx("div", { className: "mm-notes-search", children: [
-                jsx(SearchIcon, { size: 14 }),
-                jsx("input", {
-                    value: query,
-                    placeholder: "Search notes",
-                    onChange: e => setQuery(e.target.value),
-                    onKeyDown: e => { if (e.key === "Enter") refreshList(); }
-                })
-            ] }),
-            jsx("div", { className: "mm-notes-list", children: list.length === 0
-                ? jsx("p", { className: "mm-notes-empty", children: "No notes yet." })
-                : list.map(note => jsx("button", {
-                    key: String(note.id),
-                    type: "button",
-                    className: "mm-notes-list-item" + (String(note.id) === String(noteId) ? " is-active" : ""),
-                    onClick: () => selectNote(note.id),
-                    children: [
-                        jsx("span", { className: "mm-notes-list-title", children: note.title || "Untitled Note" }),
-                        jsx("span", { className: "mm-notes-list-meta", children: [note.topicName, note.subtopicName].filter(Boolean).join(" · ") || "No topic" }),
-                        Notes.readDraft(String(note.id)) ? jsx("span", { className: "mm-notes-draft-dot", title: "Draft" }) : null
-                    ]
-                }))
-            })
-        ]
-    });
-
     return jsx("div", {
         className: "mm-notes-overlay",
         onMouseDown: e => { if (e.target === e.currentTarget) guard(closeNow); },
         children: jsx("div", {
-            className: "mm-notes-panel" + (sidebarCollapsed ? " is-collapsed" : ""),
+            className: "mm-notes-panel",
             children: [
-                sidebar,
                 jsx("section", { className: "mm-notes-main", children: [
                     jsx("div", { className: "mm-notes-toolbar", children: [
-                        jsx(SidebarToggle, {
-                            collapsed: sidebarCollapsed,
-                            onClick: () => {
-                                const next = !sidebarCollapsed;
-                                setSidebarCollapsed(next);
-                                try { window.localStorage.setItem(LS_KEYS.NOTES_SIDEBAR_COLLAPSED, next ? "1" : "0"); } catch {}
-                            }
-                        }),
-                        jsx("span", { className: "mm-notes-toolbar-sep" }),
                         jsx(ToolButton, { title: "Heading 1", onClick: () => exec("formatBlock", "<h1>"), children: jsx(H1Icon, { size: 15 }) }),
                         jsx(ToolButton, { title: "Heading 2", onClick: () => exec("formatBlock", "<h2>"), children: jsx(H2Icon, { size: 15 }) }),
                         jsx(ToolButton, { title: "Heading 3", onClick: () => exec("formatBlock", "<h3>"), children: jsx(H3Icon, { size: 15 }) }),
@@ -488,22 +452,24 @@ export function NotesEditor({
                         noteId != null && jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "Delete note", "aria-label": "Delete note", onClick: deleteCurrent, children: jsx(TrashIcon, { size: 16 }) })
                     ] }),
                     jsx("div", { className: "mm-notes-meta-row", children: [
-                        jsx("label", { className: "mm-notes-select-wrap", children: [
+                        jsx("span", { className: "mm-notes-select-wrap", children: [
                             jsx("span", { children: "Topic" }),
-                            jsx("select", {
-                                value: form.topicId == null ? "" : String(form.topicId),
-                                onChange: e => setForm(prev => ({ ...prev, topicId: e.target.value || null, subtopicId: null })),
-                                children: [jsx("option", { value: "", children: "None" })].concat(rootTopics.map(t => jsx("option", { key: t.id, value: String(t.id), children: t.name })))
+                            jsx(NotesSelect, {
+                                value: form.topicId,
+                                placeholder: "None",
+                                options: [{ value: "", label: "None" }].concat(rootTopics.map(t => ({ value: t.id, label: t.name }))),
+                                onChange: value => setForm(prev => ({ ...prev, topicId: value || null, subtopicId: null }))
                             }),
                             jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "New topic", onClick: () => setTopicDraft({ parent: null, name: "" }), children: jsx(PlusIcon, { size: 13 }) })
                         ] }),
-                        jsx("label", { className: "mm-notes-select-wrap", children: [
+                        jsx("span", { className: "mm-notes-select-wrap", children: [
                             jsx("span", { children: "Subtopic" }),
-                            jsx("select", {
-                                value: form.subtopicId == null ? "" : String(form.subtopicId),
+                            jsx(NotesSelect, {
+                                value: form.subtopicId,
+                                placeholder: "None",
                                 disabled: !form.topicId,
-                                onChange: e => setField("subtopicId", e.target.value || null),
-                                children: [jsx("option", { value: "", children: "None" })].concat(subTopics.map(t => jsx("option", { key: t.id, value: String(t.id), children: t.name })))
+                                options: [{ value: "", label: "None" }].concat(subTopics.map(t => ({ value: t.id, label: t.name }))),
+                                onChange: value => setField("subtopicId", value || null)
                             }),
                             jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "New subtopic", disabled: !form.topicId, onClick: () => setTopicDraft({ parent: form.topicId, name: "" }), children: jsx(PlusIcon, { size: 13 }) })
                         ] }),

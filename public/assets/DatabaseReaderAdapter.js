@@ -3065,7 +3065,7 @@ function applyInlineImageGroups(root) {
 // ----------------------------------------------------------------
 // ArticleContent — article rendering & highlight integration
 // ----------------------------------------------------------------
-function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsVisible, settings: settings, onAddToFlashcard: onAddToFlashcard, onAddToNotebook: onAddToNotebook, databaseConfig: databaseConfig, onArticleSelect: onArticleSelect, readerProfile: readerProfile = null, sectionsCollapsed: sectionsCollapsed = !1, sectionCollapseAvailable: sectionCollapseAvailable = !1, markupState: markupState = {}, onSectionProbe: onSectionProbe, navItems: navItems, activeNavId: activeNavId, onNavJump: onNavJump}) {
+function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsVisible, settings: settings, onAddToFlashcard: onAddToFlashcard, onAddToNotebook: onAddToNotebook, databaseConfig: databaseConfig, onArticleSelect: onArticleSelect, readerProfile: readerProfile = null, sectionsCollapsed: sectionsCollapsed = !1, sectionCollapseAvailable: sectionCollapseAvailable = !1, markupState: markupState = {}, onSectionProbe: onSectionProbe, navItems: navItems, activeNavId: activeNavId, onNavJump: onNavJump, noteViewer: noteViewer = !1}) {
     const [showSelectionToolbar, setShowSelectionToolbar] = r.useState(!1), [toolbarPosition, setToolbarPosition] = r.useState({
         x: 0,
         y: 0
@@ -5932,7 +5932,7 @@ const DEFAULT_READER_SETTINGS = {
 // ----------------------------------------------------------------
 // ReaderLayout — main reader layout with sidebar & content
 // ----------------------------------------------------------------
-function MedicalLibraryViewer({article: article, categories: categories, tocEntries: tocEntries, onBack: onBack, canGoBackInHistory: canGoBackInHistory = !1, onHistoryBack: onHistoryBack, onArticleSelect: onArticleSelect, onTOCExpand: onTOCExpand, databaseConfig: databaseConfig, onBookmarkClick: onBookmarkClick, isBookmarked: isBookmarked = !1, homeLabel: homeLabel, homeIcon: homeIcon, libraryName: libraryName}) {
+function MedicalLibraryViewer({article: article, categories: categories, tocEntries: tocEntries, onBack: onBack, canGoBackInHistory: canGoBackInHistory = !1, onHistoryBack: onHistoryBack, onArticleSelect: onArticleSelect, onTOCExpand: onTOCExpand, databaseConfig: databaseConfig, onBookmarkClick: onBookmarkClick, isBookmarked: isBookmarked = !1, homeLabel: homeLabel, homeIcon: homeIcon, libraryName: libraryName, noteViewer: noteViewer = !1}) {
     const _adapterKey = databaseConfig?.adapterKey || databaseConfig?.adapter || databaseConfig?.manifest?.adapter || "", _platform = String(databaseConfig?.platform || "").toLowerCase();
     const readerCaps = r.useMemo(() => resolveReaderCapabilities(databaseConfig), [ databaseConfig ]), embeddedShell = readerCaps.has(READER_CAPABILITY.EMBEDDED_SHELL), {isMobile: isMobile} = Ue({
         listenForResize: !0,
@@ -6224,7 +6224,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         }), n.jsx("div", {
             ref: headerRef,
             children: n.jsx(ReaderTopBar, {
-                onMenuClick: embeddedShell ? void 0 : () => {
+                onMenuClick: embeddedShell || noteViewer ? void 0 : () => {
                     setSidebarOpen(!sidebarOpen);
                 },
                 canGoBackInHistory: canGoBackInHistory,
@@ -6234,7 +6234,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                 onToggleHighlights: toggleHighlights,
                 onSettingsClick: openReaderSettings,
                 isBookmarked: isBookmarked,
-                onBookmarkClick: onBookmarkClick,
+                onBookmarkClick: noteViewer ? void 0 : onBookmarkClick,
                 sectionCollapseAvailable: sectionCollapseAvailable,
                 sectionsCollapsed: sectionsCollapsed,
                 onToggleSections: () => setSectionsCollapsed(e => !e),
@@ -6242,20 +6242,20 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                 markupState: markupState,
                 onMarkupChange: (id, value) => setMarkupState(s => ({ ...s, [id]: value })),
                 libraryName: libraryName,
-                onNotebookClick: () => {
+                onNotebookClick: noteViewer ? void 0 : () => {
                     openNotebook();
                 },
                 onFlashcardClick: () => {
                     setNotebookOpen(!0);
                 }
             })
-        }), isMobile && sidebarOpen && !embeddedShell && n.jsx("div", {
+        }), isMobile && sidebarOpen && !embeddedShell && !noteViewer && n.jsx("div", {
             className: "fixed inset-0 bg-black bg-opacity-50 z-40",
             onClick: () => setSidebarOpen(!1),
             style: {
                 top: `${headerHeight}px`
             }
-        }), isMobile && sidebarOpen && !embeddedShell && n.jsx(LibraryNavigationSidebar, {
+        }), isMobile && sidebarOpen && !embeddedShell && !noteViewer && n.jsx(LibraryNavigationSidebar, {
             isOpen: sidebarOpen,
             categories: categories,
             tocEntries: tocEntries,
@@ -6276,7 +6276,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                 position: "relative",
                 height: "100%"
             },
-            children: [ !isMobile && !embeddedShell && sidebarOpen && n.jsxs(n.Fragment, {
+            children: [ !isMobile && !embeddedShell && !noteViewer && sidebarOpen && n.jsxs(n.Fragment, {
                 children: [ n.jsx(LibraryNavigationSidebar, {
                     isOpen: sidebarOpen,
                     categories: categories,
@@ -6325,6 +6325,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                     },
                     children: n.jsx(ArticleReaderPane, {
                         article: article,
+                        noteViewer: noteViewer,
                         isHighlightsVisible: highlightsVisible,
                         onToggleHighlights: toggleHighlights,
                         onSettingsClick: openReaderSettings,
@@ -6471,7 +6472,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
 // ----------------------------------------------------------------
 // DatabaseReaderAdapter — main reader entry point
 // ----------------------------------------------------------------
-function DatabaseReaderAdapter({config: config, onBack: onBack, initialTocId: initialTocId, initialDocId: initialDocId, homeLabel: homeLabel, homeIcon: homeIcon, libraryName: libraryName}) {
+function DatabaseReaderAdapter({config: config, onBack: onBack, initialTocId: initialTocId, initialDocId: initialDocId, homeLabel: homeLabel, homeIcon: homeIcon, libraryName: libraryName, noteViewer: noteViewer = !1}) {
     const [loading, setLoading] = r.useState(!0), [loadingOverlayActive, setLoadingOverlayActive] = r.useState(!1), [loadError, setLoadError] = r.useState(null), [historyDocs, setHistoryDocs] = r.useState([]), {isBookmarked: x, toggleBookmark: f} = useBookmarks(config?.id), [tocEntries, setTocEntries] = r.useState([]), tocEntriesRef = r.useRef([]), viewerRef = r.useRef(null), [currentDocError, setCurrentDocError] = r.useState(null), [historyPath, setHistoryPath] = r.useState([]), historyPathRef = r.useRef([]), [historyIndex, setHistoryIndex] = r.useState(-1), historyIndexRef = r.useRef(-1), syncHistory = r.useCallback((e, t) => {
         historyPathRef.current = e, historyIndexRef.current = t, setHistoryPath(e), setHistoryIndex(t);
     }, []), updateTocEntries = r.useCallback(e => {
@@ -6952,6 +6953,7 @@ function DatabaseReaderAdapter({config: config, onBack: onBack, initialTocId: in
     }) : loadError ? n.jsxs("div", {
         className: "relative h-screen",
         children: [ n.jsx(MedicalLibraryViewer, {
+            noteViewer: noteViewer,
             article: loadError,
             categories: historyDocs,
             tocEntries: tocEntries,

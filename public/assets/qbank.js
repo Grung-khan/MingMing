@@ -9982,7 +9982,7 @@ function BlockTimerDisplay({timeElapsed: timeElapsed, isPaused: isPaused, showTi
                 icon: s.jsx(NotebookIcon, {
                     size: 20
                 }),
-                label: "My Notebook",
+                label: "Take note",
                 onClick: onNotebookClick
             }), s.jsx(NbmeToolButton, {
                 icon: s.jsx(FlashcardsIcon, {
@@ -16283,13 +16283,13 @@ function ReviewBlockTimer({timeElapsed: timeElapsed, isPaused: isPaused, onPause
                     onMouseEnter: e => e.currentTarget.style.backgroundColor = tertiaryBgColor,
                     onMouseLeave: e => e.currentTarget.style.backgroundColor = "transparent",
                     onClick: onNotebookClick,
-                    title: "My Notebook",
+                    title: "Take note",
                     children: [ s.jsx(Te, {
                         className: "h-4 w-4 sm:h-5 sm:w-5",
                         strokeWidth: 2
                     }), showIconLabels && s.jsx("span", {
                         className: "text-[10px] leading-tight whitespace-nowrap",
-                        children: "My Notebook"
+                        children: "Take note"
                     }) ]
                 }), onFlashcardClick && s.jsxs("button", {
                     className: "rounded flex items-center justify-center transition-colors " + (showIconLabels ? "h-auto py-0.5 px-1.5 sm:px-2 gap-0.5 w-auto flex-col" : "h-6 w-6 sm:h-7 sm:w-7"),

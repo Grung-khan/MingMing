@@ -170,9 +170,10 @@ Notes are no longer a JSON blob written by the renderer.
   stores per-note drafts in `mm_note_draft_<id>`, and supplies the backup
   adapter.
 - **UI:** `public/assets/notes-editor.js` (compact editor, toolbar above the
-  title, collapsible list, drafts, warn dialog) and
-  `public/assets/notebook-screen.js` (Notebook home tab, opens notes in the
-  reader).
+  title, themed dropdowns, drafts, warn dialog) and
+  `public/assets/notebook-screen.js` (Notebook home tab with the shared tab
+  header/search, opens notes in the reader). Browsing notes lives in the tab,
+  not in the editor.
 - **Backup:** `src-tauri/src/backup.rs` reads and writes notes.db for the
   `notes` category; the renderer fallback uses a synchronous cache refreshed
   after every note mutation.
