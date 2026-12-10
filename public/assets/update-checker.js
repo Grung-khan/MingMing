@@ -8,9 +8,9 @@ import { LS_KEYS } from "./constants.js";
   "use strict";
 
   const RELEASE_API = "https://api.github.com/repos/Grung-khan/MingMing-releases/releases/latest";
-  // "Ask later" suppresses the auto check for the rest of the calendar day.
-  // There is deliberately NO cross-day fetch cooldown: every app launch checks
-  // once, unless the user already deferred the prompt today.
+  // "Ask later" suppresses the auto check for 8 hours. There is deliberately
+  // no fetch cooldown: every app launch checks once unless the user deferred
+  // the prompt recently.
 
   function escapeHtml(s) {
     return String(s == null ? "" : s)
@@ -20,17 +20,17 @@ import { LS_KEYS } from "./constants.js";
       .replace(/"/g, "&quot;");
   }
 
-  function todayKey() {
-    const d = new Date();
-    return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+  const DEFER_MS = 8 * 60 * 60 * 1000;
+
+  function deferredRecently() {
+    try {
+      const at = Number(localStorage.getItem(LS_KEYS.UPDATE_LAST_PROMPT_DATE));
+      return Number.isFinite(at) && Date.now() - at < DEFER_MS;
+    } catch (_) { return false; }
   }
 
-  function deferredToday() {
-    try { return localStorage.getItem(LS_KEYS.UPDATE_LAST_PROMPT_DATE) === todayKey(); } catch (_) { return false; }
-  }
-
-  function markDeferredToday() {
-    try { localStorage.setItem(LS_KEYS.UPDATE_LAST_PROMPT_DATE, todayKey()); } catch (_) {}
+  function markDeferred() {
+    try { localStorage.setItem(LS_KEYS.UPDATE_LAST_PROMPT_DATE, String(Date.now())); } catch (_) {}
   }
 
   function getCurrentVersion() {
@@ -145,18 +145,18 @@ import { LS_KEYS } from "./constants.js";
       } catch (e) {
         try { window.open(downloadUrl, "_blank"); } catch (_) {}
       }
-      markDeferredToday();
+      markDeferred();
       closeOverlay();
     };
 
     document.getElementById("mm-update-later").onclick = function () {
-      markDeferredToday();
+      markDeferred();
       closeOverlay();
     };
 
     overlay.addEventListener("click", function (e) {
       if (e.target === overlay) {
-        markDeferredToday();
+        markDeferred();
         closeOverlay();
       }
     });
@@ -201,10 +201,9 @@ import { LS_KEYS } from "./constants.js";
     }
 
     // Every launch checks for a new release. The only thing that suppresses
-    // the startup check is the user choosing "Ask later" earlier the same day;
-    // the date key rolls over at midnight, so the next day checks again.
+    // the startup check is the user choosing "Ask later" in the last 8 hours.
     // A manual check always runs.
-    if (!manual && deferredToday()) return;
+    if (!manual && deferredRecently()) return;
 
     const latest = await fetchLatest();
 
