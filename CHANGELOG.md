@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [0.14.17] - 2026-12-11
+
 ### Added
 - **Notebook is a real feature.** Notes are stored in `local-databases/notebook/notes.db`, a normal library database the article reader can open. A **Notebook** card on Home (and a drawer item) lists every note by topic/subtopic, searches them, and opens one in the reader.
 - **Topics, subtopics and tags for notes**, editable in the editor and shown as a tree in the reader.
@@ -13,7 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 - **The notes editor is just the editor.** The notes list/sidebar is gone from it; browsing stays in the Notebook tab.
-- **"My Notebook" is now "Take note"** on the question-bank note button.
+- **"My Notebook" is now "Take note"** on the question-bank note button, and the highlighter toolbar action is **Add note**.
+- **One notebook icon.** Every notebook action (Home card, Notebook tab, qbank, reader header) now uses the same Lucide notebook icon.
+- Sending a selection to the notes editor now keeps its formatting (bold, headings, lists) instead of flattening it to plain text.
 - Existing notes in `mingming_notebook` are imported into `notes.db` once (verified count) and the legacy key is cleared afterwards.
 - The JSON backup exports notes from `notes.db` and restores into it; backups made before this change still import.
 - The reader's notebook panel now uses the new editor.
@@ -22,8 +26,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - The old in-reader notebook editor and the unused qbank note auto-save service.
 
 ### Fixed
+- **The notebook no longer appears in the Libraries tab.** It keeps its manifest (the reader needs the schema mapping) but is filtered out of the library list.
+- **Bold text renders in the note viewer.** Whole-bold paragraphs were being collapsed into headings; that rewrite is skipped for notes, so they keep the app-wide bold weight and accent colour.
+- **Note edits take effect immediately.** The reader's 30-minute document cache is invalidated when the editor closes and the note view is remounted.
+- **The editor toolbar shows the active style** (bold, italic, H1/H2/H3, lists, quote, code) in the accent colour.
 - **Dark-mode dropdowns in the notebook are legible.** Native selects (white text on a white popup on WebKitGTK) are replaced with a themed dropdown list.
-- **The note viewer keeps only useful chrome.** The library sidebar, Notebook and Bookmark header buttons are hidden while reading a note, and the header shows the note's title instead of "My Notebook".
+- **The note viewer keeps only useful chrome.** The library sidebar, Notebook and Bookmark header buttons are hidden while reading a note. The header's library button becomes a **Notebook** button that returns to the Notebook tab, and the header shows the note's title instead of "My Notebook".
 - **Keyboard cursor no longer blocks typing in editors.** With the keyboard cursor on, the caret could take the insertion focus from the AI chat box, notebook editor or flashcard creation tool after a re-render, so keystrokes arrived but nothing was typed. A focused text editor now owns the selection and the caret stays out of the way.
 - **No duplicate blinking caret in the notebook editor.** The overlay caret (multicolor when enabled) is no longer painted on top of an editor's own caret while that editor is focused.
 - **Qbank highlights no longer jump to another copy of the same phrase.** Highlights now store a global text offset plus surrounding context, and restore resolves that anchor instead of taking the first `indexOf` match. Existing highlights without the new anchor still fall back to context matching.
@@ -34,6 +42,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **Keyboard cursor follows the explanation.** Submitting an answer now places the caret at the start of the first visible paragraph of the explanation. Word-by-word movement always lands at the **start** of the next/previous word, instead of sometimes stopping at a word's end.
 - **Shorter update-prompt snooze.** Choosing "Ask later" now suppresses the startup update prompt for 8 hours instead of the rest of the calendar day (up to 24 hours). A manual "Check now" still always runs.
 - **Header toggle on the settings screen.** The top-right button now switches between Settings (on Home) and Home (on Settings), so it always takes you back instead of leaving you on the same screen. Both icons come from the Lucide library, and the redundant Home button in the Settings heading has been removed.
+
+### Downloads
+
+| Platform | File | Download |
+|---|---|---|
+| Android | `MingMing-0.14.17.apk` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.17/MingMing-0.14.17.apk) |
+| Windows | `MingMing_0.14.17_x64-setup.exe` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.17/MingMing_0.14.17_x64-setup.exe) |
+| Linux (deb) | `MingMing_0.14.17_amd64.deb` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.17/MingMing_0.14.17_amd64.deb) |
+| Linux (rpm) | `MingMing-0.14.17-1.x86_64.rpm` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.17/MingMing-0.14.17-1.x86_64.rpm) |
 
 ## [0.14.16] - 2026-12-09
 
