@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+- **Notebook is a real feature.** Notes are stored in `local-databases/notebook/notes.db`, a normal library database the article reader can open. A **Notebook** card on Home (and a drawer item) lists every note by topic/subtopic, searches them, and opens one in the reader.
+- **Topics, subtopics and tags for notes**, editable in the editor and shown as a tree in the reader.
+- **Compact notes editor:** toolbar above the title, grouped icon buttons with an overflow menu, collapsible notes sidebar, per-note drafts, and Save / Cancel / Discard / Keep-draft that warns before losing edits.
+
+### Changed
+- Existing notes in `mingming_notebook` are imported into `notes.db` once (verified count) and the legacy key is cleared afterwards.
+- The JSON backup exports notes from `notes.db` and restores into it; backups made before this change still import.
+- The reader's notebook panel now uses the new editor.
+
+### Removed
+- The old in-reader notebook editor and the unused qbank note auto-save service.
+
 ### Fixed
 - **Keyboard cursor no longer blocks typing in editors.** With the keyboard cursor on, the caret could take the insertion focus from the AI chat box, notebook editor or flashcard creation tool after a re-render, so keystrokes arrived but nothing was typed. A focused text editor now owns the selection and the caret stays out of the way.
 - **No duplicate blinking caret in the notebook editor.** The overlay caret (multicolor when enabled) is no longer painted on top of an editor's own caret while that editor is focused.

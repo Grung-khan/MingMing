@@ -1,4 +1,4 @@
-const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = [ "./vendor.js", "./ImageCacheService.js", "./deviceDisplay.js", "./ConfirmationModal.js", "./HomeScreen.js", "./SessionSetup.js", "./subjectDatabaseUtils.js", "./favoritesService.js", "./idUtils.js", "./questionAttemptsService.js", "./SessionSetupWrapper.js", "./imageInterceptor.js", "./ImageViewer.js", "./difficulty.js", "./progressService.js", "./ArticleMode.js", "./DatabaseReaderAdapter.js", "./shared-components.js", "./button.js", "./geminiService.js", "./FlashcardViewer.js", "./flashcardProgressService.js", "./dropdown-menu.js", "./switch.js", "./DatabaseReaderAdapter.css", "./LexiDrugsDatabaseAdapter.js", "./ArticleMode.css", "./UserSettings.js", "./qbank.js", "./qbankSessionService.js", "./crossBankAnalysisService.js", "./qbank.css", "./FlashcardModeWrapper.js" ])) => i.map(i => d[i]);
+const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = [ "./vendor.js", "./ImageCacheService.js", "./deviceDisplay.js", "./ConfirmationModal.js", "./HomeScreen.js", "./SessionSetup.js", "./subjectDatabaseUtils.js", "./favoritesService.js", "./idUtils.js", "./questionAttemptsService.js", "./SessionSetupWrapper.js", "./imageInterceptor.js", "./ImageViewer.js", "./difficulty.js", "./progressService.js", "./ArticleMode.js", "./DatabaseReaderAdapter.js", "./shared-components.js", "./button.js", "./geminiService.js", "./FlashcardViewer.js", "./flashcardProgressService.js", "./dropdown-menu.js", "./switch.js", "./DatabaseReaderAdapter.css", "./LexiDrugsDatabaseAdapter.js", "./ArticleMode.css", "./UserSettings.js", "./qbank.js", "./qbankSessionService.js", "./crossBankAnalysisService.js", "./qbank.css", "./FlashcardModeWrapper.js", "./notebook-screen.js"])) => i.map(i => d[i]);
 
 var e = Object.defineProperty, t = (t, r, s) => ((t, r, s) => r in t ? e(t, r, {
     enumerable: !0,
@@ -560,7 +560,8 @@ const useHaptics = () => {
     Profile: 6,
     Qbanks: 13,
     Flashcards: 14,
-    Lectures: 15
+    Lectures: 15,
+    Notebook: 16
 }, Ia = {
     Dark: "dark",
     Light: "light",
@@ -912,3 +913,8 @@ export { importContentFonts, deleteContentFont, setContentFontEnabled, currentCo
 // boot path when the toggle is off.
 import { initKeyboardCaret } from "./keyboard-caret.js";
 initKeyboardCaret();
+
+// Notebook: one-time legacy import into notes.db (no-op on web/dev or when
+// already migrated). Runs after the user-data repository has booted.
+import { initNotes } from "./notes-service.js";
+initNotes();

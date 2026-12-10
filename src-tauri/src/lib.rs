@@ -3,6 +3,7 @@ pub mod backup;
 pub mod commands;
 pub mod db_commands;
 pub mod db_pool;
+pub mod notes;
 pub mod qbank;
 pub mod resource_manifest;
 pub mod user_data;
@@ -13,7 +14,7 @@ use std::sync::Mutex;
 use tauri::Manager;
 use user_data::UserDataState;
 
-fn resolve_local_databases_dir() -> std::path::PathBuf {
+pub(crate) fn resolve_local_databases_dir() -> std::path::PathBuf {
     // 1. Internal storage (Rust import_database_zip stores here)
     let primary = dirs::data_dir()
         .unwrap_or_else(|| std::path::PathBuf::from("."))
@@ -197,6 +198,18 @@ pub fn run() {
             db_commands::db_search_questions,
             db_commands::db_toc_search,
             db_commands::db_toc_index,
+            notes::notes_list_topics,
+            notes::notes_create_topic,
+            notes::notes_rename_topic,
+            notes::notes_delete_topic,
+            notes::notes_list,
+            notes::notes_get,
+            notes::notes_create,
+            notes::notes_update,
+            notes::notes_delete,
+            notes::notes_move,
+            notes::notes_import_legacy,
+            notes::notes_export_json,
             qbank::qbank_question_meta,
             qbank::qbank_questions,
             qbank::qbank_systems,
@@ -208,6 +221,11 @@ pub fn run() {
         ])
         .setup(|app| {
             user_data::init_user_data(app);
+            // The notebook is a normal library resource; it must exist before
+            // the renderer discovers local-databases.
+            if let Err(e) = notes::ensure_notebook_resource() {
+                eprintln!("notebook bootstrap failed: {e}");
+            }
             #[cfg(not(target_os = "android"))]
             {
                 if let Some(window) = app.get_webview_window("main") {

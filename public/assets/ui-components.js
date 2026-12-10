@@ -16,7 +16,7 @@
 /* cSpell:disable */
 
 // ---- Vite module dependency map ----
-const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = [ "./vendor.js", "./ImageCacheService.js", "./deviceDisplay.js", "./ConfirmationModal.js", "./HomeScreen.js", "./SessionSetup.js", "./subjectDatabaseUtils.js", "./favoritesService.js", "./idUtils.js", "./questionAttemptsService.js", "./SessionSetupWrapper.js", "./imageInterceptor.js", "./ImageViewer.js", "./difficulty.js", "./progressService.js", "./ArticleMode.js", "./DatabaseReaderAdapter.js", "./shared-components.js", "./button.js", "./geminiService.js", "./FlashcardViewer.js", "./flashcardProgressService.js", "./dropdown-menu.js", "./switch.js", "./DatabaseReaderAdapter.css", "./LexiDrugsDatabaseAdapter.js", "./ArticleMode.css", "./UserSettings.js", "./qbank.js", "./qbankSessionService.js", "./crossBankAnalysisService.js", "./qbank.css", "./FlashcardModeWrapper.js" ])) => i.map(i => d[i]);
+const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = [ "./vendor.js", "./ImageCacheService.js", "./deviceDisplay.js", "./ConfirmationModal.js", "./HomeScreen.js", "./SessionSetup.js", "./subjectDatabaseUtils.js", "./favoritesService.js", "./idUtils.js", "./questionAttemptsService.js", "./SessionSetupWrapper.js", "./imageInterceptor.js", "./ImageViewer.js", "./difficulty.js", "./progressService.js", "./ArticleMode.js", "./DatabaseReaderAdapter.js", "./shared-components.js", "./button.js", "./geminiService.js", "./FlashcardViewer.js", "./flashcardProgressService.js", "./dropdown-menu.js", "./switch.js", "./DatabaseReaderAdapter.css", "./LexiDrugsDatabaseAdapter.js", "./ArticleMode.css", "./UserSettings.js", "./qbank.js", "./qbankSessionService.js", "./crossBankAnalysisService.js", "./qbank.css", "./FlashcardModeWrapper.js", "./notebook-screen.js"])) => i.map(i => d[i]);
 
 // ---- Class field decorator ----
 var e = Object.defineProperty, t = (t, r, s) => ((t, r, s) => r in t ? e(t, r, {
@@ -38,6 +38,7 @@ import { safeAsyncTuple as et, logError as tt, safeLocalStorage as at } from "./
 import { userDataRepository as UdRepo } from "./user-data-repository.js";
 import { cacheService as Qr } from "./cache-service.js";
 import { questionBankProgressService as Hr } from "./index.js";
+import { getCachedNotesValue, restoreNotes } from "./notes-service.js";
 import { CARD_ROW_PREFIX } from "./flashcardProgressService.js";
 
 // ---- Classname merge utility (da) ----
@@ -707,7 +708,7 @@ const BACKUP_CATEGORY_GROUPS = {
                 for (const [e, t] of Object.entries(d.articleProgress)) planImport(this.rescopeUserKey(e, uid), t);
                 s.push("Article Progress");
             }
-            d.notes && (planImport(this.STORAGE_KEYS.notebookStore, d.notes), s.push("Notes"));
+            d.notes && (getCachedNotesValue() ? restoreNotes(d.notes) : planImport(this.STORAGE_KEYS.notebookStore, d.notes), s.push("Notes"));
             const qbankProgress = d.qbankProgress;
             if (qbankProgress && Object.keys(qbankProgress).length > 0) {
                 // rescopeUserKey keeps the session id of every session-scoped
@@ -877,6 +878,10 @@ const BACKUP_CATEGORY_GROUPS = {
         return this.snapshotParsedRows("highlights", this.STORAGE_KEYS.highlightPrefix, "highlight");
     }
     getNotebookData() {
+        // notes.db is the source of truth on Tauri; the cache is refreshed
+        // after every note mutation and at boot.
+        const cached = getCachedNotesValue();
+        if (cached) return cached;
         try {
             const e = at.getItem(this.STORAGE_KEYS.notebookStore);
             return e ? JSON.parse(e) : null;
@@ -1229,6 +1234,7 @@ function useIndexedDBMigration() {
             if (path === "/qbanks" || path === "/qbanks/") return SCREEN_INDEX_MAP.Qbanks;
             if (path === "/libraries" || path === "/libraries/") return SCREEN_INDEX_MAP.ArticleReview;
             if (path === "/flashcards" || path === "/flashcards/") return SCREEN_INDEX_MAP.Flashcards;
+            if (path === "/notebook" || path === "/notebook/") return SCREEN_INDEX_MAP.Notebook;
             if (path === "/profile" || path === "/profile/") return SCREEN_INDEX_MAP.Profile;
             if (path === "/session-setup" || path === "/session-setup/") return SCREEN_INDEX_MAP.SessionSetup;
             return SCREEN_INDEX_MAP.Home;
@@ -1304,7 +1310,13 @@ function useIndexedDBMigration() {
                 filterOptions: null,
                 sessionMode: "random",
                 returningFromSession: !1
-            }), r(SCREEN_INDEX_MAP.Flashcards)) : (t({
+            }), r(SCREEN_INDEX_MAP.Flashcards)) : e === SCREEN_INDEX_MAP.Notebook ? (t({
+                gameMode: SCREEN_INDEX_MAP.Notebook,
+                setupMode: null,
+                filterOptions: null,
+                sessionMode: "random",
+                returningFromSession: !1
+            }), r(SCREEN_INDEX_MAP.Notebook)) : (t({
                 gameMode: SCREEN_INDEX_MAP.SessionSetup,
                 setupMode: e,
                 filterOptions: null,
@@ -1996,7 +2008,8 @@ const SCREEN_INDEX_MAP = {
     SessionSetup: 5,
     Profile: 6,
     Qbanks: 13,
-    Flashcards: 14
+    Flashcards: 14,
+    Notebook: 16
 };
 
 // DevTools component (stub — full impl was ~150 lines, unused in offline mode)
@@ -2056,7 +2069,7 @@ const AppSidebar = s.memo(({currentMode: e, setGameMode: t, isOpen: r, onClose: 
                 ] }),
                 a.jsx("nav", { className: "flex-1 px-4 py-3", children: a.jsxs("div", { className: "flex h-full flex-col space-y-1.5", children: [
                     a.jsxs("div", { className: "mm-nav-group", children: [
-                        [{mode: SCREEN_INDEX_MAP.Home, label: "Home"}, {mode: SCREEN_INDEX_MAP.ArticleReview, label: "Libraries"}, {mode: SCREEN_INDEX_MAP.Qbanks, label: "Qbanks"}, {mode: SCREEN_INDEX_MAP.Flashcards, label: "Flashcards"}, {mode: SCREEN_INDEX_MAP.Profile, label: "Settings"}].map(({mode: r, label: s}) => a.jsx("button", { onClick: () => { t(r); n(); }, className: "mm-nav-item w-full px-4 py-3 rounded-xl text-[15px] font-medium text-left " + (e === r ? "mm-nav-item-active" : ""), style: { color: e === r ? "var(--accent-primary)" : "var(--text-secondary)" }, children: s }, r))
+                        [{mode: SCREEN_INDEX_MAP.Home, label: "Home"}, {mode: SCREEN_INDEX_MAP.ArticleReview, label: "Libraries"}, {mode: SCREEN_INDEX_MAP.Qbanks, label: "Qbanks"}, {mode: SCREEN_INDEX_MAP.Flashcards, label: "Flashcards"}, {mode: SCREEN_INDEX_MAP.Notebook, label: "Notebook"}, {mode: SCREEN_INDEX_MAP.Profile, label: "Settings"}].map(({mode: r, label: s}) => a.jsx("button", { onClick: () => { t(r); n(); }, className: "mm-nav-item w-full px-4 py-3 rounded-xl text-[15px] font-medium text-left " + (e === r ? "mm-nav-item-active" : ""), style: { color: e === r ? "var(--accent-primary)" : "var(--text-secondary)" }, children: s }, r))
                     ] })
                 ] }) }),
                 a.jsxs("div", { className: "mx-4 mb-2 mm-nav-group", children: [
@@ -2236,6 +2249,7 @@ const qa = Ta(() => I(() => import("./UserSettings.js"), __vite__mapDeps([ 30, 0
 const Ba = () => null;
 const za = Ta(() => I(() => import("./qbank.js"), __vite__mapDeps([ 0, 19, 20, 21, 22, 23, 24, 14, 25, 4, 26, 27, 7 ]), import.meta.url));
 const Wa = Ta(() => I(() => import("./FlashcardModeWrapper.js"), __vite__mapDeps([ 0, 23, 24, 14, 21, 25, 26 ]), import.meta.url));
+const Nb = Ta(() => I(() => import("./notebook-screen.js"), __vite__mapDeps([ 33, 0 ]), import.meta.url));
 const Va = () => null;
 
 // ---- Ga (AppContentRouter) ----
@@ -2255,6 +2269,8 @@ const Ga = ({gameMode: e, setupMode: t, filterOptions: r, gameLogic: n, theme: o
                 return a.jsx(Hs, { modeName: "QBanks", onReset: () => m(SCREEN_INDEX_MAP.Home), children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Qbanks...", fullScreen: !0 }), children: a.jsx(za, { onBack: () => m(SCREEN_INDEX_MAP.Home), onNavigateToArticleMode: () => m(SCREEN_INDEX_MAP.ArticleReview), recordQbankSession: n.recordQbankSession, onChromeHiddenChange: chromeHiddenCb }) }) });
               case SCREEN_INDEX_MAP.Flashcards:
                 return a.jsx(Da, { featureName: "Flashcards", children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Flashcards...", fullScreen: !0 }), children: a.jsx(Wa, { onBack: () => m(SCREEN_INDEX_MAP.Home), onViewStateChange: g, recordFlashcardSession: n.recordFlashcardSession }) }) });
+              case SCREEN_INDEX_MAP.Notebook:
+                return a.jsx(Da, { featureName: "Notebook", children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Notebook...", fullScreen: !0 }), children: a.jsx(Nb, { onBack: () => m(SCREEN_INDEX_MAP.Home) }) }) });
               default:
                 return a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Home" }), children: a.jsx("div", { className: "w-full flex-1 flex flex-col", children: a.jsx(Ra, { onStartSetup: i }) }) });
             }

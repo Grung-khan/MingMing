@@ -11,7 +11,7 @@
 // Used by: App router, initial navigation
 // ----------------------------------------------------------------
 
-import { aN as Layers, aO as ArrowRight, r as React, b as jsxRuntime, aR as ChevronRight } from "./vendor.js";
+import { aN as Layers, aO as ArrowRight, r as React, b as jsxRuntime, aR as ChevronRight, c1 as NotebookIcon } from "./vendor.js";
 
 import { NAV_MODES as PageType, offlineSession as useSettings } from "./index.js";
 
@@ -43,6 +43,15 @@ const homeCards = [ {
     description: "Review and master concepts with spaced repetition cards.",
     detailDescription: "Build lasting memory with interactive flashcards using proven spaced repetition algorithms to optimize retention.",
     gradient: "from-rose-500/10 via-red-500/10 to-rose-600/10",
+    iconColor: "text-[var(--accent-primary)]"
+}, {
+    id: PageType.Notebook,
+    name: "Notebook",
+    Icon: NotebookIcon,
+    iconSize: "w-5 h-5",
+    description: "Write, organise and revisit your own notes.",
+    detailDescription: "Capture ideas while you study, organise them by topic and subtopic, and read them later in the article reader.",
+    gradient: "from-sky-500/10 via-blue-500/10 to-indigo-500/10",
     iconColor: "text-[var(--accent-primary)]"
 } ];
 
