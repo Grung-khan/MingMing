@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Fixed
+- **Keyboard cursor no longer blocks typing in editors.** With the keyboard cursor on, the caret could take the insertion focus from the AI chat box, notebook editor or flashcard creation tool after a re-render, so keystrokes arrived but nothing was typed. A focused text editor now owns the selection and the caret stays out of the way.
+- **No duplicate blinking caret in the notebook editor.** The overlay caret (multicolor when enabled) is no longer painted on top of an editor's own caret while that editor is focused.
 - **Qbank highlights no longer jump to another copy of the same phrase.** Highlights now store a global text offset plus surrounding context, and restore resolves that anchor instead of taking the first `indexOf` match. Existing highlights without the new anchor still fall back to context matching.
 - **Article highlights now land on the occurrence you selected.** Repeated words/phrases in long articles are disambiguated by the full section prefix instead of the local text node. Keyboard highlights also use the live selection, so a multi-word Shift+arrow selection is no longer reduced to one word (which showed up with multicolor highlighting).
 

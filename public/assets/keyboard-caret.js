@@ -452,7 +452,18 @@ function collapseSelection(selection, toStart) {
     setCaret(node, offset, false);
 }
 
+// A text editor owns its own selection and insertion point. The caret must
+// never call setBaseAndExtent while one is focused: WebKitGTK keeps reporting
+// document.activeElement as the editor but drops its insertion focus, so
+// keydowns still arrive and nothing gets typed (AI chat, notes, flashcards).
+function editingSurfaceHasFocus() {
+    const active = document.activeElement;
+    if (!active || active === document.body || active === document.documentElement) return false;
+    return isTypingTarget(active) || hasOwnedWidgetFocus();
+}
+
 function placeInitialCaret() {
+    if (editingSurfaceHasFocus()) return false;
     const selection = window.getSelection();
     if (selection && selection.rangeCount && rootFor(selection.focusNode)) return true;
     const roots = getRoots();
@@ -654,6 +665,9 @@ function updateOverlay() {
         el.classList.remove("is-visible", "is-moving");
     };
     if (!isEnabled()) return bail("disabled");
+    // The editor draws its own (blinking) caret. Painting ours on top while it
+    // is focused shows two carets, one of them in the multicolor palette.
+    if (editingSurfaceHasFocus()) return bail("editing-surface");
     const selection = window.getSelection();
     if (!selection || !selection.rangeCount) return bail("no-selection");
     const root = rootFor(selection.focusNode);
@@ -1098,7 +1112,7 @@ function onKeyUp(event) {
 function schedulePlacement(delay) {
     window.clearTimeout(placementTimer);
     placementTimer = window.setTimeout(() => {
-        if (!isEnabled()) {
+        if (!isEnabled() || editingSurfaceHasFocus()) {
             hideOverlay();
             return;
         }
@@ -1144,6 +1158,10 @@ function onMutation() {
     window.clearTimeout(mutationTimer);
     mutationTimer = window.setTimeout(() => {
         if (pointerDown) return;
+        if (editingSurfaceHasFocus()) {
+            hideOverlay();
+            return;
+        }
         const selection = window.getSelection();
         const inside = selection && selection.rangeCount && rootFor(selection.focusNode);
         // A screen change or a re-render detaches the caret's node, which makes
@@ -1220,7 +1238,7 @@ function boot() {
 // caret at the start of the first paragraph of the first visible explanation
 // root (document order), falling back to its first non-empty text node.
 export function focusCaretOnExplanation() {
-    if (!isEnabled() || typeof document === "undefined") return false;
+    if (!isEnabled() || typeof document === "undefined" || editingSurfaceHasFocus()) return false;
     const roots = getRoots().filter(root =>
         /explanation/i.test(root.className || "") || !!root.closest("[class*='explanation']"));
     for (const root of roots) {
