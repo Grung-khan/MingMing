@@ -43,7 +43,7 @@ matches emphasised text.
 |---|---|
 | `←` / `→` | Character, or **word** when *Highlight full words* is on (no Ctrl needed) |
 | `↑` / `↓` | Visual line (keeps a sticky goal column) |
-| `Ctrl + ←/→` | Word (always, regardless of *Highlight full words*) |
+| `Ctrl + ←/→` | Word (always, regardless of *Highlight full words*) — always lands at the **start** of the word |
 | `Ctrl + ↑/↓` | Paragraph |
 | `Home` / `End` | Line start / end |
 | `Ctrl + Home` / `Ctrl + End` | Content start / end |
@@ -52,6 +52,14 @@ matches emphasised text.
 | `Enter` | Highlight the selection with the default colour |
 | `Backspace` / `Delete` | Remove highlight under the cursor |
 | `Esc` | Clear the selection |
+
+Word movement is computed over the reading root's text by `nextWordCaret()`:
+`Selection.modify(..., "word")` can stop at the *end* of a word on some engines,
+which would make a "snap to start" correction move backwards forever. Forward
+moves skip the rest of the current word, then the whitespace, and land on the
+next word's **start**; backward moves land on the previous word's start.
+Consecutive jumps read start → start → start, and `Shift + ←/→` extends from
+that same boundary.
 
 `Alt + ←/→` is deliberately **not** intercepted: it stays the question-bank
 previous/next-question shortcut. The module listens in the capture phase and
@@ -84,6 +92,17 @@ The caret does **not** appear in:
   floating toolbars, the scrollbar gutter — does **not** hide it.
 - flashcards. They are a separate capability and out of scope for this mode.
 
+## Answer submit → explanation
+
+Submitting an answer focuses the explanation. Both quiz submit handlers in
+`qbank.js` dispatch `mm:focus-caret-on-explanation`; `keyboard-caret.js`
+handles it with `focusCaretOnExplanation()`, which places the caret at the
+start of the **first visible paragraph** (`p` / `li`) of the first visible
+explanation root in document order, falling back to its first non-empty text
+node. The
+submit re-render is async, so the handler retries for up to ~500 ms until the
+explanation exists. Nothing happens when the preference is off.
+
 ## Enter → highlight
 
 `Enter` dispatches `mm:default-highlight` on `window`. `SelectionToolbar`
@@ -114,6 +133,11 @@ Scoped to **caret/keyboard selections only**: mouse selections keep the
 screens' own toolbar and existing per-surface `autoHighlight` setting. The
 pending gesture is cancelled by Esc, plain arrows (collapse), Backspace/Delete,
 pointer input, toggling either preference, or hiding the overlay.
+
+A boundary that is already on a word edge is never widened by *Highlight full
+words*: if the caret lands just before a word, that word is not pulled into the
+highlight. `expandRangeToWord()` only expands boundaries that sit **inside** a
+word.
 
 ## Lifecycle
 
