@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+- **Qbank highlights no longer drift after leaving a question.** Anchor offsets and the wrapping walk now count text inside existing highlight marks (marks keep their text in the DOM), so restoring several highlights in a row no longer shifts each one by the length of the previous ones. The anchor is also computed after *Highlight full words* expands the range.
+
 ## [0.14.17] - 2026-12-11
 
 ### Added

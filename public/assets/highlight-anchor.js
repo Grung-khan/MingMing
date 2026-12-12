@@ -6,13 +6,19 @@
 // a repeated phrase. This module stores global character offsets in a reading
 // root plus a short prefix/suffix, and resolves them back to a DOM range.
 
-function textNodesIn(root) {
+// `skipMarks` is only for wrapping: never nest a new mark inside an existing
+// one. Offset arithmetic must NOT skip marks: a mark keeps its text in the
+// DOM, and anchors are computed with marks present but resolved after they
+// were unwrapped. Skipping them made the stored offset short by the length of
+// every earlier highlight, which landed the restore on another occurrence of
+// the same phrase.
+function textNodesIn(root, skipMarks = false) {
     if (!root) return [];
     const nodes = [], walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
     let node;
     while ((node = walker.nextNode())) {
         if (!node.nodeValue) continue;
-        if (node.parentElement?.closest?.('mark[data-highlight="true"]')) continue;
+        if (skipMarks && node.parentElement?.closest?.('mark[data-highlight="true"]')) continue;
         nodes.push(node);
     }
     return nodes;
@@ -90,9 +96,12 @@ export function wrapHighlightRange(root, start, end, color, index, createMark) {
     if (!root || !createMark || !(end > start)) return [];
     const marks = [];
     let at = 0;
+    // Walk ALL text nodes so `at` stays in the same absolute coordinate space
+    // as the stored offsets; only skip wrapping inside an existing mark.
     for (const node of textNodesIn(root)) {
         const length = node.nodeValue.length, hi = at + length;
         if (end <= at || start >= hi) { at = hi; continue; }
+        if (node.parentElement?.closest?.('mark[data-highlight="true"]')) { at = hi; continue; }
         try {
             const range = document.createRange();
             range.setStart(node, Math.max(0, start - at));
