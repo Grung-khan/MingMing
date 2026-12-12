@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 | Windows | `MingMing_0.14.18_x64-setup.exe` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.18/MingMing_0.14.18_x64-setup.exe) |
 | Linux (deb) | `MingMing_0.14.18_amd64.deb` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.18/MingMing_0.14.18_amd64.deb) |
 | Linux (rpm) | `MingMing-0.14.18-1.x86_64.rpm` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.18/MingMing-0.14.18-1.x86_64.rpm) |
+| PWA (iOS / macOS / any browser) | `MingMing PWA` | [Open PWA](https://grung-khan.github.io/MingMing-pwa/) |
 
 ## [0.14.17] - 2026-12-11
 
@@ -70,6 +71,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 | Windows | `MingMing_0.14.17_x64-setup.exe` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.17/MingMing_0.14.17_x64-setup.exe) |
 | Linux (deb) | `MingMing_0.14.17_amd64.deb` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.17/MingMing_0.14.17_amd64.deb) |
 | Linux (rpm) | `MingMing-0.14.17-1.x86_64.rpm` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.17/MingMing-0.14.17-1.x86_64.rpm) |
+| PWA (iOS / macOS / any browser) | `MingMing PWA` | [Open PWA](https://grung-khan.github.io/MingMing-pwa/) |
 
 ## [0.14.16] - 2026-12-09
 
@@ -159,6 +161,7 @@ Contract notes: `docs/READER_TYPOGRAPHY_AND_HIGHLIGHTS.md`.
 | Windows | `MingMing_0.14.14_x64-setup.exe` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.14/MingMing_0.14.14_x64-setup.exe) |
 | Linux (deb) | `MingMing_0.14.14_amd64.deb` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.14/MingMing_0.14.14_amd64.deb) |
 | Linux (rpm) | `MingMing-0.14.14-1.x86_64.rpm` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.14/MingMing-0.14.14-1.x86_64.rpm) |
+| PWA (iOS / macOS / any browser) | `MingMing PWA` | [Open PWA](https://grung-khan.github.io/MingMing-pwa/) |
 
 ## [0.14.13] - 2026-11-27
 
@@ -191,6 +194,7 @@ Contract notes: `docs/READER_TYPOGRAPHY_AND_HIGHLIGHTS.md`.
 | Windows | `MingMing_0.14.12_x64-setup.exe` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.12/MingMing_0.14.12_x64-setup.exe) |
 | Linux (deb) | `MingMing_0.14.12_amd64.deb` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.12/MingMing_0.14.12_amd64.deb) |
 | Linux (rpm) | `MingMing-0.14.12-1.x86_64.rpm` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.12/MingMing-0.14.12-1.x86_64.rpm) |
+| PWA (iOS / macOS / any browser) | `MingMing PWA` | [Open PWA](https://grung-khan.github.io/MingMing-pwa/) |
 
 ## [0.14.11] - 2026-11-21
 
@@ -207,6 +211,7 @@ Contract notes: `docs/READER_TYPOGRAPHY_AND_HIGHLIGHTS.md`.
 | Windows | `MingMing_0.14.11_x64-setup.exe` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.11/MingMing_0.14.11_x64-setup.exe) |
 | Linux (deb) | `MingMing_0.14.11_amd64.deb` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.11/MingMing_0.14.11_amd64.deb) |
 | Linux (rpm) | `MingMing-0.14.11-1.x86_64.rpm` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.14.11/MingMing-0.14.11-1.x86_64.rpm) |
+| PWA (iOS / macOS / any browser) | `MingMing PWA` | [Open PWA](https://grung-khan.github.io/MingMing-pwa/) |
 
 ## [0.14.10] - 2026-11-19
 
