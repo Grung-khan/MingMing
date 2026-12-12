@@ -69,7 +69,11 @@ that could highlight just one word.
 Offsets for a repeated phrase are disambiguated by the **whole section prefix**
 before the selection (a `Range` from the section start), not by the immediately
 preceding text node alone. A phrase occurring several times in a long article
-therefore highlights the occurrence the user actually selected.
+therefore highlights the occurrence the user actually selected. Anchor offsets
+are absolute over the root's full text: marks keep their text in the DOM, so
+offset arithmetic and the wrapping walk must never skip them (only the decision
+to wrap a node skips marked text), or a later restore is short by every earlier
+highlight's length.
 
 Question-bank highlights use the same anchoring rules through
 `public/assets/highlight-anchor.js`. Their old restore path ignored stored

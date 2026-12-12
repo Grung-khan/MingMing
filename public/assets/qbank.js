@@ -833,7 +833,6 @@ function useHighlightSync(config) {
         if (n && 0 !== n.rangeCount) try {
             const o = n.getRangeAt(0), i = o.toString().trim();
             if (!i) return;
-            const anchor = anchorForRange(contentRef.current, o);
             const u = collectRangeTextNodes(o);
             if (0 === u.length) return;
             if (fullWords && u.length > 0) {
@@ -843,6 +842,15 @@ function useHighlightSync(config) {
                 const t1 = s1.textContent || "", e1 = expandRangeToWord(t1, r1, a1);
                 u[u.length - 1].endOffset = e1.end;
             }
+            // Anchor the range AFTER full-word expansion, so offsets and text
+            // describe the same span.
+            let anchorRange = o;
+            if (u.length > 0) {
+                anchorRange = document.createRange();
+                anchorRange.setStart(u[0].node, u[0].startOffset);
+                anchorRange.setEnd(u[u.length - 1].node, u[u.length - 1].endOffset);
+            }
+            const anchor = anchorForRange(contentRef.current, anchorRange);
             const x = [];
             for (let t = u.length - 1; t >= 0; t--) {
                 const {node: s, startOffset: r, endOffset: a} = u[t];

@@ -19,7 +19,9 @@ const restore = section(qbank, 'restoreHighlights = i.useCallback', 'clearHighli
 
 test('qbank saves a global anchor with each highlight', () => {
   assert.match(qbank, /import \{ anchorForRange, resolveHighlightAnchor, wrapHighlightRange \} from "\.\/highlight-anchor\.js";/);
-  assert.match(apply, /anchorForRange\(contentRef\.current, o\)/);
+  assert.match(apply, /anchorForRange\(contentRef\.current, anchorRange\)/);
+  assert.ok(apply.indexOf('expandRangeToWord') < apply.indexOf('anchorForRange'),
+    'the anchor must be computed after full-word expansion');
   assert.match(apply, /\.\.\.anchor,/);
 });
 
@@ -38,4 +40,13 @@ test('anchor resolution uses prefix/suffix context for repeated phrases', () => 
   assert.match(anchor, /while \(k < suffix\.length && after\[k\] === suffix\[k\]\) k\+\+;/);
   assert.match(anchor, /norm\(full\.slice\(start, end\)\) === norm\(record\.text\)/,
     'global offsets must be verified against the stored text');
+  assert.match(anchor, /function textNodesIn\(root, skipMarks = false\)/);
+  assert.match(anchor, /if \(skipMarks && node\.parentElement\?\.closest\?\.\('mark\[data-highlight="true"\]'\)\) continue;/,
+    'marks are skipped only while wrapping');
+  assert.match(anchor, /for \(const node of textNodesIn\(root\)\) \{\s*const length = node\.nodeValue\.length, hi = at \+ length;/,
+    'wrapping must walk the same absolute coordinates as the offsets');
+  assert.match(anchor, /if \(node\.parentElement\?\.closest\?\.\('mark\[data-highlight="true"\]'\)\) \{ at = hi; continue; \}/,
+    'wrapping must not nest marks');
+  assert.match(anchor, /for \(const text of textNodesIn\(root\)\)/,
+    'offset arithmetic must include text inside marks');
 });
