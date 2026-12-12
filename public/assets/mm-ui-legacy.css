@@ -2210,7 +2210,9 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
   border-radius: 1px;
   background-color: var(--content-bold, #a6530d);
   pointer-events: none;
-  z-index: 10050;
+  /* Above the full-screen content portals (9998/9999); anything that still
+     covers the caret point hides it (see caretIsCovered). */
+  z-index: 10000;
   /* Blink is a `display` flip driven by the engine, never a CSS opacity
      animation — the latter stuck at opacity 0 on WebKitGTK and made the
      caret invisible. Inline styles override these values at runtime. */
@@ -2778,4 +2780,12 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   .mm-notes-overlay { padding: 0; }
   .mm-notes-panel { height: 100dvh; width: 100%; border-radius: 0; border: 0; }
   .mm-notes-title { font-size: 17px; }
+}
+
+/* Keyboard caret on an activatable media/link unit */
+.mm-caret-media {
+  outline: 2px solid var(--accent-primary, #2563eb) !important;
+  outline-offset: 2px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent-primary, #2563eb) 10%, transparent);
 }

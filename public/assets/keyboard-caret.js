@@ -359,24 +359,18 @@ function placeAtPoint(x, y) {
 // stable across those rebuilds, so the caret returns to the exact same place.
 function textOffsetOf(root, node, offset) {
     if (!root || !node) return null;
-    let total = 0;
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
-    let text;
-    while ((text = walker.nextNode())) {
-        if (text === node) return total + clampOffset(node, offset);
-        total += text.nodeValue ? text.nodeValue.length : 0;
+    // One exact definition for both text and element positions: the length of
+    // the text the range from the root start to the caret covers. (The old
+    // walker double-counted when `node` was an element: it added the root
+    // total AND the children prefix.)
+    try {
+        const prefix = document.createRange();
+        prefix.selectNodeContents(root);
+        prefix.setEnd(node, clampOffset(node, offset));
+        return prefix.toString().length;
+    } catch {
+        return null;
     }
-    if (node.nodeType === Node.ELEMENT_NODE) {
-        const children = Array.from(node.childNodes);
-        for (let i = 0; i < Math.min(offset, children.length); i++) {
-            const child = children[i];
-            total += child.nodeType === Node.TEXT_NODE
-                ? (child.nodeValue || "").length
-                : (child.textContent || "").length;
-        }
-        return total;
-    }
-    return null;
 }
 
 function pointAtTextOffset(root, wanted) {
@@ -400,25 +394,98 @@ function pointAtTextOffset(root, wanted) {
 // jump lands at a word start, so consecutive moves read start → start → start.
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 
+// Block-level elements start a new word: raw textContent concatenates cells and
+// paragraphs with no separator ("FooBar"), so a word move could merge the end
+// of one table cell with the start of the next and skip a whole row.
+const BLOCK_SELECTOR = "p, div, li, td, th, tr, h1, h2, h3, h4, h5, h6, blockquote, pre, section, article, table, ul, ol";
+
+function blockKeyOf(node) {
+    const el = node && node.parentElement;
+    if (!el || typeof el.closest !== "function") return null;
+    return el.closest(BLOCK_SELECTOR);
+}
+
+// The root text as one string, with a virtual space between blocks, plus the
+// mapping back to real text nodes.
+function rootTextIndex(root) {
+    // Text AND elements: an image (or a rule/media element) between two text
+    // nodes is a word boundary even though it contributes no text.
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, null);
+    const spans = [];
+    let stream = "", previousBlock = null, pendingBreak = false, node;
+    while ((node = walker.nextNode())) {
+        if (node.nodeType === Node.ELEMENT_NODE) {
+            if (/^(IMG|BR|HR|VIDEO|AUDIO|IFRAME|SVG)$/.test(node.tagName)) pendingBreak = true;
+            continue;
+        }
+        if (!node.nodeValue) continue;
+        const block = blockKeyOf(node);
+        if (previousBlock !== null && (block !== previousBlock || pendingBreak)) stream += " ";
+        pendingBreak = false;
+        const start = stream.length;
+        stream += node.nodeValue;
+        spans.push({ node, start, end: stream.length });
+        previousBlock = block;
+    }
+    return { stream, spans };
+}
+
+function streamIndexForRealOffset(spans, at) {
+    let real = 0;
+    for (let i = 0; i < spans.length; i++) {
+        const span = spans[i], length = span.node.nodeValue.length;
+        // A boundary exactly between two blocks belongs to the START of the
+        // next one, otherwise a forward word move from a cell/paragraph start
+        // has nothing to move to.
+        if (at === real + length && i + 1 < spans.length) return spans[i + 1].start;
+        if (at < real + length) return span.start + (at - real);
+        real += length;
+    }
+    const last = spans[spans.length - 1];
+    return last ? last.end : 0;
+}
+
+function pointAtStream(spans, index) {
+    for (let i = 0; i < spans.length; i++) {
+        const span = spans[i];
+        if (index < span.end) return { node: span.node, offset: Math.max(0, Math.min(index - span.start, span.node.nodeValue.length)) };
+        if (index === span.end) {
+            // No virtual separator: a boundary between two nodes belongs to the
+            // start of the next one, or the caret sticks at the previous end.
+            const next = spans[i + 1];
+            if (next && next.start === span.end) return { node: next.node, offset: 0 };
+            return { node: span.node, offset: span.node.nodeValue.length };
+        }
+    }
+    const last = spans[spans.length - 1];
+    return last ? { node: last.node, offset: last.node.nodeValue.length } : null;
+}
+
 function nextWordCaret(root, direction) {
     const selection = window.getSelection();
     if (!selection || !selection.rangeCount || !root) return null;
     const at = textOffsetOf(root, selection.focusNode, selection.focusOffset);
     if (at == null) return null;
-    const parts = [];
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
-    let text;
-    while ((text = walker.nextNode())) parts.push(text.nodeValue || "");
-    const all = parts.join("");
-    let i = Math.max(0, Math.min(at, all.length));
+    const { stream, spans } = rootTextIndex(root);
+    if (!spans.length) return null;
+    // A text-node position maps exactly. Only an element position (offset
+    // between children) belongs to the start of the next child.
+    const focusNode = selection.focusNode;
+    const streamAt = focusNode.nodeType === Node.TEXT_NODE
+        ? (() => {
+            const span = spans.find(s => s.node === focusNode);
+            return span ? span.start + Math.min(selection.focusOffset, focusNode.nodeValue.length) : streamIndexForRealOffset(spans, at);
+        })()
+        : streamIndexForRealOffset(spans, at);
+    let i = Math.max(0, Math.min(streamAt, stream.length));
     if (direction > 0) {
-        while (i < all.length && WORD_CHAR.test(all[i])) i += 1;
-        while (i < all.length && !WORD_CHAR.test(all[i])) i += 1;
+        while (i < stream.length && WORD_CHAR.test(stream[i])) i += 1;
+        while (i < stream.length && !WORD_CHAR.test(stream[i])) i += 1;
     } else {
-        while (i > 0 && !WORD_CHAR.test(all[i - 1])) i -= 1;
-        while (i > 0 && WORD_CHAR.test(all[i - 1])) i -= 1;
+        while (i > 0 && !WORD_CHAR.test(stream[i - 1])) i -= 1;
+        while (i > 0 && WORD_CHAR.test(stream[i - 1])) i -= 1;
     }
-    return pointAtTextOffset(root, i);
+    return pointAtStream(spans, i);
 }
 
 // ---- Selection helpers ------------------------------------------
@@ -460,6 +527,116 @@ function editingSurfaceHasFocus() {
     const active = document.activeElement;
     if (!active || active === document.body || active === document.documentElement) return false;
     return isTypingTarget(active) || hasOwnedWidgetFocus();
+}
+
+// Narrower check for caret placement after a screen action (submit): a focused
+// button or tab must not block it, only a real text editor.
+function textEditorHasFocus() {
+    const active = document.activeElement;
+    if (!active || active === document.body || active === document.documentElement) return false;
+    return isTypingTarget(active);
+}
+
+// ---- Media / link targeting -------------------------------------
+
+// When the caret lands on a hyperlink or next to an image, that element is
+// treated as one unit: it is outlined, selected, and Enter activates it.
+let mediaTarget = null;
+
+function clearMediaTarget() {
+    if (mediaTarget) mediaTarget.classList.remove("mm-caret-media");
+    mediaTarget = null;
+}
+
+function setMediaTarget(el) {
+    clearMediaTarget();
+    if (!el) return;
+    // Outline only. Selecting the element would leave a live selection that
+    // the app turns into a highlight (and it traps arrow movement).
+    mediaTarget = el;
+    el.classList.add("mm-caret-media");
+    scheduleOverlay();
+}
+
+function adjacentImage(node, offset) {
+    const candidates = [];
+    if (node.nodeType === Node.TEXT_NODE) {
+        const value = node.nodeValue || "";
+        // A caret in the whitespace right beside an image still counts as on it.
+        if (node.previousSibling && !value.slice(0, offset).trim()) candidates.push(node.previousSibling);
+        if (node.nextSibling && !value.slice(offset).trim()) candidates.push(node.nextSibling);
+    } else {
+        const children = node.childNodes;
+        if (offset > 0) candidates.push(children[offset - 1]);
+        if (offset < children.length) candidates.push(children[offset]);
+    }
+    for (const candidate of candidates) {
+        const el = candidate.nodeType === Node.ELEMENT_NODE ? candidate : candidate.parentElement;
+        if (!el) continue;
+        if (el.tagName === "IMG") return el;
+        const img = el.querySelector?.("img");
+        if (img && !(el.textContent || "").trim()) return img;
+    }
+    return null;
+}
+
+// The caret sits at an insertion point, so the image beside it is found by
+// probing just left/right of the caret box. Only an actual IMG (or an element
+// inside one) is accepted - never a paragraph that merely contains an image.
+function imageNearCaret(rect) {
+    if (!rect || typeof document.elementFromPoint !== "function") return null;
+    const y = Math.max(1, Math.min(window.innerHeight - 1, rect.top + Math.max(2, rect.height / 2)));
+    for (const dx of [-2, 2, -8, 8]) {
+        const x = Math.max(1, Math.min(window.innerWidth - 1, rect.left + dx));
+        const el = document.elementFromPoint(x, y);
+        if (!el) continue;
+        if (el.tagName === "IMG") return el;
+        const img = el.closest?.("img");
+        if (img) return img;
+    }
+    return null;
+}
+
+// Whatever the current selection should activate: the outlined target, the
+// link the caret is in, or an image beside it. Used by Enter so a stale/cleared
+// outline can never fall through to the highlight path.
+function mediaElementAtSelection() {
+    if (mediaTarget) return mediaTarget;
+    const selection = window.getSelection();
+    if (!selection || !selection.rangeCount) return null;
+    const el = nodeElement(selection.focusNode);
+    if (!el || !rootFor(el)) return null;
+    const link = el.closest?.("a[href]");
+    if (link && rootFor(link)) return link;
+    return imageNearCaret(caretRect(selection)) || adjacentImage(selection.focusNode, selection.focusOffset);
+}
+
+function syncMediaTarget() {
+    const selection = window.getSelection();
+    if (!selection || !selection.rangeCount) return clearMediaTarget();
+    const el = nodeElement(selection.focusNode);
+    if (!el || !rootFor(el)) return clearMediaTarget();
+    const link = el.closest?.("a[href]");
+    if (link && rootFor(link)) {
+        if (mediaTarget !== link) setMediaTarget(link);
+        return;
+    }
+    const image = imageNearCaret(caretRect(selection)) || adjacentImage(selection.focusNode, selection.focusOffset);
+    if (image) {
+        if (mediaTarget !== image) setMediaTarget(image);
+        return;
+    }
+    clearMediaTarget();
+}
+
+function activateMediaTarget() {
+    if (!mediaTarget) return false;
+    const target = mediaTarget;
+    clearMediaTarget();
+    try {
+        target.click();
+    } catch {}
+    return true;
 }
 
 function placeInitialCaret() {
@@ -599,7 +776,12 @@ function ensureCaretEl() {
     style.backgroundColor = "var(--content-bold, #a6530d)";
     style.boxShadow = "none";
     style.pointerEvents = "none";
-    style.zIndex = "10050";
+    // The session/reader UI is a full-screen portal at z-9998/9999, so the
+    // caret must clear that to sit over the body text at all. It stays below
+    // the note editor (10020) and the update/about overlays. Anything that
+    // still covers its point (top/bottom bars, modals) is handled by
+    // caretIsCovered, which hides it rather than letting it float on top.
+    style.zIndex = "10000";
     // Hidden with `display`, not `opacity`. WebKitGTK can leave an
     // opacity-animated fixed overlay composited at 0 and never repaint it;
     // a display flip forces a real layout/paint on every engine.
@@ -896,24 +1078,25 @@ function isTypingTarget(target) {
 // the edge of a scroll pane and still be perfectly usable.
 function caretIsCovered(root, rect) {
     if (!root) return true;
-    const layers = [];
-    for (const layer of document.querySelectorAll("[aria-modal='true'], [role='dialog'], .mm-about-overlay.mm-open, .mm-update-overlay")) {
-        if (!isVisible(layer)) continue;
-        if (layer === root || layer.contains(root) || root.contains(layer)) continue;
-        layers.push(layer);
-    }
-    if (!layers.length) return false;
-    // A dialog somewhere on the page is not enough: confirm that the caret's
-    // own point is no longer on top of the content. `elementFromPoint` (not
-    // `elementsFromPoint`) is the right probe — the latter also returns the
-    // content *behind* a translucent backdrop, which would defeat the check.
+    // Probe the caret's own point: whatever is on top there decides. This
+    // covers sticky top/bottom bars, modals and any other overlay without
+    // hardcoding their z-index values. `elementFromPoint` (not
+    // `elementsFromPoint`) is right — the latter also returns the content
+    // *behind* a translucent backdrop, which would defeat the check.
     if (rect && typeof document.elementFromPoint === "function") {
         const x = Math.min(window.innerWidth - 1, Math.max(1, rect.left + 1));
         const y = Math.min(window.innerHeight - 1, Math.max(1, rect.top + Math.max(1, rect.height / 2)));
         const top = document.elementFromPoint(x, y);
-        if (top && (top === root || root.contains(top) || top === caretEl)) return false;
+        if (!top) return false;
+        return !(top === root || root.contains(top) || top === caretEl);
     }
-    return true;
+    // No hit-testing available: fall back to the dialog-layer check.
+    for (const layer of document.querySelectorAll("[aria-modal='true'], [role='dialog'], .mm-about-overlay.mm-open, .mm-update-overlay")) {
+        if (!isVisible(layer)) continue;
+        if (layer === root || layer.contains(root) || root.contains(layer)) continue;
+        return true;
+    }
+    return false;
 }
 
 function moveCaretCore(event) {
@@ -929,12 +1112,28 @@ function moveCaretCore(event) {
         if (!current || !current.rangeCount) return;
         const rect = caretRect(current);
         const root = rootFor(current.focusNode);
-        if (!root || !rect) return;
+        // While a keyboard selection is being extended, an arrow key must never
+        // fall through to the screen's question navigation (that is what
+        // dropped the selection and jumped to the start of the question).
+        const ownKeys = () => {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        };
+        if (!root) return;
+        if (!rect) {
+            if (shift) ownKeys();
+            return;
+        }
         const onScreen = rect.bottom > 0 && rect.top < window.innerHeight;
-        if (onScreen && caretIsCovered(root, rect)) return;
+        if (onScreen && caretIsCovered(root, rect)) {
+            if (shift) ownKeys();
+            return;
+        }
 
         event.preventDefault();
         event.stopImmediatePropagation();
+
+        if (key !== "ArrowLeft" && key !== "ArrowRight") clearMediaTarget();
 
         if (!shift && !current.isCollapsed) {
             const toStart = key === "ArrowLeft" || key === "ArrowUp" || key === "Home" || key === "PageUp";
@@ -994,6 +1193,7 @@ function moveCaretCore(event) {
 function moveCaret(event) {
     moveCaretCore(event);
     if (!event.defaultPrevented) return;
+    if (!event.shiftKey) syncMediaTarget();
     cancelSelectToHighlight();
     const selection = window.getSelection();
     if (event.shiftKey && selection && selection.rangeCount && !selection.isCollapsed && rootFor(selection.focusNode)) {
@@ -1054,6 +1254,17 @@ function onKeyDown(event) {
     if (isTypingTarget(event.target) || hasOwnedWidgetFocus()) return;
 
     if (event.key === "Enter") {
+        const media = mediaElementAtSelection();
+        if (media) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if (mediaTarget !== media) {
+                clearMediaTarget();
+                mediaTarget = media;
+            }
+            activateMediaTarget();
+            return;
+        }
         const selection = window.getSelection();
         if (!selection || !selection.rangeCount || selection.isCollapsed) return;
         const root = rootFor(selection.focusNode);
@@ -1070,6 +1281,7 @@ function onKeyDown(event) {
     }
 
     if (event.key === "Escape") {
+        clearMediaTarget();
         cancelSelectToHighlight();
         keyboardSelecting = false;
         const selection = window.getSelection();
@@ -1188,6 +1400,7 @@ function boot() {
     document.addEventListener("scroll", scheduleOverlay, true);
     window.addEventListener("resize", scheduleOverlay);
     document.addEventListener("pointerdown", () => {
+        clearMediaTarget();
         pointerDown = true;
         shiftHeld = false;
         cancelSelectToHighlight();
@@ -1238,7 +1451,7 @@ function boot() {
 // caret at the start of the first paragraph of the first visible explanation
 // root (document order), falling back to its first non-empty text node.
 export function focusCaretOnExplanation() {
-    if (!isEnabled() || typeof document === "undefined" || editingSurfaceHasFocus()) return false;
+    if (!isEnabled() || typeof document === "undefined" || textEditorHasFocus()) return false;
     const roots = getRoots().filter(root =>
         /explanation/i.test(root.className || "") || !!root.closest("[class*='explanation']"));
     for (const root of roots) {
@@ -1265,7 +1478,9 @@ function scheduleExplanationFocus() {
     const tick = () => {
         if (generation !== restoreGeneration) return;
         if (focusCaretOnExplanation()) return;
-        if (++attempts < 8) window.setTimeout(tick, 60);
+        // The explanation can arrive late (async content), so keep trying for
+        // a few seconds instead of half a second.
+        if (++attempts < 30) window.setTimeout(tick, 100);
     };
     window.setTimeout(tick, 60);
 }

@@ -59,7 +59,14 @@ which would make a "snap to start" correction move backwards forever. Forward
 moves skip the rest of the current word, then the whitespace, and land on the
 next word's **start**; backward moves land on the previous word's start.
 Consecutive jumps read start → start → start, and `Shift + ←/→` extends from
-that same boundary.
+that same boundary. Block boundaries (table cells, paragraphs, list items) count
+as word separators: the raw text concatenation has no space between them, which
+used to merge the end of one cell with the start of the next.
+
+While a selection is being extended with Shift, the arrow keys stay owned by
+the caret even when it cannot move (start of content, a covered position), so
+the screen's question-navigation shortcut can never fire mid-selection and
+drop it.
 
 `Alt + ←/→` is deliberately **not** intercepted: it stays the question-bank
 previous/next-question shortcut. The module listens in the capture phase and
@@ -100,8 +107,23 @@ handles it with `focusCaretOnExplanation()`, which places the caret at the
 start of the **first visible paragraph** (`p` / `li`) of the first visible
 explanation root in document order, falling back to its first non-empty text
 node. The
-submit re-render is async, so the handler retries for up to ~500 ms until the
-explanation exists. Nothing happens when the preference is off.
+submit re-render is async, so the handler retries for a few seconds until the
+explanation exists. A focused button or tab does not block placement; only a
+real text editor does. Nothing happens when the preference is off.
+
+## Links and images
+
+When the caret lands inside a hyperlink, or beside an image (inline images
+included, even when wrapped in a span), that element is outlined
+(`.mm-caret-media`). The selection is **not** changed: arrows keep moving
+normally through the link and past it, and the outline follows. Images count as
+word separators in the text stream, so the words on both sides never merge.
+`Enter` activates the outlined element (`element.click()`), which opens links
+and the app's image viewer. `Enter` re-finds the media from the selection, so it
+still opens when the outline state was cleared. The target is cleared on other
+movement, pointer input or `Esc`. Never auto-select the element: a live
+selection gets turned into a highlight when a modal closes, and arrow movement
+gets trapped.
 
 ## Enter → highlight
 
@@ -151,6 +173,12 @@ word.
   content reflows.
 - The blink is a JS `display` flip, not CSS `opacity`. Do not reintroduce an
   opacity animation — it is the reason the caret was invisible on WebKitGTK.
+- The overlay uses `z-index: 10000`: above the full-screen content portals
+  (session/reader at 9998/9999), below the note editor (10020) and the
+  about/update overlays. `caretIsCovered` hit-tests the caret's own point with
+  `elementFromPoint` and hides the caret whenever anything else is on top
+  (sticky top/bottom bars, image or note modals), so it reads as part of the
+  text instead of floating over chrome.
 - Shift held means no blink: the caret stays solid for the whole select/highlight
   gesture, then resumes blinking on release.
 - **A focused text editor owns the selection.** When an `input`, `textarea`,
