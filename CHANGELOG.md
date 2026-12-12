@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Fixed
+- **The caret returns to the explanation after submitting an answer.** The editor guard no longer blocks placement when a button or tab has focus, and the placement retries long enough for async explanation content.
+- **Links and images are caret units.** When the caret reaches a hyperlink or an image it is outlined, arrows keep moving through it, and Enter opens it (link or image viewer) without leaving a selection behind.
+- **Keyboard caret in tables and across blocks.** Word moves now treat block boundaries (table cells, paragraphs, list items) as word separators, so a move no longer merges the end of one cell with the start of the next or skips a row.
+- **Shift-selection no longer drops on direction change.** While extending a selection, arrow keys stay owned by the caret even when it cannot move (start of content, covered position), so the question-navigation shortcut cannot fire mid-selection.
+- **The caret no longer floats above the app chrome.** Its overlay clears the full-screen content portals, and it is hidden whenever a top/bottom bar or a modal (image, note editor) covers its point, so it reads as part of the text.
+
+### Fixed
 - **Qbank highlights no longer drift after leaving a question.** Anchor offsets and the wrapping walk now count text inside existing highlight marks (marks keep their text in the DOM), so restoring several highlights in a row no longer shifts each one by the length of the previous ones. The anchor is also computed after *Highlight full words* expands the range.
 
 ## [0.14.17] - 2026-12-11
