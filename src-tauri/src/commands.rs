@@ -1,8 +1,10 @@
+use crate::db_pool::DbPool;
 use serde_json::{json, Value};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use tauri::Emitter;
+use std::sync::Arc;
+use tauri::{Emitter, State};
 
 fn get_local_databases_dir() -> PathBuf {
     let primary = dirs::data_dir()
@@ -1072,4 +1074,141 @@ pub async fn save_pasted_image(data: String, ext: String) -> Result<Value, Strin
         process_pasted_image_bytes(bytes, &ext, &out_dir, &name)
     });
     handle.await.map_err(|e| e.to_string())?
+}
+
+
+// ---- Resource management ----------------------------------------
+
+/// Recursive size of a folder (symlinks are skipped, never followed).
+fn dir_usage(path: &Path) -> (u64, u64) {
+    let mut bytes = 0u64;
+    let mut files = 0u64;
+    let mut stack = vec![path.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            // DirEntry::metadata does not traverse symlinks.
+            let Ok(meta) = entry.metadata() else { continue };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            if meta.is_dir() {
+                stack.push(entry.path());
+            } else if meta.is_file() {
+                bytes += meta.len();
+                files += 1;
+            }
+        }
+    }
+    (bytes, files)
+}
+
+pub(crate) fn validate_resource_id(id: &str) -> Result<(), String> {
+    let id = id.trim();
+    if id.is_empty() || id == "." || id == ".." {
+        return Err("RESOURCE_ID_INVALID: empty or relative".into());
+    }
+    if id.starts_with('.') {
+        return Err("RESOURCE_ID_INVALID: hidden names are not resources".into());
+    }
+    if id.contains('/') || id.contains('\\') || id.contains('\0') {
+        return Err("RESOURCE_ID_INVALID: must be a single folder name".into());
+    }
+    if id.eq_ignore_ascii_case("tmp-imports") || id.eq_ignore_ascii_case("__macosx") {
+        return Err("RESOURCE_ID_INVALID: reserved folder".into());
+    }
+    if id.eq_ignore_ascii_case("notebook") {
+        return Err("RESOURCE_PROTECTED: the notebook cannot be deleted".into());
+    }
+    Ok(())
+}
+
+fn resolve_deletable_target(base: &Path, id: &str) -> Result<PathBuf, String> {
+    validate_resource_id(id)?;
+    let canon_base = base
+        .canonicalize()
+        .map_err(|e| format!("local-databases: {e}"))?;
+    let target = base
+        .join(id)
+        .canonicalize()
+        .map_err(|e| format!("resource not found: {e}"))?;
+    if target == canon_base || !target.starts_with(&canon_base) {
+        return Err("RESOURCE_PATH_INVALID: outside local-databases".into());
+    }
+    Ok(target)
+}
+
+/// Real on-disk usage per resource folder (db + media + journals).
+#[tauri::command]
+pub async fn local_resource_usage() -> Result<Value, String> {
+    let db_base = get_local_databases_dir();
+    let mut out = Vec::new();
+    if let Ok(entries) = fs::read_dir(&db_base) {
+        for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else { continue };
+            if !ft.is_dir() {
+                continue;
+            }
+            let id = entry.file_name().to_string_lossy().to_string();
+            if id.starts_with('.')
+                || id.eq_ignore_ascii_case("tmp-imports")
+                || id.eq_ignore_ascii_case("__macosx")
+            {
+                continue;
+            }
+            let (bytes, files) = dir_usage(&entry.path());
+            out.push(json!({ "id": id, "bytes": bytes, "files": files }));
+        }
+    }
+    Ok(Value::Array(out))
+}
+
+/// Permanently delete one resource folder. The notebook is always refused.
+#[tauri::command]
+pub async fn delete_local_resource(
+    pool: State<'_, Arc<DbPool>>,
+    resource_id: String,
+) -> Result<Value, String> {
+    let base = get_local_databases_dir();
+    let target = resolve_deletable_target(&base, &resource_id)?;
+    // Close pooled connections under the folder first: Windows refuses to
+    // delete open files.
+    for db_id in pool.list() {
+        if let Some(path) = pool.known_path(&db_id) {
+            let resolved = path.canonicalize().unwrap_or(path);
+            if resolved.starts_with(&target) {
+                pool.close(&db_id);
+            }
+        }
+    }
+    let (bytes, files) = dir_usage(&target);
+    fs::remove_dir_all(&target).map_err(|e| format!("delete failed: {e}"))?;
+    Ok(json!({ "id": resource_id, "freedBytes": bytes, "files": files }))
+}
+
+#[cfg(test)]
+mod resource_tests {
+    use super::*;
+
+    #[test]
+    fn resource_ids_reject_traversal_and_reserved_names() {
+        for bad in ["", ".", "..", "../etc", "a/b", "a\\b", ".hidden", "tmp-imports", "__MACOSX", "notebook", "Notebook"] {
+            assert!(validate_resource_id(bad).is_err(), "{bad} should be rejected");
+        }
+        for good in ["uworld-step2-2025", "notebook-copy", "my_resource"] {
+            assert!(validate_resource_id(good).is_ok(), "{good} should be allowed");
+        }
+    }
+
+    #[test]
+    fn deletable_target_stays_inside_the_root() {
+        let base = std::env::temp_dir().join(format!("mm-res-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("bank-a")).unwrap();
+        let inside = resolve_deletable_target(&base, "bank-a").unwrap();
+        assert!(inside.ends_with("bank-a"));
+        assert!(resolve_deletable_target(&base, "../").is_err());
+        assert!(resolve_deletable_target(&base, "missing").is_err());
+        let _ = fs::remove_dir_all(&base);
+    }
 }

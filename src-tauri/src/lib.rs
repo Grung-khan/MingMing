@@ -162,6 +162,8 @@ pub fn run() {
             commands::read_local_db_file,
             commands::read_bundled_file,
             commands::list_local_databases,
+            commands::local_resource_usage,
+            commands::delete_local_resource,
             commands::open_external_url,
             commands::get_app_data_path,
             commands::read_file,

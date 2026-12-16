@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+- **Resources section.** A new sidebar screen imports and refreshes databases, groups installed resources into Notebook / Libraries / Question Banks / Flashcards, shows each resource's id and on-disk size, and opens a details sheet. Deleting a resource is permanent and also purges its saved progress, highlights, answers and session data after a warning; the notebook can never be deleted. Import/refresh moved out of Settings.
+
+
+### Changed
+- **Notes editor images:** the image button now takes image files from disk (or multiple files), and pasted images are inserted too. Images are stored inline as data URLs, so a note and its backup stay self-contained; URL insertion remains for links.
+- **Lab values are monospace**, including the lab values modal and its tables.
+- **Page colours re-point the whole UI token set** on the document while a session is open: the settings menu and every portaled modal (AI, library, flashcards) follow the page colour live, with matched background/foreground pairs, and the session surface uses the page colour as its background.
+- **The highlighter toolbar shows five user-chosen colours.** The choice UI is a modal in Settings → Preferences → Highlights: one row per colour with a tick, swatch, name and hex (max five), plus a custom colour wheel/hex field. The palette adds teal, brown, cyan, lime and gray, and the session settings list only the chosen colours. Multicolor and auto-highlight still switch each other off, but neither toggle is disabled.
+
+
 ## [0.14.18] - 2026-12-12
 
 ### Fixed

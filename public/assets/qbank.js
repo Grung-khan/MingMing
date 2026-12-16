@@ -61,6 +61,29 @@ import { useDebouncedValue as Lt, ArticleReader as qt, useNotebookStore as _t, D
 
 import { f as Yt, e as Jt, g as Zt, h as es, i as ts, TabPageHeader, TabSearchBar, TabCountLine, TabEmptyState, QbankBrainIcon } from "./shared-components.js";
 
+// While a session screen is mounted, the page colour is applied to the
+// document root too. Portaled modals (AI, library, flashcards, settings) are
+// siblings of the app root and only inherit variables from <html>/<body>.
+function PageThemeDocumentScope({ colors }) {
+    i.useEffect(() => {
+        if (!colors) return;
+        const vars = getPageThemeCssVars(colors);
+        const el = document.documentElement;
+        const previous = {};
+        for (const [key, value] of Object.entries(vars)) {
+            previous[key] = el.style.getPropertyValue(key);
+            el.style.setProperty(key, value);
+        }
+        return () => {
+            for (const key of Object.keys(vars)) {
+                if (previous[key]) el.style.setProperty(key, previous[key]);
+                else el.style.removeProperty(key);
+            }
+        };
+    }, [colors]);
+    return null;
+}
+
 // Notebook panel: the compact notes editor, driven by the shared notebook store.
 const NotebookPanel = props => {
     const isOpen = _t(e => e.isOpen), closeNotebook = _t(e => e.closeNotebook), pendingContent = _t(e => e.pendingContent);
@@ -12226,7 +12249,9 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             fontSize: uiPreferences.fontSize,
             ...getPageThemeCssVars(pageThemeColors)
         },
-        children: [ s.jsx(ItemStatusBar, {
+        children: [ s.jsx(PageThemeDocumentScope, {
+            colors: pageThemeColors
+        }), s.jsx(ItemStatusBar, {
             currentItem: isReviewMode ? reviewPosition + 1 : currentQuestionIndex + 1,
             totalItems: isReviewMode ? reviewQueue.length : questions.length,
             questionId: currentQuestion.question_id,
@@ -17473,14 +17498,19 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         ref: rootRef,
         className: "h-screen flex flex-col",
         style: {
-            backgroundColor: themeTokens.bg || "#f0f2f5",
+            // The page colour owns the session surface; the app palette is only
+            // the fallback. Leaving themeTokens.bg here made the text follow the
+            // page colour while the background stayed on the app theme.
+            backgroundColor: pageThemeColors ? pageThemeColors.colors.bg : (themeTokens.bg || "#f0f2f5"),
             fontFamily: "Arial, Helvetica, sans-serif",
             // A fixed page colour also re-points the app-level tokens for this
             // subtree, so var-based UI inside the session (table modal, menus
             // rendered under the root) matches the page instead of the app theme.
             ...getPageThemeCssVars(pageThemeColors)
         },
-        children: [ s.jsxs("div", {
+        children: [ s.jsx(PageThemeDocumentScope, {
+            colors: pageThemeColors
+        }), s.jsxs("div", {
             className: "flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden",
             children: [ s.jsx(ReviewItemStatusBar, {
                 currentItem: isReviewMode ? reviewPosition + 1 : currentQuestionIndex + 1,

@@ -77,6 +77,64 @@ export function readHighlightToolbarLayout() {
     }
 }
 
+// ---- Toolbar colours (user picks up to five) ----
+// Shared palette: the toolbar renders it and Preferences lets the user pick
+// which (max five) appear. Distinct hues only; text on every swatch is black.
+export const HIGHLIGHT_COLORS = [
+    { id: "yellow", color: "#fff59d", name: "Yellow" },
+    { id: "green", color: "#a5d6a7", name: "Green" },
+    { id: "blue", color: "#90caf9", name: "Blue" },
+    { id: "cyan", color: "#80deea", name: "Cyan" },
+    { id: "teal", color: "#80cbc4", name: "Teal" },
+    { id: "lime", color: "#dce775", name: "Lime" },
+    { id: "purple", color: "#ce93d8", name: "Purple" },
+    { id: "pink", color: "#f8bbd0", name: "Pink" },
+    { id: "red", color: "#ef9a9a", name: "Red" },
+    { id: "brown", color: "#bcaaa4", name: "Brown" },
+    { id: "gray", color: "#cfd8dc", name: "Gray" }
+];
+export const MAX_TOOLBAR_HIGHLIGHT_COLORS = 5;
+export const DEFAULT_TOOLBAR_HIGHLIGHT_COLORS = [ "#fff59d", "#a5d6a7", "#90caf9", "#f8bbd0", "#ce93d8" ];
+const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+export function isHexColor(value) {
+    return typeof value === "string" && HEX_COLOR.test(value.trim());
+}
+
+export function readHighlightToolbarColors() {
+    try {
+        const raw = window.localStorage.getItem(HIGHLIGHT_FULL_WORDS_STORE_KEY);
+        if (!raw) return DEFAULT_TOOLBAR_HIGHLIGHT_COLORS.slice();
+        const parsed = JSON.parse(raw);
+        const list = parsed && parsed.highlightToolbarColors;
+        const valid = Array.isArray(list)
+            ? list.filter(isHexColor).slice(0, MAX_TOOLBAR_HIGHLIGHT_COLORS)
+            : [];
+        return valid.length ? valid : DEFAULT_TOOLBAR_HIGHLIGHT_COLORS.slice();
+    } catch {
+        return DEFAULT_TOOLBAR_HIGHLIGHT_COLORS.slice();
+    }
+}
+
+export function writeHighlightToolbarColors(colors) {
+    try {
+        const store = {};
+        const raw = window.localStorage.getItem(HIGHLIGHT_FULL_WORDS_STORE_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object") Object.assign(store, parsed);
+        }
+        const list = (Array.isArray(colors) ? colors : [])
+            .filter(isHexColor)
+            .slice(0, MAX_TOOLBAR_HIGHLIGHT_COLORS);
+        store.highlightToolbarColors = list;
+        window.localStorage.setItem(HIGHLIGHT_FULL_WORDS_STORE_KEY, JSON.stringify(store));
+        return list;
+    } catch {
+        return [];
+    }
+}
+
 // ---- Recently used highlight colours (shared by readers + quiz screens) ----
 // The toolbar shows the most recent five first so the common choices are
 // reachable without sliding; the rest stay available in the row.

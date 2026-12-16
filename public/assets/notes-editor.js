@@ -154,6 +154,7 @@ export function NotesEditor({
     const [topicDraft, setTopicDraft] = React.useState(null);
     const [formatState, setFormatState] = React.useState({});
     const editorRef = React.useRef(null);
+    const fileInputRef = React.useRef(null);
     const readFormatStateRef = React.useRef(null);
     const formRef = React.useRef(form);
     formRef.current = form;
@@ -318,6 +319,43 @@ export function NotesEditor({
         readFormatState();
     };
 
+    const readImageFile = file => new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+    });
+
+    // Images come from disk or the clipboard, not a URL box. They are stored
+    // inline as data URLs so a note (and its backup) stays self-contained.
+    const insertImageFiles = async files => {
+        const images = Array.from(files || []).filter(file => /^image\//.test(file.type || ""));
+        if (!images.length) return;
+        for (const file of images) {
+            try {
+                const dataUrl = await readImageFile(file);
+                if (!dataUrl) continue;
+                editorRef.current?.focus();
+                document.execCommand("insertImage", false, dataUrl);
+            } catch (e) {
+                logger.warn("Failed to read pasted image", e, "NotesEditor");
+            }
+        }
+        syncFromEditor();
+    };
+
+    const onEditorPaste = event => {
+        const files = [];
+        for (const item of Array.from(event.clipboardData?.items || [])) {
+            if (item.kind !== "file" || !/^image\//.test(item.type || "")) continue;
+            const file = item.getAsFile();
+            if (file) files.push(file);
+        }
+        if (!files.length) return;
+        event.preventDefault();
+        insertImageFiles(files);
+    };
+
     const doSave = async () => {
         if (saving) return null;
         setSaving(true);
@@ -451,7 +489,7 @@ export function NotesEditor({
                         jsx(ToolButton, { title: "Quote", active: formatState.quote, onClick: () => exec("formatBlock", "<blockquote>"), children: jsx(QuoteIcon, { size: 15 }) }),
                         jsx("span", { className: "mm-notes-toolbar-sep" }),
                         jsx(ToolButton, { title: "Insert link", active: showInsert === "link", onClick: () => { setShowInsert(v => v === "link" ? null : "link"); setInsertUrl(""); }, children: jsx(LinkIcon, { size: 15 }) }),
-                        jsx(ToolButton, { title: "Insert image URL", active: showInsert === "image", onClick: () => { setShowInsert(v => v === "image" ? null : "image"); setInsertUrl(""); }, children: jsx(ImageIcon, { size: 15 }) }),
+                        jsx(ToolButton, { title: "Insert image (file or paste)", onClick: () => fileInputRef.current?.click(), children: jsx(ImageIcon, { size: 15 }) }),
                         jsx(ToolButton, { title: "Insert table", onClick: () => exec("insertHTML", "<table><thead><tr><th>Header</th><th>Header</th></tr></thead><tbody><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr></tbody></table><p><br></p>"), children: jsx(TableIcon, { size: 15 }) }),
                         jsx(ToolButton, { title: "Inline code", active: formatState.code, onClick: () => exec("formatBlock", "<pre>"), children: jsx(CodeIcon, { size: 15 }) }),
                         jsx("span", { className: "mm-notes-toolbar-spacer" }),
@@ -462,21 +500,19 @@ export function NotesEditor({
                         jsx("input", {
                             autoFocus: true,
                             value: insertUrl,
-                            placeholder: showInsert === "link" ? "https://example.com" : "https://example.com/image.png",
+                            placeholder: "https://example.com",
                             onChange: e => setInsertUrl(e.target.value),
                             onKeyDown: e => {
                                 if (e.key === "Enter") {
                                     e.preventDefault();
-                                    if (showInsert === "link" && insertUrl.trim()) exec("createLink", insertUrl.trim());
-                                    if (showInsert === "image" && insertUrl.trim()) exec("insertImage", insertUrl.trim());
+                                    if (insertUrl.trim()) exec("createLink", insertUrl.trim());
                                     setShowInsert(null);
                                 }
                                 if (e.key === "Escape") setShowInsert(null);
                             }
                         }),
                         jsx("button", { type: "button", className: "mm-notes-btn is-primary", onClick: () => {
-                            if (showInsert === "link" && insertUrl.trim()) exec("createLink", insertUrl.trim());
-                            if (showInsert === "image" && insertUrl.trim()) exec("insertImage", insertUrl.trim());
+                            if (insertUrl.trim()) exec("createLink", insertUrl.trim());
                             setShowInsert(null);
                         }, children: "Insert" }),
                         jsx("button", { type: "button", className: "mm-notes-btn", onClick: () => setShowInsert(null), children: "Close" })
@@ -541,6 +577,17 @@ export function NotesEditor({
                         jsx("button", { type: "button", className: "mm-notes-btn is-primary", onClick: () => createTopicInline(topicDraft.parent), children: "Create" }),
                         jsx("button", { type: "button", className: "mm-notes-btn", onClick: () => setTopicDraft(null), children: "Cancel" })
                     ] }),
+                    jsx("input", {
+                        ref: fileInputRef,
+                        type: "file",
+                        accept: "image/*",
+                        multiple: true,
+                        style: { display: "none" },
+                        onChange: e => {
+                            insertImageFiles(e.target.files);
+                            e.target.value = "";
+                        }
+                    }),
                     jsx("div", {
                         ref: editorRef,
                         className: "mm-notes-body",
@@ -548,6 +595,7 @@ export function NotesEditor({
                         suppressContentEditableWarning: true,
                         spellCheck: true,
                         onInput: syncFromEditor,
+                        onPaste: onEditorPaste,
                         onKeyDown: e => {
                             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
                                 e.preventDefault();
