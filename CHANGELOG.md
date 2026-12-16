@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+- **About App is now About:** a centred MingMing wordmark with the version and platform on one line, a short description, and a grouped action set (website, copy link, What's new, features, releases, source code, report an issue, open-source notices, AGPL-3.0 license, Telegram, Donate). It adds an update check, copyable diagnostics, a "What's new" dot until seen, a privacy details view, cached documents (offline after first load), a markdown changelog with a version selector, structured license notices with an AGPL summary, and a focus-trapped dialog that closes on Esc, the close button or the backdrop.
+
+
 ## [0.15.0] - 2026-12-17
 
 ### Added

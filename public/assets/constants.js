@@ -62,7 +62,9 @@ const LS_KEYS = {
     resourceManifest: e => `MM_resource_manifest_${e}`,
     tempKey: e => `MM_temp_key_${e}`,
     NOTES_MIGRATED: "mm_notes_migrated",
-    NOTE_DRAFT: e => `mm_note_draft_${e}`
+    NOTE_DRAFT: e => `mm_note_draft_${e}`,
+    ABOUT_SEEN_VERSION: "mm_about_seen_version",
+    ABOUT_DOC: e => `mm_about_doc_${e}`
 };
 
 export { LS_KEYS };
