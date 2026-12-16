@@ -6569,6 +6569,8 @@ function DatabaseReaderAdapter({config: config, onBack: onBack, initialTocId: in
             setCurrentDocError(`Cannot load category header as document: ${t}`), !1;
             const a = await readerService.getDocument(config, t);
             if (a) {
+                const quickResumeTitle = a.title || "";
+                const quickResumeAdapter = String(config.manifest && config.manifest.adapter || config.adapter || config.platform || "").toLowerCase();
                 const t = function(e, t) {
                     let r = e.content || "";
                     const n = t.path.startsWith("local:"), o = n ? t.path : t.path.substring(0, t.path.lastIndexOf("/"));
@@ -6809,7 +6811,20 @@ function DatabaseReaderAdapter({config: config, onBack: onBack, initialTocId: in
                         return r(t);
                     });
                 }
-                try { De.setItem(ze.LAST_OPENED_ARTICLE + "_" + config.id, String(r)); } catch (_) {}
+                try {
+                    De.setItem(ze.LAST_OPENED_ARTICLE + "_" + config.id, String(r));
+                    // Home "Quick Resume" record: last article, with a real
+                    // timestamp and title (the bare LAST_OPENED_ARTICLE key has
+                    // neither).
+                    De.setItem(ze.QUICK_RESUME_ARTICLE, JSON.stringify({
+                        databaseId: config.id,
+                        libraryName: config.name || (config.manifest && config.manifest.displayName) || config.id,
+                        docId: String(r),
+                        title: quickResumeTitle,
+                        adapter: quickResumeAdapter,
+                        at: Date.now()
+                    }));
+                } catch (_) {}
                 return !0;
             }
             return Se.warn("DatabaseReaderAdapter", `Document not found: ${t}`), ue.info("Article not available", {

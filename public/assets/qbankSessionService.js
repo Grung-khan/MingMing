@@ -257,6 +257,7 @@ const QbankSessionService = class QbankSessionServiceImpl {
             images_only: e.filters.imagesOnly || !1,
             statuses: e.filters.statuses || [ "not-answered", "answered-incorrect", "answered-correct" ],
             started_at: s,
+            last_active_at: s,
             is_active: !0
         };
         return this.cacheSessionToLocalStorage(r), this.activeSessionId = t, n.info("Session saved to localStorage", {
@@ -300,6 +301,7 @@ const QbankSessionService = class QbankSessionServiceImpl {
     }
     async resumeSession(e) {
         const t = this.getSessionFromLocalStorage(e), s = this.getAnswersFromLocalStorage(e);
+        t && this.updateSessionFieldInLocalStorage(e, {});
         return t ? (this.activeSessionId = e, n.info("Resumed session from localStorage", {
             sessionId: e,
             answeredCount: s.length
@@ -337,7 +339,9 @@ const QbankSessionService = class QbankSessionServiceImpl {
             const r = JSON.parse(s);
             r[e] && (r[e] = {
                 ...r[e],
-                ...t
+                ...t,
+                // Quick Resume: the last time this session was touched.
+                last_active_at: (new Date).toISOString()
             }, this.writeScoped(this.SESSION_CACHE_KEY, JSON.stringify(r)));
         } catch {}
     }
