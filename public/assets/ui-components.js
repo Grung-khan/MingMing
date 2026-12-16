@@ -2030,6 +2030,394 @@ const no = ({isVisible: e, onToggle: t, gameLogic: r}) => null;
 import { localStorageServiceModule } from "./local-storage-service.js";
 import { unifiedResourceManager as bs } from "./unified-resource-manager.js";
 
+
+// ---- About modal ----
+// Identity + links + in-app docs. The changelog, notices and license are
+// fetched on demand from the code repo (nothing is bundled twice).
+const AboutModal = ({onClose, openExternal}) => {
+    const [view, setView] = s.useState("main");
+    const [doc, setDoc] = s.useState({ kind: null, status: "idle", text: "", title: "", cachedAt: null, url: "" });
+    const [selectedVersion, setSelectedVersion] = s.useState("");
+    const [update, setUpdate] = s.useState({ status: "idle" });
+    const [notice, setNotice] = s.useState("");
+    const [licenseOpen, setLicenseOpen] = s.useState(false);
+    const [seenVersion, setSeenVersion] = s.useState(() => {
+        try { return localStorage.getItem(He.ABOUT_SEEN_VERSION) || ""; } catch { return ""; }
+    });
+    const modalRef = s.useRef(null);
+    const version = String(window.__APP_VERSION__ || "dev").replace(/^v/i, "");
+    const semver = (version.match(/\d+\.\d+\.\d+/) || [version])[0];
+    const unseen = seenVersion !== semver;
+
+    const REPO = "https://github.com/Grung-khan/MingMing";
+    const RAW = "https://raw.githubusercontent.com/Grung-khan/MingMing/master";
+    const WEBSITE = "https://grung-khan.github.io/MingMing-pwa/";
+    const RELEASES = "https://github.com/Grung-khan/MingMing-releases/releases";
+    const ISSUES = "https://github.com/Grung-khan/MingMing-releases/issues";
+    const TELEGRAM = "https://t.me/mingming_khan";
+    const DONATE = "https://buymeacoffee.com/mingmingapp";
+
+    const platform = (() => {
+        const ua = navigator.userAgent || "";
+        if (/Android/i.test(ua)) return "Android";
+        if (/Windows/i.test(ua)) return "Windows";
+        if (/Mac OS X|Macintosh/i.test(ua)) return "macOS";
+        if (/Linux/i.test(ua)) return "Linux";
+        return "Web";
+    })();
+    const shell = typeof window !== "undefined" && window.__TAURI__ ? "Tauri" : "Browser";
+    const diagnostics = [`MingMing v${version}`, `Platform: ${platform} (${shell})`, `User agent: ${navigator.userAgent}`].join("\n");
+
+    const flash = message => {
+        setNotice(message);
+        window.setTimeout(() => setNotice(""), 1800);
+    };
+    const copy = async text => {
+        try { await navigator.clipboard.writeText(text); return true; }
+        catch {
+            try {
+                const area = document.createElement("textarea");
+                area.value = text;
+                area.style.position = "fixed";
+                area.style.opacity = "0";
+                document.body.appendChild(area);
+                area.select();
+                const ok = document.execCommand("copy");
+                area.remove();
+                return ok;
+            } catch { return false; }
+        }
+    };
+
+    const markSeen = () => {
+        try { localStorage.setItem(He.ABOUT_SEEN_VERSION, semver); } catch {}
+        setSeenVersion(semver);
+    };
+
+    const checkUpdate = async () => {
+        setUpdate({ status: "checking" });
+        const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timer = controller ? window.setTimeout(() => controller.abort(), 8000) : null;
+        try {
+            const response = await fetch("https://api.github.com/repos/Grung-khan/MingMing-releases/releases/latest", { headers: { Accept: "application/vnd.github+json" }, signal: controller ? controller.signal : undefined });
+            if (!response.ok) throw new Error("HTTP " + response.status);
+            const data = await response.json();
+            const latest = String(data.tag_name || "").replace(/^v/i, "");
+            const isOlder = (having, wanted) => {
+                const x = having.split(".").map(Number), y = wanted.split(".").map(Number);
+                for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0);
+                return false;
+            };
+            setUpdate(isOlder(semver, latest) ? { status: "available", latest } : { status: "current" });
+        } catch {
+            setUpdate({ status: "error" });
+        } finally {
+            if (timer) window.clearTimeout(timer);
+        }
+    };
+
+    const DOCS = {
+        "whats-new": { title: "What's new", url: `${RAW}/CHANGELOG.md` },
+        licenses: { title: "Open-source licenses", url: `${RAW}/THIRD_PARTY_NOTICES.md` },
+        license: { title: "License", url: `${RAW}/LICENSE` }
+    };
+    const readCache = kind => {
+        try {
+            const raw = localStorage.getItem(He.ABOUT_DOC(kind));
+            return raw ? JSON.parse(raw) : null;
+        } catch { return null; }
+    };
+    const writeCache = (kind, text) => {
+        try { localStorage.setItem(He.ABOUT_DOC(kind), JSON.stringify({ text, at: Date.now() })); } catch {}
+    };
+    const loadDoc = async (kind, force) => {
+        const config = DOCS[kind];
+        if (!config) return;
+        if (kind === "whats-new") markSeen();
+        setView(kind);
+        setLicenseOpen(false);
+        setSelectedVersion(semver);
+        const cached = force ? null : readCache(kind);
+        if (cached && cached.text) {
+            setDoc({ kind, status: "done", text: cached.text, title: config.title, cachedAt: cached.at, url: config.url });
+            return;
+        }
+        setDoc({ kind, status: "loading", text: "", title: config.title, cachedAt: null, url: config.url });
+        try {
+            const response = await fetch(config.url, { headers: { Accept: "text/plain" } });
+            if (!response.ok) throw new Error("HTTP " + response.status);
+            const text = await response.text();
+            writeCache(kind, text);
+            setDoc({ kind, status: "done", text, title: config.title, cachedAt: Date.now(), url: config.url });
+        } catch {
+            setDoc({ kind, status: "error", text: "", title: config.title, cachedAt: null, url: config.url });
+        }
+    };
+
+    // ---- tiny markdown renderer (headings, bullets, bold, paragraphs) ----
+    const inline = text => String(text).split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
+        part.startsWith("**") && part.endsWith("**")
+            ? a.jsx("strong", { children: part.slice(2, -2) }, i)
+            : a.jsx(s.Fragment, { children: part }, i));
+    const markdown = text => String(text || "").split(/\r?\n/).map((line, i) => {
+        if (!line.trim()) return a.jsx("div", { className: "mm-about2-gap" }, "gap" + i);
+        const heading = line.match(/^(#{1,4})\s+(.*)/);
+        if (heading) return a.jsx("div", { className: "mm-about2-md-h" + heading[1].length, children: inline(heading[2]) }, i);
+        if (/^[-*]\s/.test(line)) return a.jsxs("div", { className: "mm-about2-md-li", children: [a.jsx("span", { className: "mm-about2-md-dot" }), a.jsx("span", { children: inline(line.replace(/^[-*]\s*/, "")) })] }, i);
+        return a.jsx("div", { className: "mm-about2-md-p", children: inline(line) }, i);
+    });
+
+    const changelogSections = text => {
+        const out = [];
+        let current = null;
+        for (const line of String(text || "").split(/\r?\n/)) {
+            const match = line.match(/^##\s*\[?v?(\d+\.\d+\.\d+)\]?/);
+            if (match) {
+                if (current) out.push(current);
+                current = { version: match[1], lines: [line] };
+            } else if (current) current.lines.push(line);
+        }
+        if (current) out.push(current);
+        return out;
+    };
+    const splitSections = text => {
+        const out = [];
+        let current = { title: "", lines: [] };
+        for (const line of String(text || "").split(/\r?\n/)) {
+            const match = line.match(/^##\s+(.*)/);
+            if (match) {
+                if (current.title || current.lines.join("").trim()) out.push(current);
+                current = { title: match[1], lines: [] };
+            } else {
+                current.lines.push(line);
+            }
+        }
+        out.push(current);
+        return out.filter(section => section.title || section.lines.join("").trim());
+    };
+
+    const featureList = [
+        ["Content", "Any qbank, library or flashcard database you import"],
+        ["Sessions", "MingMing, NBME and Amboss styles; study or exam mode"],
+        ["Notebook", "Notes with topics, subtopics and tags, readable in the library"],
+        ["Reader tools", "Highlights, your own content fonts, page colours, keyboard cursor"],
+        ["Appearance", "Four app themes and a customisable highlight palette"],
+        ["AI", "Walkthroughs and question-aware chat with your own Gemini key"],
+        ["Progress", "Per-bank analytics, score prediction and cross-platform backup"]
+    ];
+    const privacyList = [
+        ["Update check", "At startup the app asks GitHub for the latest release version. No personal data is sent."],
+        ["What's new, licenses", "These documents are fetched from the GitHub repo only when you open them (then cached locally)."],
+        ["AI features", "Only when you use them, with your own Gemini API key. Questions and chat text you send go to Google."],
+        ["Everything else", "Databases, notes, highlights and progress stay on your device. No account, analytics or tracking."]
+    ];
+
+    const groups = [
+        { title: "Product", actions: [
+            ["Website", "The installable web app", () => openExternal(WEBSITE)],
+            ["Copy link", "Copy the web app link", async () => flash((await copy(WEBSITE)) ? "Link copied" : "Copy failed")],
+            ["What's new", `Changes in v${semver}`, () => loadDoc("whats-new"), unseen],
+            ["Features", "What MingMing can do", () => setView("features")],
+            ["Releases", "Every version and download", () => openExternal(RELEASES)]
+        ] },
+        { title: "Developers", actions: [
+            ["Source code", "github.com/Grung-khan/MingMing", () => openExternal(REPO)],
+            ["Report an issue", "Bugs and feature requests", () => openExternal(ISSUES)],
+            ["Open-source licenses", "Third-party notices", () => loadDoc("licenses")],
+            ["License", "AGPL-3.0", () => loadDoc("license")]
+        ] },
+        { title: "Community", actions: [
+            ["Telegram", "Join the group", () => openExternal(TELEGRAM)],
+            ["Donate", "Buy Me a Coffee", () => openExternal(DONATE)]
+        ] }
+    ];
+
+    // Focus trap + Esc, so the dialog behaves like a dialog.
+    s.useEffect(() => {
+        const root = modalRef.current;
+        const focusables = () => root ? Array.from(root.querySelectorAll("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")).filter(el => !el.disabled && el.offsetParent !== null) : [];
+        const first = focusables()[0];
+        if (first) first.focus();
+        const onKey = event => {
+            if (event.key === "Escape") { event.preventDefault(); onClose(); return; }
+            if (event.key !== "Tab") return;
+            const list = focusables();
+            if (!list.length) return;
+            const firstEl = list[0], lastEl = list[list.length - 1];
+            if (event.shiftKey && document.activeElement === firstEl) { event.preventDefault(); lastEl.focus(); }
+            else if (!event.shiftKey && document.activeElement === lastEl) { event.preventDefault(); firstEl.focus(); }
+        };
+        document.addEventListener("keydown", onKey, true);
+        return () => document.removeEventListener("keydown", onKey, true);
+    }, [onClose]);
+
+    const backButton = a.jsx("button", {
+        type: "button",
+        className: "mm-about2-back",
+        onClick: () => setView("main"),
+        children: "‹ Back"
+    });
+
+    const viewTitle = view === "features" ? "Features" : view === "privacy" ? "Privacy" : (DOCS[view] && DOCS[view].title) || "";
+
+    const docMeta = doc.status === "done" && a.jsxs("div", {
+        className: "mm-about2-doc-meta",
+        children: [
+            a.jsx("span", { children: doc.cachedAt ? "Saved copy · " + new Date(doc.cachedAt).toLocaleDateString() : "Just loaded" }),
+            a.jsx("button", { type: "button", className: "mm-about2-mini-btn", onClick: () => loadDoc(doc.kind, true), children: "Refresh" })
+        ]
+    });
+
+    const renderDoc = () => {
+        if (doc.status === "loading") return a.jsx("p", { className: "mm-about2-muted", children: "Loading…" });
+        if (doc.status === "error") return a.jsxs("div", { className: "mm-about2-error", children: [
+            a.jsx("p", { children: "Could not load this document. Check your connection and try again." }),
+            a.jsxs("div", { className: "mm-about2-error-actions", children: [
+                a.jsx("button", { type: "button", className: "mm-about2-mini-btn", onClick: () => loadDoc(doc.kind, true), children: "Retry" }),
+                a.jsx("button", { type: "button", className: "mm-about2-mini-btn", onClick: () => openExternal(doc.url), children: "Open on GitHub" })
+            ] })
+        ] });
+        if (doc.status !== "done") return null;
+        if (doc.kind === "whats-new") {
+            const sections = changelogSections(doc.text);
+            const active = sections.find(section => section.version === selectedVersion) || sections[0];
+            return a.jsxs(a.Fragment, { children: [
+                docMeta,
+                sections.length > 1 && a.jsxs("div", { className: "mm-about2-version-row", children: [
+                    a.jsx("span", { children: "Version" }),
+                    a.jsx("select", {
+                        value: active ? active.version : "",
+                        onChange: event => setSelectedVersion(event.target.value),
+                        children: sections.map(section => a.jsx("option", { value: section.version, children: "v" + section.version + (section.version === semver ? " (installed)" : "") }, section.version))
+                    })
+                ] }),
+                a.jsx("div", { className: "mm-about2-md", children: active ? markdown(active.lines.join("\n")) : a.jsx("p", { className: "mm-about2-muted", children: "No changelog entry for this version." }) })
+            ] });
+        }
+        if (doc.kind === "licenses") {
+            return a.jsxs(a.Fragment, { children: [
+                docMeta,
+                a.jsx("div", { className: "mm-about2-license-list", children: splitSections(doc.text).map((section, i) => a.jsxs("div", { className: "mm-about2-license-card", children: [
+                    section.title && a.jsx("div", { className: "mm-about2-license-title", children: section.title }),
+                    a.jsx("div", { className: "mm-about2-md", children: markdown(section.lines.join("\n")) })
+                ] }, i)) })
+            ] });
+        }
+        // license
+        return a.jsxs(a.Fragment, { children: [
+            docMeta,
+            a.jsxs("div", { className: "mm-about2-license-summary", children: [
+                a.jsx("h4", { children: "AGPL-3.0 in plain words" }),
+                a.jsx("p", { children: "MingMing is free software: you can use, study, share and modify it." }),
+                a.jsx("p", { children: "If you distribute it or a modified version, you must share the source under the same license." }),
+                a.jsx("p", { children: "It comes with no warranty." }),
+                a.jsx("button", { type: "button", className: "mm-about2-mini-btn", onClick: () => setLicenseOpen(open => !open), children: licenseOpen ? "Hide full text" : "Read full text" })
+            ] }),
+            licenseOpen && a.jsx("pre", { className: "mm-about2-doc", children: doc.text })
+        ] });
+    };
+
+    const mainView = [
+        a.jsx("button", {
+            type: "button",
+            className: "mm-about2-close",
+            // Close on pointer-down as well as click: the cross must never
+            // depend on the click being delivered after a re-render.
+            onPointerDown: event => {
+                event.preventDefault();
+                event.stopPropagation();
+                onClose();
+            },
+            onClick: onClose,
+            "aria-label": "Close",
+            children: "×"
+        }),
+        a.jsxs("div", { className: "mm-about2-identity", children: [
+            a.jsxs("div", { className: "mm-about2-brand", children: [ a.jsx("span", { children: "Ming" }), "Ming" ] }),
+            a.jsxs("div", { className: "mm-about2-version-line", children: [
+                a.jsx("span", { className: "mm-about2-version", children: "v" + version }),
+                a.jsx("span", { className: "mm-about2-diag", children: platform + " · " + shell })
+            ] })
+        ] }),
+        a.jsx("p", { className: "mm-about2-desc", children: "Free, offline-first medical study companion. Your data stays on your device." }),
+        a.jsxs("div", { className: "mm-about2-update", children: [
+            a.jsx("button", {
+                type: "button",
+                className: "mm-about2-mini-btn",
+                onClick: checkUpdate,
+                disabled: "checking" === update.status,
+                children: "checking" === update.status ? "Checking…" : "Check for updates"
+            }),
+            a.jsx("button", {
+                type: "button",
+                className: "mm-about2-mini-btn",
+                onClick: async () => flash((await copy(diagnostics)) ? "Diagnostics copied" : "Copy failed"),
+                children: "Copy diagnostics"
+            }),
+            "current" === update.status && a.jsx("span", { className: "mm-about2-ok", children: "✓ Up to date" }),
+            "available" === update.status && a.jsxs(a.Fragment, { children: [
+                a.jsx("span", { className: "mm-about2-new", children: "Update available · v" + update.latest }),
+                a.jsx("button", { type: "button", className: "mm-about2-mini-btn", onClick: () => openExternal(RELEASES), children: "Get it" })
+            ] }),
+            "error" === update.status && a.jsx("span", { className: "mm-about2-muted", children: "Could not check." })
+        ] }),
+        a.jsx("div", { className: "mm-about2-groups", children: groups.map(group => a.jsxs("div", { className: "mm-about2-group", children: [
+            a.jsx("div", { className: "mm-about2-group-title", children: group.title }),
+            a.jsx("div", { className: "mm-about2-grid", children: group.actions.map(([label, hint, action, unread]) => a.jsxs("button", {
+                type: "button",
+                className: "mm-about2-btn" + (label === "Donate" ? " mm-about2-donate" : ""),
+                onClick: action,
+                children: [
+                    a.jsx("span", { className: "mm-about2-dot" }),
+                    a.jsxs("span", { className: "mm-about2-btn-text", children: [
+                        label,
+                        unread && a.jsx("span", { className: "mm-about2-unread", title: "You have not seen this version" }),
+                        a.jsx("small", { children: hint })
+                    ] })
+                ]
+            }, label)) })
+        ] }, group.title)) }),
+        a.jsxs("p", { className: "mm-about2-privacy", children: [
+            "Your data stays on your device. ",
+            a.jsx("button", { type: "button", className: "mm-about2-inline-btn", onClick: () => setView("privacy"), children: "What can leave it?" })
+        ] }),
+        a.jsx("p", { className: "mm-about2-donate-note", children: "MingMing is free and stays free. If it has helped your study, you can support its development with a coffee." }),
+        a.jsx("div", { className: "mm-about2-credit", children: "Made by GulRungKhan" }),
+        notice && a.jsx("div", { className: "mm-about2-toast", role: "status", children: notice })
+    ];
+
+    const subView = a.jsxs(s.Fragment, { children: [
+        a.jsxs("div", { className: "mm-about2-subhead", children: [
+            backButton,
+            a.jsx("span", { className: "mm-about2-title", children: viewTitle })
+        ] }),
+        a.jsx("div", { className: "mm-about2-body", children:
+            view === "features" ? a.jsx("div", { className: "mm-about2-features", children: featureList.map(([title, text]) => a.jsxs("div", { className: "mm-about2-feature", children: [
+                a.jsx("strong", { children: title }),
+                a.jsx("span", { children: text })
+            ] }, title)) })
+            : view === "privacy" ? a.jsx("div", { className: "mm-about2-features", children: privacyList.map(([title, text]) => a.jsxs("div", { className: "mm-about2-feature", children: [
+                a.jsx("strong", { children: title }),
+                a.jsx("span", { children: text })
+            ] }, title)) })
+            : renderDoc()
+        })
+    ] });
+
+    return a.jsx("div", {
+        className: "mm-about2-overlay",
+        onMouseDown: event => { if (event.target === event.currentTarget) onClose(); },
+        children: a.jsxs("div", {
+            ref: modalRef,
+            className: "mm-about2-modal",
+            role: "dialog",
+            "aria-modal": "true",
+            "aria-label": "About MingMing",
+            children: view === "main" ? mainView : subView
+        })
+    });
+};
+
 const AppSidebar = s.memo(({currentMode: e, setGameMode: t, isOpen: r, onClose: n, onLogout: o}) => {
     const p = "Dr. MingMing";
     const g = "";
@@ -2087,94 +2475,7 @@ const AppSidebar = s.memo(({currentMode: e, setGameMode: t, isOpen: r, onClose: 
                 a.jsx("div", { className: "mm-app-sidebar-footer mt-auto p-4 text-center", children: a.jsxs("p", { className: "mm-app-sidebar-credit", children: [ "Created with \u2764\uFE0F by ", a.jsx("a", { href: "https://buymeacoffee.com/mingmingapp", target: "_blank", rel: "noopener noreferrer", onClick: e => { e.preventDefault(); openExternal("https://buymeacoffee.com/mingmingapp"); }, children: "GulRungKhan" }) ] }) })
             ] })
         ] }),
-        c && a.jsxs(a.Fragment, { children: [
-            a.jsx("div", { onClick: () => d(false), className: "fixed inset-0 z-[9999]", style: { backgroundColor: "rgba(3,6,14,0.72)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)" } }),
-            a.jsxs("div", { className: "fixed z-[10000]", style: { top: "50%", left: "50%", transform: "translate(-50%, -50%)", maxWidth: "580px", width: "90vw", maxHeight: "85vh", overflowY: "auto", backgroundColor: "var(--bg-secondary)", border: "1px solid var(--border-color)", borderRadius: "16px", padding: "28px", boxShadow: "0 20px 60px rgba(0,0,0,0.4)" }, children: [
-                a.jsxs("div", { className: "flex items-start justify-between mb-4", children: [
-                    a.jsxs("div", { children: [
-                        a.jsx("h2", { className: "text-lg font-bold", style: { color: "var(--text-primary)" }, children: "About MingMing" }),
-                        a.jsx("p", { className: "text-sm", style: { color: "var(--text-secondary)" }, children: `v${window.__APP_VERSION__ || "dev"} \u00B7 Your study companion` })
-                    ] }),
-                    a.jsx("button", { onClick: () => d(false), className: "px-4 py-1.5 rounded-lg text-sm font-medium", style: { backgroundColor: "var(--bg-tertiary)", color: "var(--text-primary)" }, children: "Close" })
-                ] }),
-                a.jsx("div", { className: "space-y-4 text-sm leading-relaxed", style: { color: "var(--text-secondary)" }, children: [
-                    a.jsx("div", { children: a.jsxs("div", { children: [
-                        a.jsx("h3", { className: "text-base font-semibold mb-1", style: { color: "var(--text-primary)" }, children: "\uD83D\uDCD6 About" }),
-                        a.jsx("p", { children: "MingMing is a free, offline-first study companion designed for students of all medical and health sciences fields \u2014 whether preparing for MBBS, BDS, USMLE Step 1/2/3, MD, PLAB, UKMLA, AMC, SMLE, or studying Pharmacy, Medical Technician, or any allied health profession." }),
-                        a.jsx("p", { className: "mt-2", children: "Practice questions with any question bank you import \u2014 MingMing ships no content of its own." }),
-                        a.jsx("p", { className: "mt-2", children: "MingMing runs entirely on your device. All your data stays local \u2014 no account, no cloud, no tracking. Internet is only needed for AI features (Gemini integration with a free API key)." })
-                    ] }) }),
-                    a.jsx("div", { children: a.jsxs("div", { children: [
-                        a.jsx("h3", { className: "text-base font-semibold mb-1", style: { color: "var(--text-primary)" }, children: "\uD83D\uDCDA Content & Resources" }),
-                        a.jsx("ul", { className: "list-disc pl-5 space-y-0.5", children: [
-                            a.jsx("li", { children: a.jsxs("span", { children: ["\uD83D\uDCB0 ", a.jsx("strong", { children: "Question banks" }), " \u2014 any bank you import that matches the supported schema (Step 1/2/3 and other exam formats)"] }) }),
-                            a.jsx("li", { children: a.jsxs("span", { children: ["\uD83D\uDCD6 ", a.jsx("strong", { children: "Libraries" }), " \u2014 reference libraries you import that match the supported library schema"] }) }),
-                            a.jsx("li", { children: a.jsxs("span", { children: ["\uD83C\uDFB4 ", a.jsx("strong", { children: "Flashcards" }), " \u2014 decks you import yourself; nothing is bundled"] }) })
-                        ] })
-                    ] }) }),
-                    a.jsx("div", { children: a.jsxs("div", { children: [
-                        a.jsx("h3", { className: "text-base font-semibold mb-1", style: { color: "var(--text-primary)" }, children: "\uD83C\uDFA8 Beautiful, Polished UI" }),
-                        a.jsx("ul", { className: "list-disc pl-5 space-y-0.5", children: [
-                            a.jsx("li", { children: "Clean, intuitive interface" }),
-                            a.jsx("li", { children: "4 app themes: Light, Dark, Surgical Scrub, Champion Gold" }),
-                            a.jsx("li", { children: "Session page colors in MingMing and NBME modes (Paper, Sepia, Sage, Warm cream, Solarized light, dark options, and more)" })
-                        ] })
-                    ] }) }),
-                    a.jsx("div", { children: a.jsxs("div", { children: [
-                        a.jsx("h3", { className: "text-base font-semibold mb-1", style: { color: "var(--text-primary)" }, children: "\uD83D\uDEE0\uFE0F Customizable Study Sessions" }),
-                        a.jsx("ul", { className: "list-disc pl-5 space-y-0.5", children: [
-                            a.jsx("li", { children: "Build personalized sessions by discipline, system, and topic" }),
-                            a.jsx("li", { children: "Choose Study Mode or Exam Mode" }),
-                            a.jsx("li", { children: "Include previously incorrect questions for focused review" }),
-                            a.jsx("li", { children: "Flag any question for later review" }),
-                            a.jsx("li", { children: "Resume unfinished sessions" })
-                        ] })
-                    ] }) }),
-                    a.jsx("div", { children: a.jsxs("div", { children: [
-                        a.jsx("h3", { className: "text-base font-semibold mb-1", style: { color: "var(--text-primary)" }, children: "\uD83D\uDDA5\uFE0F Session Interface Styles" }),
-                        a.jsx("ul", { className: "list-disc pl-5 space-y-0.5", children: [
-                            a.jsx("li", { children: "Choose from NBME, Amboss, or MingMing interface styles" }),
-                            a.jsx("li", { children: "A bank opens in the interface style its manifest declares; otherwise the app picks a sensible default" }),
-                            a.jsx("li", { children: "Create timed simulation sessions from any question bank" })
-                        ] })
-                    ] }) }),
-                    a.jsx("div", { children: a.jsxs("div", { children: [
-                        a.jsx("h3", { className: "text-base font-semibold mb-1", style: { color: "var(--text-primary)" }, children: "\u270F\uFE0F During a Session" }),
-                        a.jsx("ul", { className: "list-disc pl-5 space-y-0.5", children: [
-                            a.jsx("li", { children: "Highlight text with various colors" }),
-                            a.jsx("li", { children: "Create custom flashcards on the fly" }),
-                            a.jsx("li", { children: "Write to your notebook from within a session" }),
-                            a.jsx("li", { children: "Open related topics in an imported library directly" }),
-                            a.jsx("li", { children: "Built-in timer tracks time per block" })
-                        ] })
-                    ] }) }),
-                    a.jsx("div", { children: a.jsxs("div", { children: [
-                        a.jsx("h3", { className: "text-base font-semibold mb-1", style: { color: "var(--text-primary)" }, children: "\uD83E\uDD16 AI Integration" }),
-                        a.jsx("ul", { className: "list-disc pl-5 space-y-0.5", children: [
-                            a.jsx("li", { children: "AI walkthroughs for any question" }),
-                            a.jsx("li", { children: "Chat with AI in the context of the question you just answered" }),
-                            a.jsx("li", { children: "Requires a free Google Gemini API key" })
-                        ] })
-                    ] }) }),
-                    a.jsx("div", { children: a.jsxs("div", { children: [
-                        a.jsx("h3", { className: "text-base font-semibold mb-1", style: { color: "var(--text-primary)" }, children: "\uD83D\uDCCA Progress & Analytics" }),
-                        a.jsx("ul", { className: "list-disc pl-5 space-y-0.5", children: [
-                            a.jsx("li", { children: "Track your progress in each Qbank" }),
-                            a.jsx("li", { children: "Detailed performance reports by discipline" }),
-                            a.jsx("li", { children: "Predict your exam score based on your performance" }),
-                            a.jsx("li", { children: "Apply filters and search through any Qbank" })
-                        ] })
-                    ] }) }),
-                    a.jsx("div", { children: a.jsxs("div", { children: [
-                        a.jsx("h3", { className: "text-base font-semibold mb-1", style: { color: "var(--text-primary)" }, children: "\uD83D\uDCBE Backup & Cross-Platform" }),
-                        a.jsx("ul", { className: "list-disc pl-5 space-y-0.5", children: [
-                            a.jsx("li", { children: "Export your settings as a JSON backup file" }),
-                            a.jsx("li", { children: "Import settings on any device \u2014 works cross-platform" })
-                        ] })
-                    ] }) })
-                ] })
-            ] })
-        ] })
+        c && a.jsx(AboutModal, { onClose: () => d(false), openExternal: openExternal })
     ] });
 });
 
