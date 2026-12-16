@@ -18,7 +18,7 @@ import {
     b as jsxRuntime,
     bh as DatabaseIcon,
     az as HardDriveIcon,
-    bi as UploadIcon,
+    am as DownloadIcon,
     y as RefreshIcon,
     aY as LockIcon,
     aZ as TrashIcon,
@@ -412,7 +412,7 @@ export function ResourceManagerScreen({ onBack }) {
                 subtitle: "Installed content & storage",
                 actions: jsxs("div", { className: "flex items-center gap-2", children: [
                     jsxs("button", { type: "button", className: "mm-notes-btn", onClick: refresh, disabled: refreshing, children: [jsx(RefreshIcon, { size: 14, className: refreshing ? "mm-rm-spin" : undefined }), refreshing ? " Refreshing…" : " Refresh"] }),
-                    jsxs("button", { type: "button", className: "mm-notes-btn is-primary", onClick: importZip, disabled: importing, children: [jsx(UploadIcon, { size: 14 }), importing ? " Importing…" : " Import"] })
+                    jsxs("button", { type: "button", className: "mm-notes-btn is-primary", onClick: importZip, disabled: importing, children: [jsx(DownloadIcon, { size: 14 }), importing ? " Importing…" : " Import"] })
                 ] })
             }),
             jsx("div", { className: "flex-1 overflow-y-auto", children: jsxs("div", { className: "max-w-6xl mx-auto py-4 md:py-8 pb-8 px-4 sm:px-6 lg:px-8", children: [
