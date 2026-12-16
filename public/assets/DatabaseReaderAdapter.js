@@ -57,7 +57,7 @@ import { Switch as wt } from "./switch.js";
 import { MINGMING_PAGE_THEMES, getPageThemeCssVars, buildPageThemeOptions, normalizePageTheme, readPageTheme, writePageTheme } from "./page-themes.js";
 
 import { onOpenSettings as onOpenSettings } from "./app-shortcuts.js";
-import { expandRangeToWord, readHighlightFullWords, readHighlightToolbarLayout, HIGHLIGHT_TOOLBAR_LAYOUT, readHighlightRecentColors, recordHighlightColor } from "./highlight-word.js";
+import { expandRangeToWord, readHighlightFullWords, readHighlightToolbarLayout, HIGHLIGHT_TOOLBAR_LAYOUT, recordHighlightColor, readHighlightToolbarColors, HIGHLIGHT_COLORS } from "./highlight-word.js";
 
 function useDebouncedValue(e, t = 300) {
     const [n, o] = r.useState(e);
@@ -2799,42 +2799,7 @@ const ARTICLE_HIGHLIGHTS_PREFIX = "article_highlights_", articleHighlightsStore 
     }
 }, tr = new Set([ "medscape.com", "mayoclinic.org", "webmd.com", "nih.gov", "ncbi.nlm.nih.gov", "pubmed.ncbi.nlm.nih.gov", "who.int", "cdc.gov", "fda.gov", "nejm.org", "thelancet.com", "bmj.com", "jamanetwork.com", "nature.com", "cell.com", "springer.com", "wiley.com", "elsevier.com", "sciencedirect.com", "khanacademy.org", "osmosis.org", "lecturio.com", "amboss.com", "ama-assn.org", "aafp.org", "acc.org", "heart.org", "cancer.org", "diabetes.org", "drugs.com", "rxlist.com", "epocrates.com", "radiopaedia.org", "pathologyoutlines.com", "wikipedia.org", "google.com", "scholar.google.com" ]), rr = new Set([]);
 
-const HIGHLIGHT_COLOR_PRESETS = [ {
-    id: "yellow",
-    color: "#fff59d",
-    name: "Yellow",
-    textColor: "#000000"
-}, {
-    id: "green",
-    color: "#a5d6a7",
-    name: "Green",
-    textColor: "#000000"
-}, {
-    id: "blue",
-    color: "#90caf9",
-    name: "Blue",
-    textColor: "#000000"
-}, {
-    id: "orange",
-    color: "#ffab91",
-    name: "Orange",
-    textColor: "#000000"
-}, {
-    id: "purple",
-    color: "#ce93d8",
-    name: "Purple",
-    textColor: "#000000"
-}, {
-    id: "pink",
-    color: "#f8bbd0",
-    name: "Pink",
-    textColor: "#000000"
-}, {
-    id: "red",
-    color: "#ef9a9a",
-    name: "Red",
-    textColor: "#000000"
-} ];
+const HIGHLIGHT_COLOR_PRESETS = HIGHLIGHT_COLORS.map(c => ({ ...c, textColor: "#000000" }));
 
 // ----------------------------------------------------------------
 // HighlightMenu — floating toolbar for text highlights
@@ -2857,21 +2822,9 @@ function SelectionToolbar({position: e, selectedText: t, onHighlight: onHighligh
     }, [ e.x, l, c, d, i ]);
     const defaultColor = i && i.defaultHighlighter || "#fff59d";
     const toolbarLayout = readHighlightToolbarLayout();
-    // Most-recently used colours first. The row keeps every preset, but the
-    // slide layout only shows five at a time (see mm-ui-legacy.css).
-    const orderedColorPresets = (() => {
-        const recent = readHighlightRecentColors(), seen = new Set, ordered = [];
-        for (const c of recent) {
-            const preset = HIGHLIGHT_COLOR_PRESETS.find(p => p.color.toLowerCase() === String(c).toLowerCase());
-            if (preset && !seen.has(preset.color)) {
-                seen.add(preset.color), ordered.push(preset);
-            }
-        }
-        for (const preset of HIGHLIGHT_COLOR_PRESETS) {
-            if (!seen.has(preset.color)) ordered.push(preset);
-        }
-        return ordered;
-    })();
+    // Exactly the colours the user checked in Settings → Preferences
+    // (max five), in their chosen order.
+    const toolbarColors = readHighlightToolbarColors();
     const chooseColor = color => {
         recordHighlightColor(color), onHighlight(color);
     };
@@ -2932,15 +2885,18 @@ function SelectionToolbar({position: e, selectedText: t, onHighlight: onHighligh
             children: [ n.jsxs("div", {
                 className: `mm-highlight-swatches ${toolbarLayout === HIGHLIGHT_TOOLBAR_LAYOUT.WRAP ? "mm-highlight-swatches--wrap" : "mm-highlight-swatches--slide"}`,
                 children: [ l && n.jsx(n.Fragment, {
-                    children: orderedColorPresets.map(({color: e, name: t}) => n.jsx("button", {
-                        onClick: () => chooseColor(e),
-                        className: "mm-highlight-swatch w-8 h-8 rounded-full border-2 transition-all hover:scale-110 active:scale-95",
-                        style: {
-                            backgroundColor: e,
-                            borderColor: "var(--border-color)"
-                        },
-                        title: t
-                    }, e))
+                    children: toolbarColors.map((hex, idx) => {
+                        const preset = HIGHLIGHT_COLOR_PRESETS.find(p => p.color.toLowerCase() === hex.toLowerCase());
+                        return n.jsx("button", {
+                            onClick: () => chooseColor(hex),
+                            className: "mm-highlight-swatch w-8 h-8 rounded-full border-2 transition-all hover:scale-110 active:scale-95",
+                            style: {
+                                backgroundColor: hex,
+                                borderColor: "var(--border-color)"
+                            },
+                            title: preset ? preset.name : hex
+                        }, hex + idx);
+                    })
                 }), !l && n.jsx("button", {
                     onClick: () => chooseColor(defaultColor),
                     className: "mm-highlight-swatch w-8 h-8 rounded-full border-2 transition-all hover:scale-110 active:scale-95",
@@ -5411,16 +5367,19 @@ function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settin
                                     children: "Highlighter"
                                 }), n.jsx("div", {
                                     className: "flex gap-2 mt-2",
-                                    children: HIGHLIGHT_COLOR_PRESETS.map(e => n.jsx("button", {
-                                        className: "w-8 h-8 rounded-full border-2 transition-all " + (settings.defaultHighlighter === e.color ? "border-gray-600 scale-110" : "border-gray-300"),
-                                        style: {
-                                            backgroundColor: e.color
-                                        },
-                                        onClick: () => onSettingsChange({
-                                            defaultHighlighter: e.color
-                                        }),
-                                        "aria-label": `${e.name} highlighter`
-                                    }, e.id))
+                                    children: readHighlightToolbarColors().map(hex => {
+                                        const preset = HIGHLIGHT_COLOR_PRESETS.find(p => p.color.toLowerCase() === hex.toLowerCase()) || { id: hex, color: hex, name: hex };
+                                        return n.jsx("button", {
+                                            className: "w-8 h-8 rounded-full border-2 transition-all " + (settings.defaultHighlighter.toLowerCase() === preset.color.toLowerCase() ? "border-gray-600 scale-110" : "border-gray-300"),
+                                            style: {
+                                                backgroundColor: preset.color
+                                            },
+                                            onClick: () => onSettingsChange({
+                                                defaultHighlighter: preset.color
+                                            }),
+                                            "aria-label": `${preset.name} highlighter`
+                                        }, preset.id + preset.color);
+                                    })
                                 }) ]
                             }), n.jsxs("div", {
                                 className: "flex items-center justify-between py-1.5",
@@ -5428,16 +5387,17 @@ function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settin
                                     htmlFor: "multicolor",
                                     className: "text-sm font-normal cursor-pointer",
                                     style: {
-                                        color: settings.autoHighlight ? activePalette.textSecondary : activePalette.text,
-                                        opacity: settings.autoHighlight ? .5 : 1
+                                        color: activePalette.text
                                     },
                                     children: "Multicolor highlights"
                                 }), n.jsx(wt, {
                                     id: "multicolor",
                                     checked: settings.multicolorHighlighting,
-                                    disabled: settings.autoHighlight,
                                     onCheckedChange: e => onSettingsChange({
-                                        multicolorHighlighting: e
+                                        multicolorHighlighting: e,
+                                        ...e ? {
+                                            autoHighlight: !1
+                                        } : {}
                                     })
                                 }) ]
                             }), n.jsxs("div", {

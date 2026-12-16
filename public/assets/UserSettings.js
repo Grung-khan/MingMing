@@ -27,7 +27,7 @@ import { readAppearanceMap, setAppearanceLink, clearAppearanceLink, APPEARANCE_O
 
 import { getQbankSessionMaxQuestions, setQbankSessionMaxQuestions, DEFAULT_QBANK_SESSION_MAX_QUESTIONS, QBANK_SESSION_MAX_QUESTIONS_LIMIT, readTopicFilterEnabled, writeTopicFilterEnabled } from "./qbank-session-prefs.js";
 
-import { readHighlightFullWords, writeHighlightFullWords, readHighlightToolbarLayout, writeHighlightToolbarLayout, HIGHLIGHT_TOOLBAR_LAYOUT } from "./highlight-word.js";
+import { readHighlightFullWords, writeHighlightFullWords, readHighlightToolbarLayout, writeHighlightToolbarLayout, HIGHLIGHT_TOOLBAR_LAYOUT, HIGHLIGHT_COLORS, readHighlightToolbarColors, writeHighlightToolbarColors, MAX_TOOLBAR_HIGHLIGHT_COLORS, isHexColor } from "./highlight-word.js";
 
 import { readKeyboardCaretEnabled, writeKeyboardCaretEnabled, readSelectToHighlight, writeSelectToHighlight, readMulticolorCaret, writeMulticolorCaret } from "./keyboard-caret.js";
 import { SHORTCUT_SECTIONS as ALL_SHORTCUT_SECTIONS, KEYBOARD_CURSOR_SHORTCUTS as KEYBOARD_CURSOR_KEYS } from "./app-shortcuts.js";
@@ -38,7 +38,6 @@ import { geminiClient as Ae } from "./geminiService.js";
 
 import { getDeviceDisplayName as Se, getPlatformName as Ee, getPlatformIcon as Ie } from "./deviceDisplay.js";
 
-import { ImportProgressModal as ImportProgressModal } from "./ui-components.js";
 
 function ApiKeysDialog({open: t, initialKeys: a, onSave: s, onClose: i}) {
     const [n, l] = r.useState([ ...a ]), [c, p] = r.useState({}), g = r.useRef(null);
@@ -392,8 +391,38 @@ function AiSettingsPanel() {
 // One compact shell for every settings panel. `collapsible` starts closed so
 // long, resource-driven lists don't push the rest of the page away; the user
 // opens them only when they want to make a change.
-const SettingsCard = ({icon: t, title: a, description: s, tone: i, children: n, collapsible: c = !1, badge: l, headerAction: A}) => {
+const SettingsModal = ({title, subtitle, onClose, children}) => {
+    const node = e.jsx("div", {
+        className: "mm-settings-modal-overlay",
+        onMouseDown: ev => { if (ev.target === ev.currentTarget) onClose(); },
+        children: e.jsxs("div", {
+            className: "mm-settings-modal",
+            role: "dialog",
+            "aria-modal": "true",
+            "aria-label": title,
+            children: [ e.jsxs("div", {
+                className: "mm-settings-modal-head",
+                children: [ e.jsxs("div", {
+                    children: [ e.jsx("h3", { children: title }), subtitle && e.jsx("p", { children: subtitle }) ]
+                }), e.jsx("button", {
+                    type: "button",
+                    className: "mm-notes-icon-btn",
+                    onClick: onClose,
+                    "aria-label": "Close",
+                    children: e.jsx(o, { size: 16 })
+                }) ]
+            }), e.jsx("div", { className: "mm-settings-modal-body", children: children }), e.jsx("div", {
+                className: "mm-settings-modal-foot",
+                children: e.jsx("button", { type: "button", className: "mm-notes-btn is-primary", onClick: onClose, children: "Done" })
+            }) ]
+        })
+    });
+    return "undefined" !== typeof document ? h.createPortal(node, document.body) : node;
+};
+
+const SettingsCard = ({icon: t, title: a, description: s, tone: i, children: n, collapsible: c = !1, badge: l, headerAction: A, modalTitle: mT, modalSummary: mS}) => {
     const [open, setOpen] = r.useState(!c);
+    const [modalOpen, setModalOpen] = r.useState(!1);
     const titleNode = e.jsxs(e.Fragment, {
         children: [ e.jsx("h2", {
             className: "text-sm font-semibold text-[var(--text-primary)] leading-tight truncate",
@@ -403,7 +432,7 @@ const SettingsCard = ({icon: t, title: a, description: s, tone: i, children: n, 
             children: s
         }) ]
     });
-    return e.jsxs("section", {
+    const card = e.jsxs("section", {
         className: "rounded-xl border border-[var(--border-color)]/60 bg-[var(--bg-tertiary)]",
         style: { overflow: "hidden" },
         children: [ e.jsxs("div", {
@@ -442,7 +471,27 @@ const SettingsCard = ({icon: t, title: a, description: s, tone: i, children: n, 
             children: [ c && s && e.jsx("p", {
                 className: "text-xs text-[var(--text-secondary)] mb-3 leading-snug",
                 children: s
-            }), n ]
+            }), mT ? e.jsxs("div", {
+                className: "flex items-center justify-between gap-3",
+                children: [ e.jsx("span", {
+                    className: "text-xs text-[var(--text-secondary)] min-w-0 truncate",
+                    children: mS
+                }), e.jsx("button", {
+                    type: "button",
+                    className: "mm-notes-btn shrink-0",
+                    onClick: () => setModalOpen(!0),
+                    children: "Manage"
+                }) ]
+            }) : n ]
+        }) ]
+    });
+    if (!mT) return card;
+    return e.jsxs(e.Fragment, {
+        children: [ card, modalOpen && e.jsx(SettingsModal, {
+            title: mT,
+            subtitle: s,
+            onClose: () => setModalOpen(!1),
+            children: n
         }) ]
     });
 };
@@ -784,202 +833,6 @@ const ResetProgressCard = ({onResetProgress: t, isResetting: a = !1}) => {
             }, value))
         })
     });
-}, LocalDatabaseCard = () => {
-    const [refreshing, setRefreshing] = r.useState(!1);
-    const [importing, setImporting] = r.useState(!1);
-    const [importProgress, setImportProgress] = r.useState(null);
-    const [msg, setMsg] = r.useState("");
-    const [msgColor, setMsgColor] = r.useState("");
-    const abortRef = r.useRef(null);
-    const isPWAFolder = !window.electronAPI && !window.__TAURI__ && !window.Capacitor?.Plugins?.MingMingZipImporter && !!window.__PWA_HANDLE_STORE__;
-    const refreshDb = async () => {
-        setRefreshing(!0);
-        try {
-            localStorage.removeItem("mingming_qbank_metadata_cache");
-            localStorage.removeItem("MM_resource_catalog_cache");
-            // On the web/PWA there is no live filesystem scan to re-discover
-            // imported DBs — MM_imported_resources_catalog is the only record
-            // of them, so clearing it makes every imported resource vanish.
-            // Native builds re-list from disk, so clearing there is safe.
-            if (window.__TAURI__) localStorage.removeItem("MM_imported_resources_catalog");
-            for (const key of Object.keys(localStorage)) {
-                if (key.startsWith("resource_catalog_cache_")) localStorage.removeItem(key);
-                if (key.startsWith("resource_manifest_")) localStorage.removeItem(key);
-            }
-        } catch (_) {}
-        try {
-            if (window.__MM_CATALOG__ && window.__MM_CATALOG__.resetCatalogCache) {
-                window.__MM_CATALOG__.resetCatalogCache();
-            }
-        } catch (_) {}
-        try {
-            const cap = window.Capacitor;
-            const plugin = cap && cap.Plugins && (cap.Plugins.MingMingZipImporter || cap.Plugins.DatabaseZipImporter || cap.Plugins.ZipImporter);
-            if (plugin && typeof plugin.listLocalDatabases === "function") {
-                const { unifiedResourceManager } = await import("./unified-resource-manager.js");
-                if (unifiedResourceManager && typeof unifiedResourceManager.registerResources === "function") {
-                    const result = await plugin.listLocalDatabases();
-                    const resources = Array.isArray(result && result.resources) ? result.resources : [];
-                    const registered = unifiedResourceManager.registerResources(resources);
-                    if (registered && registered.changed && typeof plugin.restartApp === "function") {
-                        window.dispatchEvent(new CustomEvent("mingming-local-databases-refresh"));
-                        await plugin.restartApp();
-                        return;
-                    }
-                }
-            }
-        } catch (_) {}
-        window.dispatchEvent(new CustomEvent("mingming-local-databases-refresh"));
-        setTimeout(() => window.location.reload(), 400);
-    };
-    const importZip = async () => {
-        let importModule;
-        try {
-            importModule = await import("./unified-resource-manager.js");
-        } catch (_) {}
-        const importer = importModule && importModule.unifiedResourceManager;
-        if (!importer || typeof importer.importDatabaseZipFromPicker !== "function") {
-            setMsg("Database importer is not available in this build.");
-            setMsgColor("var(--incorrect,#ef4444)");
-            return;
-        }
-        setImporting(!0);
-        setMsg("Starting import…");
-        setMsgColor("var(--text-secondary)");
-        const ac = new AbortController();
-        abortRef.current = ac;
-        const progressCb = function(state) {
-            setImportProgress(state);
-            if (state.detail) { setMsg(state.detail); return; }
-            if (state.phase === "importing") setMsg("Importing…");
-            else if (state.phase === "scanning") setMsg("Scanning…");
-            else if (state.phase === "reading") setMsg("Reading file…");
-            else if (state.phase === "parsing") setMsg("Parsing archive…");
-            else if (state.phase === "extracting") setMsg("Extracting files…");
-            else if (state.phase === "storing") setMsg("Storing in browser storage…");
-            else if (state.phase === "registering") setMsg("Registering resource…");
-            else if (state.phase === "copying") {
-                const pct = state.total > 0 ? Math.round(state.done / state.total * 100) : 0;
-                const fileLabel = state.currentFile ? " (" + state.currentFile.split("/").pop() + ")" : "";
-                setMsg("Copying " + state.done + "/" + state.total + fileLabel + " — " + pct + "%");
-            }
-        };
-        try {
-            const result = await importer.importDatabaseZipFromPicker(progressCb, { signal: ac.signal });
-            if (result && result.cancelled) {
-                setImportProgress(null);
-                setMsg("Import cancelled.");
-                setMsgColor("var(--text-secondary)");
-                setImporting(!1);
-                return;
-            }
-            const count = result && result.count ? result.count : 0;
-            setImportProgress({ phase: "done", detail: count > 0 ? `Imported ${count} resource(s)` : "No resources imported" });
-            setMsg(count > 0 ? "Imported " + count + " resource(s). Refreshing..." : "No resources imported.");
-            setMsgColor(count > 0 ? "var(--accent-primary)" : "var(--incorrect,#ef4444)");
-            if (count > 0) {
-                window.dispatchEvent(new CustomEvent("mingming-local-databases-refresh"));
-                setTimeout(() => window.location.reload(), 450);
-            }
-        } catch (err) {
-            console.error("[UserSettings] ZIP import failed:", err);
-            const raw = err && err.message ? err.message : "Failed to import ZIP package.";
-            let message = raw;
-            if (raw.includes("USER_CANCELLED")) message = "Import cancelled.";
-            if (raw.includes("ZIP_STRUCTURE_INVALID")) message = "Invalid ZIP structure. ZIP must contain one top-level folder.";
-            if (raw.includes("NO_DATABASE_FILE_FOUND")) message = "No .db/.sqlite/.sqlite3/.bin file found in ZIP.";
-            if (raw.includes("Native ZIP importer plugin is missing")) message = "Android importer plugin is missing from this APK build.";
-            setImportProgress({ phase: "error", detail: message });
-            setMsg(message);
-            setMsgColor("var(--incorrect,#ef4444)");
-        } finally {
-            abortRef.current = null;
-            setImporting(!1);
-        }
-    };
-    const handleAbort = () => {
-        if (abortRef.current) { abortRef.current.abort(); abortRef.current = null; }
-        setImportProgress({ phase: "error", detail: "Import cancelled." });
-        setMsg("Import cancelled.");
-        setMsgColor("var(--text-secondary)");
-        setImporting(!1);
-    };
-    return e.jsxs(SettingsCard, {
-        title: "Local databases",
-        description: "Import a database ZIP, or rescan the folder to pick up databases added by hand.",
-        icon: e.jsx("svg", {
-            xmlns: "http://www.w3.org/2000/svg",
-            width: "16",
-            height: "16",
-            viewBox: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            strokeWidth: "2",
-            strokeLinecap: "round",
-            strokeLinejoin: "round",
-            children: e.jsxs("g", {
-                children: [ e.jsx("path", { d: "M21.5 2v6h-6" }), e.jsx("path", { d: "M2.5 22v-6h6" }), e.jsx("path", { d: "M2.5 11.5a19 19 0 0 1 18.772-9" }), e.jsx("path", { d: "M21.5 12.5a19 19 0 0 1-18.772 9" }) ]
-            })
-        }),
-        children: [ e.jsxs("div", {
-            className: "space-y-4",
-            children: [ e.jsx("button", {
-                onClick: refreshDb,
-                disabled: refreshing,
-                className: "w-full flex items-center justify-center gap-2 bg-[var(--accent-primary)] text-white font-semibold py-3 px-6 rounded-xl hover:bg-[var(--accent-primary-hover)] transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed",
-                children: refreshing ? e.jsxs(e.Fragment, {
-                    children: [ e.jsx("div", { className: "w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" }), "Refreshing…" ]
-                }) : e.jsxs(e.Fragment, {
-                    children: [ e.jsx("svg", {
-                        xmlns: "http://www.w3.org/2000/svg",
-                        width: "20",
-                        height: "20",
-                        viewBox: "0 0 24 24",
-                        fill: "none",
-                        stroke: "currentColor",
-                        strokeWidth: "2",
-                        strokeLinecap: "round",
-                        strokeLinejoin: "round",
-                        children: e.jsxs("g", {
-                            children: [ e.jsx("path", { d: "M21.5 2v6h-6" }), e.jsx("path", { d: "M2.5 22v-6h6" }), e.jsx("path", { d: "M2.5 11.5a19 19 0 0 1 18.772-9" }), e.jsx("path", { d: "M21.5 12.5a19 19 0 0 1-18.772 9" }) ]
-                        })
-                    }), "Refresh Databases" ]
-                })
-            }), e.jsxs("button", {
-                onClick: importZip,
-                disabled: importing,
-                className: "w-full flex items-center justify-center gap-2 bg-[var(--bg-primary)] text-[var(--text-primary)] font-semibold py-3 px-6 rounded-xl border border-[var(--border-color)] hover:bg-[var(--bg-secondary)] transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed",
-                children: [ importing ? e.jsx("div", { className: "w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" }) : e.jsx("svg", {
-                    xmlns: "http://www.w3.org/2000/svg",
-                    width: "20",
-                    height: "20",
-                    viewBox: "0 0 24 24",
-                    fill: "none",
-                    stroke: "currentColor",
-                    strokeWidth: "2",
-                    strokeLinecap: "round",
-                    strokeLinejoin: "round",
-                    children: e.jsxs("g", {
-                        children: [ e.jsx("path", { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" }), e.jsx("polyline", { points: "7 10 12 15 17 10" }), e.jsx("line", { x1: "12", y1: "15", x2: "12", y2: "3" }) ]
-                    })
-                }), "Import Database" ]
-            }), msg && e.jsx("p", {
-                className: "text-sm",
-                style: { color: msgColor || "var(--text-secondary)" },
-                children: msg
-            }) ]
-        }), e.jsx(ImportProgressModal, {
-            isOpen: !!importProgress,
-            phase: importProgress && importProgress.phase,
-            detail: importProgress && importProgress.detail,
-            done: importProgress && importProgress.done,
-            total: importProgress && importProgress.total,
-            currentFile: importProgress && importProgress.fileName,
-            resourceName: null,
-            onAbort: handleAbort,
-            onClose: () => setImportProgress(null)
-        }) ]
-    });
 }, BackupCard = () => {
     const [a, s] = r.useState(!1), [i, n] = r.useState(!1), [o, l] = r.useState(null), [c, d] = r.useState(() => "false" !== X.getItem(ae.BACKUP_REMINDER_ENABLED)), m = r.useRef(null);
     return e.jsxs(SettingsCard, {
@@ -1182,7 +1035,8 @@ const ReferenceLibrarySettings = () => {
     return e.jsx(SettingsCard, {
         title: "Question bank libraries",
         description: "Which library the session Library button opens for each bank.",
-        collapsible: !0,
+        modalTitle: "Question bank libraries",
+        modalSummary: null === resources ? "Reading resources…" : banks.length + " banks · " + libraries.length + " libraries",
         badge: null === resources ? null : banks.length + " banks",
         icon: e.jsx("svg", {
             xmlns: "http://www.w3.org/2000/svg",
@@ -1278,7 +1132,8 @@ const DefaultSessionScreenSettings = () => {
     return e.jsx(SettingsCard, {
         title: "Default session screen",
         description: "Session skin for each bank. Defaults to MingMing.",
-        collapsible: !0,
+        modalTitle: "Default session screen",
+        modalSummary: null === resources ? "Reading resources…" : banks.length + " banks",
         badge: null === resources ? null : banks.length + " banks",
         icon: e.jsx("svg", {
             xmlns: "http://www.w3.org/2000/svg",
@@ -1442,9 +1297,156 @@ const TopicFilterSettings = () => {
     });
 };
 
+const HighlightColorPickerModal = ({colors, onChange, onClose}) => {
+    const [custom, setCustom] = r.useState("#4db6ac");
+    const [note, setNote] = r.useState("");
+    const toggle = hex => {
+        const exists = colors.some(c => c.toLowerCase() === hex.toLowerCase());
+        if (exists) {
+            setNote("");
+            return onChange(colors.filter(c => c.toLowerCase() !== hex.toLowerCase()));
+        }
+        if (colors.length >= MAX_TOOLBAR_HIGHLIGHT_COLORS) return setNote(`Up to ${MAX_TOOLBAR_HIGHLIGHT_COLORS} colours. Uncheck one first.`);
+        setNote("");
+        onChange([...colors, hex]);
+    };
+    const addCustom = () => {
+        const hex = String(custom || "").trim();
+        if (!isHexColor(hex)) return setNote("Enter a hex colour like #4db6ac.");
+        if (colors.some(c => c.toLowerCase() === hex.toLowerCase())) return setNote("That colour is already selected.");
+        if (colors.length >= MAX_TOOLBAR_HIGHLIGHT_COLORS) return setNote(`Up to ${MAX_TOOLBAR_HIGHLIGHT_COLORS} colours. Uncheck one first.`);
+        setNote("");
+        onChange([...colors, hex]);
+    };
+    const rows = HIGHLIGHT_COLORS.concat(
+        colors
+            .filter(hex => !HIGHLIGHT_COLORS.some(p => p.color.toLowerCase() === hex.toLowerCase()))
+            .map(hex => ({ id: `custom-${hex}`, color: hex, name: "Custom" }))
+    );
+    const modal = e.jsx("div", {
+        className: "mm-hl-modal-overlay",
+        onMouseDown: ev => { if (ev.target === ev.currentTarget) onClose(); },
+        children: e.jsxs("div", {
+            className: "mm-hl-modal",
+            role: "dialog",
+            "aria-modal": "true",
+            "aria-label": "Highlight Colors",
+            children: [ e.jsxs("div", {
+                className: "mm-hl-modal-head",
+                children: [ e.jsxs("div", {
+                    children: [ e.jsx("h3", { children: "Highlight Colors" }), e.jsxs("p", {
+                        children: [ colors.length, " of ", MAX_TOOLBAR_HIGHLIGHT_COLORS, " shown in the toolbar." ]
+                    }) ]
+                }), e.jsx("button", {
+                    type: "button",
+                    className: "mm-notes-icon-btn",
+                    onClick: onClose,
+                    "aria-label": "Close",
+                    children: e.jsx(o, { size: 16 })
+                }) ]
+            }), e.jsx("div", {
+                className: "mm-hl-modal-chosen",
+                children: colors.length === 0
+                    ? e.jsx("span", { className: "mm-hl-modal-muted", children: "Pick at least one colour." })
+                    : colors.map((hex, idx) => e.jsxs("span", {
+                        className: "mm-hl-chip",
+                        style: { backgroundColor: hex },
+                        children: [ e.jsx("span", { children: String(idx + 1) }), e.jsx("button", {
+                            type: "button",
+                            onClick: () => toggle(hex),
+                            "aria-label": "Remove",
+                            children: "×"
+                        }) ]
+                    }, hex + idx))
+            }), e.jsx("div", {
+                className: "mm-hl-modal-list",
+                children: rows.map(({id, color, name}) => {
+                    const selected = colors.some(c => c.toLowerCase() === color.toLowerCase());
+                    const order = colors.findIndex(c => c.toLowerCase() === color.toLowerCase());
+                    const full = colors.length >= MAX_TOOLBAR_HIGHLIGHT_COLORS && !selected;
+                    return e.jsxs("button", {
+                        type: "button",
+                        className: "mm-hl-modal-row" + (selected ? " is-selected" : "") + (full ? " is-full" : ""),
+                        onClick: () => toggle(color),
+                        "aria-pressed": selected,
+                        children: [ e.jsx("span", {
+                            className: "mm-hl-row-check",
+                            children: selected ? "✓" : ""
+                        }), e.jsx("span", {
+                            className: "mm-hl-row-swatch",
+                            style: { backgroundColor: color }
+                        }), e.jsxs("span", {
+                            className: "mm-hl-row-text",
+                            children: [ e.jsx("span", { className: "mm-hl-row-name", children: name }), e.jsx("span", { className: "mm-hl-row-hex", children: color }) ]
+                        }), selected && e.jsx("span", { className: "mm-hl-row-order", children: order + 1 }) ]
+                    }, id);
+                })
+            }), note && e.jsx("div", { className: "mm-hl-picker-note", children: note }), e.jsxs("div", {
+                className: "mm-hl-modal-custom",
+                children: [ e.jsx("input", {
+                    type: "color",
+                    className: "mm-hl-color-input",
+                    value: /^#[0-9a-f]{6}$/i.test(custom) ? custom : "#4db6ac",
+                    onChange: ev => setCustom(ev.target.value),
+                    "aria-label": "Custom colour"
+                }), e.jsx("input", {
+                    type: "text",
+                    className: "mm-hl-hex-input",
+                    value: custom,
+                    placeholder: "#rrggbb",
+                    onChange: ev => setCustom(ev.target.value),
+                    onKeyDown: ev => { if (ev.key === "Enter") { ev.preventDefault(); addCustom(); } }
+                }), e.jsx("button", {
+                    type: "button",
+                    className: "mm-notes-btn is-primary",
+                    onClick: addCustom,
+                    children: "Add colour"
+                }) ]
+            }), e.jsxs("div", {
+                className: "mm-hl-modal-foot",
+                children: [ e.jsx("span", { className: "mm-hl-modal-muted", children: "The toolbar shows these in order." }), e.jsx("button", {
+                    type: "button",
+                    className: "mm-notes-btn is-primary",
+                    onClick: onClose,
+                    children: "Done"
+                }) ]
+            }) ]
+        })
+    });
+    return "undefined" !== typeof document ? h.createPortal(modal, document.body) : modal;
+};
+
 const HighlightSettingsCard = () => {
     const [on, setOn] = r.useState(readHighlightFullWords);
     const [layout, setLayout] = r.useState(readHighlightToolbarLayout);
+    const [toolbarColors, setToolbarColors] = r.useState(readHighlightToolbarColors);
+    const [customColor, setCustomColor] = r.useState("#7e57c2");
+    const [colorNote, setColorNote] = r.useState("");
+    const [pickerOpen, setPickerOpen] = r.useState(false);
+    const commitColors = next => {
+        setToolbarColors(next);
+        writeHighlightToolbarColors(next);
+    };
+    const toggleColor = hex => {
+        if (toolbarColors.includes(hex)) {
+            setColorNote("");
+            return commitColors(toolbarColors.filter(c => c !== hex));
+        }
+        if (toolbarColors.length >= MAX_TOOLBAR_HIGHLIGHT_COLORS) {
+            setColorNote(`Up to ${MAX_TOOLBAR_HIGHLIGHT_COLORS} colours. Uncheck one first.`);
+            return;
+        }
+        setColorNote("");
+        commitColors([...toolbarColors, hex]);
+    };
+    const addCustomColor = () => {
+        const hex = String(customColor || "").trim();
+        if (!isHexColor(hex)) { setColorNote("Enter a hex colour like #4db6ac."); return; }
+        if (toolbarColors.some(c => c.toLowerCase() === hex.toLowerCase())) { setColorNote("That colour is already selected."); return; }
+        if (toolbarColors.length >= MAX_TOOLBAR_HIGHLIGHT_COLORS) { setColorNote(`Up to ${MAX_TOOLBAR_HIGHLIGHT_COLORS} colours. Uncheck one first.`); return; }
+        setColorNote("");
+        commitColors([...toolbarColors, hex]);
+    };
     const layoutOptions = [ {
         value: HIGHLIGHT_TOOLBAR_LAYOUT.WRAP,
         label: "Wrap"
@@ -1520,6 +1522,30 @@ const HighlightSettingsCard = () => {
                         children: opt.label
                     }, opt.value))
                 }) ]
+            }), e.jsxs("div", {
+                className: "flex items-center justify-between gap-3",
+                children: [ e.jsxs("div", {
+                    className: "min-w-0",
+                    children: [ e.jsx("div", {
+                        className: "text-sm text-[var(--text-primary)] font-medium",
+                        children: "Highlight Colors"
+                    }), e.jsxs("div", {
+                        className: "text-xs text-[var(--text-secondary)]",
+                        children: [ toolbarColors.length, " of ", MAX_TOOLBAR_HIGHLIGHT_COLORS, " selected" ]
+                    }) ]
+                }), e.jsx("button", {
+                    type: "button",
+                    className: "mm-notes-btn shrink-0",
+                    onClick: () => setPickerOpen(true),
+                    children: "Choose colours"
+                }) ]
+            }), pickerOpen && e.jsx(HighlightColorPickerModal, {
+                colors: toolbarColors,
+                onChange: next => {
+                    setToolbarColors(next);
+                    writeHighlightToolbarColors(next);
+                },
+                onClose: () => setPickerOpen(false)
             }) ]
         })
     });
@@ -1670,6 +1696,8 @@ const ContentFontCard = () => {
     return e.jsxs(SettingsCard, {
         title: "Content fonts",
         description: "Bring your own fonts for article and quiz content. Select one to apply; none are bundled.",
+        modalTitle: "Content fonts",
+        modalSummary: fonts.length ? fonts.length + " font" + (1 === fonts.length ? "" : "s") + (activeId ? " · 1 active" : "") : "No fonts imported",
         icon: e.jsx("svg", { xmlns: "http://www.w3.org/2000/svg", width: "16", height: "16", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", children: e.jsxs("g", { children: [ e.jsx("path", { d: "M4 7V4h16v3" }), e.jsx("path", { d: "M9 20h6" }), e.jsx("path", { d: "M12 4v16" }) ] }) }),
         children: [
             fonts.length > 0 && e.jsxs("div", { className: "space-y-2 mb-4", children: fonts.map(f => e.jsxs("div", {
@@ -1811,8 +1839,6 @@ const UserSettingsScreen = O.memo(({gameLogic: t, onLogout: a, username: s, curr
                     key: "appearance",
                     currentTheme: i,
                     setTheme: n
-                }), e.jsx(LocalDatabaseCard, {
-                    key: "databases"
                 }), e.jsx(BackupCard, {
                     key: "backup"
                 }), e.jsx(AppUpdatesCard, {

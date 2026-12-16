@@ -237,6 +237,8 @@ function getPageThemeColors(id) {
 function getPageThemeCssVars(pageThemeColors) {
     if (!pageThemeColors) return {};
     const c = pageThemeColors.colors, dark = !!pageThemeColors.isDark;
+    const link = pageThemeColors.link || (dark ? "#58a6ff" : "#1a56db");
+    const linkHover = pageThemeColors.linkHover || link;
     return {
         "--bg-primary": c.bg,
         "--bg-secondary": c.contentBg,
@@ -280,7 +282,54 @@ function getPageThemeCssVars(pageThemeColors) {
         "--nbme-correct": dark ? "#3fb950" : "#16a34a",
         "--nbme-incorrect": dark ? "#f85149" : "hsl(0, 100%, 42%)",
         "--content-link": pageThemeColors.link,
-        "--content-link-hover": pageThemeColors.linkHover
+        "--content-link-hover": pageThemeColors.linkHover,
+        // The shadcn-style token set. Settings menus and modals that live inside
+        // the session subtree use these, so a page colour must re-point BOTH the
+        // surface and its foreground together or text/background drift apart.
+        "--background": c.bg,
+        "--foreground": c.text,
+        "--card": c.contentBg,
+        "--card-foreground": c.contentText,
+        "--popover": c.contentBg,
+        "--popover-foreground": c.contentText,
+        "--secondary": c.hoverBg,
+        "--secondary-foreground": c.text,
+        "--muted": c.hoverBg,
+        "--muted-foreground": c.contentText,
+        "--accent": c.hoverBg,
+        "--accent-foreground": c.text,
+        "--primary": c.text,
+        "--primary-foreground": c.bg,
+        "--border": c.border,
+        "--input": c.border,
+        "--ring": link,
+        "--modal-bg": c.contentBg,
+        "--dropdown-bg": c.contentBg,
+        "--notebook-sidebar": c.bg,
+        "--notebook-border": c.border,
+        "--notebook-hover": c.hoverBg,
+        "--notebook-selected": c.selectedAnswerBg,
+        "--tree-item-hover": c.hoverBg,
+        "--tree-item-selected": c.selectedAnswerBg,
+        "--tree-item-selected-text": c.text,
+        "--tag-bg": c.hoverBg,
+        "--tag-foreground": c.text,
+        "--text-tertiary": c.contentText,
+        "--sidebar": c.bg,
+        "--sidebar-border": c.border,
+        "--editor-content": c.contentBg,
+        "--editor-toolbar": c.hoverBg,
+        "--editor-toolbar-bg": c.hoverBg,
+        "--flashcard-bg": c.contentBg,
+        "--hint-bg": c.hintBg,
+        "--hint-border": c.hintBorder,
+        "--selected-answer-bg": c.selectedAnswerBg,
+        "--correct-answer-bg": c.correctAnswerBg,
+        "--quiz-correct-bg": c.correctAnswerBg,
+        "--quiz-incorrect-bg": c.wrongAnswerBg,
+        "--glass-bg": c.contentBg,
+        "--glass-border": c.border,
+        "--modal-backdrop": dark ? "rgba(0,0,0,0.65)" : "rgba(0,0,0,0.35)"
     };
 }
 
