@@ -11,11 +11,12 @@
 // Used by: App router, initial navigation
 // ----------------------------------------------------------------
 
-import { aN as Layers, aO as ArrowRight, r as React, b as jsxRuntime, aR as ChevronRight, c1 as NotebookIcon } from "./vendor.js";
+import { aN as Layers, aO as ArrowRight, r as React, b as jsxRuntime, aR as ChevronRight, c1 as NotebookIcon, X as XIcon, aK as BrainIcon } from "./vendor.js";
 
 import { NAV_MODES as PageType, offlineSession as useSettings } from "./index.js";
 
 import { LibraryBookIcon, QbankBrainIcon } from "./shared-components.js";
+import { readQuickResume, dismissQuickResume } from "./quick-resume.js";
 
 const homeCards = [ {
     id: PageType.ArticleReview,
@@ -55,11 +56,57 @@ const homeCards = [ {
     iconColor: "text-[var(--accent-primary)]"
 } ];
 
-const HomeScreen = React.memo(({onStartSetup: onStartSetup}) => {
+const HomeScreen = React.memo(({onStartSetup: onStartSetup, onQuickResume: onQuickResume}) => {
     const displayName = localStorage.getItem("MM_username") || "Dr. MingMing";
     const handleCardClick = (pageId) => {
         onStartSetup(pageId);
     };
+    // One "Continue" card: the most recent resumable session and/or article
+    // from the last five hours (see quick-resume.js).
+    const [resume, setResume] = React.useState(null);
+    React.useEffect(() => {
+        let alive = true;
+        readQuickResume().then(value => { if (alive) setResume(value); }).catch(() => {});
+        return () => { alive = false; };
+    }, []);
+    const hasResume = !!(resume && (resume.session || resume.article));
+    const dismissResume = () => {
+        if (!resume) return;
+        if (resume.session) dismissQuickResume("session", resume.session.stamp);
+        if (resume.article) dismissQuickResume("article", resume.article.stamp);
+        setResume(null);
+    };
+    const renderResumeItem = (item, Icon) => jsxRuntime.jsxs("button", {
+        type: "button",
+        className: "mm-qr-item",
+        onClick: () => onQuickResume && onQuickResume(item),
+        children: [ jsxRuntime.jsx("span", {
+            className: "mm-qr-icon",
+            children: jsxRuntime.jsx(Icon, { className: "w-4 h-4" })
+        }), jsxRuntime.jsxs("span", {
+            className: "mm-qr-text",
+            children: [ jsxRuntime.jsx("span", {
+                className: "mm-qr-title",
+                children: item.title
+            }), jsxRuntime.jsx("small", { children: item.kind === "session"
+                ? [ item.bank, item.total ? `${item.answered}/${item.total} answered` : null, item.ago ].filter(Boolean).join(" · ")
+                : [ item.library, item.ago ].filter(Boolean).join(" · ") }) ]
+        }), jsxRuntime.jsx(ChevronRight, { className: "w-4 h-4 mm-qr-arrow" }) ]
+    });
+    const quickResumeCard = hasResume && jsxRuntime.jsxs("div", {
+        key: "quick-resume",
+        className: "mm-quick-resume",
+        children: [ jsxRuntime.jsxs("div", {
+            className: "mm-qr-list",
+            children: [ resume.session && renderResumeItem(resume.session, BrainIcon), resume.article && renderResumeItem(resume.article, LibraryBookIcon) ]
+        }), jsxRuntime.jsx("button", {
+            type: "button",
+            className: "mm-qr-dismiss",
+            "aria-label": "Dismiss continue",
+            onClick: dismissResume,
+            children: jsxRuntime.jsx(XIcon, { className: "w-3.5 h-3.5" })
+        }) ]
+    });
     return jsxRuntime.jsx("div", {
         className: "flex flex-col items-center justify-start flex-1 w-full px-3 sm:px-4 md:px-6 lg:px-8 pt-1 pb-2 sm:pt-2 sm:pb-3 md:pt-3 md:pb-4 relative bg-[var(--bg-primary)] text-[var(--text-primary)]",
         children: [ jsxRuntime.jsx("div", {
@@ -86,7 +133,7 @@ const HomeScreen = React.memo(({onStartSetup: onStartSetup}) => {
             style: {
                 gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))"
             },
-            children: homeCards.map((card, index) => {
+            children: [ quickResumeCard, homeCards.map((card, index) => {
                 return jsxRuntime.jsx("div", {
                     onClick: () => handleCardClick(card.id),
                     role: "button",
@@ -121,7 +168,7 @@ const HomeScreen = React.memo(({onStartSetup: onStartSetup}) => {
                         }) ]
                     })
                 }, card.id);
-            })
+            }) ]
         }) ]
     });
 });

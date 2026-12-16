@@ -19581,7 +19581,7 @@ SelectItem.displayName = Qe.displayName, i.forwardRef(({className: e, ...t}, r) 
 
 
 // ---- Cross-Bank Analytics & QBank Root ----
-const QBank = ({token: token, onBack: onBack, onNavigateToArticleMode: onNavigateToArticleMode, recordQbankSession: recordQbankSession, onChromeHiddenChange: onChromeHiddenChange}) => {
+const QBank = ({token: token, onBack: onBack, onNavigateToArticleMode: onNavigateToArticleMode, recordQbankSession: recordQbankSession, onChromeHiddenChange: onChromeHiddenChange, initialResume: initialResume = null, onQuickResumeConsumed: onQuickResumeConsumed}) => {
     const [screenState, setScreenState] = i.useState({
         type: "dashboard"
     }), [activeAppearance, setActiveAppearance] = i.useState(null), switchAppearance = e => {
@@ -19606,20 +19606,65 @@ const QBank = ({token: token, onBack: onBack, onNavigateToArticleMode: onNavigat
         const t = e.resumeSessionId || `session-${Date.now()}`;
         setScreenState({
             type: "quiz",
-            bankId: "questionBank" === screenState.type ? screenState.bankId : 0,
+            bankId: e.bankId ?? ("questionBank" === screenState.type ? screenState.bankId : 0),
             sessionId: t,
             sessionTitle: e.title,
-            bankName: "questionBank" === screenState.type ? screenState.bankName : void 0,
+            bankName: e.bankName ?? ("questionBank" === screenState.type ? screenState.bankName : void 0),
             questionBankName: e.questionBankName,
             totalQuestions: e.questionCount,
             mode: e.mode,
             usmlePattern: e.usmlePattern,
-            dbPath: "questionBank" === screenState.type ? screenState.dbPath : void 0,
-            platform: "questionBank" === screenState.type ? screenState.platform : void 0,
+            dbPath: e.dbPath ?? ("questionBank" === screenState.type ? screenState.dbPath : void 0),
+            platform: e.platform ?? ("questionBank" === screenState.type ? screenState.platform : void 0),
             filters: e.filters,
             resumeSessionId: e.resumeSessionId
         });
-    }
+    };
+    // Quick Resume from Home: open the resumable session exactly like the
+    // Sessions tab does, resolving its bank from the catalog.
+    const quickResumeStarted = i.useRef(false);
+    i.useEffect(() => {
+        if (!initialResume || quickResumeStarted.current) return;
+        quickResumeStarted.current = true;
+        onQuickResumeConsumed && onQuickResumeConsumed();
+        (async () => {
+            try {
+                const resumed = await It.resumeSession(initialResume.id);
+                if (!resumed) return;
+                const { session } = resumed;
+                const catalog = await rt.getCatalog().catch(() => []);
+                const wanted = String(initialResume.bankId || session.question_bank || "");
+                const resource = (catalog || []).find(item =>
+                    String(item.id) === wanted || String(item.resourceId) === wanted || String(item.name) === String(session.question_bank));
+                const bankId = resource && resource.id || session.question_bank;
+                const examState = It.loadUSMLEExamState(initialResume.id);
+                const isUsmle = "usmle" === session.mode || !!examState?.examPattern || String(session.title || "").toLowerCase().includes("usmle simulation");
+                startQuizSession({
+                    title: session.title,
+                    bankId: bankId,
+                    bankName: resource && resource.name || session.question_bank,
+                    questionBankName: bankId,
+                    dbPath: `local:${resource && (resource.resourceId || resource.id) || bankId}`,
+                    platform: session.platform || (resource && resource.platform),
+                    mode: isUsmle ? "usmle" : session.mode,
+                    questionCount: session.question_count,
+                    usmlePattern: isUsmle ? examState?.examPattern || "post-may-2026" : void 0,
+                    filters: {
+                        disciplines: session.disciplines || [],
+                        systems: session.systems || [],
+                        topics: session.topics || [],
+                        difficulty: session.difficulty_levels || [ 1, 2, 3, 4, 5 ],
+                        markedOnly: session.marked_only || !1,
+                        imagesOnly: session.images_only || !1,
+                        statuses: session.statuses || [ "not-answered", "answered-incorrect", "answered-correct" ]
+                    },
+                    resumeSessionId: initialResume.id
+                });
+            } catch (e) {
+                at.error("Quick Resume failed", e, "QBank");
+            }
+        })();
+    }, [ initialResume ]);
     // The app header must not render underneath a full-screen qbank screen:
     // bank detail (session setup, filters, sessions, preview) and quiz/review
     // are portaled over the whole viewport, so a header below them is pure

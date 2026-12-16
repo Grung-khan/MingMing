@@ -64,6 +64,8 @@ const LS_KEYS = {
     NOTES_MIGRATED: "mm_notes_migrated",
     NOTE_DRAFT: e => `mm_note_draft_${e}`,
     ABOUT_SEEN_VERSION: "mm_about_seen_version",
+    QUICK_RESUME_ARTICLE: "mm_quick_resume_article",
+    QUICK_RESUME_DISMISSED: "mm_quick_resume_dismissed",
     ABOUT_DOC: e => `mm_about_doc_${e}`
 };
 

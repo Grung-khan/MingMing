@@ -2565,6 +2565,15 @@ const Va = () => null;
 // ---- Ga (AppContentRouter) ----
 const Ga = ({gameMode: e, setupMode: t, filterOptions: r, gameLogic: n, theme: o, onStartSetup: i, onStartSession: c, onSessionEnd: l, onReturnToSetup: d, onLogout: u, setGameMode: m, setTheme: h, onVideoPlayerStateChange: g, onFooterVisiviPortallityChange: f, profileInitialTab: y, onChromeHiddenChange: chromeHiddenCb}) => {
     const w = { username: "Dr. MingMing" };
+    // Quick Resume handoff: Home picks a target, then the destination screen
+    // consumes it once (session resume or last article).
+    const [quickResume, setQuickResume] = s.useState(null);
+    const openQuickResume = s.useCallback(target => {
+        if (!target) return;
+        setQuickResume(target);
+        m("article" === target.kind ? SCREEN_INDEX_MAP.ArticleReview : SCREEN_INDEX_MAP.Qbanks);
+    }, [ m ]);
+    const consumeQuickResume = s.useCallback(() => setQuickResume(null), []);
     return a.jsx(s.Suspense, {
         fallback: null,
         children: (() => {
@@ -2572,11 +2581,11 @@ const Ga = ({gameMode: e, setupMode: t, filterOptions: r, gameLogic: n, theme: o
               case SCREEN_INDEX_MAP.SessionSetup:
                 return a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Session Setup...", fullScreen: !0 }), children: a.jsx(Oa, { onStart: (e, t) => { c(e, t || "random"); }, onBack: l, baseMode: t, onLogout: u, completedCaseIds: n.completedCaseIds || [] }) });
               case SCREEN_INDEX_MAP.ArticleReview:
-                return a.jsx(Hs, { modeName: "Study Articles", onReset: l, children: a.jsx(s.Suspense, { fallback: a.jsx("div", { className: "flex items-center justify-center h-screen", children: a.jsx(Pa, { text: "Loading Libraries", size: "md" }) }), children: a.jsx("div", { className: "h-full", children: a.jsx(Ua, { onBack: l, onChromeHiddenChange: chromeHiddenCb }) }) }) });
+                return a.jsx(Hs, { modeName: "Study Articles", onReset: l, children: a.jsx(s.Suspense, { fallback: a.jsx("div", { className: "flex items-center justify-center h-screen", children: a.jsx(Pa, { text: "Loading Libraries", size: "md" }) }), children: a.jsx("div", { className: "h-full", children: a.jsx(Ua, { onBack: l, onChromeHiddenChange: chromeHiddenCb, initialLibraryId: quickResume && "article" === quickResume.kind ? quickResume.databaseId : null, onQuickResumeConsumed: consumeQuickResume }) }) }) });
               case SCREEN_INDEX_MAP.Profile:
                 return a.jsx(Da, { featureName: "Profile", children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Profile...", fullScreen: !0 }), children: a.jsx(qa, { gameLogic: n, onLogout: u, username: w?.username || "User", currentTheme: o, setTheme: h, setGameMode: m, initialTab: y }) }) });
               case SCREEN_INDEX_MAP.Qbanks:
-                return a.jsx(Hs, { modeName: "QBanks", onReset: () => m(SCREEN_INDEX_MAP.Home), children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Qbanks...", fullScreen: !0 }), children: a.jsx(za, { onBack: () => m(SCREEN_INDEX_MAP.Home), onNavigateToArticleMode: () => m(SCREEN_INDEX_MAP.ArticleReview), recordQbankSession: n.recordQbankSession, onChromeHiddenChange: chromeHiddenCb }) }) });
+                return a.jsx(Hs, { modeName: "QBanks", onReset: () => m(SCREEN_INDEX_MAP.Home), children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Qbanks...", fullScreen: !0 }), children: a.jsx(za, { onBack: () => m(SCREEN_INDEX_MAP.Home), onNavigateToArticleMode: () => m(SCREEN_INDEX_MAP.ArticleReview), recordQbankSession: n.recordQbankSession, onChromeHiddenChange: chromeHiddenCb, initialResume: quickResume && "session" === quickResume.kind ? quickResume : null, onQuickResumeConsumed: consumeQuickResume }) }) });
               case SCREEN_INDEX_MAP.Flashcards:
                 return a.jsx(Da, { featureName: "Flashcards", children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Flashcards...", fullScreen: !0 }), children: a.jsx(Wa, { onBack: () => m(SCREEN_INDEX_MAP.Home), onViewStateChange: g, recordFlashcardSession: n.recordFlashcardSession }) }) });
               case SCREEN_INDEX_MAP.Notebook:
@@ -2584,7 +2593,7 @@ const Ga = ({gameMode: e, setupMode: t, filterOptions: r, gameLogic: n, theme: o
               case SCREEN_INDEX_MAP.ResourceManagement:
                 return a.jsx(Da, { featureName: "Resources", children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Resources...", fullScreen: !0 }), children: a.jsx(Rb, { onBack: () => m(SCREEN_INDEX_MAP.Home) }) }) });
               default:
-                return a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Home" }), children: a.jsx("div", { className: "w-full flex-1 flex flex-col", children: a.jsx(Ra, { onStartSetup: i }) }) });
+                return a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Home" }), children: a.jsx("div", { className: "w-full flex-1 flex flex-col", children: a.jsx(Ra, { onStartSetup: i, onQuickResume: openQuickResume }) }) });
             }
         })()
     });

@@ -3644,3 +3644,252 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 @media (max-width: 520px) {
   .mm-about2-modal { height: 100dvh; }
 }
+
+/* ============================================================
+   Quick Resume (Home) - golden "Continue" card
+   One card, same width as the other Home cards, holding up to two
+   polished sub-buttons: Resume session and Continue reading.
+   ============================================================ */
+.home-card-grid > .mm-quick-resume {
+  position:relative;
+  isolation:isolate;
+  overflow:visible;
+  display:flex;
+  flex-direction:row;
+  align-items:center;
+  gap:6px;
+  width:100% !important;
+  max-width:620px !important;
+  min-width:0 !important;
+  margin-left:auto !important;
+  margin-right:auto !important;
+  padding:6px;
+  border-radius:16px;
+  border:1px solid rgba(255,251,231,.9);
+  color:#3b2708;
+  background:
+    radial-gradient(140% 90% at 12% 0%, rgba(255,253,240,.98), rgba(255,253,240,0) 55%),
+    linear-gradient(135deg,#fdf2c9 0%,#f9e3a6 38%,#f2d27c 68%,#e9c262 100%) !important;
+  box-shadow:
+    0 8px 22px -12px rgba(200,155,45,.5),
+    0 2px 6px rgba(140,100,20,.16),
+    inset 0 1px 0 rgba(255,255,248,.98),
+    inset 0 -2px 6px rgba(150,105,20,.18) !important;
+}
+/* Travelling sheen (above the gold, below the content). */
+.home-card-grid > .mm-quick-resume::before {
+  content:"";
+  position:absolute;
+  inset:0;
+  z-index:-1;
+  border-radius:inherit;
+  pointer-events:none;
+  background:linear-gradient(115deg,transparent 35%,rgba(255,255,255,.55) 48%,rgba(255,255,255,.05) 58%,transparent 70%);
+  background-size:250% 100%;
+  background-position:100% 0;
+  animation:mm-qr-sheen 6s ease-in-out infinite;
+}
+/* Top-right reflection. */
+.home-card-grid > .mm-quick-resume::after {
+  content:"";
+  position:absolute;
+  inset:0;
+  z-index:-1;
+  border-radius:inherit;
+  pointer-events:none;
+  background:radial-gradient(80% 60% at 85% -10%,rgba(255,255,255,.45),transparent 60%);
+}
+@keyframes mm-qr-sheen {
+  0%,100% { background-position:130% 0; }
+  50% { background-position:-30% 0; }
+}
+/* Sub-buttons sit side by side (wrapping to a column when narrow). */
+.home-card-grid > .mm-quick-resume > .mm-qr-list {
+  position:relative;
+  z-index:1;
+  flex:1;
+  min-width:0;
+  display:grid !important;
+  grid-template-columns:none !important;
+  grid-auto-flow:column;
+  grid-auto-columns:1fr;
+  gap:6px;
+  height:auto !important;
+  min-height:0 !important;
+  max-height:none !important;
+  padding:0 !important;
+  margin:0 !important;
+  border:0 !important;
+  border-radius:0 !important;
+  background:transparent !important;
+  box-shadow:none !important;
+  overflow:visible !important;
+  animation:none !important;
+  cursor:default;
+  backdrop-filter:none !important;
+  -webkit-backdrop-filter:none !important;
+}
+.mm-qr-dismiss {
+  /* Straddles the card's top-right border so it never squeezes content. */
+  position:absolute;
+  top:-9px;
+  right:-9px;
+  z-index:2;
+  width:19px;
+  height:19px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  border-radius:999px;
+  border:1px solid rgba(90,58,8,.28);
+  background:linear-gradient(180deg,rgba(255,255,255,.5),rgba(255,255,255,.08));
+  color:#4a2f06;
+  cursor:pointer;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.8),
+    0 1px 2px rgba(90,55,0,.2);
+  transition:background .15s ease,transform .15s ease;
+}
+.mm-qr-dismiss:hover {
+  background:rgba(255,255,255,.72);
+  transform:scale(1.06);
+}
+.mm-qr-item {
+  position:relative;
+  z-index:1;
+  display:flex;
+  align-items:center;
+  gap:7px;
+  width:100%;
+  min-width:0;
+  padding:6px 7px;
+  border-radius:12px;
+  border:1px solid rgba(255,250,225,.9);
+  color:#3b2708;
+  text-align:left;
+  cursor:pointer;
+  overflow:hidden;
+  background:linear-gradient(180deg,rgba(255,255,255,.78),rgba(255,246,210,.38) 55%,rgba(255,232,170,.28));
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.95),
+    inset 0 -1px 0 rgba(150,95,10,.18),
+    0 2px 5px rgba(110,70,5,.18);
+  transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease;
+}
+/* Glass highlight across the top of each sub-button. */
+.mm-qr-item::before {
+  content:"";
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  background:linear-gradient(180deg,rgba(255,255,255,.55),transparent 45%);
+}
+.mm-qr-item:hover {
+  transform:translateY(-1px);
+  border-color:#fffdf2;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -1px 0 rgba(150,95,10,.2),
+    0 5px 12px rgba(110,70,5,.28);
+}
+.mm-qr-item:active {
+  transform:translateY(0) scale(.995);
+}
+.mm-qr-icon {
+  position:relative;
+  flex:none;
+  width:30px;
+  height:30px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  border-radius:9px;
+  overflow:hidden;
+  color:#3a2505;
+  border:1px solid rgba(255,250,225,.9);
+  background:
+    radial-gradient(circle at 30% 22%,rgba(255,255,255,.95),rgba(255,255,255,0) 42%),
+    linear-gradient(160deg,#ffe9a3 0%,#f3c049 45%,#d18f1b 100%);
+  box-shadow:
+    inset 0 1px 1px rgba(255,255,255,.95),
+    inset 0 -2px 3px rgba(130,80,0,.35),
+    0 2px 4px rgba(100,60,0,.25);
+}
+/* Reflective streak over the icon tile. */
+.mm-qr-icon::after {
+  content:"";
+  position:absolute;
+  left:-30%;
+  top:-60%;
+  width:160%;
+  height:120%;
+  pointer-events:none;
+  background:linear-gradient(115deg,rgba(255,255,255,.85) 20%,rgba(255,255,255,0) 45%);
+  transform:rotate(-8deg);
+}
+.mm-qr-icon svg {
+  position:relative;
+  z-index:1;
+  filter:drop-shadow(0 1px 0 rgba(255,255,255,.55));
+}
+.mm-qr-text {
+  position:relative;
+  z-index:1;
+  flex:1;
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  gap:1px;
+}
+.mm-qr-title {
+  font-size:13.5px;
+  line-height:1.3;
+  font-weight:800;
+  color:#332004;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.mm-qr-text small {
+  font-size:10.5px;
+  line-height:1.3;
+  font-weight:600;
+  color:#6b4708;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.mm-qr-arrow {
+  position:relative;
+  z-index:1;
+  flex:none;
+  color:#6b4708;
+}
+@media (max-width:1024px) {
+  .home-card-grid > .mm-quick-resume {
+    max-width:360px !important;
+  }
+}
+@media (max-width:640px) {
+  .home-card-grid > .mm-quick-resume {
+    max-width:300px !important;
+    padding:5px;
+  }
+  .mm-qr-list {
+    gap:5px;
+  }
+  .mm-qr-item {
+    gap:5px;
+    padding:5px 6px;
+  }
+  .mm-qr-icon {
+    width:24px;
+    height:24px;
+    border-radius:7px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-card-grid > .mm-quick-resume::before {
+    animation:none;
+  }
+}

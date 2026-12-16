@@ -1683,7 +1683,7 @@ const readerContentTypeLabel = e => {
             }) ]
         }) ]
     });
-}, ArticleMode = j.memo(({onBack: e, onChromeHiddenChange: onChromeHiddenChange}) => {
+}, ArticleMode = j.memo(({onBack: e, onChromeHiddenChange: onChromeHiddenChange, initialLibraryId: initialLibraryId = null, onQuickResumeConsumed: onQuickResumeConsumed}) => {
     // 2026-10-30: the type-filter state ("All"/"Libraries"/"Books"/"Notes") and its
     // single read in the catalog useMemo were removed — no control ever wrote it,
     // so the filter evaluated to "All" on every render since the page shipped.
@@ -1794,7 +1794,22 @@ const readerContentTypeLabel = e => {
             }
             h(!0);
         }
-    }, fe = (e, t) => {
+    };
+    // Quick Resume from Home: open the library straight into its reader; the
+    // reader itself reopens the last article (LAST_OPENED_ARTICLE).
+    const quickResumeOpened = s.useRef(!1);
+    s.useEffect(() => {
+        if (quickResumeOpened.current || !initialLibraryId || !D.length) return;
+        const item = D.find(x => String(x.id) === String(initialLibraryId) || String(x.resourceId) === String(initialLibraryId));
+        if (!item) return;
+        quickResumeOpened.current = !0;
+        onQuickResumeConsumed && onQuickResumeConsumed();
+        const config = item._databaseConfig;
+        const adapter = String(config && (config.manifest && config.manifest.adapter || config.adapter || config.platform) || "").toLowerCase();
+        if (!config || "visualdx" === adapter) ge(item);
+        else y(item), h(!0);
+    }, [ D, initialLibraryId ]);
+    const fe = (e, t) => {
         v(e), g(!1), h(!0);
     };
     // Full-screen reader portals (VisualDx, Lexi document/search/topics, article
