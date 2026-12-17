@@ -205,6 +205,15 @@ test('text keeps a readable contrast ratio', () => {
   }
 });
 
+test('the atmosphere dots drift slowly and respect reduced motion', () => {
+  assert.match(css, /animation: mm-sparkle-drift 90s linear infinite;/);
+  assert.match(css, /@keyframes mm-sparkle-drift/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+  for (const id of [ 'modern', 'modern-dark', 'khyber', 'khyber-light' ]) {
+    assert.match(css, new RegExp(`\\[data-theme='${id}'\\] \\{\\s*--mm-dots:`), `${id} needs a dot field`);
+  }
+});
+
 test('theme lists are derived from the registry, never re-typed', () => {
   assert.match(settings, /import \{ APP_THEMES, APP_THEME_FAMILIES \} from "\.\/app-themes\.js";/);
   assert.doesNotMatch(settings, /\["surgical-scrub", "Surgical Scrub"\]/);

@@ -1890,56 +1890,86 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         background-color: transparent !important;
       }
 
-      /* ---- Modern atmosphere: tinted paper + sparkle dot field ------------
-         Painted as fixed background layers on page-level surfaces. The dot
-         colours are opaque and the tint gradients end on the paper colour, so
-         nested surfaces repaint identical pixels instead of stacking into
-         brighter specks. Fixed attachment keeps every layer viewport-aligned. */
-      [data-theme='modern'] body,
-      [data-theme='modern'] main {
-        background-image:
+      /* ---- Theme atmosphere: tinted paper + drifting sparkle dots --------
+         The tint stays a static background on the page surface; the dots live
+         on a fixed pseudo-element so the drift is a compositor transform, not
+         a full-screen repaint. Every dot tile (26/52/78px) divides 156px, so
+         the -156px loop is seamless. */
+      [data-theme='modern'] {
+        --mm-dots:
           radial-gradient(circle at 1px 1px, #DEDAD0 1px, transparent 1.6px),
           radial-gradient(circle at 1px 1px, #D7D0EC 0.9px, transparent 1.5px),
-          radial-gradient(circle at 1px 1px, #D2E4DE 0.8px, transparent 1.4px),
+          radial-gradient(circle at 1px 1px, #D2E4DE 0.8px, transparent 1.4px);
+        --mm-tint:
           radial-gradient(ellipse 60% 42% at 8% -6%, #EAE6F4 0%, #F2F1EE 72%),
           radial-gradient(ellipse 50% 38% at 96% 104%, #E6EFEC 0%, #F2F1EE 70%);
-        background-size:
-          26px 26px,
-          52px 52px,
-          78px 78px,
-          100% 100%,
-          100% 100%;
-        background-position:
-          0 0,
-          13px 9px,
-          7px 21px,
-          center,
-          center;
-        background-repeat: repeat, repeat, repeat, no-repeat, no-repeat;
-        background-attachment: fixed;
       }
-      [data-theme='modern-dark'] body,
-      [data-theme='modern-dark'] main {
-        background-image:
+      [data-theme='modern-dark'] {
+        --mm-dots:
           radial-gradient(circle at 1px 1px, #1D1D22 1px, transparent 1.6px),
           radial-gradient(circle at 1px 1px, #232138 0.9px, transparent 1.5px),
-          radial-gradient(circle at 1px 1px, #17302E 0.8px, transparent 1.4px),
+          radial-gradient(circle at 1px 1px, #17302E 0.8px, transparent 1.4px);
+        --mm-tint:
           radial-gradient(ellipse 60% 42% at 8% -6%, #12111A 0%, #0B0B0C 72%),
           radial-gradient(ellipse 50% 38% at 96% 104%, #0C1313 0%, #0B0B0C 70%);
-        background-size:
-          26px 26px,
-          52px 52px,
-          78px 78px,
-          100% 100%,
-          100% 100%;
-        background-position:
-          0 0,
-          13px 9px,
-          7px 21px,
-          center,
-          center;
-        background-repeat: repeat, repeat, repeat, no-repeat, no-repeat;
+      }
+      [data-theme='khyber'] {
+        --mm-dots:
+          radial-gradient(circle at 1px 1px, #241A1C 1px, transparent 1.6px),
+          radial-gradient(circle at 1px 1px, #2B1A21 0.9px, transparent 1.5px),
+          radial-gradient(circle at 1px 1px, #2A2118 0.8px, transparent 1.4px);
+        --mm-tint:
+          radial-gradient(ellipse 60% 42% at 8% -6%, #1E1216 0%, #171012 72%),
+          radial-gradient(ellipse 50% 38% at 96% 104%, #1A1510 0%, #171012 70%);
+      }
+      [data-theme='khyber-light'] {
+        --mm-dots:
+          radial-gradient(circle at 1px 1px, #E7DCD7 1px, transparent 1.6px),
+          radial-gradient(circle at 1px 1px, #EAD7DB 0.9px, transparent 1.5px),
+          radial-gradient(circle at 1px 1px, #EFE2D3 0.8px, transparent 1.4px);
+        --mm-tint:
+          radial-gradient(ellipse 60% 42% at 8% -6%, #F5E8E6 0%, #FAF4F2 72%),
+          radial-gradient(ellipse 50% 38% at 96% 104%, #F2EBE3 0%, #FAF4F2 70%);
+      }
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) main {
+        position: relative;
+        isolation: isolate;
+        background-image: var(--mm-tint);
+        background-size: 100% 100%, 100% 100%;
+        background-position: center;
+        background-repeat: no-repeat;
         background-attachment: fixed;
+      }
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) main::before {
+        content: '';
+        position: fixed;
+        inset: -20%;
+        z-index: -1;
+        pointer-events: none;
+        background-image: var(--mm-dots);
+        background-size: 26px 26px, 52px 52px, 78px 78px;
+        background-position: 0 0, 13px 9px, 7px 21px;
+        background-repeat: repeat;
+        will-change: transform, opacity;
+        animation: mm-sparkle-drift 90s linear infinite;
+      }
+      @keyframes mm-sparkle-drift {
+        0% {
+          transform: translate3d(0, 0, 0);
+          opacity: 0.75;
+        }
+        50% {
+          opacity: 1;
+        }
+        100% {
+          transform: translate3d(-156px, -156px, 0);
+          opacity: 0.75;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) main::before {
+          animation: none;
+        }
       }
 
       @keyframes fade-in {
