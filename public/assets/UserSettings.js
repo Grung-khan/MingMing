@@ -30,9 +30,10 @@ import { getQbankSessionMaxQuestions, setQbankSessionMaxQuestions, DEFAULT_QBANK
 import { readHighlightFullWords, writeHighlightFullWords, readHighlightToolbarLayout, writeHighlightToolbarLayout, HIGHLIGHT_TOOLBAR_LAYOUT, HIGHLIGHT_COLORS, readHighlightToolbarColors, writeHighlightToolbarColors, MAX_TOOLBAR_HIGHLIGHT_COLORS, isHexColor } from "./highlight-word.js";
 
 import { readKeyboardCaretEnabled, writeKeyboardCaretEnabled, readSelectToHighlight, writeSelectToHighlight, readMulticolorCaret, writeMulticolorCaret } from "./keyboard-caret.js";
-import { SHORTCUT_SECTIONS as ALL_SHORTCUT_SECTIONS, KEYBOARD_CURSOR_SHORTCUTS as KEYBOARD_CURSOR_KEYS } from "./app-shortcuts.js";
+import { SHORTCUT_SECTIONS as ALL_SHORTCUT_SECTIONS } from "./app-shortcuts.js";
 
 import { Switch as Ce } from "./switch.js";
+import { TabPageHeader, TabSearchBar } from "./shared-components.js";
 
 import { geminiClient as Ae } from "./geminiService.js";
 
@@ -261,7 +262,6 @@ function AiSettingsPanel() {
     return e.jsxs(SettingsCard, {
         title: "AI features",
         description: "Gemini explanations and hints using your own API key.",
-        collapsible: !0,
         icon: e.jsx(c, {
             size: 16
         }),
@@ -388,14 +388,60 @@ function AiSettingsPanel() {
     });
 }
 
-// One compact shell for every settings panel. `collapsible` starts closed so
-// long, resource-driven lists don't push the rest of the page away; the user
-// opens them only when they want to make a change.
+// Shared dialog behaviour: focus trap, Esc to close, restore focus and lock
+// background scroll. Used by the settings modal, reset confirm and shortcuts.
+const useDialogA11y = (open, onClose, ref) => {
+    const closeRef = r.useRef(onClose);
+    closeRef.current = onClose;
+    r.useEffect(() => {
+        if (!open || !ref) return;
+        const node = ref.current;
+        const previous = document.activeElement;
+        const selector = 'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])';
+        const focusables = () => node ? Array.from(node.querySelectorAll(selector)).filter(el => !el.hasAttribute("disabled") && el.getClientRects().length) : [];
+        const timer = setTimeout(() => {
+            const items = focusables();
+            (items[0] || node)?.focus?.();
+        }, 0);
+        const onKey = ev => {
+            if ("Escape" === ev.key) {
+                ev.preventDefault();
+                closeRef.current && closeRef.current();
+                return;
+            }
+            if ("Tab" !== ev.key || !node) return;
+            const items = focusables();
+            if (!items.length) {
+                ev.preventDefault();
+                node.focus?.();
+                return;
+            }
+            const first = items[0], last = items[items.length - 1];
+            ev.shiftKey && document.activeElement === first
+                ? (ev.preventDefault(), last.focus())
+                : !ev.shiftKey && document.activeElement === last && (ev.preventDefault(), first.focus());
+        };
+        document.addEventListener("keydown", onKey);
+        const overflow = document.body.style.overflow;
+        document.body.style.overflow = "hidden";
+        return () => {
+            clearTimeout(timer);
+            document.removeEventListener("keydown", onKey);
+            document.body.style.overflow = overflow;
+            previous && previous.focus && previous.focus();
+        };
+    }, [ open, ref ]);
+};
+
 const SettingsModal = ({title, subtitle, onClose, children}) => {
+    const dialogRef = r.useRef(null);
+    useDialogA11y(!0, onClose, dialogRef);
     const node = e.jsx("div", {
         className: "mm-settings-modal-overlay",
         onMouseDown: ev => { if (ev.target === ev.currentTarget) onClose(); },
         children: e.jsxs("div", {
+            ref: dialogRef,
+            tabIndex: -1,
             className: "mm-settings-modal",
             role: "dialog",
             "aria-modal": "true",
@@ -420,44 +466,41 @@ const SettingsModal = ({title, subtitle, onClose, children}) => {
     return "undefined" !== typeof document ? h.createPortal(node, document.body) : node;
 };
 
-const SettingsCard = ({icon: t, title: a, description: s, tone: i, children: n, collapsible: c = !1, badge: l, headerAction: A, modalTitle: mT, modalSummary: mS}) => {
-    const [open, setOpen] = r.useState(!c);
+// One shell for every settings panel. `collapsible` starts closed so long,
+// resource-driven lists do not push the rest of the page away.
+const SettingsCard = ({icon, title, description, tone, children, collapsible = !1, badge, headerAction, modalTitle, modalSummary, bare = !1}) => {
+    const [open, setOpen] = r.useState(!collapsible);
     const [modalOpen, setModalOpen] = r.useState(!1);
+    if (bare) return e.jsx("div", { className: "mm-settings-bare", children: children });
     const titleNode = e.jsxs(e.Fragment, {
         children: [ e.jsx("h2", {
-            className: "text-sm font-semibold text-[var(--text-primary)] leading-tight truncate",
-            children: a
-        }), !c && s && e.jsx("p", {
-            className: "text-xs text-[var(--text-secondary)] mt-0.5 leading-snug",
-            children: s
+            className: "mm-settings-card-title",
+            children: title
+        }), !collapsible && description && e.jsx("p", {
+            className: "mm-settings-card-desc",
+            children: description
         }) ]
     });
     const card = e.jsxs("section", {
-        className: "rounded-xl border border-[var(--border-color)]/60 bg-[var(--bg-tertiary)]",
-        style: { overflow: "hidden" },
+        className: "mm-settings-card" + ("danger" === tone ? " is-danger" : ""),
         children: [ e.jsxs("div", {
-            className: "flex items-center gap-3 px-3 py-2",
+            className: "mm-settings-card-head",
             children: [ e.jsx("span", {
-                className: "w-6 h-6 shrink-0 rounded-lg flex items-center justify-center",
-                style: {
-                    backgroundColor: "danger" === i ? "var(--incorrect, #ef4444)" : "var(--accent-primary)",
-                    color: "#ffffff"
-                },
-                children: t
-            }), c ? e.jsx("button", {
+                className: "mm-settings-card-icon",
+                children: icon
+            }), collapsible ? e.jsx("button", {
                 type: "button",
                 onClick: () => setOpen(v => !v),
-                className: "min-w-0 flex-1 text-left",
+                className: "mm-settings-card-headbtn",
                 children: titleNode
-            }) : e.jsx("div", { className: "min-w-0 flex-1", children: titleNode }), l != null && e.jsx("span", {
-                className: "text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0",
-                style: { backgroundColor: "var(--bg-primary)", color: "var(--text-secondary)" },
-                children: l
-            }), A, c && e.jsx("button", {
+            }) : e.jsx("div", { className: "mm-settings-card-headtext", children: titleNode }), badge != null && e.jsx("span", {
+                className: "mm-settings-card-badge",
+                children: badge
+            }), headerAction, collapsible && e.jsx("button", {
                 type: "button",
                 onClick: () => setOpen(v => !v),
-                className: "shrink-0 p-1 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)]",
-                "aria-label": (open ? "Collapse " : "Expand ") + a,
+                className: "mm-settings-card-chevron",
+                "aria-label": (open ? "Collapse " : "Expand ") + title,
                 "aria-expanded": open,
                 children: e.jsx("svg", {
                     width: 16, height: 16, viewBox: "0 0 24 24", fill: "none",
@@ -466,32 +509,32 @@ const SettingsCard = ({icon: t, title: a, description: s, tone: i, children: n, 
                     children: e.jsx("path", { d: "m6 9 6 6 6-6" })
                 })
             }) ]
-        }), (!c || open) && e.jsx("div", {
-            className: "px-3 pb-3",
-            children: [ c && s && e.jsx("p", {
-                className: "text-xs text-[var(--text-secondary)] mb-3 leading-snug",
-                children: s
-            }), mT ? e.jsxs("div", {
-                className: "flex items-center justify-between gap-3",
+        }), (!collapsible || open) && e.jsx("div", {
+            className: "mm-settings-card-body",
+            children: [ collapsible && description && e.jsx("p", {
+                className: "mm-settings-card-desc mb-3",
+                children: description
+            }), modalTitle ? e.jsxs("div", {
+                className: "mm-settings-manage",
                 children: [ e.jsx("span", {
-                    className: "text-xs text-[var(--text-secondary)] min-w-0 truncate",
-                    children: mS
+                    className: "mm-settings-manage-summary",
+                    children: modalSummary
                 }), e.jsx("button", {
                     type: "button",
                     className: "mm-notes-btn shrink-0",
                     onClick: () => setModalOpen(!0),
                     children: "Manage"
                 }) ]
-            }) : n ]
+            }) : children ]
         }) ]
     });
-    if (!mT) return card;
+    if (!modalTitle) return card;
     return e.jsxs(e.Fragment, {
         children: [ card, modalOpen && e.jsx(SettingsModal, {
-            title: mT,
-            subtitle: s,
+            title: modalTitle,
+            subtitle: description,
             onClose: () => setModalOpen(!1),
-            children: n
+            children: children
         }) ]
     });
 };
@@ -684,6 +727,8 @@ const ResetProgressCard = ({onResetProgress: t, isResetting: a = !1}) => {
     const [s, i] = r.useState(!1), [n, l] = r.useState(""), [c, d] = r.useState(""), m = () => {
         a || (i(!1), l(""), d(""));
     };
+    const resetDialogRef = r.useRef(null);
+    useDialogA11y(s, m, resetDialogRef);
     return e.jsxs(e.Fragment, {
         children: [ e.jsxs(SettingsCard, {
             title: "Reset progress",
@@ -720,6 +765,8 @@ const ResetProgressCard = ({onResetProgress: t, isResetting: a = !1}) => {
                 e.target === e.currentTarget && m();
             },
             children: e.jsxs("div", {
+                ref: resetDialogRef,
+                tabIndex: -1,
                 className: "bg-[var(--bg-secondary)] border border-red-500/20 rounded-2xl p-6 max-w-md w-full shadow-lift animate-modal-in",
                 children: [ e.jsxs("div", {
                     className: "flex items-center gap-3 mb-4",
@@ -1010,7 +1057,7 @@ const ResetProgressCard = ({onResetProgress: t, isResetting: a = !1}) => {
 // libraries, or none), stored by `qbank-library-map.js`. Rows are the
 // publishers of the installed banks; banks without a manifest publisher group
 // under their own name so every bank stays mappable.
-const ReferenceLibrarySettings = () => {
+const ReferenceLibrarySettings = ({bare}) => {
     const [resources, setResources] = r.useState(null), [mapVersion, bumpMapVersion] = r.useState(0);
     r.useEffect(() => {
         let alive = !0;
@@ -1033,6 +1080,7 @@ const ReferenceLibrarySettings = () => {
         ok || ne.warn("Could not save the reference-library link", { label, libraryId }, "Preferences"), bumpMapVersion(v => v + 1);
     };
     return e.jsx(SettingsCard, {
+        bare,
         title: "Question bank libraries",
         description: "Which library the session Library button opens for each bank.",
         modalTitle: "Question bank libraries",
@@ -1107,7 +1155,7 @@ const ReferenceLibrarySettings = () => {
 // Default session screen (skin) per question-bank publisher.
 // Unchosen defaults to MingMing for every publisher — the old publisher
 // hardcoding (AMBOSS→amboss, UWorld/NBME→nbme) is gone; the user picks.
-const DefaultSessionScreenSettings = () => {
+const DefaultSessionScreenSettings = ({bare}) => {
     const [resources, setResources] = r.useState(null), [mapVersion, bumpMapVersion] = r.useState(0);
     r.useEffect(() => {
         let alive = !0;
@@ -1130,6 +1178,7 @@ const DefaultSessionScreenSettings = () => {
         ok || ne.warn("Could not save the session-screen choice", { label, appearance }, "Preferences"), bumpMapVersion(v => v + 1);
     };
     return e.jsx(SettingsCard, {
+        bare,
         title: "Default session screen",
         description: "Session skin for each bank. Defaults to MingMing.",
         modalTitle: "Default session screen",
@@ -1554,13 +1603,16 @@ const HighlightSettingsCard = () => {
 // Keyboard cursor is a global reading preference: it follows the user between
 // the article reader and every question bank, like "Highlight full words".
 const ShortcutsDialog = ({open, onClose, sections = ALL_SHORTCUT_SECTIONS, title = "Keyboard shortcuts"}) => {
-    const ref = r.useRef(null);
+    const ref = r.useRef(null), cardRef = r.useRef(null);
+    useDialogA11y(open, onClose, cardRef);
     if (!open) return null;
     return h.createPortal(e.jsx("div", {
         ref: ref,
         className: "mm-shortcuts-overlay",
         onClick: ev => { ev.target === ref.current && onClose(); },
         children: e.jsxs("div", {
+            ref: cardRef,
+            tabIndex: -1,
             className: "mm-shortcuts-card",
             children: [ e.jsxs("div", {
                 className: "flex items-center justify-between px-5 py-4",
@@ -1604,7 +1656,6 @@ const KeyboardCursorSettingsCard = () => {
     const [on, setOn] = r.useState(readKeyboardCaretEnabled);
     const [autoHighlight, setAutoHighlight] = r.useState(readSelectToHighlight);
     const [multicolor, setMulticolor] = r.useState(readMulticolorCaret);
-    const [helpOpen, setHelpOpen] = r.useState(!1);
     const row = (label, checked, write) => e.jsxs("div", {
         className: "flex items-center justify-between py-1.5",
         children: [ e.jsx("div", {
@@ -1638,22 +1689,48 @@ const KeyboardCursorSettingsCard = () => {
                 children: [ e.jsx("path", { d: "M12 2v20" }), e.jsx("path", { d: "M8 6l4-4 4 4" }), e.jsx("path", { d: "M8 18l4 4 4-4" }) ]
             })
         }),
-        headerAction: e.jsx("button", {
-            type: "button",
-            onClick: () => setHelpOpen(!0),
-            className: "shrink-0 w-6 h-6 rounded-full border border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-xs font-bold",
-            title: "Keyboard shortcuts",
-            "aria-label": "Keyboard shortcuts",
-            children: "?"
+        children: [ row("Cursor", on, v => { setOn(v); writeKeyboardCaretEnabled(v); }), on && row("Select to highlight", autoHighlight, v => { setAutoHighlight(v); writeSelectToHighlight(v); }), on && row("Multicolor cursor", multicolor, v => { setMulticolor(v); writeMulticolorCaret(v); }) ]
+    });
+};
+
+// App-wide shortcut reference. Shortcuts are not reading- or cursor-only, so
+// this lives in its own section at the end of Settings.
+const AppShortcutsCard = () => {
+    const [open, setOpen] = r.useState(!1);
+    return e.jsxs(SettingsCard, {
+        title: "Keyboard shortcuts",
+        description: "Shortcuts work everywhere: quiz sessions, readers, navigation and the keyboard cursor.",
+        icon: e.jsx("svg", {
+            viewBox: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            strokeWidth: 2,
+            strokeLinecap: "round",
+            strokeLinejoin: "round",
+            "aria-hidden": "true",
+            children: e.jsxs(e.Fragment, {
+                children: [ e.jsx("rect", { x: 2, y: 6, width: 20, height: 12, rx: 2 }), e.jsx("path", { d: "M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8" }) ]
+            })
         }),
-        children: [ row("Cursor", on, v => { setOn(v); writeKeyboardCaretEnabled(v); }), on && row("Select to highlight", autoHighlight, v => { setAutoHighlight(v); writeSelectToHighlight(v); }), on && row("Multicolor cursor", multicolor, v => { setMulticolor(v); writeMulticolorCaret(v); }), e.jsx(ShortcutsDialog, { open: helpOpen, onClose: () => setHelpOpen(!1), sections: [ { title: "Keyboard cursor", items: KEYBOARD_CURSOR_KEYS } ], title: "Keyboard cursor shortcuts" }) ]
+        children: [ e.jsxs("div", {
+            className: "flex flex-col sm:flex-row sm:items-center justify-between gap-3",
+            children: [ e.jsx("span", {
+                className: "text-xs text-[var(--text-secondary)]",
+                children: "Quiz, reader, keyboard-cursor and navigation keys"
+            }), e.jsx("button", {
+                type: "button",
+                onClick: () => setOpen(!0),
+                className: "mm-notes-btn shrink-0 self-start sm:self-auto",
+                children: "View all shortcuts"
+            }) ]
+        }), e.jsx(ShortcutsDialog, { open: open, onClose: () => setOpen(!1) }) ]
     });
 };
 
 // Preferences is the home for universal defaults (not per-bank settings). The
 // library/session defaults and the AI key live here; more default behaviours
 // land here as single cards.
-const ContentFontCard = () => {
+const ContentFontCard = ({bare}) => {
     const [fonts, setFonts] = r.useState(() => listContentFonts());
     const [activeId, setActiveId] = r.useState(() => currentContentFont()?.id || "");
     const [family, setFamily] = r.useState("");
@@ -1694,6 +1771,7 @@ const ContentFontCard = () => {
         });
     };
     return e.jsxs(SettingsCard, {
+        bare,
         title: "Content fonts",
         description: "Bring your own fonts for article and quiz content. Select one to apply; none are bundled.",
         modalTitle: "Content fonts",
@@ -1733,137 +1811,448 @@ const ContentFontCard = () => {
     });
 };
 
-const AppShortcutsCard = () => {
-    const [open, setOpen] = r.useState(!1);
-    return e.jsx(SettingsCard, {
-        title: "Keyboard shortcuts",
-        description: "Quiz, reader and keyboard-cursor shortcuts in one place.",
-        icon: e.jsx("svg", {
-            xmlns: "http://www.w3.org/2000/svg", width: "16", height: "16", viewBox: "0 0 24 24",
-            fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round",
-            children: e.jsxs("g", { children: [ e.jsx("rect", { x: "2", y: "6", width: "20", height: "12", rx: "2" }), e.jsx("path", { d: "M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8" }) ] })
-        }),
-        children: [ e.jsx("button", {
-            onClick: () => setOpen(!0),
-            className: "px-3 py-1.5 text-xs font-semibold rounded-lg text-white",
-            style: { backgroundColor: "var(--accent-primary)" },
-            children: "View all shortcuts"
-        }), e.jsx(ShortcutsDialog, { open: open, onClose: () => setOpen(!1) }) ]
-    });
+const SETTINGS_SECTION_ICONS = {
+    profile: "M20 21a8 8 0 0 0-16 0 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8",
+    appearance: "M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.6-.7 1.6-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1a1.6 1.6 0 0 1 1.7-1.7h2c3 0 5.5-2.5 5.5-5.5C22 6 17.5 2 12 2z",
+    study: "M4 19.5A2.5 2.5 0 0 1 6.5 17H20 M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z",
+    reading: "M12 2v20 M8 6l4-4 4 4 M8 18l4 4 4-4",
+    ai: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z",
+    data: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3z M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6 M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
+    shortcuts: "M2 6h20v12H2z M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"
 };
-
-const PreferencesDefaultsNote = () => e.jsx("p", {
-    className: "text-xs text-center text-[var(--text-secondary)] leading-snug pt-2",
-    children: "Preferences are universal: they apply to quiz sessions and to the article and Lexi library readers, and are stored on this device."
+const SettingsSectionIcon = ({id}) => e.jsx("svg", {
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    "aria-hidden": "true",
+    children: e.jsx("path", { d: SETTINGS_SECTION_ICONS[id] || SETTINGS_SECTION_ICONS.profile })
 });
 
-const SETTINGS_TABS = [ [ "general", "General" ], [ "preferences", "Preferences" ] ];
-
-const SETTINGS_TAB_BLURB = {
-    general: "Your profile, appearance, databases and data.",
-    preferences: "Universal defaults for quizzes and readers."
+const SETTINGS_ITEM_ICONS = {
+    library: "M4 19.5A2.5 2.5 0 0 1 6.5 17H20 M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z",
+    screen: "M3 3h18v14H3z M8 21h8 M12 17v4",
+    font: "M4 7V4h16v3 M9 20h6 M12 4v16"
 };
+const SettingsItemIcon = ({id}) => e.jsx("svg", {
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    "aria-hidden": "true",
+    children: e.jsx("path", { d: SETTINGS_ITEM_ICONS[id] || SETTINGS_ITEM_ICONS.library })
+});
 
-const normalizeSettingsTab = tab => {
-    if ("preferences" === tab) return "preferences";
-    if ("general" === tab || "profile" === tab || "appearance" === tab || "customization" === tab || "data" === tab) return "general";
-    return "general";
+// A card that opens a settings sub-page instead of expanding in place.
+const SettingsNavCard = ({icon, title, description, badge, onClick}) => e.jsxs("button", {
+    type: "button",
+    className: "mm-settings-card mm-settings-navcard",
+    onClick: onClick,
+    children: [ e.jsx("span", {
+        className: "mm-settings-card-icon",
+        children: icon
+    }), e.jsxs("span", {
+        className: "mm-settings-card-headtext",
+        children: [ e.jsx("span", {
+            className: "mm-settings-card-title",
+            children: title
+        }), description && e.jsx("span", {
+            className: "mm-settings-card-desc",
+            children: description
+        }) ]
+    }), badge != null && e.jsx("span", {
+        className: "mm-settings-card-badge",
+        children: badge
+    }), e.jsx("svg", {
+        className: "mm-settings-navcard-chevron",
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: 2,
+        strokeLinecap: "round",
+        strokeLinejoin: "round",
+        "aria-hidden": "true",
+        children: e.jsx("path", { d: "m9 18 6-6-6-6" })
+    }) ]
+});
+
+const SettingsSubpage = ({title, description, onBack, children}) => e.jsxs("div", {
+    className: "mm-settings-subpage",
+    children: [ e.jsxs("div", {
+        className: "mm-settings-subpage-head",
+        children: [ e.jsx("button", {
+            type: "button",
+            className: "mm-settings-back",
+            onClick: onBack,
+            "aria-label": "Back to settings",
+            children: e.jsx("svg", {
+                viewBox: "0 0 24 24",
+                fill: "none",
+                stroke: "currentColor",
+                strokeWidth: 2,
+                strokeLinecap: "round",
+                strokeLinejoin: "round",
+                "aria-hidden": "true",
+                children: e.jsx("path", { d: "m15 18-6-6 6-6" })
+            })
+        }), e.jsxs("div", {
+            className: "min-w-0",
+            children: [ e.jsx("h2", {
+                className: "mm-settings-section-title",
+                children: title
+            }), description && e.jsx("p", {
+                className: "mm-settings-section-blurb",
+                children: description
+            }) ]
+        }) ]
+    }), e.jsx("div", {
+        className: "mm-settings-subpage-body",
+        children: children
+    }) ]
+});
+
+// Legacy tab ids keep old deep links working after the section reshuffle.
+const SETTINGS_LEGACY_TAB_MAP = {
+    general: "profile",
+    profile: "profile",
+    appearance: "appearance",
+    preferences: "study",
+    customization: "study",
+    data: "data",
+    reading: "reading",
+    ai: "ai",
+    shortcuts: "shortcuts",
+    keyboard: "reading"
 };
+const normalizeSettingsTab = tab => SETTINGS_LEGACY_TAB_MAP[tab] || "profile";
 
-const UserSettingsScreen = O.memo(({gameLogic: t, onLogout: a, username: s, currentTheme: i, setTheme: n, setGameMode: o, initialTab: l}) => {
-    const {resetProgress: m} = t, [w, N] = r.useState({
+const UserSettingsScreen = O.memo(({gameLogic: t, onLogout: a, username: s, currentTheme: i, setTheme: n, setGameMode: o, initialTab: l, onBack: back}) => {
+    const {resetProgress: m} = t;
+    const [w, N] = r.useState({
         activeTab: normalizeSettingsTab(l),
         resettingProgress: !1
-    }), D = e => {
+    });
+    const [query, setQuery] = r.useState("");
+    const [subpage, setSubpage] = r.useState(null);
+    const D = e => {
         N(t => ({
             ...t,
             ...e
         }));
     }, _ = J(), activeTab = w.activeTab;
     r.useEffect(() => {
-        l && D({
+        l && (D({
             activeTab: normalizeSettingsTab(l)
-        });
+        }), setSubpage(null));
     }, [ l ]);
-    return e.jsx("div", {
-        className: "h-full bg-[var(--bg-primary)] p-4 md:p-8 animate-fadeIn overflow-y-auto pb-20 md:pb-8",
-        children: e.jsxs("div", {
-            className: "max-w-2xl mx-auto animate-slideUp",
-            children: [ e.jsxs("div", {
-                className: "flex items-center justify-between gap-3 mb-5",
-                children: [ e.jsx("div", {
-                    className: "flex-1 min-w-0 text-center",
-                    children: [ e.jsx("h1", {
-                        className: "text-3xl md:text-4xl font-black text-[var(--text-primary)]",
-                        children: SETTINGS_TABS.find(([ id ]) => id === activeTab)[1]
-                    }), e.jsx("p", {
-                        className: "text-sm text-[var(--text-secondary)] mt-1",
-                        children: SETTINGS_TAB_BLURB[activeTab]
-                    }) ]
-                }) ]
-            }), e.jsx("div", {
-                className: "flex items-center gap-1 mb-5 p-1 rounded-xl bg-[var(--bg-tertiary)] border border-[var(--border-color)]",
-                children: SETTINGS_TABS.map(([tab, label]) => e.jsx("button", {
-                    onClick: () => D({
-                        activeTab: tab
-                    }),
-                    className: "flex-1 px-2 py-1.5 rounded-lg text-xs font-semibold transition-colors " + (activeTab === tab ? "bg-[var(--accent-primary)] text-white" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"),
-                    children: label
-                }, tab))
-            }), e.jsxs("div", {
-                className: "space-y-3",
-                children: "preferences" === activeTab ? [ e.jsx(ReferenceLibrarySettings, {
-                    key: "library"
-                }), e.jsx(DefaultSessionScreenSettings, {
-                    key: "session-screen"
-                }), e.jsx(SessionQuestionLimitSettings, {
-                    key: "session-limit"
-                }), e.jsx(TopicFilterSettings, {
-                    key: "topic-filter"
-                }), e.jsx(HighlightSettingsCard, {
-                    key: "highlight-full-words"
-                }), e.jsx(KeyboardCursorSettingsCard, {
-                    key: "keyboard-cursor"
-                }), e.jsx(AiSettingsPanel, {
-                    key: "ai"
-                }), e.jsx(ContentFontCard, {
-                    key: "content-font"
-                }), e.jsx(AppShortcutsCard, {
-                    key: "shortcuts"
-                }), e.jsx(PreferencesDefaultsNote, {
-                    key: "note"
-                }) ] : [ e.jsx(DisplayNameCard, {
-                    key: "name",
-                    username: s
-                }), e.jsx(ThemeSection, {
-                    key: "appearance",
-                    currentTheme: i,
-                    setTheme: n
-                }), e.jsx(BackupCard, {
-                    key: "backup"
-                }), e.jsx(AppUpdatesCard, {
-                    key: "updates"
-                }), e.jsx(ResetProgressCard, {
-                    key: "reset",
-                    onResetProgress: async () => {
-                        _.click(), D({
-                            resettingProgress: !0
+    const resetProgress = async () => {
+        _.click(), D({
+            resettingProgress: !0
+        });
+        try {
+            await m();
+        } finally {
+            D({
+                resettingProgress: !1
+            });
+        }
+    };
+    const sections = [ {
+        id: "profile",
+        label: "Profile",
+        blurb: "How you appear across MingMing.",
+        groups: [ {
+            items: [ {
+                id: "name",
+                title: "Display name",
+                keywords: "profile username name greeting home",
+                node: e.jsx(DisplayNameCard, { username: s })
+            } ]
+        } ]
+    }, {
+        id: "appearance",
+        label: "Appearance",
+        blurb: "The look of the app on this device.",
+        groups: [ {
+            items: [ {
+                id: "theme",
+                title: "Theme",
+                keywords: "appearance colour color theme light dark surgical champion",
+                node: e.jsx(ThemeSection, { currentTheme: i, setTheme: n })
+            } ]
+        } ]
+    }, {
+        id: "study",
+        label: "Study",
+        blurb: "Defaults for question-bank sessions.",
+        groups: [ {
+            title: "Session defaults",
+            items: [ {
+                id: "session-limit",
+                title: "Max questions per session",
+                keywords: "limit cap questions session quiz",
+                node: e.jsx(SessionQuestionLimitSettings, {})
+            }, {
+                id: "topic-filter",
+                title: "Topic filter",
+                keywords: "topic filter session",
+                node: e.jsx(TopicFilterSettings, {})
+            } ]
+        }, {
+            title: "Per-bank setup",
+            items: [ {
+                id: "session-screen",
+                title: "Default session screen",
+                keywords: "session screen skin appearance bank",
+                subtitle: "Session skin for each bank. Defaults to MingMing.",
+                node: e.jsx(SettingsNavCard, {
+                    icon: e.jsx(SettingsItemIcon, { id: "screen" }),
+                    title: "Default session screen",
+                    description: "Session skin for each bank. Defaults to MingMing.",
+                    onClick: () => {
+                        setQuery(""), setSubpage({
+                            sectionId: "study",
+                            itemId: "session-screen"
                         });
-                        try {
-                            await m();
-                        } finally {
-                            D({
-                                resettingProgress: !1
-                            });
-                        }
-                    },
+                    }
+                }),
+                subpage: () => e.jsx(DefaultSessionScreenSettings, { bare: !0 })
+            }, {
+                id: "library",
+                title: "Question bank libraries",
+                keywords: "library reference bank link",
+                subtitle: "Which library the session Library button opens for each bank.",
+                node: e.jsx(SettingsNavCard, {
+                    icon: e.jsx(SettingsItemIcon, { id: "library" }),
+                    title: "Question bank libraries",
+                    description: "Which library the session Library button opens for each bank.",
+                    onClick: () => {
+                        setQuery(""), setSubpage({
+                            sectionId: "study",
+                            itemId: "library"
+                        });
+                    }
+                }),
+                subpage: () => e.jsx(ReferenceLibrarySettings, { bare: !0 })
+            } ]
+        } ]
+    }, {
+        id: "reading",
+        label: "Reading & input",
+        blurb: "Typography, annotation and keyboard behaviour.",
+        groups: [ {
+            title: "Typography",
+            items: [ {
+                id: "content-font",
+                title: "Content fonts",
+                keywords: "font typography reader",
+                subtitle: "Bring your own fonts for article and quiz content.",
+                node: e.jsx(SettingsNavCard, {
+                    icon: e.jsx(SettingsItemIcon, { id: "font" }),
+                    title: "Content fonts",
+                    description: "Bring your own fonts for article and quiz content.",
+                    onClick: () => {
+                        setQuery(""), setSubpage({
+                            sectionId: "reading",
+                            itemId: "content-font"
+                        });
+                    }
+                }),
+                subpage: () => e.jsx(ContentFontCard, { bare: !0 })
+            } ]
+        }, {
+            title: "Annotation",
+            items: [ {
+                id: "highlight",
+                title: "Highlights",
+                keywords: "highlight colors colours toolbar wrap slide words",
+                node: e.jsx(HighlightSettingsCard, {})
+            } ]
+        }, {
+            title: "Keyboard",
+            items: [ {
+                id: "keyboard",
+                title: "Keyboard",
+                keywords: "cursor caret shortcuts keys accessibility",
+                node: e.jsx(KeyboardCursorSettingsCard, {})
+            } ]
+        } ]
+    }, {
+        id: "ai",
+        label: "AI",
+        blurb: "Bring your own Gemini key.",
+        groups: [ {
+            items: [ {
+                id: "ai",
+                title: "AI features",
+                keywords: "gemini api key ai hints explanations",
+                node: e.jsx(AiSettingsPanel, {})
+            } ]
+        } ]
+    }, {
+        id: "data",
+        label: "Data & updates",
+        blurb: "Backups, storage, updates and the danger zone.",
+        groups: [ {
+            title: "Backup",
+            items: [ {
+                id: "backup",
+                title: "Backup & restore",
+                keywords: "backup export import restore weekly reminder",
+                node: e.jsx(BackupCard, {})
+            } ]
+        }, {
+            title: "Storage",
+            items: "undefined" === typeof window || window.__TAURI__ ? [] : [ {
+                id: "storage",
+                title: "Browser storage",
+                keywords: "storage browser pwa install quota",
+                node: e.jsx(PwaStorageCard, {})
+            } ]
+        }, {
+            title: "App",
+            items: [ {
+                id: "updates",
+                title: "App updates",
+                keywords: "update version",
+                node: e.jsx(AppUpdatesCard, {})
+            } ]
+        }, {
+            title: "Danger zone",
+            items: [ {
+                id: "reset",
+                title: "Reset progress",
+                keywords: "reset delete progress danger",
+                node: e.jsx(ResetProgressCard, {
+                    onResetProgress: resetProgress,
                     isResetting: w.resettingProgress
-                }), e.jsx(PwaStorageCard, {
-                    key: "web-storage"
+                })
+            } ]
+        } ]
+    }, {
+        id: "shortcuts",
+        label: "Keyboard shortcuts",
+        blurb: "Every shortcut across the app, in one place.",
+        groups: [ {
+            items: [ {
+                id: "shortcuts",
+                title: "Keyboard shortcuts",
+                keywords: "shortcuts keys keyboard help reference",
+                node: e.jsx(AppShortcutsCard, {})
+            } ]
+        } ]
+    } ];
+    const activeSection = sections.find(section => section.id === activeTab) || sections[0], activeItem = subpage ? (sections.find(section => section.id === subpage.sectionId)?.groups.flatMap(group => group.items).find(item => item.id === subpage.itemId) || null) : null, q = query.trim().toLowerCase(), matches = item => !q || (item.title + " " + (item.keywords || "")).toLowerCase().includes(q);
+    const results = q ? sections.map(section => ({
+        ...section,
+        groups: section.groups.map(group => ({
+            ...group,
+            items: group.items.filter(matches)
+        })).filter(group => group.items.length)
+    })).filter(section => section.groups.length) : [];
+    const resultCount = results.reduce((total, section) => total + section.groups.reduce((sum, group) => sum + group.items.length, 0), 0);
+    const renderGroups = groups => groups.filter(group => group.items.length).map((group, index) => e.jsxs("div", {
+        className: "mm-settings-group",
+        children: [ group.title && e.jsx("h3", {
+            className: "mm-settings-group-title",
+            children: group.title
+        }), e.jsx("div", {
+            className: "mm-settings-stack",
+            children: group.items.map(item => e.jsx(e.Fragment, {
+                children: item.node
+            }, item.id))
+        }) ]
+    }, (group.title || "group") + index));
+    return e.jsxs("div", {
+        className: "h-full flex flex-col overflow-hidden mm-tab-root bg-[var(--bg-primary)]",
+        children: [ e.jsx("div", {
+            className: "mm-settings-header",
+            children: e.jsx(TabPageHeader, {
+                onBack: back,
+                icon: e.jsxs("svg", {
+                    viewBox: "0 0 24 24",
+                    fill: "none",
+                    stroke: "currentColor",
+                    strokeWidth: 2,
+                    strokeLinecap: "round",
+                    strokeLinejoin: "round",
+                    "aria-hidden": "true",
+                    children: [ e.jsx("path", {
+                        d: "M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"
+                    }), e.jsx("circle", { cx: 12, cy: 12, r: 3 }) ]
+                }),
+                title: "Settings",
+                subtitle: "Appearance, study defaults and data",
+                actions: e.jsx("div", {
+                    className: "mm-settings-header-search",
+                    children: e.jsx(TabSearchBar, {
+                        placeholder: "Search settings",
+                        value: query,
+                        onChange: ev => {
+                            setQuery(ev.target.value), setSubpage(null);
+                        }
+                    })
+                })
+            })
+        }), e.jsx("div", {
+            className: "flex-1 overflow-y-auto",
+            children: e.jsxs("div", {
+                className: "mm-settings-shell animate-slideUp px-4 sm:px-6 lg:px-8 py-4 md:py-8",
+                children: [ e.jsxs("div", {
+                    className: "mm-settings-layout",
+                children: [ e.jsx("nav", {
+                    className: "mm-settings-nav",
+                    "aria-label": "Settings sections",
+                    children: sections.map(section => e.jsxs("button", {
+                        type: "button",
+                        onClick: () => {
+                            D({
+                                activeTab: section.id
+                            }), setQuery(""), setSubpage(null);
+                        },
+                        className: "mm-settings-nav-item" + (section.id === activeTab && !q ? " is-active" : ""),
+                        "aria-current": section.id === activeTab && !q ? "page" : void 0,
+                        children: [ e.jsx(SettingsSectionIcon, { id: section.id }), e.jsx("span", {
+                            children: section.label
+                        }) ]
+                    }, section.id))
+                }), e.jsxs("div", {
+                    className: "mm-settings-content",
+                    children: [ q || activeItem ? null : e.jsx("div", {
+                        className: "mm-settings-section-head",
+                        children: e.jsxs(e.Fragment, {
+                            children: [ e.jsx("h2", {
+                                className: "mm-settings-section-title",
+                                children: q ? "Search results" : activeSection.label
+                            }), e.jsx("p", {
+                                className: "mm-settings-section-blurb",
+                                children: q ? resultCount + " match" + (1 === resultCount ? "" : "es") + ' for "' + query.trim() + '"' : activeSection.blurb
+                            }) ]
+                        })
+                    }), q ? results.length ? results.map(section => e.jsxs("div", {
+                        className: "mm-settings-search-section",
+                        children: [ e.jsx("div", {
+                            className: "mm-settings-search-label",
+                            children: section.label
+                        }), renderGroups(section.groups) ]
+                    }, section.id)) : e.jsx("div", {
+                        className: "mm-settings-empty",
+                        children: "No settings match that search."
+                    }) : activeItem && activeItem.subpage ? e.jsx(SettingsSubpage, {
+                        title: activeItem.title,
+                        description: activeItem.subtitle,
+                        onBack: () => setSubpage(null),
+                        children: activeItem.subpage()
+                    }) : renderGroups(activeSection.groups) ]
                 }) ]
             }) ]
         })
-    });
+    }) ]
+});
 });
 
 UserSettingsScreen.displayName = "ProfilePage";

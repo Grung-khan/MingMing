@@ -58,7 +58,8 @@ test('lab values are monospace, including the modal', () => {
 });
 
 test('space-heavy preference cards open their contents in a modal', () => {
-  assert.match(settings, /modalTitle: mT/);
+  assert.match(settings, /modalTitle, modalSummary/);
+  assert.match(settings, /title: modalTitle/);
   for (const title of ['Question bank libraries', 'Default session screen', 'Content fonts']) {
     assert.match(settings, new RegExp(`modalTitle: "${title}"`), `${title} must use the modal`);
   }
