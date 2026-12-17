@@ -37,6 +37,7 @@ import { assetUrl, iconUrl, iconPath } from "./utils.js";
 import "./local-resource-resolver.js";
 
 import "./app-shortcuts.js";
+import { isDarkTheme } from "./app-themes.js";
 import { LS_KEYS as He } from "./constants.js";
 
 import { loggerService as Qe, logger, loggerModule } from "./logger.js";
@@ -106,7 +107,7 @@ const toastApi = {
     return s.useEffect(() => {
         const e = () => {
             const e = document.documentElement.getAttribute("data-theme");
-            r("light" === e ? "light" : "dark");
+            r(isDarkTheme(e) ? "dark" : "light");
         };
         e();
         const t = new MutationObserver(e);
@@ -195,7 +196,7 @@ import {
   getCategoryGroup, getScopeGroup, safeParseJSON, getCurrentTheme,
   getCSSVariable, getCSSVariables, getThemeColors,
   extractVersion,
-  defaultUserProgress, darkThemes,
+  defaultUserProgress,
   WHATS_NEW_SHOWN_KEY, APP_VERSION_KEY, APP_VERSION,
   useTheme, useNativePerformance,
   Dialog, DialogPortal, DialogOverlay, DialogContent, DialogHeader, DialogFooter, DialogTitle, DialogDescription,
@@ -563,11 +564,6 @@ const useHaptics = () => {
     Lectures: 15,
     Notebook: 16,
     ResourceManagement: 17
-}, Ia = {
-    Dark: "dark",
-    Light: "light",
-    SurgicalScrub: "surgical-scrub",
-    ChampionGold: "champion-gold"
 };
 
 
@@ -907,7 +903,7 @@ const En = ARTICLE_DATABASES; // article databases array
 
 applyContentFontOnBoot();
 
-export { importContentFonts, deleteContentFont, setContentFontEnabled, currentContentFont, listContentFonts, selectContentFont, previewFontFamily, releaseFontPreviewFaces, Gr as getUserId, resolveErrorKind, ms as resourceEventEmitter, useDeviceViewport, Un as platformDetector, xa as NAV_MODES, et as safeAsyncTuple, tt as logError, Qs as UPDATE_MESSAGES, assetUrl, Ia as darkThemes, Yr as getElectronAPI, Ai as dataExportService, cn, it as initSoundSettings, DEFAULT_SOUND_SETTINGS, ct as saveSoundSettings, iconPath, Gn as questionBankProgressService, si as useTheme, iconUrl, Ur as groupByThenFlatten, ai as getThemeColors, jn as processQbankHtml, On as decodeHtmlEntities, En as ARTICLE_DATABASES, Xs as BOOKMARK_MESSAGES, vi as Dialog, _i as DialogContent, xi as DialogHeader, Ei as DialogTitle, Ii as DialogFooter, ki as DialogDescription, Tn as BaseSessionAdapter, Lb as LibraryAdapter, Qb as QuestionBankAdapter, Sheet, SheetContent, SheetTitle, SheetDescription, Nr as cacheService, ro as localResourceLoader, ks as offlineSession, at as safeLocalStorage, He as LS_KEYS, Kr as isElectron, Jr as getPlatformInfo, logger, bs as unifiedResourceManager, qn as unifiedDatabaseService, toastApi, useHaptics, LoadingScreen };
+export { importContentFonts, deleteContentFont, setContentFontEnabled, currentContentFont, listContentFonts, selectContentFont, previewFontFamily, releaseFontPreviewFaces, Gr as getUserId, resolveErrorKind, ms as resourceEventEmitter, useDeviceViewport, Un as platformDetector, xa as NAV_MODES, et as safeAsyncTuple, tt as logError, Qs as UPDATE_MESSAGES, assetUrl, Yr as getElectronAPI, Ai as dataExportService, cn, it as initSoundSettings, DEFAULT_SOUND_SETTINGS, ct as saveSoundSettings, iconPath, Gn as questionBankProgressService, si as useTheme, iconUrl, Ur as groupByThenFlatten, ai as getThemeColors, jn as processQbankHtml, On as decodeHtmlEntities, En as ARTICLE_DATABASES, Xs as BOOKMARK_MESSAGES, vi as Dialog, _i as DialogContent, xi as DialogHeader, Ei as DialogTitle, Ii as DialogFooter, ki as DialogDescription, Tn as BaseSessionAdapter, Lb as LibraryAdapter, Qb as QuestionBankAdapter, Sheet, SheetContent, SheetTitle, SheetDescription, Nr as cacheService, ro as localResourceLoader, ks as offlineSession, at as safeLocalStorage, He as LS_KEYS, Kr as isElectron, Jr as getPlatformInfo, logger, bs as unifiedResourceManager, qn as unifiedDatabaseService, toastApi, useHaptics, LoadingScreen };
 
 // Keyboard cursor (Settings -> Preferences). The module attaches its listeners
 // once and stays inert until the preference is on; nothing here touches the

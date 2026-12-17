@@ -6,13 +6,15 @@
 // and AI API key configuration in a slide-out drawer.
 //
 // Exports: none (IIFE)
-// Imports: none (standalone)
+// Imports: app-themes.js (the one theme registry)
 // Used by: index.html
 // ----------------------------------------------------------------
+import { APP_THEMES } from "./app-themes.js";
+
 (function() {
     "use strict";
     const MENU_ID = "mingming-local-menu-root";
-    const THEMES = [ [ "light", "Light" ], [ "dark", "Dark" ], [ "surgical-scrub", "Surgical Scrub" ], [ "champion-gold", "Champion Gold" ] ];
+    const THEMES = APP_THEMES.map(theme => [ theme.id, theme.label ]);
     function readJSON(key, fallback) {
         try {
             const value = localStorage.getItem(key);

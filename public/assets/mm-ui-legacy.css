@@ -1290,6 +1290,7 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
       }
       :root,
       :root[data-theme='dark'] {
+        color-scheme: dark;
         --bg-primary: #0d1117;
         --bg-secondary: #161b22;
         --bg-tertiary: #21262d;
@@ -1304,8 +1305,11 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         --accent-primary-hover: #E67E22;
         --correct: #3fb950;
         --incorrect: #f85149;
+        --content-link: #79b8ff;
+        --content-link-hover: #a8cfff;
       }
       :root[data-theme='light'] {
+        color-scheme: light;
         --bg-primary: #f6f8fa;
         --bg-secondary: #ffffff;
         --bg-tertiary: #f0f2f5;
@@ -1322,6 +1326,7 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         --incorrect: #cf222e;
       }
       :root[data-theme='surgical-scrub'] {
+        color-scheme: dark;
         /* Surgical Scrub - Clean, sterile OR environment with subtle medical accents */
         --bg-primary: #0f1419; /* Deep surgical suite background */
         --bg-secondary: rgba(0, 150, 136, 0.06); /* Sterile field glow */
@@ -1343,6 +1348,8 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         --selected-answer-bg: rgba(38, 166, 154, 0.1);
         --hint-bg: rgba(20, 28, 32, 0.9);
         --hint-border: rgba(0, 150, 136, 0.25);
+        --content-link: #79b8ff;
+        --content-link-hover: #a8cfff;
         /* Dropdown menu solid background */
         --dropdown-bg: rgba(
           15,
@@ -1352,6 +1359,7 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         ); /* Semi-transparent dark surgical background for dropdown */
       }
       :root[data-theme='champion-gold'] {
+        color-scheme: dark;
         /* Champion Gold with rich gold tones and better contrast */
         --bg-primary: #1a1409; /* Dark brown-gold base */
         --bg-secondary: rgba(255, 215, 0, 0.25); /* Increased opacity for better card visibility */
@@ -1381,6 +1389,348 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         --modal-backdrop: rgba(0, 0, 0, 0.8); /* Darker backdrop for better contrast */
         /* Dropdown menu solid background */
         --dropdown-bg: rgba(26, 20, 9, 0.95); /* Semi-transparent dark gold for dropdown */
+        --content-link: #79b8ff;
+        --content-link-hover: #a8cfff;
+      }
+
+      /* ---- Modern (light) ---- */
+      :root[data-theme='modern'] {
+        color-scheme: light;
+        --bg-primary: #F7F7F8;
+        --bg-secondary: #FFFFFF;
+        --bg-tertiary: #EDEDF0;
+        --nav-bg: #FFFFFF;
+        --modal-bg: #FFFFFF;
+        --border-color: #E4E4E7;
+        --text-primary: #111113;
+        --text-secondary: #52525B;
+        --text-tertiary: #8B8B93;
+        --text-accent: #4F46E5;
+        --accent-primary: #4F46E5;
+        --accent-primary-hover: #4338CA;
+        --correct: #15803D;
+        --incorrect: #DC2626;
+        --correct-answer-bg: #EDFDF3;
+        --wrong-answer-bg: #FEF2F2;
+        --selected-answer-bg: #EEF2FF;
+        --hint-bg: #F5F3FF;
+        --hint-border: #DDD6FE;
+        --dropdown-bg: #FFFFFF;
+        --glass-bg: rgba(255,255,255,0.82);
+        --glass-border: #E4E4E7;
+        --glass-shadow: 0 8px 24px rgba(17,17,19,0.06);
+        --modal-backdrop: rgba(17,17,19,0.32);
+        --content-link: #4F46E5;
+        --content-link-hover: #4338CA;
+        --hammer-filter: none;
+        --answer-choice-text: var(--text-primary);
+        --quiz-correct-bg: #EDFDF3;
+        --quiz-correct-text: #15803D;
+        --quiz-incorrect-bg: #FEF2F2;
+        --quiz-incorrect-text: #DC2626;
+
+        /* HSL bridge: compiled utilities in index.css consume
+           hsl(var(--x)) triplets, which cannot read the hex tokens above. */
+        --hsl-bg: 240 7% 97%;
+        --hsl-surface: 0 0% 100%;
+        --hsl-raised: 240 9% 94%;
+        --hsl-ink: 240 6% 7%;
+        --hsl-muted: 240 5% 34%;
+        --hsl-accent: 243 75% 59%;
+        --hsl-accent-ink: 0 0% 100%;
+        --hsl-accent-soft: 226 100% 97%;
+        --hsl-border: 240 6% 90%;
+        --hsl-correct: 142 72% 29%;
+        --hsl-wrong: 0 72% 51%;
+        --background: var(--hsl-bg);
+        --foreground: var(--hsl-ink);
+        --card: var(--hsl-surface);
+        --card-foreground: var(--hsl-ink);
+        --popover: var(--hsl-surface);
+        --popover-foreground: var(--hsl-ink);
+        --primary: var(--hsl-accent);
+        --primary-foreground: var(--hsl-accent-ink);
+        --secondary: var(--hsl-raised);
+        --secondary-foreground: var(--hsl-ink);
+        --muted: var(--hsl-raised);
+        --muted-foreground: var(--hsl-muted);
+        --accent: var(--hsl-raised);
+        --accent-foreground: var(--hsl-ink);
+        --destructive: var(--hsl-wrong);
+        --border: var(--hsl-border);
+        --input: var(--hsl-border);
+        --ring: var(--hsl-accent);
+        --tag-bg: var(--hsl-raised);
+        --tag-foreground: var(--hsl-ink);
+        --flashcard-bg: var(--hsl-surface);
+        --editor-toolbar-bg: var(--hsl-raised);
+        --notebook-sidebar: var(--hsl-raised);
+        --notebook-border: var(--hsl-border);
+        --notebook-hover: var(--hsl-raised);
+        --notebook-selected: var(--hsl-accent-soft);
+        --tree-item-hover: var(--hsl-raised);
+        --tree-item-selected: var(--hsl-accent-soft);
+        --tree-item-selected-text: var(--hsl-ink);
+        --sidebar: var(--hsl-raised);
+        --sidebar-border: var(--hsl-border);
+        --editor-toolbar: var(--hsl-raised);
+        --editor-content: var(--hsl-surface);
+        --destructive-foreground: 0 0% 100%;
+      }
+
+      /* ---- Modern Dark ---- */
+      :root[data-theme='modern-dark'] {
+        color-scheme: dark;
+        --bg-primary: #0C0C0E;
+        --bg-secondary: #141417;
+        --bg-tertiary: #1D1D21;
+        --nav-bg: #111114;
+        --modal-bg: #141417;
+        --border-color: #2A2A30;
+        --text-primary: #FAFAFB;
+        --text-secondary: #C7C7CD;
+        --text-tertiary: #8F8F98;
+        --text-accent: #A5B4FC;
+        --accent-primary: #818CF8;
+        --accent-primary-hover: #A5B4FC;
+        --correct: #4ADE80;
+        --incorrect: #F87171;
+        --correct-answer-bg: #122A1B;
+        --wrong-answer-bg: #2E1416;
+        --selected-answer-bg: #1E2138;
+        --hint-bg: #191A2E;
+        --hint-border: #2A2C48;
+        --dropdown-bg: #141417;
+        --glass-bg: rgba(20,20,23,0.85);
+        --glass-border: #2A2A30;
+        --glass-shadow: 0 8px 24px rgba(0,0,0,0.45);
+        --modal-backdrop: rgba(0,0,0,0.7);
+        --content-link: #A5B4FC;
+        --content-link-hover: #C7D2FE;
+        --hammer-filter: invert(1);
+        --answer-choice-text: var(--text-primary);
+        --quiz-correct-bg: #122A1B;
+        --quiz-correct-text: #4ADE80;
+        --quiz-incorrect-bg: #2E1416;
+        --quiz-incorrect-text: #F87171;
+
+        /* HSL bridge: compiled utilities in index.css consume
+           hsl(var(--x)) triplets, which cannot read the hex tokens above. */
+        --hsl-bg: 240 8% 5%;
+        --hsl-surface: 240 7% 8%;
+        --hsl-raised: 240 6% 12%;
+        --hsl-ink: 240 11% 98%;
+        --hsl-muted: 240 6% 79%;
+        --hsl-accent: 234 89% 74%;
+        --hsl-accent-ink: 240 8% 5%;
+        --hsl-accent-soft: 233 30% 17%;
+        --hsl-border: 240 7% 18%;
+        --hsl-correct: 142 69% 58%;
+        --hsl-wrong: 0 91% 71%;
+        --background: var(--hsl-bg);
+        --foreground: var(--hsl-ink);
+        --card: var(--hsl-surface);
+        --card-foreground: var(--hsl-ink);
+        --popover: var(--hsl-surface);
+        --popover-foreground: var(--hsl-ink);
+        --primary: var(--hsl-accent);
+        --primary-foreground: var(--hsl-accent-ink);
+        --secondary: var(--hsl-raised);
+        --secondary-foreground: var(--hsl-ink);
+        --muted: var(--hsl-raised);
+        --muted-foreground: var(--hsl-muted);
+        --accent: var(--hsl-raised);
+        --accent-foreground: var(--hsl-ink);
+        --destructive: var(--hsl-wrong);
+        --border: var(--hsl-border);
+        --input: var(--hsl-border);
+        --ring: var(--hsl-accent);
+        --tag-bg: var(--hsl-raised);
+        --tag-foreground: var(--hsl-ink);
+        --flashcard-bg: var(--hsl-surface);
+        --editor-toolbar-bg: var(--hsl-raised);
+        --notebook-sidebar: var(--hsl-raised);
+        --notebook-border: var(--hsl-border);
+        --notebook-hover: var(--hsl-raised);
+        --notebook-selected: var(--hsl-accent-soft);
+        --tree-item-hover: var(--hsl-raised);
+        --tree-item-selected: var(--hsl-accent-soft);
+        --tree-item-selected-text: var(--hsl-ink);
+        --sidebar: var(--hsl-raised);
+        --sidebar-border: var(--hsl-border);
+        --editor-toolbar: var(--hsl-raised);
+        --editor-content: var(--hsl-surface);
+        --destructive-foreground: 0 0% 100%;
+      }
+
+      /* ---- Khyber Light ---- */
+      :root[data-theme='khyber-light'] {
+        color-scheme: light;
+        --bg-primary: #FAF4F2;
+        --bg-secondary: #FFFFFF;
+        --bg-tertiary: #F3E8E5;
+        --nav-bg: #FFFFFF;
+        --modal-bg: #FFFFFF;
+        --border-color: #E8D6D1;
+        --text-primary: #2B0F13;
+        --text-secondary: #5C3A3F;
+        --text-tertiary: #8C6A6E;
+        --text-accent: #7D1F2E;
+        --accent-primary: #7D1F2E;
+        --accent-primary-hover: #99283A;
+        --correct: #2F7D52;
+        --incorrect: #B3372E;
+        --correct-answer-bg: #EAF6EE;
+        --wrong-answer-bg: #FCEBEA;
+        --selected-answer-bg: #F7E9EC;
+        --hint-bg: #FBF0ED;
+        --hint-border: #EED7D1;
+        --dropdown-bg: #FFFFFF;
+        --glass-bg: rgba(255,255,255,0.82);
+        --glass-border: #E8D6D1;
+        --glass-shadow: 0 8px 24px rgba(43,15,19,0.08);
+        --modal-backdrop: rgba(43,15,19,0.32);
+        --content-link: #7D1F2E;
+        --content-link-hover: #99283A;
+        --hammer-filter: none;
+        --answer-choice-text: var(--text-primary);
+        --quiz-correct-bg: #EAF6EE;
+        --quiz-correct-text: #2F7D52;
+        --quiz-incorrect-bg: #FCEBEA;
+        --quiz-incorrect-text: #B3372E;
+
+        /* HSL bridge: compiled utilities in index.css consume
+           hsl(var(--x)) triplets, which cannot read the hex tokens above. */
+        --hsl-bg: 15 44% 96%;
+        --hsl-surface: 0 0% 100%;
+        --hsl-raised: 13 37% 93%;
+        --hsl-ink: 351 48% 11%;
+        --hsl-muted: 351 23% 29%;
+        --hsl-accent: 350 60% 31%;
+        --hsl-accent-ink: 0 0% 100%;
+        --hsl-accent-soft: 347 47% 94%;
+        --hsl-border: 13 33% 86%;
+        --hsl-correct: 147 45% 34%;
+        --hsl-wrong: 4 59% 44%;
+        --background: var(--hsl-bg);
+        --foreground: var(--hsl-ink);
+        --card: var(--hsl-surface);
+        --card-foreground: var(--hsl-ink);
+        --popover: var(--hsl-surface);
+        --popover-foreground: var(--hsl-ink);
+        --primary: var(--hsl-accent);
+        --primary-foreground: var(--hsl-accent-ink);
+        --secondary: var(--hsl-raised);
+        --secondary-foreground: var(--hsl-ink);
+        --muted: var(--hsl-raised);
+        --muted-foreground: var(--hsl-muted);
+        --accent: var(--hsl-raised);
+        --accent-foreground: var(--hsl-ink);
+        --destructive: var(--hsl-wrong);
+        --border: var(--hsl-border);
+        --input: var(--hsl-border);
+        --ring: var(--hsl-accent);
+        --tag-bg: var(--hsl-raised);
+        --tag-foreground: var(--hsl-ink);
+        --flashcard-bg: var(--hsl-surface);
+        --editor-toolbar-bg: var(--hsl-raised);
+        --notebook-sidebar: var(--hsl-raised);
+        --notebook-border: var(--hsl-border);
+        --notebook-hover: var(--hsl-raised);
+        --notebook-selected: var(--hsl-accent-soft);
+        --tree-item-hover: var(--hsl-raised);
+        --tree-item-selected: var(--hsl-accent-soft);
+        --tree-item-selected-text: var(--hsl-ink);
+        --sidebar: var(--hsl-raised);
+        --sidebar-border: var(--hsl-border);
+        --editor-toolbar: var(--hsl-raised);
+        --editor-content: var(--hsl-surface);
+        --destructive-foreground: 0 0% 100%;
+      }
+
+      /* ---- Khyber ---- */
+      :root[data-theme='khyber'] {
+        color-scheme: dark;
+        --bg-primary: #171012;
+        --bg-secondary: #201418;
+        --bg-tertiary: #2C1B20;
+        --nav-bg: #1D1216;
+        --modal-bg: #201418;
+        --border-color: #3E242B;
+        --text-primary: #F6EDEB;
+        --text-secondary: #D3B9B6;
+        --text-tertiary: #9C7E7D;
+        --text-accent: #D4707C;
+        --accent-primary: #C96674;
+        --accent-primary-hover: #D4707C;
+        --correct: #4C9A6A;
+        --incorrect: #E06A5F;
+        --correct-answer-bg: #17301F;
+        --wrong-answer-bg: #3A1717;
+        --selected-answer-bg: #2E1B20;
+        --hint-bg: #241820;
+        --hint-border: #3A2429;
+        --dropdown-bg: #201418;
+        --glass-bg: rgba(32,20,24,0.86);
+        --glass-border: #3E242B;
+        --glass-shadow: 0 8px 28px rgba(0,0,0,0.5);
+        --modal-backdrop: rgba(10,5,7,0.72);
+        --content-link: #E8A0A8;
+        --content-link-hover: #F2C1C6;
+        --hammer-filter: invert(1);
+        --answer-choice-text: var(--text-primary);
+        --quiz-correct-bg: #17301F;
+        --quiz-correct-text: #4C9A6A;
+        --quiz-incorrect-bg: #3A1717;
+        --quiz-incorrect-text: #E06A5F;
+
+        /* HSL bridge: compiled utilities in index.css consume
+           hsl(var(--x)) triplets, which cannot read the hex tokens above. */
+        --hsl-bg: 343 18% 8%;
+        --hsl-surface: 340 23% 10%;
+        --hsl-raised: 342 24% 14%;
+        --hsl-ink: 11 38% 94%;
+        --hsl-muted: 6 25% 77%;
+        --hsl-accent: 352 48% 59%;
+        --hsl-accent-ink: 343 18% 8%;
+        --hsl-accent-soft: 344 26% 14%;
+        --hsl-border: 344 27% 19%;
+        --hsl-correct: 143 34% 45%;
+        --hsl-wrong: 5 68% 63%;
+        --background: var(--hsl-bg);
+        --foreground: var(--hsl-ink);
+        --card: var(--hsl-surface);
+        --card-foreground: var(--hsl-ink);
+        --popover: var(--hsl-surface);
+        --popover-foreground: var(--hsl-ink);
+        --primary: var(--hsl-accent);
+        --primary-foreground: var(--hsl-accent-ink);
+        --secondary: var(--hsl-raised);
+        --secondary-foreground: var(--hsl-ink);
+        --muted: var(--hsl-raised);
+        --muted-foreground: var(--hsl-muted);
+        --accent: var(--hsl-raised);
+        --accent-foreground: var(--hsl-ink);
+        --destructive: var(--hsl-wrong);
+        --border: var(--hsl-border);
+        --input: var(--hsl-border);
+        --ring: var(--hsl-accent);
+        --tag-bg: var(--hsl-raised);
+        --tag-foreground: var(--hsl-ink);
+        --flashcard-bg: var(--hsl-surface);
+        --editor-toolbar-bg: var(--hsl-raised);
+        --notebook-sidebar: var(--hsl-raised);
+        --notebook-border: var(--hsl-border);
+        --notebook-hover: var(--hsl-raised);
+        --notebook-selected: var(--hsl-accent-soft);
+        --tree-item-hover: var(--hsl-raised);
+        --tree-item-selected: var(--hsl-accent-soft);
+        --tree-item-selected-text: var(--hsl-ink);
+        --sidebar: var(--hsl-raised);
+        --sidebar-border: var(--hsl-border);
+        --editor-toolbar: var(--hsl-raised);
+        --editor-content: var(--hsl-surface);
+        --destructive-foreground: 0 0% 100%;
       }
 
       /* HARD FIX: never allow transparent surfaces.
@@ -2049,13 +2399,6 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
   --content-link: #1a56db;
   --content-link-hover: #1e40af;
 }
-:root[data-theme='dark'],
-:root[data-theme='surgical-scrub'],
-:root[data-theme='champion-gold'] {
-  --content-link: #79b8ff;
-  --content-link-hover: #a8cfff;
-}
-
 /* ---- Toggle accent colour (replaces blue checked state) ------------------- */
 .peer:checked ~ .peer-checked\:bg-blue-600 {
   background-color: var(--accent-primary) !important;
@@ -2084,7 +2427,7 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
   background-color: var(--bg-primary);
   color: var(--text-primary);
   border: 1px solid var(--border-color);
-  color-scheme: light;
+  color-scheme: inherit;
 }
 .mm-themed-select option,
 .mm-themed-select optgroup {
@@ -2096,12 +2439,6 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
   border-color: var(--accent-primary);
   box-shadow: 0 0 0 2px var(--accent-primary);
 }
-:root[data-theme='dark'] .mm-themed-select,
-:root[data-theme='surgical-scrub'] .mm-themed-select,
-:root[data-theme='champion-gold'] .mm-themed-select {
-  color-scheme: dark;
-}
-
 
 /* ---- Highlight selection toolbar -----------------------------------------
    Swatch row of the reader/quiz highlight toolbar. Settings -> Preferences ->
@@ -3964,6 +4301,94 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+/* ---- Theme picker (Settings -> Appearance) -------------------------------- */
+.mm-theme-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.mm-theme-group-label {
+  margin: 0 0 6px 2px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+.mm-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 8px;
+}
+.mm-theme-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 7px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+.mm-theme-card:hover {
+  border-color: var(--accent-primary);
+  transform: translateY(-1px);
+}
+.mm-theme-card.is-active {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 1px var(--accent-primary);
+}
+.mm-theme-card:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent-primary);
+}
+.mm-theme-swatch {
+  display: flex;
+  height: 26px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+}
+.mm-theme-swatch > span {
+  flex: 1 1 0;
+}
+.mm-theme-swatch > span:first-child {
+  flex: 2 1 0;
+}
+.mm-theme-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.mm-theme-name {
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mm-theme-badge {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.mm-theme-card.is-active .mm-theme-badge {
+  color: var(--accent-primary);
+  border-color: color-mix(in srgb, var(--accent-primary) 45%, transparent);
 }
 .mm-settings-card {
   overflow: hidden;

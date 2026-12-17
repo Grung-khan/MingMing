@@ -40,28 +40,16 @@
 
     <link rel="stylesheet" href="./assets/fonts.css" />
 
-    <!-- Theme initialization script - runs before React loads -->
+    <!-- Theme initialization script - runs before React loads.
+         Only the attribute is set here; the palette (and the boot
+         background) lives in mm-ui-legacy.css so a new theme never
+         needs a second colour map. -->
     <script>
       (function () {
-        // Read theme from localStorage (MM_theme key)
-        const savedTheme = localStorage.getItem('MM_theme') || 'dark';
-
-        // Apply theme immediately to prevent flash
-        document.documentElement.setAttribute('data-theme', savedTheme);
-
-        // Set initial background color based on theme
-        const themeColors = {
-          dark: '#0d1117',
-          light: '#f6f8fa',
-          'surgical-scrub': '#0f1419',
-          'champion-gold': '#1a1409',
-        };
-
-        const bgColor = themeColors[savedTheme] || themeColors['dark'];
-        document.documentElement.style.backgroundColor = bgColor;
-        if (document.body) {
-          document.body.style.backgroundColor = bgColor;
-        }
+        document.documentElement.setAttribute(
+          'data-theme',
+          localStorage.getItem('MM_theme') || 'light'
+        );
       })();
     </script>
 
@@ -79,7 +67,7 @@
 
 
     <!-- Local settings menu for standalone/offline build -->
-    <script src="./assets/local-menu.js?v=20260510a"></script>
+    <script type="module" src="./assets/local-menu.js?v=20260510a"></script>
 
     <!-- Use patched JS files -->
     <script type="module" crossorigin src="./assets/index.js"></script>

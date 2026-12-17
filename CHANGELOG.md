@@ -4,6 +4,16 @@ All notable changes to MingMing will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Added
+- **Two theme families in Settings → Appearance.** Modern and Modern Dark (flat cool neutrals with an indigo accent) plus Khyber Light and Khyber (warm porcelain and oxblood maroon with a rose accent). The picker now previews each theme with a four-colour swatch, grouped by family.
+- **One theme registry** (`app-themes.js`) drives the Settings picker, the local menu, the boot script default and the light/dark metadata, so a theme is described in a single place.
+
+### Fixed
+- **Light/dark chrome follows the palette, not the theme name.** The status bar, toaster and native controls no longer treat every theme except "Light" as dark, which used to give a light custom theme dark chrome.
+- **The boot script no longer keeps a second colour map.** It only sets `data-theme`; the palette paints the boot background.
+
 ## [0.15.0] - 2026-12-17
 
 ### Added
