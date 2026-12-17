@@ -25,38 +25,6 @@ const DEFAULT_APP_THEME = "light";
 // toaster, color-scheme) must follow the palette, not the name.
 const APP_THEMES = [
     {
-        id: "modern",
-        label: "Modern",
-        isDark: !1,
-        family: "Modern",
-        description: "Flat, cool neutrals with an indigo accent.",
-        swatch: [ "#F7F7F8", "#FFFFFF", "#4F46E5", "#111113" ]
-    },
-    {
-        id: "modern-dark",
-        label: "Modern Dark",
-        isDark: !0,
-        family: "Modern",
-        description: "Deep graphite with a soft indigo accent.",
-        swatch: [ "#0C0C0E", "#141417", "#818CF8", "#FAFAFB" ]
-    },
-    {
-        id: "khyber-light",
-        label: "Khyber Light",
-        isDark: !1,
-        family: "Khyber",
-        description: "Warm porcelain with maroon ink and accents.",
-        swatch: [ "#FAF4F2", "#FFFFFF", "#7D1F2E", "#2B0F13" ]
-    },
-    {
-        id: "khyber",
-        label: "Khyber",
-        isDark: !0,
-        family: "Khyber",
-        description: "Oxblood maroon with parchment text and a rose accent.",
-        swatch: [ "#171012", "#201418", "#C96674", "#F6EDEB" ]
-    },
-    {
         id: "light",
         label: "Light",
         isDark: !1,
@@ -78,7 +46,7 @@ const APP_THEMES = [
         isDark: !0,
         family: "Classic",
         description: "Sterile theatre greens on a deep surgical suite.",
-        swatch: [ "#0f1419", "#141c20", "#26a69a", "#e8f5e8" ]
+        swatch: [ "#0F1419", "#101C20", "#26A69A", "#E8F5E8" ]
     },
     {
         id: "champion-gold",
@@ -86,7 +54,39 @@ const APP_THEMES = [
         isDark: !0,
         family: "Classic",
         description: "Rich gold on a dark brown base.",
-        swatch: [ "#1a1409", "#2a200e", "#ffd700", "#ffffff" ]
+        swatch: [ "#171208", "#241B0B", "#FFD700", "#FFF8E1" ]
+    },
+    {
+        id: "modern",
+        label: "Modern",
+        isDark: !1,
+        family: "Modern",
+        description: "Flat, cool neutrals with an indigo accent.",
+        swatch: [ "#F2F1EE", "#FBFAF7", "#1C1C1A", "#141413" ]
+    },
+    {
+        id: "modern-dark",
+        label: "Modern Dark",
+        isDark: !0,
+        family: "Modern",
+        description: "Deep graphite with a soft indigo accent.",
+        swatch: [ "#0B0B0C", "#141415", "#F4F3EF", "#F4F3EF" ]
+    },
+    {
+        id: "khyber-light",
+        label: "Khyber Light",
+        isDark: !1,
+        family: "Khyber",
+        description: "Warm porcelain with maroon ink and accents.",
+        swatch: [ "#FAF4F2", "#FFFFFF", "#7D1F2E", "#2B0F13" ]
+    },
+    {
+        id: "khyber",
+        label: "Khyber",
+        isDark: !0,
+        family: "Khyber",
+        description: "Oxblood maroon with parchment text and a rose accent.",
+        swatch: [ "#171012", "#201418", "#C96674", "#F6EDEB" ]
     }
 ];
 
