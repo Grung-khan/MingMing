@@ -1130,12 +1130,27 @@ const BACKUP_CATEGORY_GROUPS = {
 function useWhatsNewGate() {
     const [e, t] = s.useState(!1), [r, n] = s.useState(!1), [o, i] = s.useState(!1);
     s.useEffect(() => {
-        const e = setTimeout(() => {
+        const check = () => {
             if ("false" === at.getItem(He.BACKUP_REMINDER_ENABLED)) return;
-            const e = at.getItem(He.BACKUP_REMINDER_LAST_SHOWN);
-            e && Date.now() - new Date(e).getTime() < 6048e5 || t(!0);
-        }, 3e3);
-        return () => clearTimeout(e);
+            const last = at.getItem(He.BACKUP_REMINDER_LAST_SHOWN);
+            last && Date.now() - new Date(last).getTime() < 6048e5 || t(!0);
+        };
+        const timer = setTimeout(check, 3e3);
+        // The app can stay open for days: re-check hourly and on focus so the
+        // week-old reminder is not missed until the next restart.
+        const interval = setInterval(check, 36e5);
+        const onFocus = () => check();
+        const onVisible = () => {
+            "visible" === document.visibilityState && check();
+        };
+        window.addEventListener("focus", onFocus);
+        document.addEventListener("visibilitychange", onVisible);
+        return () => {
+            clearTimeout(timer);
+            clearInterval(interval);
+            window.removeEventListener("focus", onFocus);
+            document.removeEventListener("visibilitychange", onVisible);
+        };
     }, []);
     const c = s.useCallback(() => {
         at.setItem(He.BACKUP_REMINDER_LAST_SHOWN, (new Date).toISOString()), t(!1);
@@ -2583,7 +2598,7 @@ const Ga = ({gameMode: e, setupMode: t, filterOptions: r, gameLogic: n, theme: o
               case SCREEN_INDEX_MAP.ArticleReview:
                 return a.jsx(Hs, { modeName: "Study Articles", onReset: l, children: a.jsx(s.Suspense, { fallback: a.jsx("div", { className: "flex items-center justify-center h-screen", children: a.jsx(Pa, { text: "Loading Libraries", size: "md" }) }), children: a.jsx("div", { className: "h-full", children: a.jsx(Ua, { onBack: l, onChromeHiddenChange: chromeHiddenCb, initialLibraryId: quickResume && "article" === quickResume.kind ? quickResume.databaseId : null, onQuickResumeConsumed: consumeQuickResume }) }) }) });
               case SCREEN_INDEX_MAP.Profile:
-                return a.jsx(Da, { featureName: "Profile", children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Profile...", fullScreen: !0 }), children: a.jsx(qa, { gameLogic: n, onLogout: u, username: w?.username || "User", currentTheme: o, setTheme: h, setGameMode: m, initialTab: y }) }) });
+                return a.jsx(Da, { featureName: "Profile", children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Profile...", fullScreen: !0 }), children: a.jsx(qa, { gameLogic: n, onLogout: u, username: w?.username || "User", currentTheme: o, setTheme: h, setGameMode: m, initialTab: y, onBack: () => m(SCREEN_INDEX_MAP.Home) }) }) });
               case SCREEN_INDEX_MAP.Qbanks:
                 return a.jsx(Hs, { modeName: "QBanks", onReset: () => m(SCREEN_INDEX_MAP.Home), children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Qbanks...", fullScreen: !0 }), children: a.jsx(za, { onBack: () => m(SCREEN_INDEX_MAP.Home), onNavigateToArticleMode: () => m(SCREEN_INDEX_MAP.ArticleReview), recordQbankSession: n.recordQbankSession, onChromeHiddenChange: chromeHiddenCb, initialResume: quickResume && "session" === quickResume.kind ? quickResume : null, onQuickResumeConsumed: consumeQuickResume }) }) });
               case SCREEN_INDEX_MAP.Flashcards:
