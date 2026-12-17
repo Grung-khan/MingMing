@@ -7,10 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
-- **Quick Resume on Home.** One compact gold card offers the most recent resumable qbank session and the last article read (article/UpToDate libraries only) as two side-by-side actions with a caption each. It only appears when the activity is under five hours old, never shows ended sessions, survives an app restart, and hands the target to the Qbanks or Libraries screen. The dismiss sits on the card's top-right corner without squeezing the content.
+- **Quick Resume on Home.** One compact Continue card, tinted with the active theme's accent, offers the most recent resumable qbank session and the last article read (article/UpToDate libraries only) as two side-by-side actions with a caption each. It only appears when the activity is under five hours old, never shows ended sessions, survives an app restart, and hands the target to the Qbanks or Libraries screen. The dismiss sits on the card's top-right corner without squeezing the content.
 
+
+### Fixed
+- **Home card widths on tablets.** The 360px cap is gone, so cards use the same 620px cap as laptops from 641px up instead of leaving wide side margins.
+- **Weekly backup reminder.** It now re-checks every hour and whenever the app regains focus, so it still appears once a week has passed even if the app was left running. Previously it was checked once, three seconds after launch.
 
 ### Changed
+- **Settings is now sectioned.** Profile, Appearance, Study, Reading & input, AI, Data & updates, and Keyboard shortcuts replace the General/Preferences tabs, with a two-pane rail on wide screens, search in the shared page header, grouped cards, and sub-pages for the per-bank mappings and content fonts. App-wide shortcuts now have their own section at the end.
 - **About App is now About:** a centred MingMing wordmark with the version and platform on one line, a short description, and a grouped action set (website, copy link, What's new, features, releases, source code, report an issue, open-source notices, AGPL-3.0 license, Telegram, Donate). It adds an update check, copyable diagnostics, a "What's new" dot until seen, a privacy details view, cached documents (offline after first load), a markdown changelog with a version selector, structured license notices with an AGPL summary, and a focus-trapped dialog that closes on Esc, the close button or the backdrop.
 
 
