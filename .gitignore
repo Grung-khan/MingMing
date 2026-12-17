@@ -90,6 +90,7 @@ public/assets/vendor.js
 public/assets/vendor-heavy.js
 public/assets/*-[A-Z0-9]*.js
 # Hand-written source, not a generated chunk (the glob above is broad).
+!public/assets/app-themes.js
 !public/assets/question-sets.js
 !public/assets/toc-classify.js
 !public/assets/reader-profile.js

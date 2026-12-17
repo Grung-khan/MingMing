@@ -16,7 +16,7 @@ const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = [ "./index.js
 
 import { b as e, ad as t, aI as a, _ as s, r, U as i, B as n, X as o, bd as l, aB as c, E as d, H as m, ba as x, aZ as u, be as p, a9 as h, bf as v, a2 as g, C as b, y, L as f, ap as j, bg as w, a7 as N, bh as k, fileDown as FileDownIcon, fileUp as FileUpIcon, bj as S, a6 as E, bk as I, aQ as P, aX as D, bl as _, az as T, a8 as M, af as F, ae as U, ak as L, bm as R, bn as z, aA as B, al as $, R as O } from "./vendor.js";
 
-import { assetUrl, safeLocalStorage as X, useHaptics as J, LoadingScreen as ee, LS_KEYS as ae, logger as ne, darkThemes as xe, isElectron as ue, UPDATE_MESSAGES as pe, getElectronAPI as he, dataExportService as ve, cn as ge, offlineSession as be, initSoundSettings as je, DEFAULT_SOUND_SETTINGS as we, saveSoundSettings as Ne, unifiedResourceManager as unifiedResourceManager } from "./index.js";
+import { assetUrl, safeLocalStorage as X, useHaptics as J, LoadingScreen as ee, LS_KEYS as ae, logger as ne, isElectron as ue, UPDATE_MESSAGES as pe, getElectronAPI as he, dataExportService as ve, cn as ge, offlineSession as be, initSoundSettings as je, DEFAULT_SOUND_SETTINGS as we, saveSoundSettings as Ne, unifiedResourceManager as unifiedResourceManager } from "./index.js";
 import { importContentFonts, deleteContentFont, setContentFontEnabled, currentContentFont, listContentFonts, selectContentFont, previewFontFamily, releaseFontPreviewFaces } from "./index.js";
 import { deleteDatabaseFile, storageBreakdown } from "./wasm-runtime.js";
 import { readImportedResources, writeImportedResources } from "./unified-resource-manager.js";
@@ -24,6 +24,8 @@ import { readImportedResources, writeImportedResources } from "./unified-resourc
 import { listQbankIdentities, listReaderLibraries, readLibraryMap, setLibraryLink, clearLibraryLink, suggestLibraryFor } from "./qbank-library-map.js";
 
 import { readAppearanceMap, setAppearanceLink, clearAppearanceLink, APPEARANCE_OPTIONS, DEFAULT_APPEARANCE } from "./qbank-appearance-map.js";
+
+import { APP_THEMES, APP_THEME_FAMILIES } from "./app-themes.js";
 
 import { getQbankSessionMaxQuestions, setQbankSessionMaxQuestions, DEFAULT_QBANK_SESSION_MAX_QUESTIONS, QBANK_SESSION_MAX_QUESTIONS_LIMIT, readTopicFilterEnabled, writeTopicFilterEnabled } from "./qbank-session-prefs.js";
 
@@ -853,7 +855,6 @@ const ResetProgressCard = ({onResetProgress: t, isResetting: a = !1}) => {
         }), document.body) ]
     });
 }, ThemeSection = ({currentTheme: t, setTheme: a}) => {
-    const themes = [ ["light", "Light"], ["dark", "Dark"], ["surgical-scrub", "Surgical Scrub"], ["champion-gold", "Champion Gold"] ];
     return e.jsx(SettingsCard, {
         title: "Appearance",
         description: "The colour theme used across the whole app.",
@@ -872,12 +873,41 @@ const ResetProgressCard = ({onResetProgress: t, isResetting: a = !1}) => {
             })
         }),
         children: e.jsx("div", {
-            className: "flex flex-wrap gap-2",
-            children: themes.map(([value, label]) => e.jsx("button", {
-                onClick: () => a(value),
-                className: "px-3 py-2 text-sm font-semibold rounded-lg transition-all duration-300 border-2 whitespace-nowrap " + (t === value ? "bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white" : "bg-[var(--bg-primary)] border-[var(--border-color)] text-[var(--text-primary)] hover:border-[var(--accent-primary)]"),
-                children: label
-            }, value))
+            className: "mm-theme-groups",
+            children: APP_THEME_FAMILIES.map(family => e.jsxs("div", {
+                className: "mm-theme-group",
+                children: [ e.jsx("div", {
+                    className: "mm-theme-group-label",
+                    children: family
+                }), e.jsx("div", {
+                    className: "mm-theme-grid",
+                    children: APP_THEMES.filter(theme => theme.family === family).map(theme => e.jsxs("button", {
+                        type: "button",
+                        onClick: () => a(theme.id),
+                        "aria-pressed": t === theme.id,
+                        title: theme.description,
+                        className: "mm-theme-card" + (t === theme.id ? " is-active" : ""),
+                        children: [ e.jsx("span", {
+                            className: "mm-theme-swatch",
+                            "aria-hidden": "true",
+                            children: theme.swatch.map((color, index) => e.jsx("span", {
+                                style: {
+                                    background: color
+                                }
+                            }, index))
+                        }), e.jsxs("span", {
+                            className: "mm-theme-meta",
+                            children: [ e.jsx("span", {
+                                className: "mm-theme-name",
+                                children: theme.label
+                            }), e.jsx("span", {
+                                className: "mm-theme-badge",
+                                children: theme.isDark ? "Dark" : "Light"
+                            }) ]
+                        }) ]
+                    }, theme.id))
+                }) ]
+            }, family))
         })
     });
 }, BackupCard = () => {
@@ -1981,7 +2011,7 @@ const UserSettingsScreen = O.memo(({gameLogic: t, onLogout: a, username: s, curr
             items: [ {
                 id: "theme",
                 title: "Theme",
-                keywords: "appearance colour color theme light dark surgical champion",
+                keywords: "appearance colour color theme light dark surgical champion modern khyber maroon",
                 node: e.jsx(ThemeSection, { currentTheme: i, setTheme: n })
             } ]
         } ]

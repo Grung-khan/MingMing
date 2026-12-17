@@ -32,6 +32,7 @@ import { t as r, r as s, b as a, T as n, C as w, p as v, D as _, _ as I, v as k,
 import { assetUrl, iconUrl, iconPath } from "./utils.js";
 
 import { LS_KEYS as He } from "./constants.js";
+import { DEFAULT_APP_THEME, isDarkTheme } from "./app-themes.js";
 
 import { loggerService as Qe, logger as Xe, loggerModule } from "./logger.js";
 import { safeAsyncTuple as et, logError as tt, safeLocalStorage as at } from "./helpers.js";
@@ -226,10 +227,10 @@ const drugCategoryList = e => [ "GIT Drugs", "CVS Drugs", "CNS Drugs", "Respirat
 }, themeServiceStub = {
     async saveTheme(e) {},
     async loadTheme() { return null; }
-}, darkThemeValues = [ THEME_VALUES.Dark, THEME_VALUES.SurgicalScrub, THEME_VALUES.ChampionGold ];
+};
 
 function getCurrentThemeName() {
-    return "undefined" == typeof document ? THEME_VALUES.Light : document.documentElement.getAttribute("data-theme") || THEME_VALUES.Light;
+    return "undefined" == typeof document ? DEFAULT_APP_THEME : document.documentElement.getAttribute("data-theme") || DEFAULT_APP_THEME;
 }
 
 function getCssVarValue(e) {
@@ -267,7 +268,7 @@ function useTheme() {
             attributeFilter: [ "data-theme" ]
         }), () => e.disconnect();
     }, [ n ]);
-    const o = darkThemeValues.includes(e), i = e === THEME_VALUES.Light;
+    const o = isDarkTheme(e), i = !o;
     let c;
     return c = i ? "light" : e === THEME_VALUES.Dark ? "dark" : "custom", {
         theme: e,
@@ -1406,7 +1407,7 @@ function useIndexedDBMigration() {
                 }), await ke.setOverlaysWebView({
                     overlay: !0
                 });
-                const e = "light" !== (document.documentElement.getAttribute("data-theme") || "dark");
+                const e = isDarkTheme(document.documentElement.getAttribute("data-theme") || DEFAULT_APP_THEME);
                 await ke.setStyle({
                     style: e ? Ae.Dark : Ae.Light
                 });
@@ -1467,7 +1468,7 @@ function useIndexedDBMigration() {
     }, [ i.gameMode ]), s.useEffect(() => {
         g(!1);
     }, [ i.gameMode ]);
-    const [S, _] = s.useState(() => at.getItem(He.THEME) || THEME_VALUES.Light), {devMode: x} = function(e) {
+    const [S, _] = s.useState(() => at.getItem(He.THEME) || DEFAULT_APP_THEME), {devMode: x} = function(e) {
         const [t, r] = s.useState(!1), [a, n] = s.useState(!1);
         return s.useEffect(() => {
             const t = new URLSearchParams(window.location.search);
@@ -1815,7 +1816,7 @@ function useIndexedDBMigration() {
                     if (a.has(e)) return;
                     const t = e.toLowerCase(), r = t.startsWith("mm_") || t.startsWith("mingming_") || t.startsWith("mingming"), s = Boolean(o && t.includes(o)), i = n.some(e => t.includes(e));
                     (r || s || i) && at.removeItem(e);
-                }), at.setItem(He.THEME, "light"), document.documentElement.setAttribute("data-theme", "light"), 
+                }), at.setItem(He.THEME, DEFAULT_APP_THEME), document.documentElement.setAttribute("data-theme", DEFAULT_APP_THEME), 
                 s && t.clearUserCache(s), t.clearAll(), at.removeItem("notebook-storage");
                 try {
                     at.removeItem(He.SYNC_PENDING_WRITES), at.removeItem(He.SYNC_LAST_TIMESTAMP), at.removeItem("highlight_sync_pending_quiz"), 
@@ -1942,12 +1943,12 @@ function useIndexedDBMigration() {
         onExitRequest: () => T(!0)
     }), s.useEffect(() => {
         const e = async () => {
-            const e = at.getItem(He.THEME) || THEME_VALUES.Light;
+            const e = at.getItem(He.THEME) || DEFAULT_APP_THEME;
             if (document.documentElement.setAttribute("data-theme", e), _(e), r) {
                 const t = await themeServiceStub.loadTheme();
                 if (t && t !== e) document.documentElement.setAttribute("data-theme", t), _(t), 
                 at.setItem(He.THEME, t); else if (!t && !at.getItem(He.THEME)) {
-                    const e = THEME_VALUES.Light;
+                    const e = DEFAULT_APP_THEME;
                     document.documentElement.setAttribute("data-theme", e), _(e), at.setItem(He.THEME, e), 
                     themeServiceStub.saveTheme(e);
                 }
@@ -2822,7 +2823,6 @@ export {
 
   // Constants
   defaultUserProgress as defaultUserProgress,
-  darkThemeValues as darkThemes,
   WHATS_NEW_VERSION_KEY as WHATS_NEW_SHOWN_KEY,
   APP_VERSION_STORAGE_KEY as APP_VERSION_KEY,
   APP_VERSION as APP_VERSION,
