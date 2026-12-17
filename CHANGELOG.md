@@ -4,36 +4,26 @@ All notable changes to MingMing will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
-
-### Added
-- **Quick Resume on Home.** One compact Continue card, tinted with the active theme's accent, offers the most recent resumable qbank session and the last article read (article/UpToDate libraries only) as two side-by-side actions with a caption each. It only appears when the activity is under five hours old, never shows ended sessions, survives an app restart, and hands the target to the Qbanks or Libraries screen. The dismiss sits on the card's top-right corner without squeezing the content.
-
-
-### Fixed
-- **Home card widths on tablets.** The 360px cap is gone, so cards use the same 620px cap as laptops from 641px up instead of leaving wide side margins.
-- **Weekly backup reminder.** It now re-checks every hour and whenever the app regains focus, so it still appears once a week has passed even if the app was left running. Previously it was checked once, three seconds after launch.
-
-### Changed
-- **Settings is now sectioned.** Profile, Appearance, Study, Reading & input, AI, Data & updates, and Keyboard shortcuts replace the General/Preferences tabs, with a two-pane rail on wide screens, search in the shared page header, grouped cards, and sub-pages for the per-bank mappings and content fonts. App-wide shortcuts now have their own section at the end.
-- **About App is now About:** a centred MingMing wordmark with the version and platform on one line, a short description, and a grouped action set (website, copy link, What's new, features, releases, source code, report an issue, open-source notices, AGPL-3.0 license, Telegram, Donate). It adds an update check, copyable diagnostics, a "What's new" dot until seen, a privacy details view, cached documents (offline after first load), a markdown changelog with a version selector, structured license notices with an AGPL summary, and a focus-trapped dialog that closes on Esc, the close button or the backdrop.
-
-
 ## [0.15.0] - 2026-12-17
 
 ### Added
 - **Resources section.** A new sidebar screen imports and refreshes databases, groups installed resources into Notebook / Libraries / Question Banks / Flashcards, shows each resource's id and on-disk size, and opens a details sheet. Deleting a resource is permanent and also purges its saved progress, highlights, answers and session data after a warning; the notebook can never be deleted. Import/refresh moved out of Settings.
+- **Quick Resume on Home.** One compact Continue card, tinted with the active theme's accent, offers the most recent resumable qbank session and the last article read (article/UpToDate libraries only) as two side-by-side actions with a caption each. It only appears when the activity is under five hours old, never shows ended sessions, survives an app restart, and hands the target to the Qbanks or Libraries screen. The dismiss sits on the card's top-right corner without squeezing the content.
 
 ### Changed
 - **Notes editor images:** the image button now takes image files from disk (or multiple files), and pasted images are inserted too. Images are stored inline as data URLs, so a note and its backup stay self-contained; URL insertion remains for links.
 - **Lab values are monospace**, including the lab values modal and its tables.
 - **Page colours re-point the whole UI token set** on the document while a session is open: the settings menu and every portaled modal (AI, library, flashcards) follow the page colour live, with matched background/foreground pairs, and the session surface uses the page colour as its background.
 - **The highlighter toolbar shows five user-chosen colours.** The choice UI is a modal in Settings → Preferences → Highlights: one row per colour with a tick, swatch, name and hex (max five), plus a custom colour wheel/hex field. The palette adds teal, brown, cyan, lime and gray, and the session settings list only the chosen colours. Multicolor and auto-highlight still switch each other off, but neither toggle is disabled.
+- **Settings is now sectioned.** Profile, Appearance, Study, Reading & input, AI, Data & updates, and Keyboard shortcuts replace the General/Preferences tabs, with a two-pane rail on wide screens, search in the shared page header, grouped cards, and sub-pages for the per-bank mappings and content fonts. App-wide shortcuts now have their own section at the end.
+- **About App is now About:** a centred MingMing wordmark with the version and platform on one line, a short description, and a grouped action set (website, copy link, What's new, features, releases, source code, report an issue, open-source notices, AGPL-3.0 license, Telegram, Donate). It adds an update check, copyable diagnostics, a "What's new" dot until seen, a privacy details view, cached documents (offline after first load), a markdown changelog with a version selector, structured license notices with an AGPL summary, and a focus-trapped dialog that closes on Esc, the close button or the backdrop.
 
 ### Fixed
 - **Resources screen:** a successful deletion is reported (and its saved-data purge can no longer turn it into an error), the Refresh button shows its own running state instead of a stray message, the native catalog manager is refreshed correctly, groups are ordered Libraries → Question Banks → Flashcards → Notebook, the Libraries group reuses the Home library icon, and the Import button uses the import (down) arrow.
 - **Primary buttons keep their accent background on hover**, so white labels stay legible in light themes.
 - **Highlight colour picker:** centred on the viewport, compact, without the blurred backdrop; the max-five warning sits above the custom colour field; chosen-colour chips scale down on narrow screens.
+- **Home card widths on tablets.** The 360px cap is gone, so cards use the same 620px cap as laptops from 641px up instead of leaving wide side margins.
+- **Weekly backup reminder.** It now re-checks every hour and whenever the app regains focus, so it still appears once a week has passed even if the app was left running. Previously it was checked once, three seconds after launch.
 
 ### Downloads
 
