@@ -1327,121 +1327,220 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
       }
       :root[data-theme='surgical-scrub'] {
         color-scheme: dark;
-        /* Surgical Scrub - Clean, sterile OR environment with subtle medical accents */
-        --bg-primary: #0f1419; /* Deep surgical suite background */
-        --bg-secondary: rgba(0, 150, 136, 0.06); /* Sterile field glow */
-        --bg-tertiary: rgba(0, 150, 136, 0.12); /* Surgical instrument tray */
-        --nav-bg: #141c20; /* Solid navigation background */
-        --modal-bg: #141c20; /* Solid modal background */
-        --border-color: rgba(0, 150, 136, 0.25); /* Sterile equipment outline */
-        --text-primary: #e8f5e8; /* Surgical light green-white */
-        --text-secondary: #a7d8a7; /* Medical chart text */
-        --text-tertiary: #6b9b6b; /* Muted surgical green */
-        --text-accent: #26a69a; /* Surgical precision highlight */
-        --accent-primary: #26a69a; /* Medical device accent */
-        --accent-primary-hover: #00695c; /* Deeper surgical green */
-        --correct: #66bb6a; /* Successful procedure green */
-        --incorrect: #ef5350; /* Medical alert red */
-        /* Answer background colors */
-        --correct-answer-bg: rgba(102, 187, 106, 0.15);
-        --wrong-answer-bg: rgba(239, 83, 80, 0.15);
-        --selected-answer-bg: rgba(38, 166, 154, 0.1);
-        --hint-bg: rgba(20, 28, 32, 0.9);
-        --hint-border: rgba(0, 150, 136, 0.25);
-        --content-link: #79b8ff;
-        --content-link-hover: #a8cfff;
-        /* Dropdown menu solid background */
-        --dropdown-bg: rgba(
-          15,
-          20,
-          25,
-          0.95
-        ); /* Semi-transparent dark surgical background for dropdown */
-      }
-      :root[data-theme='champion-gold'] {
-        color-scheme: dark;
-        /* Champion Gold with rich gold tones and better contrast */
-        --bg-primary: #1a1409; /* Dark brown-gold base */
-        --bg-secondary: rgba(255, 215, 0, 0.25); /* Increased opacity for better card visibility */
-        --bg-tertiary: rgba(255, 215, 0, 0.18);
-        --nav-bg: #2a200e; /* Solid navigation background */
-        --modal-bg: #2a200e; /* Solid modal background */
-        --border-color: rgba(255, 215, 0, 0.5);
-        --text-primary: #ffffff;
-        --text-secondary: #ffd700;
-        --text-tertiary: #b8960b;
-        --text-accent: #ffed4e;
-        --accent-primary: #ffd700;
-        --accent-primary-hover: #ffed4e;
-        --correct: #4ade80;
-        --incorrect: #f87171;
-        /* Answer background colors */
-        --correct-answer-bg: rgba(74, 222, 128, 0.15);
-        --wrong-answer-bg: rgba(248, 113, 113, 0.15);
-        --selected-answer-bg: rgba(255, 215, 0, 0.1);
-        --hint-bg: rgba(42, 32, 14, 0.9);
-        --hint-border: rgba(255, 215, 0, 0.5);
-        --glass-bg: rgba(255, 215, 0, 0.08);
-        --glass-border: rgba(255, 215, 0, 0.25);
-        --glass-shadow: 0 4px 24px 0 rgba(212, 175, 55, 0.2);
-        /* Modal-specific background for better visibility */
-        --modal-bg: rgba(26, 20, 9, 0.95); /* Semi-transparent dark gold for modals */
-        --modal-backdrop: rgba(0, 0, 0, 0.8); /* Darker backdrop for better contrast */
-        /* Dropdown menu solid background */
-        --dropdown-bg: rgba(26, 20, 9, 0.95); /* Semi-transparent dark gold for dropdown */
-        --content-link: #79b8ff;
-        --content-link-hover: #a8cfff;
-      }
-
-      /* ---- Modern (light) ---- */
-      :root[data-theme='modern'] {
-        color-scheme: light;
-        --bg-primary: #F7F7F8;
-        --bg-secondary: #FFFFFF;
-        --bg-tertiary: #EDEDF0;
-        --nav-bg: #FFFFFF;
-        --modal-bg: #FFFFFF;
-        --border-color: #E4E4E7;
-        --text-primary: #111113;
-        --text-secondary: #52525B;
-        --text-tertiary: #8B8B93;
-        --text-accent: #4F46E5;
-        --accent-primary: #4F46E5;
-        --accent-primary-hover: #4338CA;
-        --correct: #15803D;
-        --incorrect: #DC2626;
-        --correct-answer-bg: #EDFDF3;
-        --wrong-answer-bg: #FEF2F2;
-        --selected-answer-bg: #EEF2FF;
-        --hint-bg: #F5F3FF;
-        --hint-border: #DDD6FE;
-        --dropdown-bg: #FFFFFF;
-        --glass-bg: rgba(255,255,255,0.82);
-        --glass-border: #E4E4E7;
-        --glass-shadow: 0 8px 24px rgba(17,17,19,0.06);
-        --modal-backdrop: rgba(17,17,19,0.32);
-        --content-link: #4F46E5;
-        --content-link-hover: #4338CA;
-        --hammer-filter: none;
+        --bg-primary: #0F1419;
+        --bg-secondary: #101C20;
+        --bg-tertiary: #122528;
+        --nav-bg: #141C20;
+        --modal-bg: #141C20;
+        --border-color: #1F4A45;
+        --text-primary: #E8F5E8;
+        --text-secondary: #A7D8A7;
+        --text-tertiary: #6B9B6B;
+        --text-accent: #26A69A;
+        --accent-primary: #26A69A;
+        --accent-primary-hover: #4DB6AC;
+        --correct: #66BB6A;
+        --incorrect: #EF5350;
+        --correct-answer-bg: #1A3320;
+        --wrong-answer-bg: #3A1A1A;
+        --selected-answer-bg: #15302E;
+        --hint-bg: #132328;
+        --hint-border: #1F4A45;
+        --dropdown-bg: #141C20;
+        --glass-bg: rgba(16,28,32,0.86);
+        --glass-border: #1F4A45;
+        --glass-shadow: 0 8px 24px rgba(0,0,0,0.4);
+        --modal-backdrop: rgba(0,0,0,0.65);
+        --content-link: #79D0C8;
+        --content-link-hover: #A7E3DD;
+        --hammer-filter: invert(1);
         --answer-choice-text: var(--text-primary);
-        --quiz-correct-bg: #EDFDF3;
-        --quiz-correct-text: #15803D;
-        --quiz-incorrect-bg: #FEF2F2;
-        --quiz-incorrect-text: #DC2626;
+        --quiz-correct-bg: #1A3320;
+        --quiz-correct-text: #66BB6A;
+        --quiz-incorrect-bg: #3A1A1A;
+        --quiz-incorrect-text: #EF5350;
 
         /* HSL bridge: compiled utilities in index.css consume
            hsl(var(--x)) triplets, which cannot read the hex tokens above. */
-        --hsl-bg: 240 7% 97%;
-        --hsl-surface: 0 0% 100%;
-        --hsl-raised: 240 9% 94%;
-        --hsl-ink: 240 6% 7%;
-        --hsl-muted: 240 5% 34%;
-        --hsl-accent: 243 75% 59%;
+        --hsl-bg: 210 25% 8%;
+        --hsl-surface: 195 33% 9%;
+        --hsl-raised: 188 38% 11%;
+        --hsl-ink: 120 39% 94%;
+        --hsl-muted: 120 39% 75%;
+        --hsl-accent: 174 63% 40%;
+        --hsl-accent-ink: 0 0% 7%;
+        --hsl-accent-soft: 176 39% 14%;
+        --hsl-border: 173 41% 21%;
+        --hsl-correct: 123 38% 57%;
+        --hsl-wrong: 1 83% 63%;
+        --background: var(--hsl-bg);
+        --foreground: var(--hsl-ink);
+        --card: var(--hsl-surface);
+        --card-foreground: var(--hsl-ink);
+        --popover: var(--hsl-surface);
+        --popover-foreground: var(--hsl-ink);
+        --primary: var(--hsl-accent);
+        --primary-foreground: var(--hsl-accent-ink);
+        --secondary: var(--hsl-raised);
+        --secondary-foreground: var(--hsl-ink);
+        --muted: var(--hsl-raised);
+        --muted-foreground: var(--hsl-muted);
+        --accent: var(--hsl-raised);
+        --accent-foreground: var(--hsl-ink);
+        --destructive: var(--hsl-wrong);
+        --border: var(--hsl-border);
+        --input: var(--hsl-border);
+        --ring: var(--hsl-accent);
+        --tag-bg: var(--hsl-raised);
+        --tag-foreground: var(--hsl-ink);
+        --flashcard-bg: var(--hsl-surface);
+        --editor-toolbar-bg: var(--hsl-raised);
+        --notebook-sidebar: var(--hsl-raised);
+        --notebook-border: var(--hsl-border);
+        --notebook-hover: var(--hsl-raised);
+        --notebook-selected: var(--hsl-accent-soft);
+        --tree-item-hover: var(--hsl-raised);
+        --tree-item-selected: var(--hsl-accent-soft);
+        --tree-item-selected-text: var(--hsl-ink);
+        --sidebar: var(--hsl-raised);
+        --sidebar-border: var(--hsl-border);
+        --editor-toolbar: var(--hsl-raised);
+        --editor-content: var(--hsl-surface);
+        --destructive-foreground: 0 0% 100%;
+      }
+      :root[data-theme='champion-gold'] {
+        color-scheme: dark;
+        --bg-primary: #171208;
+        --bg-secondary: #241B0B;
+        --bg-tertiary: #33270F;
+        --nav-bg: #1E1709;
+        --modal-bg: #241B0B;
+        --border-color: #5A4515;
+        --text-primary: #FFF8E1;
+        --text-secondary: #EBD28A;
+        --text-tertiary: #C0A25A;
+        --text-accent: #FFD700;
+        --accent-primary: #FFD700;
+        --accent-primary-hover: #FFE55C;
+        --correct: #4ADE80;
+        --incorrect: #F87171;
+        --correct-answer-bg: #1E3A22;
+        --wrong-answer-bg: #3A1A18;
+        --selected-answer-bg: #3A2E10;
+        --hint-bg: #2B2210;
+        --hint-border: #5A4515;
+        --dropdown-bg: #241B0B;
+        --glass-bg: rgba(42,32,14,0.85);
+        --glass-border: rgba(255,215,0,0.35);
+        --glass-shadow: 0 4px 24px rgba(212,175,55,0.2);
+        --modal-backdrop: rgba(0,0,0,0.8);
+        --content-link: #FFE38A;
+        --content-link-hover: #FFF0BE;
+        --hammer-filter: invert(1);
+        --answer-choice-text: var(--text-primary);
+        --quiz-correct-bg: #1E3A22;
+        --quiz-correct-text: #4ADE80;
+        --quiz-incorrect-bg: #3A1A18;
+        --quiz-incorrect-text: #F87171;
+
+        /* HSL bridge: compiled utilities in index.css consume
+           hsl(var(--x)) triplets, which cannot read the hex tokens above. */
+        --hsl-bg: 40 48% 6%;
+        --hsl-surface: 38 53% 9%;
+        --hsl-raised: 40 55% 13%;
+        --hsl-ink: 46 100% 94%;
+        --hsl-muted: 45 71% 73%;
+        --hsl-accent: 51 100% 50%;
+        --hsl-accent-ink: 0 0% 7%;
+        --hsl-accent-soft: 43 57% 15%;
+        --hsl-border: 42 62% 22%;
+        --hsl-correct: 142 69% 58%;
+        --hsl-wrong: 0 91% 71%;
+        --background: var(--hsl-bg);
+        --foreground: var(--hsl-ink);
+        --card: var(--hsl-surface);
+        --card-foreground: var(--hsl-ink);
+        --popover: var(--hsl-surface);
+        --popover-foreground: var(--hsl-ink);
+        --primary: var(--hsl-accent);
+        --primary-foreground: var(--hsl-accent-ink);
+        --secondary: var(--hsl-raised);
+        --secondary-foreground: var(--hsl-ink);
+        --muted: var(--hsl-raised);
+        --muted-foreground: var(--hsl-muted);
+        --accent: var(--hsl-raised);
+        --accent-foreground: var(--hsl-ink);
+        --destructive: var(--hsl-wrong);
+        --border: var(--hsl-border);
+        --input: var(--hsl-border);
+        --ring: var(--hsl-accent);
+        --tag-bg: var(--hsl-raised);
+        --tag-foreground: var(--hsl-ink);
+        --flashcard-bg: var(--hsl-surface);
+        --editor-toolbar-bg: var(--hsl-raised);
+        --notebook-sidebar: var(--hsl-raised);
+        --notebook-border: var(--hsl-border);
+        --notebook-hover: var(--hsl-raised);
+        --notebook-selected: var(--hsl-accent-soft);
+        --tree-item-hover: var(--hsl-raised);
+        --tree-item-selected: var(--hsl-accent-soft);
+        --tree-item-selected-text: var(--hsl-ink);
+        --sidebar: var(--hsl-raised);
+        --sidebar-border: var(--hsl-border);
+        --editor-toolbar: var(--hsl-raised);
+        --editor-content: var(--hsl-surface);
+        --destructive-foreground: 0 0% 100%;
+      }
+
+      /* ---- Modern ---- */
+      :root[data-theme='modern'] {
+        color-scheme: light;
+        --bg-primary: #F2F1EE;
+        --bg-secondary: #FBFAF7;
+        --bg-tertiary: #E9E7E1;
+        --nav-bg: #F2F1EE;
+        --modal-bg: #FBFAF7;
+        --border-color: #D8D5CE;
+        --text-primary: #141413;
+        --text-secondary: #57534E;
+        --text-tertiary: #8A867E;
+        --text-accent: #1C1C1A;
+        --accent-primary: #1C1C1A;
+        --accent-primary-hover: #000000;
+        --correct: #1F7A4D;
+        --incorrect: #B3372E;
+        --correct-answer-bg: #E8F3EC;
+        --wrong-answer-bg: #F8E9E6;
+        --selected-answer-bg: #ECE9E2;
+        --hint-bg: #EDEBE5;
+        --hint-border: #D8D5CE;
+        --dropdown-bg: #FBFAF7;
+        --glass-bg: rgba(251,250,247,0.82);
+        --glass-border: #D8D5CE;
+        --glass-shadow: 0 8px 24px rgba(20,20,19,0.06);
+        --modal-backdrop: rgba(20,20,19,0.32);
+        --content-link: #141413;
+        --content-link-hover: #57534E;
+        --hammer-filter: none;
+        --answer-choice-text: var(--text-primary);
+        --quiz-correct-bg: #E8F3EC;
+        --quiz-correct-text: #1F7A4D;
+        --quiz-incorrect-bg: #F8E9E6;
+        --quiz-incorrect-text: #B3372E;
+
+        /* HSL bridge: compiled utilities in index.css consume
+           hsl(var(--x)) triplets, which cannot read the hex tokens above. */
+        --hsl-bg: 45 13% 94%;
+        --hsl-surface: 45 33% 98%;
+        --hsl-raised: 45 15% 90%;
+        --hsl-ink: 60 3% 8%;
+        --hsl-muted: 33 5% 32%;
+        --hsl-accent: 60 4% 11%;
         --hsl-accent-ink: 0 0% 100%;
-        --hsl-accent-soft: 226 100% 97%;
-        --hsl-border: 240 6% 90%;
-        --hsl-correct: 142 72% 29%;
-        --hsl-wrong: 0 72% 51%;
+        --hsl-accent-soft: 45 18% 87%;
+        --hsl-border: 42 11% 83%;
+        --hsl-correct: 150 59% 30%;
+        --hsl-wrong: 4 59% 44%;
         --background: var(--hsl-bg);
         --foreground: var(--hsl-ink);
         --card: var(--hsl-surface);
@@ -1481,32 +1580,32 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
       /* ---- Modern Dark ---- */
       :root[data-theme='modern-dark'] {
         color-scheme: dark;
-        --bg-primary: #0C0C0E;
-        --bg-secondary: #141417;
-        --bg-tertiary: #1D1D21;
-        --nav-bg: #111114;
-        --modal-bg: #141417;
-        --border-color: #2A2A30;
-        --text-primary: #FAFAFB;
-        --text-secondary: #C7C7CD;
-        --text-tertiary: #8F8F98;
-        --text-accent: #A5B4FC;
-        --accent-primary: #818CF8;
-        --accent-primary-hover: #A5B4FC;
+        --bg-primary: #0B0B0C;
+        --bg-secondary: #141415;
+        --bg-tertiary: #1D1D1F;
+        --nav-bg: #0B0B0C;
+        --modal-bg: #141415;
+        --border-color: #2E2E31;
+        --text-primary: #F4F3EF;
+        --text-secondary: #C9C6BE;
+        --text-tertiary: #8F8C84;
+        --text-accent: #FFFFFF;
+        --accent-primary: #F4F3EF;
+        --accent-primary-hover: #FFFFFF;
         --correct: #4ADE80;
         --incorrect: #F87171;
         --correct-answer-bg: #122A1B;
         --wrong-answer-bg: #2E1416;
-        --selected-answer-bg: #1E2138;
-        --hint-bg: #191A2E;
-        --hint-border: #2A2C48;
-        --dropdown-bg: #141417;
-        --glass-bg: rgba(20,20,23,0.85);
-        --glass-border: #2A2A30;
-        --glass-shadow: 0 8px 24px rgba(0,0,0,0.45);
+        --selected-answer-bg: #232326;
+        --hint-bg: #1A1A1D;
+        --hint-border: #2E2E31;
+        --dropdown-bg: #141415;
+        --glass-bg: rgba(20,20,21,0.85);
+        --glass-border: #2E2E31;
+        --glass-shadow: 0 8px 24px rgba(0,0,0,0.5);
         --modal-backdrop: rgba(0,0,0,0.7);
-        --content-link: #A5B4FC;
-        --content-link-hover: #C7D2FE;
+        --content-link: #F4F3EF;
+        --content-link-hover: #C9C6BE;
         --hammer-filter: invert(1);
         --answer-choice-text: var(--text-primary);
         --quiz-correct-bg: #122A1B;
@@ -1516,15 +1615,15 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
 
         /* HSL bridge: compiled utilities in index.css consume
            hsl(var(--x)) triplets, which cannot read the hex tokens above. */
-        --hsl-bg: 240 8% 5%;
-        --hsl-surface: 240 7% 8%;
-        --hsl-raised: 240 6% 12%;
-        --hsl-ink: 240 11% 98%;
-        --hsl-muted: 240 6% 79%;
-        --hsl-accent: 234 89% 74%;
-        --hsl-accent-ink: 240 8% 5%;
-        --hsl-accent-soft: 233 30% 17%;
-        --hsl-border: 240 7% 18%;
+        --hsl-bg: 240 4% 5%;
+        --hsl-surface: 240 2% 8%;
+        --hsl-raised: 240 3% 12%;
+        --hsl-ink: 48 19% 95%;
+        --hsl-muted: 44 9% 77%;
+        --hsl-accent: 48 19% 95%;
+        --hsl-accent-ink: 0 0% 7%;
+        --hsl-accent-soft: 240 4% 15%;
+        --hsl-border: 240 3% 19%;
         --hsl-correct: 142 69% 58%;
         --hsl-wrong: 0 91% 71%;
         --background: var(--hsl-bg);
@@ -1783,6 +1882,64 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
       }
       header button {
         background-color: var(--bg-secondary) !important;
+      }
+      /* The wordmark is not a surface: the generic header-button fill used to
+         stack a second translucent coat behind "MingMing" in the gold and
+         scrub themes, which read as a blurred rectangle. */
+      header button[aria-label="Home"] {
+        background-color: transparent !important;
+      }
+
+      /* ---- Modern atmosphere: tinted paper + sparkle dot field ------------
+         Painted as fixed background layers on page-level surfaces. The dot
+         colours are opaque and the tint gradients end on the paper colour, so
+         nested surfaces repaint identical pixels instead of stacking into
+         brighter specks. Fixed attachment keeps every layer viewport-aligned. */
+      [data-theme='modern'] body,
+      [data-theme='modern'] main {
+        background-image:
+          radial-gradient(circle at 1px 1px, #DEDAD0 1px, transparent 1.6px),
+          radial-gradient(circle at 1px 1px, #D7D0EC 0.9px, transparent 1.5px),
+          radial-gradient(circle at 1px 1px, #D2E4DE 0.8px, transparent 1.4px),
+          radial-gradient(ellipse 60% 42% at 8% -6%, #EAE6F4 0%, #F2F1EE 72%),
+          radial-gradient(ellipse 50% 38% at 96% 104%, #E6EFEC 0%, #F2F1EE 70%);
+        background-size:
+          26px 26px,
+          52px 52px,
+          78px 78px,
+          100% 100%,
+          100% 100%;
+        background-position:
+          0 0,
+          13px 9px,
+          7px 21px,
+          center,
+          center;
+        background-repeat: repeat, repeat, repeat, no-repeat, no-repeat;
+        background-attachment: fixed;
+      }
+      [data-theme='modern-dark'] body,
+      [data-theme='modern-dark'] main {
+        background-image:
+          radial-gradient(circle at 1px 1px, #1D1D22 1px, transparent 1.6px),
+          radial-gradient(circle at 1px 1px, #232138 0.9px, transparent 1.5px),
+          radial-gradient(circle at 1px 1px, #17302E 0.8px, transparent 1.4px),
+          radial-gradient(ellipse 60% 42% at 8% -6%, #12111A 0%, #0B0B0C 72%),
+          radial-gradient(ellipse 50% 38% at 96% 104%, #0C1313 0%, #0B0B0C 70%);
+        background-size:
+          26px 26px,
+          52px 52px,
+          78px 78px,
+          100% 100%,
+          100% 100%;
+        background-position:
+          0 0,
+          13px 9px,
+          7px 21px,
+          center,
+          center;
+        background-repeat: repeat, repeat, repeat, no-repeat, no-repeat;
+        background-attachment: fixed;
       }
 
       @keyframes fade-in {
