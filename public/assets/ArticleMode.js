@@ -2018,7 +2018,15 @@ const readerContentTypeLabel = e => {
             onBack: e,
             icon: r.jsx(LibraryBookIcon, {}),
             title: "Libraries",
-            subtitle: "Articles & Medical Libraries"
+            subtitle: "Articles & Medical Libraries",
+            actions: r.jsx("div", {
+                className: "mm-tab-header-search",
+                children: r.jsx(TabSearchBar, {
+                    placeholder: "Search libraries...",
+                    value: t,
+                    onChange: e => n(e.target.value)
+                })
+            })
         }), r.jsx("div", {
             className: "flex-1 overflow-y-auto",
             style: {
@@ -2033,13 +2041,6 @@ const readerContentTypeLabel = e => {
                 }) : r.jsxs("div", {
                     className: "px-4 sm:px-6 lg:px-8",
                     children: [ r.jsx("div", {
-                        className: "mb-6",
-                        children: r.jsx(TabSearchBar, {
-                            placeholder: "Search libraries...",
-                            value: t,
-                            onChange: e => n(e.target.value)
-                        })
-                    }), r.jsx("div", {
                         className: "mb-6",
                         children: r.jsx(TabCountLine, {
                             count: pe.length,

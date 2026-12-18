@@ -568,6 +568,38 @@ body.mm-about-nav-hidden nav[aria-label="Main navigation"] {
   gap:8px;
   flex-shrink:0;
 }
+/* Search inside the tab header band (Libraries / Qbanks / Flashcards /
+   Notebook), mirroring the Settings header search. */
+.mm-tab-header-search {
+  width:min(280px,32vw);
+  max-width:100%;
+}
+.mm-tab-header-search .mm-tab-search-input {
+  height:38px;
+  font-size:13px;
+  border-radius:10px;
+}
+.mm-tab-header-search-group {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  min-width:0;
+}
+.mm-tab-header-search-group .mm-tab-header-search {
+  flex:1 1 auto;
+}
+@media (max-width:720px) {
+  .mm-tab-header-row:has(.mm-tab-header-search) {
+    flex-wrap:wrap;
+  }
+  .mm-tab-header-row:has(.mm-tab-header-search) .mm-tab-header-actions {
+    flex:1 1 100%;
+    margin-left:0;
+  }
+  .mm-tab-header-search {
+    width:100%;
+  }
+}
 /*---- Tab search bar + count line (shared TabSearchBar / TabCountLine) ----*/
 .mm-tab-search {
   position:relative;
