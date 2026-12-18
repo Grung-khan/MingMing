@@ -1922,33 +1922,6 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         background-color: transparent !important;
       }
 
-      /* Modern brand: a pi-style block M (a few large rectangles) beside
-         the wordmark. Other themes keep the plain text mark. */
-      .mm-brand-mark {
-        display: none;
-        width: 36px;
-        height: 24px;
-        flex: none;
-      }
-      [data-theme='modern'] {
-        --mm-mark-1: #E07A6F;
-        --mm-mark-2: #4C9FD8;
-        --mm-mark-3: #E9B949;
-        --mm-wordmark-accent: #4F46E5;
-      }
-      [data-theme='modern-dark'] {
-        --mm-mark-1: #F29B90;
-        --mm-mark-2: #6BB6E8;
-        --mm-mark-3: #F2C55C;
-        --mm-wordmark-accent: #A5B4FC;
-      }
-      :is([data-theme='modern'], [data-theme='modern-dark']) .mm-brand-mark {
-        display: block;
-      }
-      :is([data-theme='modern'], [data-theme='modern-dark']) header button[aria-label='Home'] > span > span {
-        color: var(--mm-wordmark-accent) !important;
-      }
-
       /* ---- Theme atmosphere: tinted paper + drifting sparkle dots --------
          The tint stays a static background on the page surface; the dots live
          on a fixed pseudo-element so the drift is a compositor transform, not
