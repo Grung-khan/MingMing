@@ -1922,6 +1922,23 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         background-color: transparent !important;
       }
 
+      /* Modern wordmark: a quiet indigo -> violet -> teal gradient instead of
+         the monochrome accent, tuned to the sparkle field. */
+      :is([data-theme='modern'], [data-theme='modern-dark']) header button[aria-label='Home'] > span {
+        background-image: linear-gradient(100deg, #4F46E5 0%, #7C3AED 48%, #0D9488 100%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        -webkit-text-fill-color: transparent;
+        color: transparent;
+      }
+      :is([data-theme='modern'], [data-theme='modern-dark']) header button[aria-label='Home'] > span > span {
+        -webkit-text-fill-color: transparent;
+        color: transparent !important;
+      }
+      [data-theme='modern-dark'] header button[aria-label='Home'] > span {
+        background-image: linear-gradient(100deg, #A5B4FC 0%, #D8B4FE 48%, #5EEAD4 100%);
+      }
+
       /* ---- Theme atmosphere: tinted paper + drifting sparkle dots --------
          The tint stays a static background on the page surface; the dots live
          on a fixed pseudo-element so the drift is a compositor transform, not
