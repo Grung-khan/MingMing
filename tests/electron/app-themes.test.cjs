@@ -214,13 +214,13 @@ test('the atmosphere dots drift slowly and respect reduced motion', () => {
   }
 });
 
-test('the Modern wordmark is cut into squares', () => {
-  assert.match(css, /--mm-wordmark-accent: #4F46E5/);
+test('the Modern brand pairs a block mark with the wordmark', () => {
+  assert.match(css, /\.mm-brand-mark \{/);
+  assert.match(css, /--mm-mark-1: #E07A6F/);
+  assert.match(css, /--mm-mark-2: #4C9FD8/);
+  assert.match(css, /--mm-mark-3: #E9B949/);
   assert.match(css, /--mm-wordmark-accent: #A5B4FC/);
-  assert.match(css, /@supports \(\(mask-image: linear-gradient/);
-  assert.match(css, /mask-image: url\("data:image\/svg\+xml/);
-  assert.match(css, /mask-size: 4px 4px/);
-  assert.doesNotMatch(css, /-webkit-text-stroke: 1px var\(--text-primary\)/);
+  assert.doesNotMatch(css, /mask-image: url\("data:image\/svg\+xml/);
 });
 
 test('theme lists are derived from the registry, never re-typed', () => {
