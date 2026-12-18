@@ -1972,6 +1972,113 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         }
       }
 
+      /* ---- Depth & motion layer ------------------------------------------
+         A theme tunes elevation, radius, lift and tilt through these tokens.
+         The 3D is transform-only (compositor friendly) and limited to the
+         four atmosphere themes; the Classic themes keep their current look. */
+      :root {
+        --mm-radius-card: 12px;
+        --mm-radius-control: 10px;
+        --mm-shadow-color: #000000;
+        --mm-shadow-1: 0 1px 2px color-mix(in srgb, var(--mm-shadow-color) 8%, transparent);
+        --mm-shadow-2: 0 3px 10px color-mix(in srgb, var(--mm-shadow-color) 12%, transparent), 0 1px 2px color-mix(in srgb, var(--mm-shadow-color) 8%, transparent);
+        --mm-shadow-3: 0 14px 34px color-mix(in srgb, var(--mm-shadow-color) 18%, transparent), 0 4px 10px color-mix(in srgb, var(--mm-shadow-color) 10%, transparent);
+        --mm-lift: -2px;
+        --mm-press: 1px;
+        --mm-tilt: 0deg;
+        --mm-perspective: 900px;
+        --mm-duration-fast: 120ms;
+        --mm-duration-base: 180ms;
+        --mm-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      /* Depth profiles: shadow geometry, lift and tilt strength per theme. */
+      [data-theme='modern'] {
+        --mm-radius-card: 3px;
+        --mm-radius-control: 3px;
+        --mm-shadow-color: #141413;
+        --mm-shadow-1: 0 1px 0 color-mix(in srgb, var(--mm-shadow-color) 12%, transparent), 0 1px 2px color-mix(in srgb, var(--mm-shadow-color) 6%, transparent);
+        --mm-shadow-2: 0 2px 0 color-mix(in srgb, var(--mm-shadow-color) 10%, transparent), 0 8px 20px color-mix(in srgb, var(--mm-shadow-color) 8%, transparent);
+        --mm-shadow-3: 0 2px 0 color-mix(in srgb, var(--mm-shadow-color) 10%, transparent), 0 12px 30px color-mix(in srgb, var(--mm-shadow-color) 12%, transparent);
+        --mm-lift: -2px;
+        --mm-tilt: 0deg;
+        --mm-duration-fast: 110ms;
+        --mm-duration-base: 140ms;
+      }
+      [data-theme='modern-dark'] {
+        --mm-radius-card: 6px;
+        --mm-radius-control: 6px;
+        --mm-shadow-color: #000000;
+        --mm-lift: -2px;
+        --mm-tilt: 4deg;
+        --mm-duration-fast: 120ms;
+        --mm-duration-base: 160ms;
+      }
+      [data-theme='khyber'] {
+        --mm-radius-card: 10px;
+        --mm-radius-control: 9px;
+        --mm-shadow-color: #0A0507;
+        --mm-shadow-1: 0 1px 2px color-mix(in srgb, var(--mm-shadow-color) 12%, transparent);
+        --mm-shadow-2: 0 4px 14px color-mix(in srgb, var(--mm-shadow-color) 18%, transparent), 0 1px 3px color-mix(in srgb, var(--mm-shadow-color) 12%, transparent);
+        --mm-shadow-3: 0 18px 44px color-mix(in srgb, var(--mm-shadow-color) 24%, transparent), 0 6px 14px color-mix(in srgb, var(--mm-shadow-color) 14%, transparent);
+        --mm-lift: -3px;
+        --mm-tilt: 6deg;
+        --mm-duration-fast: 150ms;
+        --mm-duration-base: 240ms;
+      }
+      [data-theme='khyber-light'] {
+        --mm-radius-card: 8px;
+        --mm-radius-control: 7px;
+        --mm-shadow-color: #2B0F13;
+        --mm-lift: -2px;
+        --mm-tilt: 3deg;
+        --mm-duration-fast: 130ms;
+        --mm-duration-base: 200ms;
+      }
+
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-settings-card,
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-theme-card,
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [data-slot="dialog-content"] {
+        border-radius: var(--mm-radius-card);
+      }
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-settings-nav-item {
+        border-radius: var(--mm-radius-control);
+      }
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .shadow-soft {
+        box-shadow: var(--mm-shadow-1);
+      }
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .shadow-soft-lg {
+        box-shadow: var(--mm-shadow-2);
+      }
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [data-slot="dialog-content"] {
+        box-shadow: var(--mm-shadow-3);
+      }
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [data-tilt] {
+        transform-style: preserve-3d;
+        transition: transform var(--mm-duration-fast) var(--mm-ease-out), box-shadow var(--mm-duration-base) var(--mm-ease-out);
+      }
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .home-card-grid > [data-tilt]:hover,
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-theme-card[data-tilt]:hover {
+        transform: perspective(var(--mm-perspective)) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translateY(var(--mm-lift));
+        box-shadow: var(--mm-shadow-2);
+      }
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .home-card-grid > [data-tilt]:active,
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-theme-card[data-tilt]:active {
+        transform: perspective(var(--mm-perspective)) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translateY(var(--mm-press));
+        box-shadow: var(--mm-shadow-1);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [data-tilt] {
+          transition: none;
+        }
+        :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .home-card-grid > [data-tilt]:hover,
+        :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .home-card-grid > [data-tilt]:active,
+        :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-theme-card[data-tilt]:hover,
+        :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-theme-card[data-tilt]:active {
+          transform: none;
+        }
+      }
+
       @keyframes fade-in {
         from {
           opacity: 0;
