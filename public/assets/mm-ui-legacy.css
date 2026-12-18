@@ -1864,6 +1864,12 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         --destructive-foreground: 0 0% 100%;
       }
 
+      /* Modern Dark is a monochrome theme: the pastel icon tiles on Home
+         read as stray colour blobs, so they keep only the icon. */
+      [data-theme='modern-dark'] .home-card-grid > * .bg-gradient-to-br {
+        background-image: none !important;
+      }
+
       /* HARD FIX: never allow transparent surfaces.
          Some CSS files don't load in packaged/Tauri contexts, leaving
          var()/hsl() backgrounds unresolved (transparent). Force solid

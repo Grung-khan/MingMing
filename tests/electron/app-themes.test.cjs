@@ -214,6 +214,10 @@ test('the atmosphere dots drift slowly and respect reduced motion', () => {
   }
 });
 
+test('Modern Dark drops the coloured icon tiles on Home', () => {
+  assert.match(css, /\[data-theme='modern-dark'\] \.home-card-grid > \* \.bg-gradient-to-br \{\s*background-image: none !important;/);
+});
+
 test('theme lists are derived from the registry, never re-typed', () => {
   assert.match(settings, /import \{ APP_THEMES, APP_THEME_FAMILIES \} from "\.\/app-themes\.js";/);
   assert.doesNotMatch(settings, /\["surgical-scrub", "Surgical Scrub"\]/);
