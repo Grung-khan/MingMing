@@ -17,7 +17,6 @@ import { NAV_MODES as PageType, offlineSession as useSettings } from "./index.js
 
 import { LibraryBookIcon, QbankBrainIcon } from "./shared-components.js";
 import { readQuickResume, dismissQuickResume } from "./quick-resume.js";
-import { attachCardTilt } from "./card-tilt.js";
 
 const homeCards = [ {
     id: PageType.ArticleReview,
@@ -59,8 +58,6 @@ const homeCards = [ {
 
 const HomeScreen = React.memo(({onStartSetup: onStartSetup, onQuickResume: onQuickResume}) => {
     const displayName = localStorage.getItem("MM_username") || "Dr. MingMing";
-    const gridRef = React.useRef(null);
-    React.useEffect(() => attachCardTilt(gridRef.current), []);
     const handleCardClick = (pageId) => {
         onStartSetup(pageId);
     };
@@ -132,7 +129,6 @@ const HomeScreen = React.memo(({onStartSetup: onStartSetup, onQuickResume: onQui
                 }) ]
             })
         }), jsxRuntime.jsx("div", {
-            ref: gridRef,
             className: "home-card-grid w-full max-w-6xl grid gap-3 sm:gap-4 md:gap-5 lg:gap-6 animate-scale-in relative z-10 px-1 sm:px-2 md:px-4",
             style: {
                 gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))"

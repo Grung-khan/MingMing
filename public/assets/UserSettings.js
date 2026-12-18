@@ -26,7 +26,6 @@ import { listQbankIdentities, listReaderLibraries, readLibraryMap, setLibraryLin
 import { readAppearanceMap, setAppearanceLink, clearAppearanceLink, APPEARANCE_OPTIONS, DEFAULT_APPEARANCE } from "./qbank-appearance-map.js";
 
 import { APP_THEMES, APP_THEME_FAMILIES } from "./app-themes.js";
-import { attachCardTilt } from "./card-tilt.js";
 
 import { getQbankSessionMaxQuestions, setQbankSessionMaxQuestions, DEFAULT_QBANK_SESSION_MAX_QUESTIONS, QBANK_SESSION_MAX_QUESTIONS_LIMIT, readTopicFilterEnabled, writeTopicFilterEnabled } from "./qbank-session-prefs.js";
 
@@ -856,8 +855,6 @@ const ResetProgressCard = ({onResetProgress: t, isResetting: a = !1}) => {
         }), document.body) ]
     });
 }, ThemeSection = ({currentTheme: t, setTheme: a}) => {
-    const groupsRef = r.useRef(null);
-    r.useEffect(() => attachCardTilt(groupsRef.current), []);
     return e.jsx(SettingsCard, {
         title: "Appearance",
         description: "The colour theme used across the whole app.",
@@ -876,7 +873,6 @@ const ResetProgressCard = ({onResetProgress: t, isResetting: a = !1}) => {
             })
         }),
         children: e.jsx("div", {
-            ref: groupsRef,
             className: "mm-theme-groups",
             children: APP_THEME_FAMILIES.map(family => e.jsxs("div", {
                 className: "mm-theme-group",

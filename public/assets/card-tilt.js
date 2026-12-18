@@ -14,7 +14,21 @@
 // Used by: HomeScreen.js, UserSettings.js
 // ----------------------------------------------------------------
 
-const TILT_SELECTOR = "[data-tilt]";
+// Surfaces that get the 3D treatment. Kept as one selector list so the
+// delegated listener covers every screen (home, tabs, settings, sidebar)
+// without marking each element in JSX.
+const TILT_SELECTOR = [
+    "[data-tilt]",
+    ".home-card-grid > *",
+    ".mm-card",
+    ".mm-tab-card",
+    ".mm-nav-item",
+    ".mm-settings-nav-item",
+    ".mm-settings-navcard",
+    ".mm-theme-card",
+    ".mm-notes-btn",
+    ".mm-quick-resume"
+].join(", ");
 
 function media(query) {
     return typeof window !== "undefined" && window.matchMedia ? window.matchMedia(query) : null;

@@ -92,10 +92,11 @@ Themes can tune elevation and motion through tokens in `mm-ui-legacy.css`:
 ```
 
 Defaults live in `:root`; each Modern/Khyber theme has a depth profile.
-`--mm-tilt: 0deg` keeps cards flat (Modern), Khyber tilts up to 6°.
-`card-tilt.js` attaches pointer tilt to `[data-tilt]` cards on Home and in the
-theme picker; it runs only for fine pointers and never under
-`prefers-reduced-motion`.
+Radii are family traits (both Modern themes share one value, both Khyber
+themes share one). `card-tilt.js` attaches one delegated listener to the whole
+app and tilts the surfaces listed in its selector (Home cards, tab cards,
+shared cards, sidebar items, settings cards/chips, theme previews). It runs
+only for fine pointers and never under `prefers-reduced-motion`.
 
 Radius remaps cover only the surfaces we own (`.mm-settings-card`,
 `.mm-theme-card`, `.mm-settings-nav-item`, dialogs). The ~790 Tailwind

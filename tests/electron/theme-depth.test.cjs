@@ -13,7 +13,7 @@ const read = rel => fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
 const css = read(path.join('public', 'assets', 'mm-ui-legacy.css'));
 const tilt = read(path.join('public', 'assets', 'card-tilt.js'));
 const home = read(path.join('public', 'assets', 'HomeScreen.js'));
-const settings = read(path.join('public', 'assets', 'UserSettings.js'));
+const index = read(path.join('public', 'assets', 'index.js'));
 
 const depthCss = css.slice(css.indexOf('Depth & motion layer'));
 const NEW_THEMES = [ 'modern', 'modern-dark', 'khyber', 'khyber-light' ];
@@ -43,7 +43,11 @@ test('each new theme has a depth profile inside sane bounds', () => {
     assert.ok(Number.isFinite(tiltValue) && tiltValue >= 0 && tiltValue <= 8, `${id} tilt ${tiltValue} out of range`);
     const radius = parseFloat((block.match(/--mm-radius-card:\s*([\d.]+)px/) || [])[1]);
     assert.ok(Number.isFinite(radius) && radius <= 14, `${id} radius ${radius} out of range`);
+    assert.ok(tiltValue > 0, `${id} tilt must be visible`);
   }
+  const radiusOf = id => parseFloat((profile(id).match(/--mm-radius-card:\s*([\d.]+)px/) || [])[1]);
+  assert.equal(radiusOf('modern'), radiusOf('modern-dark'), 'a family shares one radius');
+  assert.equal(radiusOf('khyber'), radiusOf('khyber-light'), 'a family shares one radius');
 });
 
 test('shadows are tinted by the theme instead of fixed black', () => {
@@ -70,11 +74,17 @@ test('tilt only runs for fine pointers', () => {
   assert.match(tilt, /data-tilt/);
 });
 
-test('Home cards and theme previews are the tilt surfaces', () => {
-  assert.match(home, /import \{ attachCardTilt \} from "\.\/card-tilt\.js";/);
-  assert.match(home, /attachCardTilt\(gridRef\.current\)/);
-  assert.match(home, /"data-tilt": "true"/);
-  assert.match(settings, /import \{ attachCardTilt \} from "\.\/card-tilt\.js";/);
-  assert.match(settings, /attachCardTilt\(groupsRef\.current\)/);
-  assert.match(settings, /"data-tilt": "true"/);
+test('the whole app shares one tilt listener', () => {
+  assert.match(index, /import \{ attachCardTilt \} from "\.\/card-tilt\.js";/);
+  assert.match(index, /attachCardTilt\(document\.body\)/);
+  for (const surface of [ '.home-card-grid', '.mm-tab-card', '.mm-nav-item', '.mm-settings-nav-item', '.mm-theme-card', '.mm-card' ]) {
+    assert.ok(tilt.includes(surface), `missing tilt surface ${surface}`);
+  }
+});
+
+test('the 3D replaces the legacy forced hover transforms', () => {
+  assert.match(depthCss, /translateY\(var\(--mm-lift\)\) !important/);
+  assert.match(depthCss, /translateY\(var\(--mm-press\)\) !important/);
+  assert.match(depthCss, /\.mm-tab-card/);
+  assert.match(depthCss, /\.mm-nav-item/);
 });
