@@ -99,11 +99,12 @@ selector (Home cards, tab cards, shared cards, sidebar items, settings
 cards/chips, theme previews). It runs only for fine pointers and never under
 `prefers-reduced-motion`. `--mm-tilt: 0deg` keeps a theme flat (Modern).
 
-Radius remaps cover only the surfaces we own (`.mm-settings-card`,
-`.mm-theme-card`, `.mm-settings-nav-item`, Home cards, dialogs) and only the
-Modern/Khyber families; Light and Dark keep their existing corner radii. The
-~790 Tailwind `rounded-*` utilities elsewhere stay fixed on purpose: remapping
-them globally breaks pills, badges and circular icons.
+Radius remaps apply to the Modern/Khyber families: card surfaces, Home
+cards, dialogs, the sidebar panel, the tab header back button and icon chip,
+plus the `rounded-*` utility scale (`.rounded-xl/2xl/3xl` use the card radius,
+`.rounded-lg/md` the control radius, `.rounded/sm/xs` half of it).
+`rounded-full` is never remapped, so pills, badges and circular icons stay
+round. Light and Dark keep their existing corner radii.
 
 ## Adding a theme
 
