@@ -2023,6 +2023,7 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         --mm-shadow-3: 0 2px 0 color-mix(in srgb, var(--mm-shadow-color) 10%, transparent), 0 12px 30px color-mix(in srgb, var(--mm-shadow-color) 12%, transparent);
         --mm-lift: -3px;
         --mm-tilt: 0deg;
+        --mm-accent-ink: #FFFFFF;
         --mm-duration-fast: 140ms;
         --mm-duration-base: 180ms;
       }
@@ -2032,6 +2033,7 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         --mm-shadow-color: #000000;
         --mm-lift: -3px;
         --mm-tilt: 4deg;
+        --mm-accent-ink: #0B0B0C;
         --mm-duration-fast: 140ms;
         --mm-duration-base: 180ms;
       }
@@ -2044,6 +2046,7 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         --mm-shadow-3: 0 18px 44px color-mix(in srgb, var(--mm-shadow-color) 24%, transparent), 0 6px 14px color-mix(in srgb, var(--mm-shadow-color) 14%, transparent);
         --mm-lift: -3px;
         --mm-tilt: 6deg;
+        --mm-accent-ink: #FFFFFF;
         --mm-duration-fast: 150ms;
         --mm-duration-base: 240ms;
       }
@@ -2053,6 +2056,7 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         --mm-shadow-color: #2B0F13;
         --mm-lift: -3px;
         --mm-tilt: 5deg;
+        --mm-accent-ink: #FFFFFF;
         --mm-duration-fast: 140ms;
         --mm-duration-base: 200ms;
       }
@@ -2100,8 +2104,12 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         border-radius: 0 var(--mm-radius-card) var(--mm-radius-card) 0 !important;
       }
       :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-nav-group,
-      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-settings-nav {
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-settings-nav,
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-quick-resume {
         border-radius: var(--mm-radius-card) !important;
+      }
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-tab-search-input {
+        border-radius: var(--mm-radius-control) !important;
       }
       :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-tab-header-back {
         border-radius: var(--mm-radius-control) !important;
@@ -2142,6 +2150,20 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
       :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) [data-slot="dialog-content"] {
         box-shadow: var(--mm-shadow-3) !important;
       }
+      /* Accent-backed controls hardcode `text-white`. A theme whose accent is
+         light (Modern Dark) needs the opposite ink, so colour anything sitting
+         on an exact accent background from the theme. Opacity variants such as
+         `bg-[var(--accent-primary)]/10` are deliberately excluded. */
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [class~="bg-[var(--accent-primary)]"],
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [class~="bg-[var(--accent-primary)]"] *,
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [class~="hover:bg-[var(--accent-primary)]"]:hover,
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [class~="hover:bg-[var(--accent-primary)]"]:hover * {
+        color: var(--mm-accent-ink) !important;
+      }
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [data-slot="switch"][data-state="checked"] [data-slot="switch-thumb"] {
+        background: var(--mm-accent-ink) !important;
+      }
+
       @media (prefers-reduced-motion: reduce) {
         :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) :is(.mm-card, .mm-tab-card, .mm-nav-item, .mm-settings-nav-item, .mm-settings-navcard, .mm-theme-card, .mm-notes-btn, .mm-quick-resume, .mm-settings-card, .home-card-grid > *, [data-tilt]) {
           transition: none !important;

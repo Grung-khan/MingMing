@@ -97,7 +97,9 @@ share one value, both Khyber themes share one). `card-tilt.js` attaches one
 delegated listener to the whole app and tilts the surfaces listed in its
 selector (Home cards, tab cards, shared cards, sidebar items, settings
 cards/chips, theme previews). It runs only for fine pointers and never under
-`prefers-reduced-motion`. `--mm-tilt: 0deg` keeps a theme flat (Modern).
+`prefers-reduced-motion`. `--mm-tilt: 0deg` keeps a theme flat (Modern). `--mm-accent-ink` is the
+foreground for controls sitting on `--accent-primary` (it flips to dark when
+the accent is light, as in Modern Dark) and is reused for switch thumbs.
 
 Radius remaps apply to the Modern/Khyber families: card surfaces, Home
 cards, dialogs, the sidebar panel, the tab header back button and icon chip,
