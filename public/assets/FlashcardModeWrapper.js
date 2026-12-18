@@ -28,7 +28,7 @@ var e = Object.defineProperty, t = (t, s, r) => ((t, s, r) => s in t ? e(t, s, {
 
 import { r as s, _ as r, b as a, y as n, aX as l, aN as o, aZ as c, aC as i, aO as d, B as u, am as m, bd as x, b2 as h, ab as p, b0 as y, aJ as g, aH as f, aA as v, ac as b, bg as j, X as w, a_ as N, be as k } from "./vendor.js";
 
-import { TabPageHeader } from "./shared-components.js";
+import { TabPageHeader, TabSearchBar } from "./shared-components.js";
 
 import { offlineSession as C, toastApi as S, UPDATE_MESSAGES as D, logger as _, Dialog as A, DialogContent as M, DialogHeader as I, DialogTitle as R, DialogDescription as L, DialogFooter as O, safeLocalStorage as F, LoadingScreen as U } from "./index.js";
 
@@ -320,8 +320,8 @@ function LockedDeckScreen({card: e}) {
     });
 }
 
-function DeckBrowseScreen({onDeckClick: onDeckClick, onCardClick: onCardClick, selectedDatabase: selectedDatabase, manifestDisplayName: manifestDisplayName, showDatabaseDecks: showDatabaseDecks = !0, autoAdvanceEnabled: autoAdvanceEnabled, autoAdvanceSeconds: autoAdvanceSeconds, onAutoAdvanceEnabledChange: onAutoAdvanceEnabledChange, onAutoAdvanceSecondsChange: onAutoAdvanceSecondsChange}) {
-    const [searchQuery, setSearchQuery] = s.useState(""), [decks, setDecks] = s.useState([]), [deckSamples, setDeckSamples] = s.useState({}), [loading, setLoading] = s.useState(!0), [showMarkedOnly, setShowMarkedOnly] = s.useState(!1), [tagGroups, setTagGroups] = s.useState({}), [autoAdvanceDialogOpen, setAutoAdvanceDialogOpen] = s.useState(!1), [exportingDeck, setExportingDeck] = s.useState(null), runAnkiExport = async (e, t) => {
+function DeckBrowseScreen({onDeckClick: onDeckClick, onCardClick: onCardClick, selectedDatabase: selectedDatabase, manifestDisplayName: manifestDisplayName, showDatabaseDecks: showDatabaseDecks = !0, autoAdvanceEnabled: autoAdvanceEnabled, autoAdvanceSeconds: autoAdvanceSeconds, onAutoAdvanceEnabledChange: onAutoAdvanceEnabledChange, onAutoAdvanceSecondsChange: onAutoAdvanceSecondsChange, searchQuery: searchQuery = ""}) {
+    const [decks, setDecks] = s.useState([]), [deckSamples, setDeckSamples] = s.useState({}), [loading, setLoading] = s.useState(!0), [showMarkedOnly, setShowMarkedOnly] = s.useState(!1), [tagGroups, setTagGroups] = s.useState({}), [autoAdvanceDialogOpen, setAutoAdvanceDialogOpen] = s.useState(!1), [exportingDeck, setExportingDeck] = s.useState(null), runAnkiExport = async (e, t) => {
         if (!exportingDeck) {
             setExportingDeck(t);
             try {
@@ -401,24 +401,7 @@ function DeckBrowseScreen({onDeckClick: onDeckClick, onCardClick: onCardClick, s
         },
         children: [ a.jsxs("div", {
             className: "flex items-center gap-2 mb-4 sm:mb-6",
-            children: [ a.jsxs("div", {
-                className: "relative flex-1",
-                children: [ a.jsx(h, {
-                    className: "absolute left-3 top-1/2 transform -translate-y-1/2 text-[var(--text-secondary)] w-4 h-4 md:w-5 md:h-5"
-                }), a.jsx("input", {
-                    type: "text",
-                    placeholder: "Search decks...",
-                    value: searchQuery,
-                    onChange: e => setSearchQuery(e.target.value),
-                    className: "w-full pl-9 md:pl-10 h-10 md:h-12 text-sm rounded-xl focus:outline-none focus:ring-2 transition-all",
-                    style: {
-                        background: "var(--bg-secondary)",
-                        border: "1px solid var(--border-color)",
-                        color: "var(--text-primary)",
-                        "--tw-ring-color": "var(--accent-primary)"
-                    }
-                }) ]
-            }), a.jsx("button", {
+            children: [ a.jsx("button", {
                 onClick: () => setShowMarkedOnly(!showMarkedOnly),
                 className: "flex items-center justify-center px-2 sm:px-3 py-2 rounded-lg transition-colors flex-shrink-0",
                 style: {
@@ -2307,7 +2290,7 @@ function StudySetupScreen({selectedDatabase: selectedDatabase, selectedDeckType:
 }
 
 function FlashcardsScreen({onBack: onBack, selectedDeckType: selectedDeckType, onViewStateChange: onViewStateChange, recordFlashcardSession: recordFlashcardSession}) {
-    const {user: user} = C(), [contentTab, setContentTab] = s.useState("browse"), [screen, setScreen] = s.useState("browse"), [selectedDeckId, setSelectedDeckId] = s.useState(null), [selectedCardId, setSelectedCardId] = s.useState(null), [selectedDeckInfo, setSelectedDeckInfo] = s.useState(null), [autoAdvanceEnabled, setAutoAdvanceEnabled] = s.useState(!1), [autoAdvanceSeconds, setAutoAdvanceSeconds] = s.useState(10), resolvedDatabase = selectedDeckType, D = (() => {
+    const {user: user} = C(), [contentTab, setContentTab] = s.useState("browse"), [screen, setScreen] = s.useState("browse"), [selectedDeckId, setSelectedDeckId] = s.useState(null), [selectedCardId, setSelectedCardId] = s.useState(null), [selectedDeckInfo, setSelectedDeckInfo] = s.useState(null), [autoAdvanceEnabled, setAutoAdvanceEnabled] = s.useState(!1), [autoAdvanceSeconds, setAutoAdvanceSeconds] = s.useState(10), [deckSearchQuery, setDeckSearchQuery] = s.useState(""), resolvedDatabase = selectedDeckType, D = (() => {
         switch (selectedDeckType) {
           case "mydecks":
             return {
@@ -2415,6 +2398,13 @@ function FlashcardsScreen({onBack: onBack, selectedDeckType: selectedDeckType, o
                             className: "text-xs sm:text-sm text-[var(--text-secondary)] hidden sm:block",
                             children: "Flashcard Deck"
                         }) ]
+                    }), "browse" === contentTab && a.jsx("div", {
+                        className: "mm-tab-header-search ml-auto",
+                        children: a.jsx(TabSearchBar, {
+                            placeholder: "Search decks...",
+                            value: deckSearchQuery,
+                            onChange: e => setDeckSearchQuery(e.target.value)
+                        })
                     }) ]
                 })
             })
@@ -2478,6 +2468,7 @@ function FlashcardsScreen({onBack: onBack, selectedDeckType: selectedDeckType, o
                             }) ]
                         })
                     }), "browse" === contentTab ? a.jsx(DeckBrowseScreen, {
+                        searchQuery: deckSearchQuery,
                         onDeckClick: (e, t, s) => {
                             setSelectedDeckId(e), setSelectedDeckInfo({
                                 id: e,

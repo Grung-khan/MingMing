@@ -16,6 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **The boot script no longer keeps a second colour map.** It only sets `data-theme`; the palette paints the boot background.
 - **Accent controls in Modern Dark.** Selected buttons, chips and switch thumbs use the theme's accent foreground instead of hardcoded white, so a light accent no longer renders white-on-white. Quick Resume and the tab search fields also follow the theme radius.
 
+### Changed
+- **Search moved into the tab header.** Libraries, Qbanks, Flashcards and Notebook now put their search field in the page header band, matching Settings, instead of a row below it. On narrow screens the header row wraps and the field takes the full width.
+
 ## [0.15.0] - 2026-12-17
 
 ### Added

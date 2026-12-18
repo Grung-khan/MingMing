@@ -128,11 +128,21 @@ export function NotebookScreen({ onBack }) {
                 icon: jsx(NotebookIcon, { size: 20 }),
                 title: "Notebook",
                 subtitle: "Your personal notes",
-                actions: jsx("button", {
-                    type: "button",
-                    className: "mm-notes-btn is-primary",
-                    onClick: () => setEditor({ open: true, noteId: null }),
-                    children: [jsx(PlusIcon, { size: 14 }), " New Note"]
+                actions: jsx("div", {
+                    className: "mm-tab-header-search-group",
+                    children: [
+                        jsx("div", { className: "mm-tab-header-search", children: jsx(TabSearchBar, {
+                            placeholder: "Search notes...",
+                            value: query,
+                            onChange: e => setQuery(e.target.value)
+                        }) }),
+                        jsx("button", {
+                            type: "button",
+                            className: "mm-notes-btn is-primary",
+                            onClick: () => setEditor({ open: true, noteId: null }),
+                            children: [jsx(PlusIcon, { size: 14 }), " New Note"]
+                        })
+                    ]
                 })
             }),
             jsx("div", {
@@ -140,11 +150,6 @@ export function NotebookScreen({ onBack }) {
                 children: jsx("div", {
                     className: "max-w-6xl mx-auto py-4 md:py-8 pb-8 px-4 sm:px-6 lg:px-8",
                     children: [
-                        jsx("div", { className: "mb-6", children: jsx(TabSearchBar, {
-                            placeholder: "Search notes...",
-                            value: query,
-                            onChange: e => setQuery(e.target.value)
-                        }) }),
                         jsx("div", { className: "mb-4 flex items-center gap-3 flex-wrap", children: [
                             jsx(TabCountLine, { count: notes.length, singular: "note", plural: "notes" }),
                             jsx("div", { className: "ml-auto", children: jsx(NotesSelect, {

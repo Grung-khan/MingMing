@@ -502,7 +502,15 @@ const QbankHomeScreen = ({onBack: onBack, onOpenQuestionBank: onOpenQuestionBank
             },
             icon: s.jsx(QbankBrainIcon, {}),
             title: "Qbanks",
-            subtitle: "Medical Question Banks"
+            subtitle: "Medical Question Banks",
+            actions: s.jsx("div", {
+                className: "mm-tab-header-search",
+                children: s.jsx(TabSearchBar, {
+                    placeholder: "Search question banks...",
+                    value: bankSearchQuery,
+                    onChange: e => setBankSearchQuery(e.target.value)
+                })
+            })
         }), s.jsx("div", {
             className: "flex-1 overflow-y-auto",
             style: {
@@ -566,13 +574,6 @@ const QbankHomeScreen = ({onBack: onBack, onOpenQuestionBank: onOpenQuestionBank
                                 className: "w-3.5 h-3.5"
                             })
                         }) ]
-                    }), s.jsx("div", {
-                        className: "mb-4 md:mb-8 px-4 sm:px-6 lg:px-8",
-                        children: s.jsx(TabSearchBar, {
-                                placeholder: "Search question banks...",
-                                value: bankSearchQuery,
-                                onChange: e => setBankSearchQuery(e.target.value)
-                            })
                     }), isDiscovering ? s.jsx("div", {
                         className: "px-4 sm:px-6 lg:px-8",
                         children: null
