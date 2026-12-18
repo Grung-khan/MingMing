@@ -78,6 +78,20 @@ test('tilt only runs for fine pointers', () => {
   assert.match(tilt, /data-tilt/);
 });
 
+test('no solid accent surface hardcodes white text', () => {
+  const offenders = [];
+  for (const raw of css.split('}')) {
+    const block = raw + '}';
+    const brace = block.indexOf('{');
+    if (brace < 0) continue;
+    const selector = block.slice(0, brace).trim().split('\n').pop().trim();
+    const body = block.slice(brace);
+    if (!/background(-color)?\s*:\s*var\(--accent-primary\)/.test(body)) continue;
+    if (/color\s*:\s*(#fff\b|#ffffff|white|rgba\(255,\s*255,\s*255)/i.test(body)) offenders.push(selector);
+  }
+  assert.deepEqual(offenders, []);
+});
+
 test('the whole app shares one tilt listener', () => {
   assert.match(index, /import \{ attachCardTilt \} from "\.\/card-tilt\.js";/);
   assert.match(index, /attachCardTilt\(document\.body\)/);

@@ -681,7 +681,7 @@ body.mm-about-nav-hidden nav[aria-label="Main navigation"] {
   border-radius:14px;
   font-weight:500;
   background:var(--accent-primary);
-  color:#fff;
+  color:var(--mm-accent-ink);
   transition:opacity .2s ease;
 }
 .mm-tab-empty-cta:hover {
@@ -2038,6 +2038,7 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         --mm-press: 1px;
         --mm-tilt: 0deg;
         --mm-perspective: 850px;
+        --mm-accent-ink: #FFFFFF;
         --mm-duration-fast: 120ms;
         --mm-duration-base: 180ms;
         --mm-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -2569,7 +2570,7 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
 }
 .mm-media-adjust button[aria-pressed="true"] {
   background-color: var(--accent-primary) !important;
-  color: #ffffff;
+  color: var(--mm-accent-ink);
 }
 
 /* Contrast slider in the adjustment pill. Native range chrome is stripped so
@@ -3165,7 +3166,7 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 .mm-notes-btn.is-primary {
   background: var(--accent-primary);
   border-color: transparent;
-  color: #fff;
+  color: var(--mm-accent-ink);
 }
 .mm-notes-btn.is-primary:hover:not(:disabled) {
   /* Keep the accent surface: the generic hover used to repaint it near-white
@@ -3535,7 +3536,7 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   border-radius: 999px;
   border: 0;
   background: var(--accent-primary);
-  color: #fff;
+  color: var(--mm-accent-ink);
   font-size: 12px;
   font-weight: 700;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
@@ -3739,7 +3740,7 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 }
 .mm-hl-modal-row.is-selected .mm-hl-row-check {
   background: var(--accent-primary);
-  color: #fff;
+  color: var(--mm-accent-ink);
   border-color: transparent;
 }
 .mm-hl-row-swatch {
@@ -3757,7 +3758,7 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   height: 20px;
   border-radius: 50%;
   background: var(--accent-primary);
-  color: #fff;
+  color: var(--mm-accent-ink);
   font-size: 10px;
   font-weight: 800;
   display: inline-flex;
@@ -3913,7 +3914,7 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 .mm-rm-sort-btn.is-active {
   background: var(--accent-primary);
   border-color: transparent;
-  color: #fff;
+  color: var(--mm-accent-ink);
 }
 .mm-rm-message {
   font-size: 12px;
@@ -4162,10 +4163,10 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   grid-column: 1 / -1;
   background: linear-gradient(135deg, var(--accent-primary), color-mix(in srgb, var(--accent-primary) 70%, #000));
   border-color: transparent;
-  color: #fff;
+  color: var(--mm-accent-ink);
 }
-.mm-about2-donate small { color: rgba(255, 255, 255, 0.85); }
-.mm-about2-donate .mm-about2-dot { background: #fff; }
+.mm-about2-donate small { color: var(--mm-accent-ink); opacity: 0.85; }
+.mm-about2-donate .mm-about2-dot { background: var(--mm-accent-ink); }
 .mm-about2-donate:hover { opacity: 0.92; background: linear-gradient(135deg, var(--accent-primary), color-mix(in srgb, var(--accent-primary) 70%, #000)); }
 .mm-about2-donate-note { grid-column: 1 / -1; font-size: 10px; line-height: 1.4; text-align: center; color: var(--text-secondary); margin: 0 6px; }
 .mm-about2-subhead {
