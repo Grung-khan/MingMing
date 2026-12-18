@@ -89,7 +89,8 @@ test('the whole app shares one tilt listener', () => {
 test('accent foreground covers stateful and inline accent surfaces', () => {
   assert.match(depthCss, /--mm-accent-ink/);
   assert.match(depthCss, /data-\[state=active\]:bg-\[var\(--accent-primary\)\]/);
-  assert.match(depthCss, /\[style\*="background"\]\[style\*="--accent-primary"\]/);
+  assert.match(depthCss, /\[style\*="background-color: var\(--accent-primary\)"\]/);
+  assert.match(depthCss, /\[style\*="gradient"\]\[style\*="--accent-primary"\]/);
   assert.match(depthCss, /switch-thumb/);
 });
 
