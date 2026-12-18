@@ -1922,6 +1922,24 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
           radial-gradient(ellipse 60% 42% at 8% -6%, #1E1216 0%, #171012 72%),
           radial-gradient(ellipse 50% 38% at 96% 104%, #1A1510 0%, #171012 70%);
       }
+      [data-theme='light'] {
+        --mm-dots:
+          radial-gradient(circle at 1px 1px, #E1E4E8 1px, transparent 1.6px),
+          radial-gradient(circle at 1px 1px, #F0DFD0 0.9px, transparent 1.5px),
+          radial-gradient(circle at 1px 1px, #DCE6EA 0.8px, transparent 1.4px);
+        --mm-tint:
+          radial-gradient(ellipse 60% 42% at 8% -6%, #F0F2F5 0%, #F6F8FA 72%),
+          radial-gradient(ellipse 50% 38% at 96% 104%, #F7F1EA 0%, #F6F8FA 70%);
+      }
+      [data-theme='dark'] {
+        --mm-dots:
+          radial-gradient(circle at 1px 1px, #1B2027 1px, transparent 1.6px),
+          radial-gradient(circle at 1px 1px, #2A2118 0.9px, transparent 1.5px),
+          radial-gradient(circle at 1px 1px, #182428 0.8px, transparent 1.4px);
+        --mm-tint:
+          radial-gradient(ellipse 60% 42% at 8% -6%, #12151B 0%, #0D1117 72%),
+          radial-gradient(ellipse 50% 38% at 96% 104%, #16130F 0%, #0D1117 70%);
+      }
       [data-theme='khyber-light'] {
         --mm-dots:
           radial-gradient(circle at 1px 1px, #E7DCD7 1px, transparent 1.6px),
@@ -1931,7 +1949,7 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
           radial-gradient(ellipse 60% 42% at 8% -6%, #F5E8E6 0%, #FAF4F2 72%),
           radial-gradient(ellipse 50% 38% at 96% 104%, #F2EBE3 0%, #FAF4F2 70%);
       }
-      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) main {
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) main {
         position: relative;
         isolation: isolate;
         background-image: var(--mm-tint);
@@ -1940,7 +1958,7 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         background-repeat: no-repeat;
         background-attachment: fixed;
       }
-      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) main::before {
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) main::before {
         content: '';
         position: fixed;
         inset: -20%;
@@ -1967,17 +1985,16 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         }
       }
       @media (prefers-reduced-motion: reduce) {
-        :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) main::before {
+        :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) main::before {
           animation: none;
         }
       }
 
       /* ---- Depth & motion layer ------------------------------------------
          A theme tunes elevation, radius, lift and tilt through these tokens.
-         The 3D is transform-only (compositor friendly) and limited to the
-         four atmosphere themes; the Classic themes keep their current look.
-         Rules here are deliberately `!important`: the legacy card patches
-         below already force their own hover transforms and shadows. */
+         The 3D is transform-only (compositor friendly). Rules here are
+         deliberately `!important`: the legacy card patches below already
+         force their own hover transforms and shadows. */
       :root {
         --mm-radius-card: 12px;
         --mm-radius-control: 10px;
@@ -1988,15 +2005,15 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         --mm-lift: -2px;
         --mm-press: 1px;
         --mm-tilt: 0deg;
-        --mm-perspective: 800px;
+        --mm-perspective: 850px;
         --mm-duration-fast: 120ms;
         --mm-duration-base: 180ms;
         --mm-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
       }
 
-      /* Depth profiles: shadow geometry, lift and tilt strength per theme.
-         Radius is a family trait: both Modern themes share one value, both
-         Khyber themes share one value. */
+      /* Depth profiles. Radius is a family trait for the new families;
+         the Classic themes keep their existing corner radii and only opt
+         into lift, tilt and tinted shadows. */
       [data-theme='modern'] {
         --mm-radius-card: 6px;
         --mm-radius-control: 6px;
@@ -2005,7 +2022,7 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         --mm-shadow-2: 0 2px 0 color-mix(in srgb, var(--mm-shadow-color) 10%, transparent), 0 8px 20px color-mix(in srgb, var(--mm-shadow-color) 8%, transparent);
         --mm-shadow-3: 0 2px 0 color-mix(in srgb, var(--mm-shadow-color) 10%, transparent), 0 12px 30px color-mix(in srgb, var(--mm-shadow-color) 12%, transparent);
         --mm-lift: -3px;
-        --mm-tilt: 5deg;
+        --mm-tilt: 0deg;
         --mm-duration-fast: 140ms;
         --mm-duration-base: 180ms;
       }
@@ -2014,7 +2031,7 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         --mm-radius-control: 6px;
         --mm-shadow-color: #000000;
         --mm-lift: -3px;
-        --mm-tilt: 5deg;
+        --mm-tilt: 4deg;
         --mm-duration-fast: 140ms;
         --mm-duration-base: 180ms;
       }
@@ -2026,7 +2043,7 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         --mm-shadow-2: 0 4px 14px color-mix(in srgb, var(--mm-shadow-color) 18%, transparent), 0 1px 3px color-mix(in srgb, var(--mm-shadow-color) 12%, transparent);
         --mm-shadow-3: 0 18px 44px color-mix(in srgb, var(--mm-shadow-color) 24%, transparent), 0 6px 14px color-mix(in srgb, var(--mm-shadow-color) 14%, transparent);
         --mm-lift: -3px;
-        --mm-tilt: 8deg;
+        --mm-tilt: 6deg;
         --mm-duration-fast: 150ms;
         --mm-duration-base: 240ms;
       }
@@ -2035,18 +2052,31 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         --mm-radius-control: 9px;
         --mm-shadow-color: #2B0F13;
         --mm-lift: -3px;
-        --mm-tilt: 6deg;
+        --mm-tilt: 5deg;
         --mm-duration-fast: 140ms;
         --mm-duration-base: 200ms;
       }
+      [data-theme='light'] {
+        --mm-shadow-color: #1F2328;
+        --mm-tilt: 4deg;
+        --mm-duration-fast: 120ms;
+        --mm-duration-base: 160ms;
+      }
+      [data-theme='dark'] {
+        --mm-shadow-color: #000000;
+        --mm-tilt: 4deg;
+        --mm-duration-fast: 120ms;
+        --mm-duration-base: 160ms;
+      }
 
-      /* Radius: only the surfaces the app owns. Pills, badges and circular
-         icons keep rounded-full. */
+      /* Radius: only the surfaces the app owns, and only the new families.
+         Pills, badges and circular icons keep rounded-full. */
       :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-settings-card,
       :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-theme-card,
       :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-settings-navcard,
       :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-card,
       :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-tab-card,
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .home-card-grid > *:not(.mm-quick-resume),
       :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .home-card-grid > *:not(.mm-quick-resume) > div,
       :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [data-slot="dialog-content"] {
         border-radius: var(--mm-radius-card) !important;
@@ -2056,43 +2086,43 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
       }
 
       /* Surfaces that take part in the depth system. */
-      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) :is(.mm-card, .mm-tab-card, .mm-nav-item, .mm-settings-nav-item, .mm-settings-navcard, .mm-theme-card, .mm-notes-btn, .mm-quick-resume, .mm-settings-card, .home-card-grid > *, [data-tilt]) {
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) :is(.mm-card, .mm-tab-card, .mm-nav-item, .mm-settings-nav-item, .mm-settings-navcard, .mm-theme-card, .mm-notes-btn, .mm-quick-resume, .mm-settings-card, .home-card-grid > *, [data-tilt]) {
         transform-style: preserve-3d;
       }
-      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) :is(.mm-card, .mm-tab-card, .mm-settings-navcard, .mm-theme-card, .mm-settings-card, .home-card-grid > *) {
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) :is(.mm-card, .mm-tab-card, .mm-settings-navcard, .mm-theme-card, .mm-settings-card, .home-card-grid > *) {
         transition: transform var(--mm-duration-fast) var(--mm-ease-out), box-shadow var(--mm-duration-base) var(--mm-ease-out) !important;
       }
-      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-card,
-      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-tab-card,
-      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-settings-card,
-      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-settings-navcard,
-      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-theme-card,
-      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .home-card-grid > *:not(.mm-quick-resume) > div {
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) .mm-card,
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) .mm-tab-card,
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) .mm-settings-card,
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) .mm-settings-navcard,
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) .mm-theme-card,
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) .home-card-grid > *:not(.mm-quick-resume) > div {
         box-shadow: var(--mm-shadow-1) !important;
       }
-      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) :is(.mm-card, .mm-tab-card, .mm-nav-item, .mm-settings-nav-item, .mm-settings-navcard, .mm-theme-card, .mm-notes-btn, .mm-quick-resume, .mm-settings-card, .home-card-grid > *, [data-tilt]):hover {
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) :is(.mm-card, .mm-tab-card, .mm-nav-item, .mm-settings-nav-item, .mm-settings-navcard, .mm-theme-card, .mm-notes-btn, .mm-quick-resume, .mm-settings-card, .home-card-grid > *, [data-tilt]):hover {
         transform: perspective(var(--mm-perspective)) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translateY(var(--mm-lift)) !important;
         box-shadow: var(--mm-shadow-2) !important;
       }
-      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) :is(.mm-card, .mm-tab-card, .mm-nav-item, .mm-settings-nav-item, .mm-settings-navcard, .mm-theme-card, .mm-notes-btn, .mm-quick-resume, .mm-settings-card, .home-card-grid > *, [data-tilt]):active {
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) :is(.mm-card, .mm-tab-card, .mm-nav-item, .mm-settings-nav-item, .mm-settings-navcard, .mm-theme-card, .mm-notes-btn, .mm-quick-resume, .mm-settings-card, .home-card-grid > *, [data-tilt]):active {
         transform: perspective(var(--mm-perspective)) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translateY(var(--mm-press)) !important;
         box-shadow: var(--mm-shadow-1) !important;
       }
-      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .home-card-grid > *:not(.mm-quick-resume):hover > div {
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) .home-card-grid > *:not(.mm-quick-resume):hover > div {
         box-shadow: var(--mm-shadow-2) !important;
       }
-      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .home-card-grid > *:not(.mm-quick-resume):active > div {
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) .home-card-grid > *:not(.mm-quick-resume):active > div {
         box-shadow: var(--mm-shadow-1) !important;
       }
-      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [data-slot="dialog-content"] {
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) [data-slot="dialog-content"] {
         box-shadow: var(--mm-shadow-3) !important;
       }
       @media (prefers-reduced-motion: reduce) {
-        :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) :is(.mm-card, .mm-tab-card, .mm-nav-item, .mm-settings-nav-item, .mm-settings-navcard, .mm-theme-card, .mm-notes-btn, .mm-quick-resume, .mm-settings-card, .home-card-grid > *, [data-tilt]) {
+        :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) :is(.mm-card, .mm-tab-card, .mm-nav-item, .mm-settings-nav-item, .mm-settings-navcard, .mm-theme-card, .mm-notes-btn, .mm-quick-resume, .mm-settings-card, .home-card-grid > *, [data-tilt]) {
           transition: none !important;
         }
-        :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) :is(.mm-card, .mm-tab-card, .mm-nav-item, .mm-settings-nav-item, .mm-settings-navcard, .mm-theme-card, .mm-notes-btn, .mm-quick-resume, .mm-settings-card, .home-card-grid > *, [data-tilt]):hover,
-        :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) :is(.mm-card, .mm-tab-card, .mm-nav-item, .mm-settings-nav-item, .mm-settings-navcard, .mm-theme-card, .mm-notes-btn, .mm-quick-resume, .mm-settings-card, .home-card-grid > *, [data-tilt]):active {
+        :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) :is(.mm-card, .mm-tab-card, .mm-nav-item, .mm-settings-nav-item, .mm-settings-navcard, .mm-theme-card, .mm-notes-btn, .mm-quick-resume, .mm-settings-card, .home-card-grid > *, [data-tilt]):hover,
+        :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) :is(.mm-card, .mm-tab-card, .mm-nav-item, .mm-settings-nav-item, .mm-settings-navcard, .mm-theme-card, .mm-notes-btn, .mm-quick-resume, .mm-settings-card, .home-card-grid > *, [data-tilt]):active {
           transform: none !important;
         }
       }
