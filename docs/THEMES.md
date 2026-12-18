@@ -108,6 +108,15 @@ plus the `rounded-*` utility scale (`.rounded-xl/2xl/3xl` use the card radius,
 `rounded-full` is never remapped, so pills, badges and circular icons stay
 round. Light and Dark keep their existing corner radii.
 
+## Atmosphere
+
+Modern, Modern Dark, Khyber, Khyber Light, Light and Dark paint a fixed
+sparkle dot field over a tinted paper wash (`--mm-dots` / `--mm-tint` in
+`mm-ui-legacy.css`). The dots sit on a pseudo-element of the page surface and
+drift for 90 seconds on `transform`/`opacity` only; `prefers-reduced-motion`
+stops the animation. A theme opts in by defining both variables; Surgical
+Scrub and Champion Gold do not.
+
 ## Adding a theme
 
 1. Add an entry to `APP_THEMES` in `public/assets/app-themes.js`.
