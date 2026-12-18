@@ -2163,6 +2163,15 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
       :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [data-slot="switch"][data-state="checked"] [data-slot="switch-thumb"] {
         background: var(--mm-accent-ink) !important;
       }
+      /* The same foreground for stateful triggers (tabs) and for accent
+         backgrounds written inline. color-mix accents are excluded: they are
+         faint washes that keep normal text. */
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [class~="data-[state=active]:bg-[var(--accent-primary)]"][data-state="active"],
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [class~="data-[state=active]:bg-[var(--accent-primary)]"][data-state="active"] *,
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [style*="background"][style*="--accent-primary"]:not([style*="color-mix"]),
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [style*="background"][style*="--accent-primary"]:not([style*="color-mix"]) * {
+        color: var(--mm-accent-ink) !important;
+      }
 
       @media (prefers-reduced-motion: reduce) {
         :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) :is(.mm-card, .mm-tab-card, .mm-nav-item, .mm-settings-nav-item, .mm-settings-navcard, .mm-theme-card, .mm-notes-btn, .mm-quick-resume, .mm-settings-card, .home-card-grid > *, [data-tilt]) {

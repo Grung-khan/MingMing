@@ -86,6 +86,13 @@ test('the whole app shares one tilt listener', () => {
   }
 });
 
+test('accent foreground covers stateful and inline accent surfaces', () => {
+  assert.match(depthCss, /--mm-accent-ink/);
+  assert.match(depthCss, /data-\[state=active\]:bg-\[var\(--accent-primary\)\]/);
+  assert.match(depthCss, /\[style\*="background"\]\[style\*="--accent-primary"\]/);
+  assert.match(depthCss, /switch-thumb/);
+});
+
 test('the radius scale reaches the sidebar, header chrome and utilities', () => {
   for (const sel of [ '.mm-app-sidebar', '.mm-nav-group', '.mm-settings-nav', '.mm-tab-header-back', '.mm-tab-header-chip', '.rounded-lg', '.rounded-xl', '.rounded-2xl' ]) {
     assert.ok(depthCss.includes(sel), `radius remap missing ${sel}`);
