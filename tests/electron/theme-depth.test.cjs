@@ -43,11 +43,15 @@ test('each new theme has a depth profile inside sane bounds', () => {
     assert.ok(Number.isFinite(tiltValue) && tiltValue >= 0 && tiltValue <= 8, `${id} tilt ${tiltValue} out of range`);
     const radius = parseFloat((block.match(/--mm-radius-card:\s*([\d.]+)px/) || [])[1]);
     assert.ok(Number.isFinite(radius) && radius <= 14, `${id} radius ${radius} out of range`);
-    assert.ok(tiltValue > 0, `${id} tilt must be visible`);
+    assert.equal(tiltValue, id === 'modern' ? 0 : tiltValue > 0 ? tiltValue : NaN, `${id} tilt`);
+    if (id !== 'modern') assert.ok(tiltValue > 0, `${id} tilt must be visible`);
   }
   const radiusOf = id => parseFloat((profile(id).match(/--mm-radius-card:\s*([\d.]+)px/) || [])[1]);
   assert.equal(radiusOf('modern'), radiusOf('modern-dark'), 'a family shares one radius');
   assert.equal(radiusOf('khyber'), radiusOf('khyber-light'), 'a family shares one radius');
+  for (const id of [ 'light', 'dark' ]) {
+    assert.match(depthCss, new RegExp(`\\[data-theme='${id}'\\] \\{[\\s\\S]*?--mm-tilt: [1-8]deg`), `${id} opts into the depth layer`);
+  }
 });
 
 test('shadows are tinted by the theme instead of fixed black', () => {

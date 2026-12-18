@@ -91,17 +91,19 @@ Themes can tune elevation and motion through tokens in `mm-ui-legacy.css`:
 --mm-duration-fast --mm-duration-base --mm-ease-out
 ```
 
-Defaults live in `:root`; each Modern/Khyber theme has a depth profile.
-Radii are family traits (both Modern themes share one value, both Khyber
-themes share one). `card-tilt.js` attaches one delegated listener to the whole
-app and tilts the surfaces listed in its selector (Home cards, tab cards,
-shared cards, sidebar items, settings cards/chips, theme previews). It runs
-only for fine pointers and never under `prefers-reduced-motion`.
+Defaults live in `:root`; Modern, Modern Dark, Khyber, Khyber Light, Light
+and Dark have depth profiles. Radii are family traits (both Modern themes
+share one value, both Khyber themes share one). `card-tilt.js` attaches one
+delegated listener to the whole app and tilts the surfaces listed in its
+selector (Home cards, tab cards, shared cards, sidebar items, settings
+cards/chips, theme previews). It runs only for fine pointers and never under
+`prefers-reduced-motion`. `--mm-tilt: 0deg` keeps a theme flat (Modern).
 
 Radius remaps cover only the surfaces we own (`.mm-settings-card`,
-`.mm-theme-card`, `.mm-settings-nav-item`, dialogs). The ~790 Tailwind
-`rounded-*` utilities elsewhere stay fixed on purpose: remapping them globally
-breaks pills, avatars and one-off shapes.
+`.mm-theme-card`, `.mm-settings-nav-item`, Home cards, dialogs) and only the
+Modern/Khyber families; Light and Dark keep their existing corner radii. The
+~790 Tailwind `rounded-*` utilities elsewhere stay fixed on purpose: remapping
+them globally breaks pills, badges and circular icons.
 
 ## Adding a theme
 

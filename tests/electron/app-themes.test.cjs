@@ -209,7 +209,7 @@ test('the atmosphere dots drift slowly and respect reduced motion', () => {
   assert.match(css, /animation: mm-sparkle-drift 90s linear infinite;/);
   assert.match(css, /@keyframes mm-sparkle-drift/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
-  for (const id of [ 'modern', 'modern-dark', 'khyber', 'khyber-light' ]) {
+  for (const id of [ 'modern', 'modern-dark', 'khyber', 'khyber-light', 'light', 'dark' ]) {
     assert.match(css, new RegExp(`\\[data-theme='${id}'\\] \\{\\s*--mm-dots:`), `${id} needs a dot field`);
   }
 });
