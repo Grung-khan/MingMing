@@ -86,6 +86,13 @@ test('the whole app shares one tilt listener', () => {
   }
 });
 
+test('the radius scale reaches the sidebar, header chrome and utilities', () => {
+  for (const sel of [ '.mm-app-sidebar', '.mm-tab-header-back', '.mm-tab-header-chip', '.rounded-lg', '.rounded-xl', '.rounded-2xl' ]) {
+    assert.ok(depthCss.includes(sel), `radius remap missing ${sel}`);
+  }
+  assert.doesNotMatch(depthCss, /\.rounded-full/, 'pills and circular icons must stay round');
+});
+
 test('the 3D replaces the legacy forced hover transforms', () => {
   assert.match(depthCss, /translateY\(var\(--mm-lift\)\) !important/);
   assert.match(depthCss, /translateY\(var\(--mm-press\)\) !important/);

@@ -2085,6 +2085,27 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         border-radius: var(--mm-radius-control);
       }
 
+      /* Every rounded utility follows the theme scale, not just the cards.
+         Pills, badges and circular icons (rounded-full) stay round. */
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) :is(.rounded-2xl, .rounded-3xl, .rounded-xl) {
+        border-radius: var(--mm-radius-card) !important;
+      }
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) :is(.rounded-lg, .rounded-md) {
+        border-radius: var(--mm-radius-control) !important;
+      }
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) :is(.rounded, .rounded-sm, .rounded-xs) {
+        border-radius: calc(var(--mm-radius-control) / 2) !important;
+      }
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-app-sidebar {
+        border-radius: 0 var(--mm-radius-card) var(--mm-radius-card) 0 !important;
+      }
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-tab-header-back {
+        border-radius: var(--mm-radius-control) !important;
+      }
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-tab-header-chip {
+        border-radius: var(--mm-radius-card) !important;
+      }
+
       /* Surfaces that take part in the depth system. */
       :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) :is(.mm-card, .mm-tab-card, .mm-nav-item, .mm-settings-nav-item, .mm-settings-navcard, .mm-theme-card, .mm-notes-btn, .mm-quick-resume, .mm-settings-card, .home-card-grid > *, [data-tilt]) {
         transform-style: preserve-3d;
