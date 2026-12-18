@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Fixed
 - **Light/dark chrome follows the palette, not the theme name.** The status bar, toaster and native controls no longer treat every theme except "Light" as dark, which used to give a light custom theme dark chrome.
 - **The boot script no longer keeps a second colour map.** It only sets `data-theme`; the palette paints the boot background.
+- **Accent controls in Modern Dark.** Selected buttons, chips and switch thumbs use the theme's accent foreground instead of hardcoded white, so a light accent no longer renders white-on-white. Quick Resume and the tab search fields also follow the theme radius.
 
 ## [0.15.0] - 2026-12-17
 
