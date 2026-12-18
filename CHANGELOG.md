@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Added
 - **Two theme families in Settings → Appearance.** Modern and Modern Dark (flat cool neutrals with an indigo accent) plus Khyber Light and Khyber (warm porcelain and oxblood maroon with a rose accent). The picker now previews each theme with a four-colour swatch, grouped by family.
 - **One theme registry** (`app-themes.js`) drives the Settings picker, the local menu, the boot script default and the light/dark metadata, so a theme is described in a single place.
-- **Depth profiles for the new themes.** Modern, Modern Dark, Khyber and Khyber Light now tune card radius, theme-tinted elevation shadows, hover lift, press depth and pointer tilt from one token set. Modern stays flat, Khyber tilts up to 6°; tilt runs only on fine pointers and respects reduced motion.
+- **Depth profiles for the new themes.** Modern, Modern Dark, Khyber and Khyber Light now tune card radius, theme-tinted elevation shadows, hover lift, press depth and pointer tilt from one token set. The effect covers Home cards, tab cards, shared cards, the sidebar, settings cards and chips, and theme previews; Modern tilts 5°, Khyber up to 8°, and it runs only on fine pointers and respects reduced motion.
 
 ### Fixed
 - **Light/dark chrome follows the palette, not the theme name.** The status bar, toaster and native controls no longer treat every theme except "Light" as dark, which used to give a light custom theme dark chrome.

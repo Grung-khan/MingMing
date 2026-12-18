@@ -38,6 +38,13 @@ import "./local-resource-resolver.js";
 
 import "./app-shortcuts.js";
 import { isDarkTheme } from "./app-themes.js";
+import { attachCardTilt } from "./card-tilt.js";
+// One delegated listener drives the 3D tilt on every screen.
+if (typeof document !== "undefined") {
+    if (document.body) attachCardTilt(document.body);
+    else document.addEventListener("DOMContentLoaded", () => attachCardTilt(document.body), { once: true });
+}
+
 import { LS_KEYS as He } from "./constants.js";
 
 import { loggerService as Qe, logger, loggerModule } from "./logger.js";
