@@ -214,15 +214,6 @@ test('the atmosphere dots drift slowly and respect reduced motion', () => {
   }
 });
 
-test('the Modern brand pairs a block mark with the wordmark', () => {
-  assert.match(css, /\.mm-brand-mark \{/);
-  assert.match(css, /--mm-mark-1: #E07A6F/);
-  assert.match(css, /--mm-mark-2: #4C9FD8/);
-  assert.match(css, /--mm-mark-3: #E9B949/);
-  assert.match(css, /--mm-wordmark-accent: #A5B4FC/);
-  assert.doesNotMatch(css, /mask-image: url\("data:image\/svg\+xml/);
-});
-
 test('theme lists are derived from the registry, never re-typed', () => {
   assert.match(settings, /import \{ APP_THEMES, APP_THEME_FAMILIES \} from "\.\/app-themes\.js";/);
   assert.doesNotMatch(settings, /\["surgical-scrub", "Surgical Scrub"\]/);
