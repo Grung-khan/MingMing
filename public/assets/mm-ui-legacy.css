@@ -2099,6 +2099,10 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
       :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-app-sidebar {
         border-radius: 0 var(--mm-radius-card) var(--mm-radius-card) 0 !important;
       }
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-nav-group,
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-settings-nav {
+        border-radius: var(--mm-radius-card) !important;
+      }
       :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-tab-header-back {
         border-radius: var(--mm-radius-control) !important;
       }
