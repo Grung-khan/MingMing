@@ -2168,8 +2168,12 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
          faint washes that keep normal text. */
       :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [class~="data-[state=active]:bg-[var(--accent-primary)]"][data-state="active"],
       :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [class~="data-[state=active]:bg-[var(--accent-primary)]"][data-state="active"] *,
-      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [style*="background"][style*="--accent-primary"]:not([style*="color-mix"]),
-      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [style*="background"][style*="--accent-primary"]:not([style*="color-mix"]) * {
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [style*="background-color: var(--accent-primary)"],
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [style*="background-color: var(--accent-primary)"] *,
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [style*="background: var(--accent-primary)"],
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [style*="background: var(--accent-primary)"] *,
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [style*="gradient"][style*="--accent-primary"]:not([style*="color-mix"]),
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) [style*="gradient"][style*="--accent-primary"]:not([style*="color-mix"]) * {
         color: var(--mm-accent-ink) !important;
       }
 
