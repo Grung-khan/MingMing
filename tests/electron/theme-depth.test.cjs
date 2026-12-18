@@ -109,7 +109,7 @@ test('accent foreground covers stateful and inline accent surfaces', () => {
 });
 
 test('the radius scale reaches the sidebar, header chrome and utilities', () => {
-  for (const sel of [ '.mm-app-sidebar', '.mm-nav-group', '.mm-settings-nav', '.mm-tab-header-back', '.mm-tab-header-chip', '.rounded-lg', '.rounded-xl', '.rounded-2xl' ]) {
+  for (const sel of [ '.mm-app-sidebar', '.mm-nav-group', '.mm-settings-nav', '.mm-tab-header-back', '.mm-tab-header-chip', '.mm-qr-item', '.mm-qr-icon', '.rounded-lg', '.rounded-xl', '.rounded-2xl' ]) {
     assert.ok(depthCss.includes(sel), `radius remap missing ${sel}`);
   }
   assert.doesNotMatch(depthCss, /\.rounded-full/, 'pills and circular icons must stay round');

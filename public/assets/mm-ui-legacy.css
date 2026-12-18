@@ -2150,6 +2150,12 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
       :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-tab-header-chip {
         border-radius: var(--mm-radius-card) !important;
       }
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-qr-item {
+        border-radius: var(--mm-radius-control) !important;
+      }
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light']) .mm-qr-icon {
+        border-radius: calc(var(--mm-radius-control) / 2) !important;
+      }
 
       /* Surfaces that take part in the depth system. */
       :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) :is(.mm-card, .mm-tab-card, .mm-nav-item, .mm-settings-nav-item, .mm-settings-navcard, .mm-theme-card, .mm-notes-btn, .mm-quick-resume, .mm-settings-card, .home-card-grid > *, [data-tilt]) {
