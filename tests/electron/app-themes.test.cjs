@@ -214,11 +214,13 @@ test('the atmosphere dots drift slowly and respect reduced motion', () => {
   }
 });
 
-test('the Modern wordmark is a gradient, not the monochrome accent', () => {
-  assert.match(css, /header button\[aria-label='Home'\] > span \{\s*background-image: linear-gradient\(100deg, #4F46E5/);
-  assert.match(css, /-webkit-background-clip: text;/);
-  assert.match(css, /background-clip: text;/);
-  assert.match(css, /\[data-theme='modern-dark'\] header button\[aria-label='Home'\] > span \{\s*background-image: linear-gradient\(100deg, #A5B4FC/);
+test('the Modern wordmark is a dotted outline, not a solid accent', () => {
+  assert.match(css, /--mm-wordmark-accent: #4F46E5/);
+  assert.match(css, /--mm-wordmark-accent: #A5B4FC/);
+  assert.match(css, /@supports \(-webkit-text-stroke: 1px black\)/);
+  assert.match(css, /-webkit-text-stroke: 1\.6px var\(--text-primary\)/);
+  assert.match(css, /-webkit-mask-image: radial-gradient\(circle/);
+  assert.doesNotMatch(css, /background-image: linear-gradient\(100deg, #4F46E5/);
 });
 
 test('theme lists are derived from the registry, never re-typed', () => {
