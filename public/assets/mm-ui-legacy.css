@@ -1922,29 +1922,31 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         background-color: transparent !important;
       }
 
-      /* Modern wordmark: the letters cut into a grid of squares, in the
-         block-mark spirit of the pi logo. One SVG tile does the slicing. */
+      /* Modern brand: a pi-style block M (a few large rectangles) beside
+         the wordmark. Other themes keep the plain text mark. */
+      .mm-brand-mark {
+        display: none;
+        width: 36px;
+        height: 24px;
+        flex: none;
+      }
       [data-theme='modern'] {
+        --mm-mark-1: #E07A6F;
+        --mm-mark-2: #4C9FD8;
+        --mm-mark-3: #E9B949;
         --mm-wordmark-accent: #4F46E5;
       }
       [data-theme='modern-dark'] {
+        --mm-mark-1: #F29B90;
+        --mm-mark-2: #6BB6E8;
+        --mm-mark-3: #F2C55C;
         --mm-wordmark-accent: #A5B4FC;
       }
-      @supports ((mask-image: linear-gradient(#000, #000)) or (-webkit-mask-image: linear-gradient(#000, #000))) {
-        :is([data-theme='modern'], [data-theme='modern-dark']) header button[aria-label='Home'] {
-          -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='3' height='3' fill='%23000'/%3E%3C/svg%3E");
-          mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='3' height='3' fill='%23000'/%3E%3C/svg%3E");
-          -webkit-mask-size: 4px 4px;
-          mask-size: 4px 4px;
-          -webkit-mask-repeat: repeat;
-          mask-repeat: repeat;
-        }
-        :is([data-theme='modern'], [data-theme='modern-dark']) header button[aria-label='Home'] > span {
-          color: var(--text-primary);
-        }
-        :is([data-theme='modern'], [data-theme='modern-dark']) header button[aria-label='Home'] > span > span {
-          color: var(--mm-wordmark-accent) !important;
-        }
+      :is([data-theme='modern'], [data-theme='modern-dark']) .mm-brand-mark {
+        display: block;
+      }
+      :is([data-theme='modern'], [data-theme='modern-dark']) header button[aria-label='Home'] > span > span {
+        color: var(--mm-wordmark-accent) !important;
       }
 
       /* ---- Theme atmosphere: tinted paper + drifting sparkle dots --------
