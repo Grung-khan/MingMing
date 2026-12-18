@@ -79,6 +79,29 @@ form and the shadcn tokens point at them:
 `tests/electron/app-themes.test.cjs` converts each triplet back to RGB and
 asserts it matches its hex token, so the two cannot drift.
 
+## Depth & motion
+
+Themes can tune elevation and motion through tokens in `mm-ui-legacy.css`:
+
+```
+--mm-radius-card --mm-radius-control
+--mm-shadow-color --mm-shadow-1 --mm-shadow-2 --mm-shadow-3
+--mm-lift --mm-press
+--mm-tilt --mm-perspective
+--mm-duration-fast --mm-duration-base --mm-ease-out
+```
+
+Defaults live in `:root`; each Modern/Khyber theme has a depth profile.
+`--mm-tilt: 0deg` keeps cards flat (Modern), Khyber tilts up to 6°.
+`card-tilt.js` attaches pointer tilt to `[data-tilt]` cards on Home and in the
+theme picker; it runs only for fine pointers and never under
+`prefers-reduced-motion`.
+
+Radius remaps cover only the surfaces we own (`.mm-settings-card`,
+`.mm-theme-card`, `.mm-settings-nav-item`, dialogs). The ~790 Tailwind
+`rounded-*` utilities elsewhere stay fixed on purpose: remapping them globally
+breaks pills, avatars and one-off shapes.
+
 ## Adding a theme
 
 1. Add an entry to `APP_THEMES` in `public/assets/app-themes.js`.

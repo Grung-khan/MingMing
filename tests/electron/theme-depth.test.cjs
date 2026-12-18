@@ -1,0 +1,80 @@
+// Theme depth layer: elevation, radius, lift and 3D tilt tokens.
+//
+// Guards the contract (tokens exist, values stay sane), the transform shape
+// (perspective + pointer vars, never a layout property) and the safety rails
+// (fine pointers only, reduced motion turns it off).
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+
+const read = rel => fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
+const css = read(path.join('public', 'assets', 'mm-ui-legacy.css'));
+const tilt = read(path.join('public', 'assets', 'card-tilt.js'));
+const home = read(path.join('public', 'assets', 'HomeScreen.js'));
+const settings = read(path.join('public', 'assets', 'UserSettings.js'));
+
+const depthCss = css.slice(css.indexOf('Depth & motion layer'));
+const NEW_THEMES = [ 'modern', 'modern-dark', 'khyber', 'khyber-light' ];
+
+function profile(id) {
+  const match = depthCss.match(new RegExp(`\\[data-theme='${id}'\\]\\s*\\{([\\s\\S]*?)\\n      \\}`));
+  return match ? match[1] : '';
+}
+
+test('the depth tokens have defaults', () => {
+  for (const token of [
+    '--mm-radius-card', '--mm-radius-control', '--mm-shadow-color',
+    '--mm-shadow-1', '--mm-shadow-2', '--mm-shadow-3',
+    '--mm-lift', '--mm-press', '--mm-tilt', '--mm-perspective',
+    '--mm-duration-fast', '--mm-duration-base', '--mm-ease-out',
+  ]) {
+    assert.match(depthCss, new RegExp(`${token}:`), `missing ${token}`);
+  }
+});
+
+test('each new theme has a depth profile inside sane bounds', () => {
+  for (const id of NEW_THEMES) {
+    const block = profile(id);
+    assert.ok(block, `${id} needs a depth profile`);
+    for (const token of [ '--mm-tilt', '--mm-lift' ]) assert.match(block, new RegExp(`${token}:`), `${id} missing ${token}`);
+    const tiltValue = parseFloat((block.match(/--mm-tilt:\s*(-?[\d.]+)deg/) || [])[1]);
+    assert.ok(Number.isFinite(tiltValue) && tiltValue >= 0 && tiltValue <= 8, `${id} tilt ${tiltValue} out of range`);
+    const radius = parseFloat((block.match(/--mm-radius-card:\s*([\d.]+)px/) || [])[1]);
+    assert.ok(Number.isFinite(radius) && radius <= 14, `${id} radius ${radius} out of range`);
+  }
+});
+
+test('shadows are tinted by the theme instead of fixed black', () => {
+  assert.match(depthCss, /--mm-shadow-color:/);
+  assert.match(depthCss, /box-shadow|--mm-shadow-1:/);
+  assert.match(depthCss, /color-mix\(in srgb, var\(--mm-shadow-color\)/);
+});
+
+test('the 3D hover is transform-only and reads the pointer vars', () => {
+  assert.match(depthCss, /transform: perspective\(var\(--mm-perspective\)\) rotateX\(var\(--tilt-x, 0deg\)\) rotateY\(var\(--tilt-y, 0deg\)\)/);
+  const hover = depthCss.slice(depthCss.indexOf(':hover'), depthCss.indexOf(':active'));
+  assert.doesNotMatch(hover, /(width|height|margin|padding):/, 'hover must not animate layout');
+});
+
+test('reduced motion turns the 3D off', () => {
+  const reduce = depthCss.slice(depthCss.indexOf('prefers-reduced-motion'));
+  assert.match(reduce, /transform: none;/);
+  assert.match(tilt, /prefers-reduced-motion: reduce/);
+});
+
+test('tilt only runs for fine pointers', () => {
+  assert.match(tilt, /\(pointer: fine\)/);
+  assert.match(tilt, /requestAnimationFrame/);
+  assert.match(tilt, /data-tilt/);
+});
+
+test('Home cards and theme previews are the tilt surfaces', () => {
+  assert.match(home, /import \{ attachCardTilt \} from "\.\/card-tilt\.js";/);
+  assert.match(home, /attachCardTilt\(gridRef\.current\)/);
+  assert.match(home, /"data-tilt": "true"/);
+  assert.match(settings, /import \{ attachCardTilt \} from "\.\/card-tilt\.js";/);
+  assert.match(settings, /attachCardTilt\(groupsRef\.current\)/);
+  assert.match(settings, /"data-tilt": "true"/);
+});
