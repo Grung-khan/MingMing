@@ -214,14 +214,13 @@ test('the atmosphere dots drift slowly and respect reduced motion', () => {
   }
 });
 
-test('the Modern wordmark is a hatched blueprint, not a dot field', () => {
+test('the Modern wordmark is cut into squares', () => {
   assert.match(css, /--mm-wordmark-accent: #4F46E5/);
   assert.match(css, /--mm-wordmark-accent: #A5B4FC/);
-  assert.match(css, /@supports \(-webkit-text-stroke: 1px black\)/);
-  assert.match(css, /repeating-linear-gradient\(45deg/);
-  assert.match(css, /-webkit-background-clip: text/);
-  assert.match(css, /-webkit-text-stroke: 1px var\(--text-primary\)/);
-  assert.doesNotMatch(css, /-webkit-mask-image: radial-gradient\(circle/);
+  assert.match(css, /@supports \(\(mask-image: linear-gradient/);
+  assert.match(css, /mask-image: url\("data:image\/svg\+xml/);
+  assert.match(css, /mask-size: 4px 4px/);
+  assert.doesNotMatch(css, /-webkit-text-stroke: 1px var\(--text-primary\)/);
 });
 
 test('theme lists are derived from the registry, never re-typed', () => {

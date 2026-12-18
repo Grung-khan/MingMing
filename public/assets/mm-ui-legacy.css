@@ -1922,49 +1922,28 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         background-color: transparent !important;
       }
 
-      /* Modern wordmark: a blueprint letterform. Outlined glyphs filled with
-         a fine diagonal hatch and framed by two construction handles, echoing
-         the technical-drawing look. Falls back to plain text without stroke. */
+      /* Modern wordmark: the letters cut into a grid of squares, in the
+         block-mark spirit of the pi logo. One SVG tile does the slicing. */
       [data-theme='modern'] {
         --mm-wordmark-accent: #4F46E5;
       }
       [data-theme='modern-dark'] {
         --mm-wordmark-accent: #A5B4FC;
       }
-      @supports (-webkit-text-stroke: 1px black) {
+      @supports ((mask-image: linear-gradient(#000, #000)) or (-webkit-mask-image: linear-gradient(#000, #000))) {
         :is([data-theme='modern'], [data-theme='modern-dark']) header button[aria-label='Home'] {
-          position: relative;
+          -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='3' height='3' fill='%23000'/%3E%3C/svg%3E");
+          mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='3' height='3' fill='%23000'/%3E%3C/svg%3E");
+          -webkit-mask-size: 4px 4px;
+          mask-size: 4px 4px;
+          -webkit-mask-repeat: repeat;
+          mask-repeat: repeat;
         }
         :is([data-theme='modern'], [data-theme='modern-dark']) header button[aria-label='Home'] > span {
-          color: transparent !important;
-          -webkit-text-fill-color: transparent;
-          -webkit-text-stroke: 1px var(--text-primary);
-          background-image: repeating-linear-gradient(45deg, color-mix(in srgb, var(--text-primary) 50%, transparent) 0 1px, transparent 1px 3.5px);
-          -webkit-background-clip: text;
-          background-clip: text;
+          color: var(--text-primary);
         }
         :is([data-theme='modern'], [data-theme='modern-dark']) header button[aria-label='Home'] > span > span {
-          color: transparent !important;
-          -webkit-text-fill-color: transparent;
-          -webkit-text-stroke-color: var(--mm-wordmark-accent);
-        }
-        :is([data-theme='modern'], [data-theme='modern-dark']) header button[aria-label='Home']::before,
-        :is([data-theme='modern'], [data-theme='modern-dark']) header button[aria-label='Home']::after {
-          content: '';
-          position: absolute;
-          width: 4px;
-          height: 4px;
-          border: 1px solid var(--mm-wordmark-accent);
-          background: var(--bg-secondary);
-          pointer-events: none;
-        }
-        :is([data-theme='modern'], [data-theme='modern-dark']) header button[aria-label='Home']::before {
-          top: -3px;
-          left: -3px;
-        }
-        :is([data-theme='modern'], [data-theme='modern-dark']) header button[aria-label='Home']::after {
-          bottom: -3px;
-          right: -3px;
+          color: var(--mm-wordmark-accent) !important;
         }
       }
 
