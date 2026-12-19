@@ -201,8 +201,31 @@ fn extract_zip_safe<R: std::io::Read + std::io::Seek>(
     Ok(())
 }
 
-fn title_from_id(id: &str) -> String {
-    id.replace('_', "-")
+/// Every file under `root`, as paths relative to `root` with `/`
+/// separators.
+///
+/// The root is passed down on purpose: stripping the *current* directory
+/// (the old behaviour) returned a bare file name inside a nested folder, so
+/// `root/a/b/x.db` listed as `x.db` and the manifest's primaryDb check
+/// could never see a file in a subfolder.
+fn list_files_recursive(root: &Path, current: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Ok(entries) = fs::read_dir(current) {
+        for entry in entries.flatten() {
+            let full = current.join(entry.file_name());
+            if full.is_dir() {
+                out.extend(list_files_recursive(root, &full));
+            } else if full.is_file() {
+                if let Ok(rel) = full.strip_prefix(root) {
+                    out.push(rel.to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+    }
+    out
+}
+
+fn title_from_id(id: &str) -> String {    id.replace('_', "-")
         .split('-')
         .filter(|s| !s.is_empty())
         .map(|part| {
@@ -458,7 +481,7 @@ pub async fn list_local_databases() -> Result<Value, String> {
 
                         // Scan for db files recursively (max depth 4)
                         let mut db_files: Vec<String> = Vec::new();
-                        scan_db_files(&dir_path, &mut db_files, 0, 4);
+                        scan_db_files(&dir_path, &dir_path, &mut db_files, 0, 4);
 
                         // Skip dirs with no database files at all
                         if db_files.is_empty() {
@@ -577,7 +600,13 @@ pub async fn list_local_databases() -> Result<Value, String> {
     Ok(json!({ "resources": resources }))
 }
 
-fn scan_db_files(dir: &std::path::Path, files: &mut Vec<String>, depth: u32, max_depth: u32) {
+fn scan_db_files(
+    root: &std::path::Path,
+    dir: &std::path::Path,
+    files: &mut Vec<String>,
+    depth: u32,
+    max_depth: u32,
+) {
     if depth > max_depth {
         return;
     }
@@ -602,7 +631,7 @@ fn scan_db_files(dir: &std::path::Path, files: &mut Vec<String>, depth: u32, max
                     if skip_dirs.contains(&name.to_lowercase().as_str()) {
                         continue;
                     }
-                    scan_db_files(&entry.path(), files, depth + 1, max_depth);
+                    scan_db_files(root, &entry.path(), files, depth + 1, max_depth);
                 } else if ft.is_file() {
                     let lower = name.to_lowercase();
                     if (lower.ends_with(".db")
@@ -614,7 +643,7 @@ fn scan_db_files(dir: &std::path::Path, files: &mut Vec<String>, depth: u32, max
                     {
                         let path_buf = entry.path();
                         let rel = path_buf
-                            .strip_prefix(dir)
+                            .strip_prefix(root)
                             .unwrap_or(path_buf.as_path())
                             .to_string_lossy()
                             .replace('\\', "/");
@@ -833,24 +862,7 @@ fn finalize_import(
         None
     };
 
-    fn list_files_recursive(current: &std::path::Path) -> Vec<String> {
-        let mut out = Vec::new();
-        if let Ok(entries) = fs::read_dir(current) {
-            for entry in entries.flatten() {
-                let full = current.join(entry.file_name());
-                if full.is_dir() {
-                    out.extend(list_files_recursive(&full));
-                } else if full.is_file() {
-                    if let Ok(rel) = full.strip_prefix(current) {
-                        out.push(rel.to_string_lossy().replace('\\', "/"));
-                    }
-                }
-            }
-        }
-        out
-    }
-
-    let mut all_files = list_files_recursive(&extracted_dir);
+    let mut all_files = list_files_recursive(&extracted_dir, &extracted_dir);
 
     let fallback_primary = pick_primary_db(&all_files)
         .ok_or_else(|| "NO_DATABASE_FILE_FOUND".to_string())?;
@@ -1497,6 +1509,21 @@ mod import_tests {
         assert!(err.contains("ZIP_PATH_INVALID"), "{err}");
         assert!(!db.parent().unwrap().join("evil.db").exists());
         assert!(entries(&dest).is_empty(), "{:?}", entries(&dest));
+        let _ = fs::remove_dir_all(db.parent().unwrap());
+    }
+
+    /// Recursive listings are relative to the ROOT, not to the folder they
+    /// are standing in.
+    #[test]
+    fn recursive_listing_keeps_the_root_prefix() {
+        let (db, tmp) = scratch("listing");
+        let root = tmp.join("root");
+        fs::create_dir_all(root.join("a/b")).unwrap();
+        fs::write(root.join("a/b/x.db"), b"x").unwrap();
+        let mut scanned = Vec::new();
+        scan_db_files(&root, &root, &mut scanned, 0, 4);
+        assert_eq!(scanned, vec!["a/b/x.db"]);
+        assert_eq!(list_files_recursive(&root, &root), vec!["a/b/x.db"]);
         let _ = fs::remove_dir_all(db.parent().unwrap());
     }
 
