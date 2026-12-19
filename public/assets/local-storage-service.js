@@ -34,8 +34,9 @@ const LocalStorageService = class e {
         return e.instance || (e.instance = new e), e.instance;
     }
     async initialize() {
-        return this.initPromise ? this.initPromise : this.db ? Promise.resolve() : (this.initPromise = this.openDatabase(), 
-        this.initPromise);
+        return this.initPromise ? this.initPromise : this.db ? Promise.resolve() : (this.initPromise = this.openDatabase().catch((e) => {
+            throw this.initPromise = null, e;
+        }), this.initPromise);
     }
     async openDatabase() {
         try {
@@ -66,11 +67,14 @@ const LocalStorageService = class e {
                         unique: !1
                     });
                 }
-                if (t.objectStoreNames.contains(MEDIA_STORE) || t.createObjectStore(MEDIA_STORE, {
-                    keyPath: "url"
-                }).createIndex("databaseId", "databaseId", {
-                    unique: !1
-                }), !t.objectStoreNames.contains(PROGRESS_STORE)) {
+                if (!t.objectStoreNames.contains(MEDIA_STORE)) {
+                    t.createObjectStore(MEDIA_STORE, {
+                        keyPath: "url"
+                    }).createIndex("databaseId", "databaseId", {
+                        unique: !1
+                    });
+                }
+                if (!t.objectStoreNames.contains(PROGRESS_STORE)) {
                     const e = t.createObjectStore(PROGRESS_STORE, {
                         keyPath: "id",
                         autoIncrement: !0
@@ -134,6 +138,7 @@ const LocalStorageService = class e {
         });
     }
     async saveQuestions(e) {
+        if (!e || 0 === e.length) return;
         await this.ensureInitialized();
         const t = this.getDb();
         return new Promise((r, s) => {
