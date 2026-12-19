@@ -1,53 +1,11 @@
 use crate::db_pool::DbPool;
+use crate::paths::{app_files_dir, local_databases_dir};
 use serde_json::{json, Value};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::{Emitter, State};
-
-fn get_local_databases_dir() -> PathBuf {
-    let primary = dirs::data_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("MingMing")
-        .join("local-databases");
-    if primary.exists() {
-        return primary;
-    }
-    if let Some(local) = dirs::data_local_dir() {
-        let local_path = local.join("MingMing").join("local-databases");
-        if local_path.exists() {
-            return local_path;
-        }
-    }
-    #[cfg(target_os = "android")]
-    {
-        let candidates = [
-            "/storage/emulated/0/Android/data/com.mingming.app/files/local-databases",
-            "/sdcard/Android/data/com.mingming.app/files/local-databases",
-        ];
-        for c in &candidates {
-            let p = PathBuf::from(c);
-            if p.exists() {
-                return p;
-            }
-        }
-        if let Some(home) = dirs::home_dir() {
-            let ext = home.join("Android/data/com.mingming.app/files/local-databases");
-            if ext.exists() {
-                return ext;
-            }
-        }
-        // Default: create external (dirs::data_dir() returns .local/share on Android — wrong)
-        let external = PathBuf::from(
-            "/storage/emulated/0/Android/data/com.mingming.app/files/local-databases",
-        );
-        let _ = fs::create_dir_all(&external);
-        return external;
-    }
-    #[cfg(not(target_os = "android"))]
-    primary
-}
 
 /// The id a resource is stored under.
 ///
@@ -201,7 +159,7 @@ fn title_from_id(id: &str) -> String {
 /// (and vice versa) still decodes.
 #[tauri::command]
 pub async fn read_local_db_file(rel_path: String) -> Result<tauri::ipc::Response, String> {
-    let path = get_local_databases_dir().join(&rel_path);
+    let path = local_databases_dir().join(&rel_path);
     let data = fs::read(&path).map_err(|e| e.to_string())?;
     Ok(tauri::ipc::Response::new(data))
 }
@@ -215,7 +173,7 @@ pub async fn write_zip_chunk(data: String, filename: String) -> Result<(), Strin
         .decode(&data)
         .map_err(|e| format!("Base64 decode error: {}", e))?;
 
-    let app_data = get_local_databases_dir();
+    let app_data = local_databases_dir();
     let tmp_dir = app_data.join("tmp-imports");
     fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
     let path = tmp_dir.join(&filename);
@@ -232,7 +190,7 @@ pub async fn write_zip_chunk(data: String, filename: String) -> Result<(), Strin
 
 #[tauri::command]
 pub async fn finalize_zip_chunks(filename: String) -> Result<String, String> {
-    let app_data = get_local_databases_dir();
+    let app_data = local_databases_dir();
     let path = app_data.join("tmp-imports").join(&filename);
     if !path.exists() {
         return Err("TEMP_FILE_NOT_FOUND".to_string());
@@ -255,27 +213,8 @@ pub async fn remove_temp_file(path: String) -> Result<(), String> {
 // with sanitized ids/names. Renderer reads them back raw and turns them into
 // blob URLs for @font-face.
 // ---------------------------------------------------------------------------
-// Base directory for app-owned data that must live next to the content
-// databases. On Android `dirs::data_dir()` is not the app's writable storage
-// (it can be missing entirely, which made code fall back to "." - a read-only
-// filesystem), so use the same external files directory as the DB layer.
-fn get_app_files_dir() -> PathBuf {
-    #[cfg(target_os = "android")]
-    {
-        let ext = PathBuf::from("/storage/emulated/0/Android/data/com.mingming.app/files");
-        let _ = fs::create_dir_all(&ext);
-        return ext;
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        dirs::data_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join("MingMing")
-    }
-}
-
 fn get_fonts_dir() -> PathBuf {
-    get_app_files_dir().join("fonts")
+    app_files_dir().join("fonts")
 }
 
 fn safe_font_component(value: &str) -> Result<String, String> {
@@ -358,7 +297,7 @@ pub async fn read_bundled_file(rel_path: String) -> Result<tauri::ipc::Response,
 
 #[tauri::command]
 pub async fn list_local_databases() -> Result<Value, String> {
-    let db_base = get_local_databases_dir();
+    let db_base = local_databases_dir();
     let mut resources = Vec::new();
     let skip_dirs: &[&str] = &["tmp-imports", "__macosx", ".DS_Store"];
 
@@ -559,7 +498,7 @@ pub async fn open_external_url(url: String, app: tauri::AppHandle) -> Result<Val
 pub async fn get_app_data_path() -> Result<Value, String> {
     // Match Electron's app.getPath('userData') which returns %APPDATA%/MingMing.
     // On Android this resolves to the app's external files directory.
-    Ok(json!(get_app_files_dir().to_string_lossy()))
+    Ok(json!(app_files_dir().to_string_lossy()))
 }
 
 /// Roadmap §P2c item 5 — raw bytes, see read_local_db_file.
@@ -855,7 +794,7 @@ fn finalize_import(
 
 #[tauri::command]
 pub async fn import_database_zip(zip_data: Vec<u8>) -> Result<Value, String> {
-    let db_base = get_local_databases_dir();
+    let db_base = local_databases_dir();
     fs::create_dir_all(&db_base).map_err(|e| e.to_string())?;
 
     let tmp_base = db_base.parent().unwrap_or(&db_base).join("tmp-imports");
@@ -906,7 +845,7 @@ pub async fn import_database_zip_from_path(
 
     let zip_data = fs::read(&path).map_err(|e| format!("READ_FAILED: {}", e))?;
 
-    let db_base = get_local_databases_dir();
+    let db_base = local_databases_dir();
     fs::create_dir_all(&db_base).map_err(|e| e.to_string())?;
 
     let tmp_base = db_base.parent().unwrap_or(&db_base).join("tmp-imports");
@@ -1117,7 +1056,7 @@ pub async fn save_pasted_image(data: String, ext: String) -> Result<Value, Strin
     } else {
         ext
     };
-    let out_dir = get_local_databases_dir().join("attachments");
+    let out_dir = local_databases_dir().join("attachments");
     fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1198,7 +1137,7 @@ fn resolve_deletable_target(base: &Path, id: &str) -> Result<PathBuf, String> {
 /// Real on-disk usage per resource folder (db + media + journals).
 #[tauri::command]
 pub async fn local_resource_usage() -> Result<Value, String> {
-    let db_base = get_local_databases_dir();
+    let db_base = local_databases_dir();
     let mut out = Vec::new();
     if let Ok(entries) = fs::read_dir(&db_base) {
         for entry in entries.flatten() {
@@ -1226,7 +1165,7 @@ pub async fn delete_local_resource(
     pool: State<'_, Arc<DbPool>>,
     resource_id: String,
 ) -> Result<Value, String> {
-    let base = get_local_databases_dir();
+    let base = local_databases_dir();
     let target = resolve_deletable_target(&base, &resource_id)?;
     // Close pooled connections under the folder first: Windows refuses to
     // delete open files.

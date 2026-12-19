@@ -24,7 +24,7 @@ const SCHEMA_VERSION: i64 = 1;
 const NOTES_DB_ID: &str = "notes";
 
 pub fn notebook_dir() -> PathBuf {
-    crate::resolve_local_databases_dir().join("notebook")
+    crate::paths::local_databases_dir().join("notebook")
 }
 
 pub fn notes_db_path() -> PathBuf {
