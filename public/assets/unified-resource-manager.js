@@ -94,7 +94,6 @@ window.addEventListener("local-resources-ready", () => {
 //  local delegating copies for its own load-time/runtime patches until F7.)
 // ---------------------------------------------------------------------------
 const IMPORTED_RESOURCES_KEY = "MM_imported_resources_catalog";
-const MM_OPEN_INTENT = new Set;
 const MM_RESOURCE_DIR_BY_ID = new Map;
 
 function readImportedResources() {
@@ -234,17 +233,6 @@ function resolveResourceDir(resourceId) {
     }
     return id;
 }
-function markOpenIntent(resourceId) {
-    const id = String(resourceId || "").trim();
-    if (!id) return;
-    MM_OPEN_INTENT.add(id);
-    MM_OPEN_INTENT.add(id.toLowerCase());
-}
-function hasOpenIntent(resourceId) {
-    const id = String(resourceId || "").trim();
-    if (!id) return false;
-    return MM_OPEN_INTENT.has(id) || MM_OPEN_INTENT.has(id.toLowerCase());
-}
 function titleFromId(id) {
     return String(id || "").split("-").map(part => part ? part.charAt(0).toUpperCase() + part.slice(1) : part).join(" ");
 }
@@ -335,8 +323,6 @@ const importedResourceHelpers = {
     canonicalId,
     parseLocalDirFromPath,
     resolveResourceDir,
-    markOpenIntent,
-    hasOpenIntent,
     titleFromId,
     resourceType,
     platformFromId,
@@ -926,8 +912,6 @@ export {
   canonicalId,
   parseLocalDirFromPath,
   resolveResourceDir,
-  markOpenIntent,
-  hasOpenIntent,
   titleFromId,
   resourceType,
   platformFromId,
