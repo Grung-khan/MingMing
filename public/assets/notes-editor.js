@@ -493,8 +493,8 @@ export function NotesEditor({
                         jsx(ToolButton, { title: "Insert table", onClick: () => exec("insertHTML", "<table><thead><tr><th>Header</th><th>Header</th></tr></thead><tbody><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr></tbody></table><p><br></p>"), children: jsx(TableIcon, { size: 15 }) }),
                         jsx(ToolButton, { title: "Inline code", active: formatState.code, onClick: () => exec("formatBlock", "<pre>"), children: jsx(CodeIcon, { size: 15 }) }),
                         jsx("span", { className: "mm-notes-toolbar-spacer" }),
-                        jsx("button", { type: "button", className: "mm-notes-btn", disabled: saving, onClick: () => guard(closeNow), children: "Cancel" }),
-                        jsx("button", { type: "button", className: "mm-notes-btn is-primary", disabled: saving, onClick: async () => { const id = await doSave(); if (id != null) setStatus("Saved"); }, children: saving ? "Saving…" : "Save" })
+                        jsx("button", { type: "button", className: "mm-btn", disabled: saving, onClick: () => guard(closeNow), children: "Cancel" }),
+                        jsx("button", { type: "button", className: "mm-btn mm-btn--primary", disabled: saving, onClick: async () => { const id = await doSave(); if (id != null) setStatus("Saved"); }, children: saving ? "Saving…" : "Save" })
                     ] }),
                     showInsert && jsx("div", { className: "mm-notes-insert-row", children: [
                         jsx("input", {
@@ -511,11 +511,11 @@ export function NotesEditor({
                                 if (e.key === "Escape") setShowInsert(null);
                             }
                         }),
-                        jsx("button", { type: "button", className: "mm-notes-btn is-primary", onClick: () => {
+                        jsx("button", { type: "button", className: "mm-btn mm-btn--primary", onClick: () => {
                             if (insertUrl.trim()) exec("createLink", insertUrl.trim());
                             setShowInsert(null);
                         }, children: "Insert" }),
-                        jsx("button", { type: "button", className: "mm-notes-btn", onClick: () => setShowInsert(null), children: "Close" })
+                        jsx("button", { type: "button", className: "mm-btn", onClick: () => setShowInsert(null), children: "Close" })
                     ] }),
                     jsx("div", { className: "mm-notes-title-row", children: [
                         jsx("input", {
@@ -525,7 +525,7 @@ export function NotesEditor({
                             onChange: e => setField("title", e.target.value)
                         }),
                         status && jsx("span", { className: "mm-notes-status", children: status }),
-                        noteId != null && jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "Delete note", "aria-label": "Delete note", onClick: deleteCurrent, children: jsx(TrashIcon, { size: 16 }) })
+                        noteId != null && jsx("button", { type: "button", className: "mm-icon-btn", title: "Delete note", "aria-label": "Delete note", onClick: deleteCurrent, children: jsx(TrashIcon, { size: 16 }) })
                     ] }),
                     jsx("div", { className: "mm-notes-meta-row", children: [
                         jsx("span", { className: "mm-notes-select-wrap", children: [
@@ -536,7 +536,7 @@ export function NotesEditor({
                                 options: [{ value: "", label: "None" }].concat(rootTopics.map(t => ({ value: t.id, label: t.name }))),
                                 onChange: value => setForm(prev => ({ ...prev, topicId: value || null, subtopicId: null }))
                             }),
-                            jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "New topic", onClick: () => setTopicDraft({ parent: null, name: "" }), children: jsx(PlusIcon, { size: 13 }) })
+                            jsx("button", { type: "button", className: "mm-icon-btn", title: "New topic", onClick: () => setTopicDraft({ parent: null, name: "" }), children: jsx(PlusIcon, { size: 13 }) })
                         ] }),
                         jsx("span", { className: "mm-notes-select-wrap", children: [
                             jsx("span", { children: "Subtopic" }),
@@ -547,7 +547,7 @@ export function NotesEditor({
                                 options: [{ value: "", label: "None" }].concat(subTopics.map(t => ({ value: t.id, label: t.name }))),
                                 onChange: value => setField("subtopicId", value || null)
                             }),
-                            jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "New subtopic", disabled: !form.topicId, onClick: () => setTopicDraft({ parent: form.topicId, name: "" }), children: jsx(PlusIcon, { size: 13 }) })
+                            jsx("button", { type: "button", className: "mm-icon-btn", title: "New subtopic", disabled: !form.topicId, onClick: () => setTopicDraft({ parent: form.topicId, name: "" }), children: jsx(PlusIcon, { size: 13 }) })
                         ] }),
                         jsx("span", { className: "mm-notes-toolbar-spacer" }),
                         jsx("div", { className: "mm-notes-tags", children: form.tags.map(tag => jsx("span", { key: tag, className: "mm-notes-tag", children: [
@@ -561,7 +561,7 @@ export function NotesEditor({
                             onChange: e => setTagInput(e.target.value),
                             onKeyDown: e => { if (e.key === "Enter") { e.preventDefault(); addTag(); } }
                         }),
-                        jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "Add tag", onClick: addTag, children: jsx(PlusIcon, { size: 13 }) })
+                        jsx("button", { type: "button", className: "mm-icon-btn", title: "Add tag", onClick: addTag, children: jsx(PlusIcon, { size: 13 }) })
                     ] }),
                     topicDraft && jsx("div", { className: "mm-notes-topic-row", children: [
                         jsx("span", { children: topicDraft.parent ? "New subtopic" : "New topic" }),
@@ -574,8 +574,8 @@ export function NotesEditor({
                                 if (e.key === "Escape") setTopicDraft(null);
                             }
                         }),
-                        jsx("button", { type: "button", className: "mm-notes-btn is-primary", onClick: () => createTopicInline(topicDraft.parent), children: "Create" }),
-                        jsx("button", { type: "button", className: "mm-notes-btn", onClick: () => setTopicDraft(null), children: "Cancel" })
+                        jsx("button", { type: "button", className: "mm-btn mm-btn--primary", onClick: () => createTopicInline(topicDraft.parent), children: "Create" }),
+                        jsx("button", { type: "button", className: "mm-btn", onClick: () => setTopicDraft(null), children: "Cancel" })
                     ] }),
                     jsx("input", {
                         ref: fileInputRef,
@@ -607,7 +607,7 @@ export function NotesEditor({
                     jsx("div", { className: "mm-notes-footer", children: [
                         jsx("span", { children: dirty ? "Unsaved changes" : "All changes saved" }),
                         jsx("span", { className: "mm-notes-toolbar-spacer" }),
-                        jsx("button", { type: "button", className: "mm-notes-btn", onClick: () => setShowMore(v => !v), children: jsx(MoreIcon, { size: 14 }) }),
+                        jsx("button", { type: "button", className: "mm-btn", onClick: () => setShowMore(v => !v), children: jsx(MoreIcon, { size: 14 }) }),
                         showMore && jsx("div", { className: "mm-notes-more", children: [
                             jsx("button", { type: "button", onClick: () => { exec("undo"); setShowMore(false); }, children: [jsx(UndoIcon, { size: 13 }), " Undo"] }),
                             jsx("button", { type: "button", onClick: () => { exec("redo"); setShowMore(false); }, children: [jsx(RedoIcon, { size: 13 }), " Redo"] }),
@@ -619,10 +619,10 @@ export function NotesEditor({
                     jsx("h3", { children: "Unsaved changes" }),
                     jsx("p", { children: "This note has edits that are not saved. What do you want to do?" }),
                     jsx("div", { className: "mm-notes-confirm-actions", children: [
-                        jsx("button", { type: "button", className: "mm-notes-btn", onClick: () => setConfirmAction(null), children: "Keep editing" }),
-                        jsx("button", { type: "button", className: "mm-notes-btn", onClick: discardAndRun, children: "Discard" }),
-                        jsx("button", { type: "button", className: "mm-notes-btn", onClick: keepDraftAndRun, children: "Keep draft" }),
-                        jsx("button", { type: "button", className: "mm-notes-btn is-primary", onClick: saveAndRun, children: "Save" })
+                        jsx("button", { type: "button", className: "mm-btn", onClick: () => setConfirmAction(null), children: "Keep editing" }),
+                        jsx("button", { type: "button", className: "mm-btn", onClick: discardAndRun, children: "Discard" }),
+                        jsx("button", { type: "button", className: "mm-btn", onClick: keepDraftAndRun, children: "Keep draft" }),
+                        jsx("button", { type: "button", className: "mm-btn mm-btn--primary", onClick: saveAndRun, children: "Save" })
                     ] })
                 ] }) })
             ]
