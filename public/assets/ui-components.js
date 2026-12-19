@@ -32,7 +32,7 @@ import { t as r, r as s, b as a, T as n, C as w, p as v, D as _, _ as I, v as k,
 import { assetUrl, iconUrl, iconPath } from "./utils.js";
 
 import { LS_KEYS as He } from "./constants.js";
-import { DEFAULT_APP_THEME, isDarkTheme } from "./app-themes.js";
+import { APP_THEMES, DEFAULT_APP_THEME, applyAppTheme, isDarkTheme } from "./app-themes.js";
 
 import { loggerService as Qe, logger as Xe, loggerModule } from "./logger.js";
 import { safeAsyncTuple as et, logError as tt, safeLocalStorage as at } from "./helpers.js";
@@ -49,14 +49,6 @@ function cn(...args) {
 
 // ---- Platform imports ----
 import { isElectron as Kr, getElectronAPI as Yr, isValidUserId as Wr } from "./platform.js";
-
-// ---- Theme enums (extracted from original index.js) ----
-const THEME_VALUES = {
-    Dark: "dark",
-    Light: "light",
-    SurgicalScrub: "surgical-scrub",
-    ChampionGold: "champion-gold"
-};
 
 // ---- Utility stubs (used throughout Ui component) ----
 const AppTopBar = ({setGameMode: e, onToggleSidebar: t, gameMode: n}) => a.jsxs("header", { className: "safe-header fixed top-0 left-0 right-0 z-30 bg-[var(--bg-primary)] border-b border-[var(--border-color)]", style: { paddingTop: "env(safe-area-inset-top)" }, children: [ a.jsxs("div", { className: "flex items-center justify-between px-3 h-12", children: [ a.jsx("button", { onClick: t, className: "p-2 -ml-2 rounded-lg hover:bg-[var(--bg-tertiary)] transition-colors", "aria-label": "Menu", children: a.jsx("svg", { width: "22", height: "22", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", children: a.jsxs(a.Fragment, { children: [ a.jsx("line", { x1: "3", y1: "6", x2: "21", y2: "6" }), a.jsx("line", { x1: "3", y1: "12", x2: "21", y2: "12" }), a.jsx("line", { x1: "3", y1: "18", x2: "21", y2: "18" }) ] }) }) }), a.jsx("button", { onClick: () => e(0), className: "flex items-center gap-0.5 cursor-pointer bg-transparent border-none p-0", "aria-label": "Home", children: a.jsxs("span", { className: "text-3xl font-black tracking-tighter", style: { color: "var(--text-primary)" }, children: [ a.jsx("span", { style: { color: "var(--accent-primary)" }, children: "Ming" }), "Ming" ] }) }), a.jsx("button", { onClick: () => e(n === 6 ? 0 : 6), className: "p-2 rounded-lg hover:bg-[var(--bg-tertiary)] transition-colors", "aria-label": n === 6 ? "Home" : "Settings", title: n === 6 ? "Home" : "Settings", children: n === 6 ? a.jsx(X, { size: 22 }) : a.jsx(SettingsIcon, { size: 22 }) }) ] }) ] });
@@ -140,7 +132,7 @@ const drugCategoryList = e => [ "GIT Drugs", "CVS Drugs", "CNS Drugs", "Respirat
 }, defaultUserProgress = {
     score: 0,
     lastLogin: (new Date).toISOString(),
-    unlockedThemes: [ THEME_VALUES.Dark, THEME_VALUES.Light ],
+    unlockedThemes: APP_THEMES.map(theme => theme.id),
     completedCaseIds: [],
     articleStats: {
         totalArticlesRead: 0,
@@ -269,18 +261,17 @@ function useTheme() {
         }), () => e.disconnect();
     }, [ n ]);
     const o = isDarkTheme(e), i = !o;
-    let c;
-    return c = i ? "light" : e === THEME_VALUES.Dark ? "dark" : "custom", {
+    return {
         theme: e,
         isDark: o,
         isLight: i,
-        themeType: c,
+        themeType: o ? "dark" : "light",
         cssVars: r
     };
 }
 
 function themeFallbackStyles(e) {
-    return e === THEME_VALUES.Light ? {
+    return e === "light" ? {
         bg: "#f5f7f7",
         text: "#000000",
         contentBg: "#ffffff",
@@ -293,7 +284,7 @@ function themeFallbackStyles(e) {
         selectedAnswerBg: "#e8f0fe",
         hintBg: "#e8f0fe",
         hintBorder: "#c6dafc"
-    } : e === THEME_VALUES.Dark ? {
+    } : e === "dark" ? {
         bg: "#0d1117",
         text: "#ffffff",
         contentBg: "#161b22",
@@ -1816,7 +1807,7 @@ function useIndexedDBMigration() {
                     if (a.has(e)) return;
                     const t = e.toLowerCase(), r = t.startsWith("mm_") || t.startsWith("mingming_") || t.startsWith("mingming"), s = Boolean(o && t.includes(o)), i = n.some(e => t.includes(e));
                     (r || s || i) && at.removeItem(e);
-                }), at.setItem(He.THEME, DEFAULT_APP_THEME), document.documentElement.setAttribute("data-theme", DEFAULT_APP_THEME), 
+                }), at.setItem(He.THEME, DEFAULT_APP_THEME), applyAppTheme(DEFAULT_APP_THEME), 
                 s && t.clearUserCache(s), t.clearAll(), at.removeItem("notebook-storage");
                 try {
                     at.removeItem(He.SYNC_PENDING_WRITES), at.removeItem(He.SYNC_LAST_TIMESTAMP), at.removeItem("highlight_sync_pending_quiz"), 
@@ -1943,13 +1934,14 @@ function useIndexedDBMigration() {
         onExitRequest: () => T(!0)
     }), s.useEffect(() => {
         const e = async () => {
-            const e = at.getItem(He.THEME) || DEFAULT_APP_THEME;
-            if (document.documentElement.setAttribute("data-theme", e), _(e), r) {
+            const e = applyAppTheme(at.getItem(He.THEME) || DEFAULT_APP_THEME);
+            _(e);
+            if (r) {
                 const t = await themeServiceStub.loadTheme();
-                if (t && t !== e) document.documentElement.setAttribute("data-theme", t), _(t), 
+                if (t && t !== e) _(applyAppTheme(t)), 
                 at.setItem(He.THEME, t); else if (!t && !at.getItem(He.THEME)) {
                     const e = DEFAULT_APP_THEME;
-                    document.documentElement.setAttribute("data-theme", e), _(e), at.setItem(He.THEME, e), 
+                    applyAppTheme(e), _(e), at.setItem(He.THEME, e), 
                     themeServiceStub.saveTheme(e);
                 }
             }
@@ -1960,7 +1952,7 @@ function useIndexedDBMigration() {
         };
         return window.addEventListener("deviceSessionRegistered", t), () => window.removeEventListener("deviceSessionRegistered", t);
     }, [ r ]), s.useEffect(() => {
-        document.documentElement.setAttribute("data-theme", S), at.setItem(He.THEME, S), 
+        applyAppTheme(S), at.setItem(He.THEME, S), 
         r && themeServiceStub.saveTheme(S);
     }, [ S, r ]);
     const N = () => {};

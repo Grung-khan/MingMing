@@ -13,7 +13,7 @@
 //   3. run npm run gate (tests/electron/app-themes.test.cjs checks both).
 //
 // Exports: APP_THEMES, APP_THEME_FAMILIES, DEFAULT_APP_THEME, getAppTheme,
-//          normalizeAppTheme, isDarkTheme, appThemeSwatch
+//          normalizeAppTheme, isDarkTheme, applyAppTheme
 // Imports: none (leaf module)
 // Used by: ui-components.js, UserSettings.js, local-menu.js, index.js
 // ----------------------------------------------------------------
@@ -105,8 +105,17 @@ function isDarkTheme(id) {
     return !!getAppTheme(id).isDark;
 }
 
-function appThemeSwatch(id) {
-    return getAppTheme(id).swatch;
+// The one place the active theme reaches the DOM: attribute + native chrome.
+// Deliberately does not toggle a `dark` class — the app is driven by
+// data-theme and index.css keeps its `.dark` rules as redundant leftovers.
+function applyAppTheme(id) {
+    const theme = getAppTheme(id);
+    if ("undefined" != typeof document) {
+        document.documentElement.setAttribute("data-theme", theme.id);
+        const meta = document.querySelector('meta[name="theme-color"]');
+        meta && meta.setAttribute("content", theme.swatch[0]);
+    }
+    return theme.id;
 }
 
 export {
@@ -116,5 +125,5 @@ export {
     getAppTheme,
     normalizeAppTheme,
     isDarkTheme,
-    appThemeSwatch
+    applyAppTheme
 };
