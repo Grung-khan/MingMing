@@ -618,7 +618,7 @@ const BACKUP_CATEGORY_GROUPS = {
     }
     async importData(e) {
         try {
-            const t = await e.text(), uid = at.getItem("MM_user_id") || at.getItem("mm_user_id") || "anonymous", invoke = this.invoke;
+            const t = await e.text(), uid = at.getItem(He.USER_ID) || at.getItem(He.USER_ID_LEGACY) || "anonymous", invoke = this.invoke;
             if (invoke) try {
                 // ROADMAP §P2c item 7 (Rust half): the document is parsed and
                 // routed in Rust, the migrated-group rows merge in ONE
@@ -1054,7 +1054,7 @@ const BACKUP_CATEGORY_GROUPS = {
     }
     getCurrentUserId() {
         try {
-            const e = at.getItem(He.USER_ID) || at.getItem("MM_user_id") || at.getItem("mm_user_id");
+            const e = at.getItem(He.USER_ID) || at.getItem(He.USER_ID_LEGACY);
             if (e && "anonymous" !== e) return e;
             const t = at.getItem(He.USER_DATA) || at.getItem("MM_user_data");
             if (t) {

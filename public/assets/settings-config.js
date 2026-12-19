@@ -1322,7 +1322,7 @@ class LocalResourceLoader {
                     s.onsuccess = () => r(!!s.result), s.onerror = () => r(!1);
                 })) return !0;
             } catch {}
-            const t = at.getItem(`resource_manifest_${e}`);
+            const t = at.getItem(He.resourceManifest(e));
             if (t) try {
                 const r = JSON.parse(t);
                 if (r && r.files && r.files.length > 0) return Xe.info("isResourceAvailable: found in localStorage", {
@@ -1417,7 +1417,7 @@ class LocalResourceLoader {
             });
         }
         try {
-            const e = at.getItem(`resource_manifest_${t}`);
+            const e = at.getItem(He.resourceManifest(t));
             if (e) {
                 const r = JSON.parse(e);
                 if (r && r.files && r.files.length > 0 && (r.description || r.publisher) && r.icon) return Xe.info("Manifest recovered from localStorage", {
@@ -1520,7 +1520,7 @@ class LocalResourceLoader {
                     const w = e.transaction([ "resource_manifests" ], "readwrite").objectStore("resource_manifests");
                     for (const id of staleIds) {
                         w.delete(id);
-                        at.removeItem(`resource_manifest_${id}`);
+                        at.removeItem(He.resourceManifest(id));
                     }
                     Xe.info("Deleted stale manifests from IndexedDB", { ids: staleIds });
                 } catch (delErr) {
@@ -2012,15 +2012,16 @@ async function loadCatalogResources() {
         // The sweep is a prune: only run it on a fully resolved live scan.
         const survivingIds = new Set(resources.map(r => r.id).filter(Boolean));
         if (liveScanOk) {
+            const manifestPrefix = He.resourceManifest("");
             for (const key of Object.keys(localStorage)) {
-                if (key.startsWith("resource_manifest_")) {
-                    const rid = key.slice("resource_manifest_".length);
+                if (key.startsWith(manifestPrefix)) {
+                    const rid = key.slice(manifestPrefix.length);
                     if (!survivingIds.has(rid)) localStorage.removeItem(key);
                 }
             }
         }
         for (const resource of resources) {
-            const key = "resource_manifest_" + resource.id;
+            const key = He.resourceManifest(resource.id);
             localStorage.setItem(key, JSON.stringify(buildSyntheticManifest(resource)));
         }
         // Flush stale imported resources back to localStorage. A failed scan

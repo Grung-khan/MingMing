@@ -382,7 +382,7 @@ const UnifiedResourceManager = class e {
                 const n = await this.openIndexedDB();
                 await this.deleteResourceFromIndexedDB(n, e), await Br.deleteQuestions(e);
             }
-            at.removeItem(`resource_manifest_${e}`);
+            at.removeItem(He.resourceManifest(e));
             const r = await this.getResource(e);
             ms.emitResourceDeleted(e, r?.name || e);
         } catch (n) {
@@ -485,7 +485,7 @@ const UnifiedResourceManager = class e {
                 return !!(await this.getFileFromIndexedDB(idb, e, manifest.files[0]));
             }
             try {
-                const raw = at.getItem(`resource_manifest_${e}`);
+                const raw = at.getItem(He.resourceManifest(e));
                 if (raw) {
                     const legacy = JSON.parse(raw);
                     if (legacy && legacy.files && legacy.files.length > 0) return true;

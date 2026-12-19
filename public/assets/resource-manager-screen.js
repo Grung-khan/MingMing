@@ -30,6 +30,7 @@ import {
     a7 as AlertIcon
 } from "./vendor.js";
 import { logger } from "./logger.js";
+import { LS_KEYS } from "./constants.js";
 import { unifiedResourceManager, readImportedResources, writeImportedResources } from "./unified-resource-manager.js";
 import { deleteDatabaseFile, storageBreakdown } from "./wasm-runtime.js";
 import { ImportProgressModal } from "./ui-components.js";
@@ -262,11 +263,11 @@ export function ResourceManagerScreen({ onBack }) {
         setRefreshing(true);
         try {
             localStorage.removeItem("mingming_qbank_metadata_cache");
-            localStorage.removeItem("MM_resource_catalog_cache");
+            localStorage.removeItem(LS_KEYS.RESOURCE_CATALOG_CACHE);
             if (isNative()) localStorage.removeItem("MM_imported_resources_catalog");
             for (const key of Object.keys(localStorage)) {
                 if (key.startsWith("resource_catalog_cache_")) localStorage.removeItem(key);
-                if (key.startsWith("resource_manifest_")) localStorage.removeItem(key);
+                if (key.startsWith(LS_KEYS.resourceManifest(""))) localStorage.removeItem(key);
             }
             try {
                 if (window.__MM_CATALOG__ && window.__MM_CATALOG__.resetCatalogCache) window.__MM_CATALOG__.resetCatalogCache();
@@ -368,7 +369,7 @@ export function ResourceManagerScreen({ onBack }) {
         } catch (e) {
             logger.warn("Resource deleted, but its saved data could not be fully purged", e, "ResourceManager");
         }
-        try { localStorage.removeItem("MM_resource_catalog_cache"); } catch (_) {}
+        try { localStorage.removeItem(LS_KEYS.RESOURCE_CATALOG_CACHE); } catch (_) {}
         setMessage(`Deleted ${name}. Its saved progress was removed too.`);
         setDeleteTarget(null);
         setDeleting(false);

@@ -36,7 +36,7 @@ function parseUserIdFromJson(e) {
 }
 
 function getUserId() {
-    const e = [ at.getItem(He.USER_ID), at.getItem("MM_user_id"), at.getItem("mm_user_id") ];
+    const e = [ at.getItem(He.USER_ID), at.getItem(He.USER_ID_LEGACY) ];
     for (const r of e) if (isValidUserId(r)) return r;
     const t = parseUserIdFromJson(at.getItem(He.USER_DATA)) || parseUserIdFromJson(at.getItem("MM_user_data"));
     return isValidUserId(t) ? t : null;
@@ -51,7 +51,7 @@ function getProgressScopeId() {
 }
 
 function getAllUserIds(e) {
-    const t = [ e, at.getItem("mm_encryption_user_id"), at.getItem(He.USER_ID), at.getItem("MM_user_id"), at.getItem("mm_user_id"), at.getItem("mm_anon_id") ], r = [];
+    const t = [ e, at.getItem("mm_encryption_user_id"), at.getItem(He.USER_ID), at.getItem(He.USER_ID_LEGACY), at.getItem("mm_anon_id") ], r = [];
     for (const s of t) isValidUserId(s) && (r.includes(s) || r.push(s));
     return r;
 }
