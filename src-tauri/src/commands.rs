@@ -639,6 +639,70 @@ pub async fn get_machine_id() -> Result<Value, String> {
     Ok(json!(hostname))
 }
 
+/// Where the previous bank is parked while a replacement is promoted. The
+/// leading dot keeps `list_local_databases` (and the resource scanners) from
+/// treating it as a resource.
+fn backup_path_for(final_root: &Path) -> PathBuf {
+    let name = final_root
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "resource".to_string());
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    final_root
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join(format!(".{}.__backup__{}", name, ms))
+}
+
+/// Move `extracted` into `final_root`, never destroying the bank already
+/// there on a failed promotion.
+///
+/// An existing bank is renamed to a hidden backup first, then the new folder
+/// is renamed into place. Only a successful promotion removes the backup; a
+/// failed one restores it, and if even the restore fails the error says where
+/// the previous bank is kept.
+fn promote_extracted_dir(extracted: &Path, final_root: &Path) -> Result<(), String> {
+    if !final_root.exists() {
+        return fs::rename(extracted, final_root)
+            .map_err(|e| format!("PROMOTE_FAILED: {}: {}", final_root.display(), e));
+    }
+
+    let backup = backup_path_for(final_root);
+    fs::rename(final_root, &backup).map_err(|e| {
+        format!(
+            "PROMOTE_FAILED: could not move the existing bank to {}: {}",
+            backup.display(),
+            e
+        )
+    })?;
+
+    if let Err(promote_err) = fs::rename(extracted, final_root) {
+        return Err(match fs::rename(&backup, final_root) {
+            Ok(()) => format!("PROMOTE_FAILED: {}: {}", final_root.display(), promote_err),
+            Err(restore_err) => format!(
+                "PROMOTE_FAILED: {}: {}; restoring the previous bank failed too ({}), it is kept at {}",
+                final_root.display(),
+                promote_err,
+                restore_err,
+                backup.display()
+            ),
+        });
+    }
+
+    if let Err(e) = fs::remove_dir_all(&backup) {
+        eprintln!(
+            "import: promoted {} but could not remove backup {}: {}",
+            final_root.display(),
+            backup.display(),
+            e
+        );
+    }
+    Ok(())
+}
+
 /// Shared tail of both ZIP import commands: read the optional manifest,
 /// validate it, decide type/primaryDb (manifest wins, name-sniff fallback),
 /// promote the extracted folder into local-databases/, and return the
@@ -750,24 +814,10 @@ fn finalize_import(
     }
 
     let final_root = db_base.join(&resource_id);
-    if final_root.exists() {
-        let backup = format!(
-            "{}.__backup__{}",
-            final_root.display(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis()
-        );
-        fs::rename(&final_root, &backup).ok();
-        let _ = fs::rename(&extracted_dir, &final_root);
-        fs::remove_dir_all(&backup).ok();
-    } else {
-        fs::rename(&extracted_dir, &final_root).map_err(|e| {
-            fs::remove_dir_all(temp_dir).ok();
-            format!("PROMOTE_FAILED: {}", e)
-        })?;
-    }
+    promote_extracted_dir(&extracted_dir, &final_root).map_err(|e| {
+        fs::remove_dir_all(temp_dir).ok();
+        e
+    })?;
 
     fs::remove_dir_all(temp_dir).ok();
 
@@ -1210,5 +1260,62 @@ mod resource_tests {
         assert!(resolve_deletable_target(&base, "../").is_err());
         assert!(resolve_deletable_target(&base, "missing").is_err());
         let _ = fs::remove_dir_all(&base);
+    }
+
+    fn backup_siblings(dir: &Path) -> Vec<String> {
+        fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains("__backup__"))
+            .collect()
+    }
+
+    #[test]
+    fn promote_replaces_the_existing_bank_and_leaves_no_backup() {
+        let base = std::env::temp_dir().join(format!("mm-promote-ok-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let extracted = base.join("tmp-imports").join("bank-a");
+        fs::create_dir_all(&extracted).unwrap();
+        fs::write(extracted.join("new.db"), b"new").unwrap();
+        let final_root = base.join("local-databases").join("bank-a");
+        fs::create_dir_all(&final_root).unwrap();
+        fs::write(final_root.join("old.db"), b"old").unwrap();
+
+        promote_extracted_dir(&extracted, &final_root).unwrap();
+
+        assert!(final_root.join("new.db").is_file());
+        assert!(!final_root.join("old.db").exists());
+        assert!(!extracted.exists());
+        assert!(backup_siblings(&final_root.parent().unwrap()).is_empty());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn failed_promote_keeps_the_previous_bank() {
+        let base = std::env::temp_dir().join(format!("mm-promote-fail-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let final_root = base.join("local-databases").join("bank-a");
+        fs::create_dir_all(&final_root).unwrap();
+        fs::write(final_root.join("marker.db"), b"kept").unwrap();
+        // The extracted folder never exists, so the promotion rename fails.
+        let extracted = base.join("tmp-imports").join("bank-a");
+
+        let err = promote_extracted_dir(&extracted, &final_root).unwrap_err();
+
+        assert!(err.contains("PROMOTE_FAILED"), "{err}");
+        assert!(final_root.join("marker.db").is_file());
+        assert!(backup_siblings(&final_root.parent().unwrap()).is_empty());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn backup_of_a_bank_is_hidden() {
+        let base = std::env::temp_dir().join("mm-backup-name");
+        let backup = backup_path_for(&base.join("bank-a"));
+        let name = backup.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.starts_with('.'), "{name}");
+        assert!(name.contains("bank-a"), "{name}");
+        assert_eq!(backup.parent().unwrap(), base.as_path());
     }
 }
