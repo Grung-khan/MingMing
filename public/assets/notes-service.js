@@ -119,12 +119,18 @@ export async function listTopics() {
 }
 
 export async function createTopic(name, parentId = null) {
-    if (isNotesNativeAvailable()) return call("notes_create_topic", { name, parentId });
-    return String(name || "").trim();
+    if (!isNotesNativeAvailable()) return String(name || "").trim();
+    const result = await call("notes_create_topic", { name, parentId });
+    await refreshNotesCache();
+    return result;
 }
 
 export async function renameTopic(id, name) {
-    if (isNotesNativeAvailable()) return call("notes_rename_topic", { id, name });
+    if (isNotesNativeAvailable()) {
+        const result = await call("notes_rename_topic", { id, name });
+        await refreshNotesCache();
+        return result;
+    }
     const value = readLegacyValue();
     const walk = list => {
         for (const note of list || []) {
@@ -137,7 +143,11 @@ export async function renameTopic(id, name) {
 }
 
 export async function deleteTopic(id) {
-    if (isNotesNativeAvailable()) return call("notes_delete_topic", { id });
+    if (isNotesNativeAvailable()) {
+        const result = await call("notes_delete_topic", { id });
+        await refreshNotesCache();
+        return result;
+    }
     const value = readLegacyValue();
     const walk = list => {
         for (const note of list || []) {
@@ -268,7 +278,11 @@ export async function deleteNote(id) {
 }
 
 export async function moveNote(id, parentId) {
-    if (isNotesNativeAvailable()) return call("notes_move", { id, parentId });
+    if (isNotesNativeAvailable()) {
+        const result = await call("notes_move", { id, parentId });
+        await refreshNotesCache();
+        return result;
+    }
     const value = readLegacyValue();
     const walk = list => {
         for (const note of list || []) {
