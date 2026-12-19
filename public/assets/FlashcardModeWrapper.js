@@ -320,8 +320,8 @@ function LockedDeckScreen({card: e}) {
     });
 }
 
-function DeckBrowseScreen({onDeckClick: onDeckClick, onCardClick: onCardClick, selectedDatabase: selectedDatabase, manifestDisplayName: manifestDisplayName, showDatabaseDecks: showDatabaseDecks = !0, autoAdvanceEnabled: autoAdvanceEnabled, autoAdvanceSeconds: autoAdvanceSeconds, onAutoAdvanceEnabledChange: onAutoAdvanceEnabledChange, onAutoAdvanceSecondsChange: onAutoAdvanceSecondsChange, searchQuery: searchQuery = ""}) {
-    const [decks, setDecks] = s.useState([]), [deckSamples, setDeckSamples] = s.useState({}), [loading, setLoading] = s.useState(!0), [showMarkedOnly, setShowMarkedOnly] = s.useState(!1), [tagGroups, setTagGroups] = s.useState({}), [autoAdvanceDialogOpen, setAutoAdvanceDialogOpen] = s.useState(!1), [exportingDeck, setExportingDeck] = s.useState(null), runAnkiExport = async (e, t) => {
+function DeckBrowseScreen({onDeckClick: onDeckClick, onCardClick: onCardClick, selectedDatabase: selectedDatabase, manifestDisplayName: manifestDisplayName, showDatabaseDecks: showDatabaseDecks = !0, autoAdvanceEnabled: autoAdvanceEnabled, autoAdvanceSeconds: autoAdvanceSeconds, onAutoAdvanceEnabledChange: onAutoAdvanceEnabledChange, onAutoAdvanceSecondsChange: onAutoAdvanceSecondsChange, searchQuery: searchQuery = "", showMarkedOnly: showMarkedOnly = !1, autoAdvanceDialogOpen: autoAdvanceDialogOpen, onAutoAdvanceDialogOpenChange: onAutoAdvanceDialogOpenChange}) {
+    const [decks, setDecks] = s.useState([]), [deckSamples, setDeckSamples] = s.useState({}), [loading, setLoading] = s.useState(!0), [tagGroups, setTagGroups] = s.useState({}), [exportingDeck, setExportingDeck] = s.useState(null), runAnkiExport = async (e, t) => {
         if (!exportingDeck) {
             setExportingDeck(t);
             try {
@@ -399,36 +399,9 @@ function DeckBrowseScreen({onDeckClick: onDeckClick, onCardClick: onCardClick, s
             WebkitOverflowScrolling: "touch",
             overscrollBehavior: "contain"
         },
-        children: [ a.jsxs("div", {
-            className: "flex items-center gap-2 mb-4 sm:mb-6",
-            children: [ a.jsx("button", {
-                onClick: () => setShowMarkedOnly(!showMarkedOnly),
-                className: "flex items-center justify-center px-2 sm:px-3 py-2 rounded-lg transition-colors flex-shrink-0",
-                style: {
-                    background: showMarkedOnly ? "var(--accent-primary)" : "var(--bg-secondary)",
-                    border: "1px solid var(--border-color)",
-                    color: showMarkedOnly ? "#ffffff" : "var(--text-primary)"
-                },
-                title: "Show marked only",
-                children: a.jsx(p, {
-                    className: "w-4 h-4 " + (showMarkedOnly ? "fill-current" : "")
-                })
-            }), a.jsx("button", {
-                onClick: () => setAutoAdvanceDialogOpen(!0),
-                className: "flex items-center justify-center px-2 sm:px-3 py-2 rounded-lg transition-colors flex-shrink-0",
-                style: {
-                    background: autoAdvanceEnabled ? "var(--accent-primary)" : "var(--bg-secondary)",
-                    border: "1px solid var(--border-color)",
-                    color: autoAdvanceEnabled ? "#ffffff" : "var(--text-primary)"
-                },
-                title: "Auto advance",
-                children: a.jsx(y, {
-                    className: "w-4 h-4"
-                })
-            }) ]
-        }), a.jsx(A, {
+        children: [ a.jsx(A, {
             open: autoAdvanceDialogOpen,
-            onOpenChange: setAutoAdvanceDialogOpen,
+            onOpenChange: onAutoAdvanceDialogOpenChange,
             children: a.jsxs(M, {
                 className: "w-[90vw] max-w-[425px] z-50 p-6 rounded-lg shadow-lg !animate-none data-[state=open]:!animate-none data-[state=closed]:!animate-none",
                 style: {
@@ -493,7 +466,7 @@ function DeckBrowseScreen({onDeckClick: onDeckClick, onCardClick: onCardClick, s
                     }) ]
                 }), a.jsx(O, {
                     children: a.jsx("button", {
-                        onClick: () => setAutoAdvanceDialogOpen(!1),
+                        onClick: () => onAutoAdvanceDialogOpenChange(!1),
                         className: "px-4 py-2 rounded-lg text-sm",
                         style: {
                             background: "var(--bg-secondary)",
@@ -763,14 +736,8 @@ function DeckBrowseScreen({onDeckClick: onDeckClick, onCardClick: onCardClick, s
                             }) ]
                         });
                     })() ]
-                }), showDatabaseDecks && visibleDecks.filter(e => !e.id.startsWith("user_")).length > 0 && a.jsxs("div", {
-                    children: [ a.jsxs("h2", {
-                        className: "text-lg font-semibold mb-4",
-                        style: {
-                            color: "var(--text-primary)"
-                        },
-                        children: manifestDisplayName || ("Database Flashcards")
-                    }), visibleDecks.filter(e => !e.id.startsWith("user_")).map(s => {
+                }), showDatabaseDecks && visibleDecks.filter(e => !e.id.startsWith("user_")).length > 0 && a.jsx("div", {
+                    children: visibleDecks.filter(e => !e.id.startsWith("user_")).map(s => {
                         const r = deckSamples[s.id] || [], n = filterMarkedCards(r);
                         if (0 === n.length && showMarkedOnly) return null;
                         const l = n.slice(0, 6), o = n.length > 6;
@@ -838,7 +805,7 @@ function DeckBrowseScreen({onDeckClick: onDeckClick, onCardClick: onCardClick, s
                                 }) ]
                             }) ]
                         }, s.id);
-                    }) ]
+                    })
                 }) ]
             }) : a.jsxs("div", {
                 className: "text-center py-16 px-4 rounded-xl border border-dashed",
@@ -2290,7 +2257,7 @@ function StudySetupScreen({selectedDatabase: selectedDatabase, selectedDeckType:
 }
 
 function FlashcardsScreen({onBack: onBack, selectedDeckType: selectedDeckType, onViewStateChange: onViewStateChange, recordFlashcardSession: recordFlashcardSession}) {
-    const {user: user} = C(), [contentTab, setContentTab] = s.useState("browse"), [screen, setScreen] = s.useState("browse"), [selectedDeckId, setSelectedDeckId] = s.useState(null), [selectedCardId, setSelectedCardId] = s.useState(null), [selectedDeckInfo, setSelectedDeckInfo] = s.useState(null), [autoAdvanceEnabled, setAutoAdvanceEnabled] = s.useState(!1), [autoAdvanceSeconds, setAutoAdvanceSeconds] = s.useState(10), [deckSearchQuery, setDeckSearchQuery] = s.useState(""), resolvedDatabase = selectedDeckType, D = (() => {
+    const {user: user} = C(), [contentTab, setContentTab] = s.useState("browse"), [screen, setScreen] = s.useState("browse"), [selectedDeckId, setSelectedDeckId] = s.useState(null), [selectedCardId, setSelectedCardId] = s.useState(null), [selectedDeckInfo, setSelectedDeckInfo] = s.useState(null), [autoAdvanceEnabled, setAutoAdvanceEnabled] = s.useState(!1), [autoAdvanceSeconds, setAutoAdvanceSeconds] = s.useState(10), [deckSearchQuery, setDeckSearchQuery] = s.useState(""), [showMarkedOnly, setShowMarkedOnly] = s.useState(!1), [autoAdvanceDialogOpen, setAutoAdvanceDialogOpen] = s.useState(!1), resolvedDatabase = selectedDeckType, D = (() => {
         switch (selectedDeckType) {
           case "mydecks":
             return {
@@ -2362,7 +2329,7 @@ function FlashcardsScreen({onBack: onBack, selectedDeckType: selectedDeckType, o
     }, [ screen, onViewStateChange ]);
     const [openedFromBrowse, setOpenedFromBrowse] = s.useState(!1);
     return a.jsxs("div", {
-        className: "h-screen flex flex-col overflow-hidden",
+        className: "h-full flex flex-col overflow-hidden mm-tab-root",
         style: {
             background: "var(--bg-primary)"
         },
@@ -2409,9 +2376,9 @@ function FlashcardsScreen({onBack: onBack, selectedDeckType: selectedDeckType, o
                         setSelectedCardId(e), setScreen("viewer");
                     }
                 }) : a.jsxs(a.Fragment, {
-                    children: [ a.jsx("div", {
-                        className: "mb-6",
-                        children: a.jsxs("div", {
+                    children: [ a.jsxs("div", {
+                        className: "mb-4 flex items-center justify-between gap-2 flex-wrap",
+                        children: [ a.jsxs("div", {
                             className: "inline-flex p-1 rounded-xl border border-[var(--border-color)] sm:w-auto relative",
                             style: {
                                 background: "var(--bg-tertiary)"
@@ -2437,9 +2404,41 @@ function FlashcardsScreen({onBack: onBack, selectedDeckType: selectedDeckType, o
                                 } : {},
                                 children: "Study"
                             }) ]
-                        })
+                        }), "browse" === contentTab && a.jsxs("div", {
+                            className: "flex items-center gap-1.5",
+                            children: [ a.jsx("button", {
+                                onClick: () => setShowMarkedOnly(!showMarkedOnly),
+                                className: "flex items-center justify-center px-2 sm:px-3 py-2 rounded-lg transition-colors flex-shrink-0",
+                                style: {
+                                    background: showMarkedOnly ? "var(--accent-primary)" : "var(--bg-secondary)",
+                                    border: "1px solid var(--border-color)",
+                                    color: showMarkedOnly ? "var(--mm-accent-ink, #ffffff)" : "var(--text-primary)"
+                                },
+                                title: "Show marked only",
+                                "aria-label": "Show marked only",
+                                children: a.jsx(p, {
+                                    className: "w-4 h-4 " + (showMarkedOnly ? "fill-current" : "")
+                                })
+                            }), a.jsx("button", {
+                                onClick: () => setAutoAdvanceDialogOpen(!0),
+                                className: "flex items-center justify-center px-2 sm:px-3 py-2 rounded-lg transition-colors flex-shrink-0",
+                                style: {
+                                    background: autoAdvanceEnabled ? "var(--accent-primary)" : "var(--bg-secondary)",
+                                    border: "1px solid var(--border-color)",
+                                    color: autoAdvanceEnabled ? "var(--mm-accent-ink, #ffffff)" : "var(--text-primary)"
+                                },
+                                title: "Auto advance",
+                                "aria-label": "Auto advance",
+                                children: a.jsx(y, {
+                                    className: "w-4 h-4"
+                                })
+                            }) ]
+                        }) ]
                     }), "browse" === contentTab ? a.jsx(DeckBrowseScreen, {
                         searchQuery: deckSearchQuery,
+                        showMarkedOnly: showMarkedOnly,
+                        autoAdvanceDialogOpen: autoAdvanceDialogOpen,
+                        onAutoAdvanceDialogOpenChange: setAutoAdvanceDialogOpen,
                         onDeckClick: (e, t, s) => {
                             setSelectedDeckId(e), setSelectedDeckInfo({
                                 id: e,
