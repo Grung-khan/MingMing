@@ -2,13 +2,14 @@
 // platform.js — Platform detection and runtime bridge
 // ----------------------------------------------------------------
 // Detects runtime environment (Electron, Tauri, Capacitor/Android,
-// iOS, browser) and provides getUserId, getAllUserIds, isElectron,
-// isTauri, isNativeRuntime, getElectronAPI, and getPlatformInfo.
-// Validates user IDs from localStorage and JSON payloads.
+// iOS, browser) and provides getUserId, getProgressScopeId,
+// getAllUserIds, isElectron, isTauri, isNativeRuntime, getElectronAPI,
+// and getPlatformInfo. Validates user IDs from localStorage and JSON
+// payloads.
 //
 // Exports: isValidUserId, parseUserIdFromJson, getUserId,
-//          getAllUserIds, isElectron, isTauri, isNativeRuntime,
-//          getElectronAPI, getPlatformInfo
+//          getProgressScopeId, getAllUserIds, isElectron, isTauri,
+//          isNativeRuntime, getElectronAPI, getPlatformInfo
 // Imports: helpers.js (safeLocalStorage), constants.js (LS_KEYS),
 //          runtime-bridge.js (isTauri, isElectron, isNativeRuntime)
 // Used by: unified-resource-manager.js, many services, UI components
@@ -39,6 +40,14 @@ function getUserId() {
     for (const r of e) if (isValidUserId(r)) return r;
     const t = parseUserIdFromJson(at.getItem(He.USER_DATA)) || parseUserIdFromJson(at.getItem("MM_user_data"));
     return isValidUserId(t) ? t : null;
+}
+
+// The one progress scope: every progress store (qbank, flashcards, backup)
+// keys its rows with this value. `anonymous` is the fallback because no
+// build writes a user id - reading the same fallback everywhere is what
+// keeps a backup from skipping rows scoped to a user nobody wrote.
+function getProgressScopeId() {
+    return getUserId() || "anonymous";
 }
 
 function getAllUserIds(e) {
@@ -74,4 +83,4 @@ function getPlatformInfo() {
     };
 }
 
-export { isValidUserId, parseUserIdFromJson, getUserId, getAllUserIds, isElectron, isTauri, isNativeRuntime, getElectronAPI, getPlatformInfo };
+export { isValidUserId, parseUserIdFromJson, getUserId, getProgressScopeId, getAllUserIds, isElectron, isTauri, isNativeRuntime, getElectronAPI, getPlatformInfo };

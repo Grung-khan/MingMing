@@ -18,7 +18,9 @@ var defineProperty = Object.defineProperty, defineHiddenProperty = (obj, prop, v
     value: value
 }) : obj[prop] = value)(obj, "symbol" != typeof prop ? prop + "" : prop, value);
 
-import { getUserId as getAnonymousUserId, safeLocalStorage as storage, logger as logger } from "./index.js";
+import { safeLocalStorage as storage, logger as logger } from "./index.js";
+import { getProgressScopeId, getAllUserIds } from "./platform.js";
+import { migrateKey, planCardRowMigrations } from "./flashcardProgressMigration.js";
 import { userDataRepository as dataRepo } from "./user-data-repository.js";
 import { keyMatchesAnySegment } from "./progress-keys.js";
 import { LS_KEYS } from "./constants.js";
@@ -153,12 +155,14 @@ const PROGRESS_KEY = LS_KEYS.FLASHCARD_PROGRESS, CARD_ROW_PREFIX = LS_KEYS.FLASH
         defineHiddenProperty(this, "schedulerColumnsAvailable", null);
     }
     resolveUserId() {
-        const userId = this.userId || getAnonymousUserId();
-        return userId && userId !== this.userId && (this.userId = userId), userId;
+        // The scope always comes from the resolver - never a per-call local
+        // id. getProgressScopeId falls back to "anonymous", the same value
+        // qbank and backup.rs use, so every store agrees on one scope.
+        const userId = getProgressScopeId() || "anonymous";
+        return this.userId = userId, userId;
     }
     getScopedKey(key) {
-        const userId = this.resolveUserId();
-        return userId ? `${key}_${userId}` : key;
+        return `${key}_${this.resolveUserId()}`;
     }
     cardRowsScopedPrefix() {
         return `${this.getScopedKey(CARD_ROW_PREFIX)}_`;
@@ -166,27 +170,36 @@ const PROGRESS_KEY = LS_KEYS.FLASHCARD_PROGRESS, CARD_ROW_PREFIX = LS_KEYS.FLASH
     cardRowKey(cardId) {
         return `${this.cardRowsScopedPrefix()}${cardId}`;
     }
-    readLegacyBlob() {
-        try {
-            let raw = dataRepo.get(this.getScopedKey(PROGRESS_KEY));
-            if (null == raw) raw = dataRepo.get(PROGRESS_KEY);
-            return raw ? JSON.parse(raw) : null;
-        } catch {
-            return null;
-        }
-    }
+    /**
+     * Copy a legacy key to its scoped name, verify the copy, then drop the
+     * legacy key. The scoped value wins when both exist.
+     */
     migrateToScopedKey(key) {
         const userId = this.resolveUserId();
-        if (!userId) return;
-        const scopedKey = `${key}_${userId}`;
-        if (null === dataRepo.get(scopedKey)) {
-            const legacyValue = dataRepo.get(key);
-            null !== legacyValue && dataRepo.put(scopedKey, legacyValue);
-        }
+        if (!userId) return "absent";
+        return migrateKey(dataRepo, key, `${key}_${userId}`);
     }
-    setUserId(userId) {
-        const resolvedId = userId || getAnonymousUserId(), changed = this.userId !== resolvedId;
-        this.userId = resolvedId, changed && this.migrateToScopedKey(PROGRESS_KEY);
+    /**
+     * The first read (or an explicit setUserId) moves every legacy row onto
+     * the scope: unscoped card rows become `<prefix>_<scope>_<card>`, and
+     * the legacy blob becomes `<blob>_<scope>`. Each move is
+     * copy -> verify -> delete; nothing is removed before its target is
+     * readable.
+     */
+    migrateProgress() {
+        const scope = this.resolveUserId();
+        const entries = storage.entriesWithPrefix(`${CARD_ROW_PREFIX}_`) || {};
+        const knownScopes = getAllUserIds();
+        for (const plan of planCardRowMigrations(entries, scope, CARD_ROW_PREFIX, knownScopes)) {
+            migrateKey(dataRepo, plan.fromKey, plan.toKey);
+        }
+        this.migrateToScopedKey(PROGRESS_KEY);
+    }
+    setUserId() {
+        // The resolver is authoritative; a caller-supplied id is not written
+        // anywhere, so using it here would create a scope no backup reads.
+        this.resolveUserId();
+        this.migrateProgress();
     }
     getCardProgress(cardId, progressSnapshot) {
         try {
@@ -203,6 +216,7 @@ const PROGRESS_KEY = LS_KEYS.FLASHCARD_PROGRESS, CARD_ROW_PREFIX = LS_KEYS.FLASH
             // snapshot arrives parsed from Rust; the per-row JSON.parse only
             // runs on the web/PWA fallback. Empty or non-object rows are
             // skipped exactly like the old whole-blob parse skipped junk.
+            this.migrateProgress();
             const scopedPrefix = this.cardRowsScopedPrefix();
             const all = {};
             const parsedRows = typeof storage.entriesWithPrefixParsed === "function"
@@ -224,26 +238,44 @@ const PROGRESS_KEY = LS_KEYS.FLASHCARD_PROGRESS, CARD_ROW_PREFIX = LS_KEYS.FLASH
                     }
                 }
             }
-            // Legacy blob: fill in the cards the rows do not have, and lift
-            // every card into a row on first sight, after which the blob is
-            // removed. Backup imports write the blob again and the migration
-            // runs for exactly as long as the blob exists.
-            const legacy = this.readLegacyBlob();
-            if (legacy && "object" == typeof legacy && !Array.isArray(legacy)) {
-                let lifted = 0;
-                for (const [cardId, row] of Object.entries(legacy)) {
-                    absorb(cardId, row);
-                    if (all[cardId] === row) {
-                        try {
-                            dataRepo.put(this.cardRowKey(cardId), JSON.stringify(row));
-                            lifted += 1;
-                        } catch {}
-                    }
+            // Legacy blob: a card with a row keeps it (the row wins), the
+            // blob only fills in the cards the rows do not have, every
+            // filled card is lifted into a row and verified, and only then
+            // is that blob removed. The scoped blob is read first, so it
+            // wins over the unscoped one; a blob whose cards did not all
+            // verify stays on disk.
+            const rowCards = new Set(Object.keys(all));
+            for (const blobKey of [ this.getScopedKey(PROGRESS_KEY), PROGRESS_KEY ]) {
+                const raw = dataRepo.get(blobKey);
+                if (null == raw) continue;
+                let legacy;
+                try {
+                    legacy = JSON.parse(raw);
+                } catch {
+                    continue;
                 }
-                dataRepo.remove(this.getScopedKey(PROGRESS_KEY));
-                dataRepo.remove(PROGRESS_KEY);
+                if (!legacy || "object" != typeof legacy || Array.isArray(legacy)) continue;
+                let lifted = 0, verified = !0;
+                for (const [cardId, row] of Object.entries(legacy)) {
+                    if (rowCards.has(cardId)) continue;
+                    if (!(cardId in all)) absorb(cardId, row);
+                    const rowKey = this.cardRowKey(cardId);
+                    try {
+                        dataRepo.put(rowKey, JSON.stringify(row));
+                    } catch {
+                        verified = !1;
+                        break;
+                    }
+                    if (null === dataRepo.get(rowKey)) {
+                        verified = !1;
+                        break;
+                    }
+                    rowCards.add(cardId), lifted += 1;
+                }
+                verified && dataRepo.remove(blobKey);
                 logger.info("[FlashcardProgressService] legacy progress blob lifted to one row per card:", {
-                    cards: lifted
+                    cards: lifted,
+                    removed: verified
                 });
             }
             return all;

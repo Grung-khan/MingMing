@@ -280,6 +280,49 @@ fn the_export_covers_every_progress_category() {
 }
 
 #[test]
+fn a_backup_without_a_uid_still_exports_flashcard_rows() {
+    // SEC-7: the renderer scopes flashcard progress to "anonymous" when no
+    // user id is written. A caller that forgot to pass the uid must still
+    // export those rows instead of silently producing an empty category.
+    let conn = empty_store();
+    conn.execute(
+        "INSERT INTO kv (group_name, key, value) VALUES (?1, ?2, ?3)",
+        rusqlite::params![
+            format!("{NS}::flashcards"),
+            "flashcard_progress_card_anonymous_card-9",
+            r#"{"box":3,"due":42}"#
+        ],
+    )
+    .unwrap();
+    let mut request = export_request("stamp");
+    request.uid = None;
+    let doc = build_export_with_notes(&conn, &request, None).unwrap();
+    assert_eq!(
+        doc["data"]["flashcardProgress"]["card-9"],
+        json!({"box":3,"due":42}),
+        "anonymous card rows must be exported when uid is None"
+    );
+}
+
+#[test]
+fn a_backup_without_a_uid_keeps_the_legacy_blob_fallback() {
+    let conn = empty_store();
+    conn.execute(
+        "INSERT INTO kv (group_name, key, value) VALUES (?1, ?2, ?3)",
+        rusqlite::params![
+            format!("{NS}::flashcards"),
+            "flashcard_progress",
+            r#"{"card-1":{"box":1}}"#
+        ],
+    )
+    .unwrap();
+    let mut request = export_request("stamp");
+    request.uid = None;
+    let doc = build_export_with_notes(&conn, &request, None).unwrap();
+    assert_eq!(doc["data"]["flashcardProgress"]["card-1"], json!({"box":1}));
+}
+
+#[test]
 fn an_unmigrated_group_falls_back_to_the_renderer_value() {
     // `groups: []` is the web/PWA shape: nothing is served from SQLite, so
     // every category arrives in extras and the export must echo them.

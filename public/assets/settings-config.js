@@ -15,6 +15,7 @@
 import { _ as I } from "./vendor.js";
 
 import { getRuntime, initRuntime } from './runtime-bridge.js';
+import { getProgressScopeId } from './platform.js';
 import { PLATFORM, DB_TYPE, ADAPTER_KEY, isLibraryType, familyForAdapterKey, familiesForMethod } from './platform-keys.js';
 
 const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = ["./vendor.js", "./ImageCacheService.js", "./deviceDisplay.js", "./ConfirmationModal.js", "./HomeScreen.js", "./SessionSetup.js", "./subjectDatabaseUtils.js", "./favoritesService.js", "./idUtils.js", "./questionAttemptsService.js", "./SessionSetupWrapper.js", "./imageInterceptor.js", "./ImageViewer.js", "./difficulty.js", "./progressService.js", "./ArticleMode.js", "./DatabaseReaderAdapter.js", "./shared-components.js", "./button.js", "./geminiService.js", "./FlashcardViewer.js", "./flashcardProgressService.js", "./dropdown-menu.js", "./switch.js", "./DatabaseReaderAdapter.css", "./LexiDrugsDatabaseAdapter.js", "./ArticleMode.css", "./UserSettings.js", "./qbank.js", "./qbankSessionService.js", "./crossBankAnalysisService.js", "./qbank.css", "./FlashcardModeWrapper.js", "./notebook-screen.js", "./resource-manager-screen.js"])) => i.map(i => d[i]);
@@ -678,7 +679,7 @@ const progressService = new class {
         defineClassField(this, "cache", new Map), defineClassField(this, "saveTimeout", null), defineClassField(this, "pendingStorage", null), defineClassField(this, "dirtyBanks", new Set), defineClassField(this, "dirtyQuestions", new Map);
     }
     getStorageScopeUserId() {
-        return at.getItem("MM_user_id") || at.getItem("mm_user_id") || "anonymous";
+        return getProgressScopeId();
     }
     getScopedStorageKey() {
         return `${PROGRESS_STORAGE_KEY}_${this.getStorageScopeUserId()}`;
