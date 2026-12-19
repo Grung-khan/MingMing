@@ -1,5 +1,3 @@
-const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = [ "./index.js", "./vendor.js", "./index.css" ])) => i.map(i => d[i]);
-
 // ----------------------------------------------------------------
 // flashcardProgressService.js — Flashcard progress tracking (local only)
 // ----------------------------------------------------------------
@@ -19,8 +17,6 @@ var defineProperty = Object.defineProperty, defineHiddenProperty = (obj, prop, v
     writable: !0,
     value: value
 }) : obj[prop] = value)(obj, "symbol" != typeof prop ? prop + "" : prop, value);
-
-import { _ as __lazy } from "./vendor.js";
 
 import { getUserId as getAnonymousUserId, safeLocalStorage as storage, logger as logger } from "./index.js";
 import { userDataRepository as dataRepo } from "./user-data-repository.js";
@@ -190,8 +186,7 @@ const PROGRESS_KEY = LS_KEYS.FLASHCARD_PROGRESS, CARD_ROW_PREFIX = LS_KEYS.FLASH
     }
     setUserId(userId) {
         const resolvedId = userId || getAnonymousUserId(), changed = this.userId !== resolvedId;
-        if (this.userId = resolvedId, changed && (this.migrateToScopedKey(PROGRESS_KEY)), 
-        resolvedId) try {} catch {}
+        this.userId = resolvedId, changed && this.migrateToScopedKey(PROGRESS_KEY);
     }
     getCardProgress(cardId, progressSnapshot) {
         try {
@@ -256,7 +251,7 @@ const PROGRESS_KEY = LS_KEYS.FLASHCARD_PROGRESS, CARD_ROW_PREFIX = LS_KEYS.FLASH
             return logger.error("[FlashcardProgressService] Error loading progress:", error), {};
         }
     }
-    saveCardProgress(cardId, progress, deckId) {
+    saveCardProgress(cardId, progress) {
         try {
             // §P2c item 8: one row per write, no whole-map rotation.
             dataRepo.put(this.cardRowKey(cardId), JSON.stringify(progress));
@@ -296,7 +291,7 @@ const PROGRESS_KEY = LS_KEYS.FLASHCARD_PROGRESS, CARD_ROW_PREFIX = LS_KEYS.FLASH
                 relearning_step: result.relearning_step,
                 original_interval: result.original_interval
             };
-            return this.saveCardProgress(cardId, updatedProgress, deckId), logger.info("[FlashcardProgressService] Card reviewed:", {
+            return this.saveCardProgress(cardId, updatedProgress), logger.info("[FlashcardProgressService] Card reviewed:", {
                 cardId,
                 rating,
                 state: result.state,
@@ -306,7 +301,7 @@ const PROGRESS_KEY = LS_KEYS.FLASHCARD_PROGRESS, CARD_ROW_PREFIX = LS_KEYS.FLASH
             throw logger.error("[FlashcardProgressService] Error reviewing card:", error), error;
         }
     }
-    getDeckStats(deckId, cardIds, progressSnapshot) {
+    getDeckStats(cardIds, progressSnapshot) {
         const allProgress = progressSnapshot || this.getAllProgress(), now = Date.now();
         let newCount = 0, learningCount = 0, dueCount = 0, totalReview = 0, lastStudied = null;
         return cardIds.forEach(cardId => {
@@ -413,7 +408,6 @@ const PROGRESS_KEY = LS_KEYS.FLASHCARD_PROGRESS, CARD_ROW_PREFIX = LS_KEYS.FLASH
             logger.error("[FlashcardProgressService] Error clearing progress:", error);
         }
     }
-    flushSyncQueue() {}
 };
 
 const FlashcardProgressModule = Object.freeze(Object.defineProperty({

@@ -1,5 +1,3 @@
-const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = [ "./index.js", "./vendor.js", "./index.css" ])) => i.map(i => d[i]);
-
 // ----------------------------------------------------------------
 // FlashcardModeWrapper.js — Flashcard study mode
 // ----------------------------------------------------------------
@@ -330,7 +328,7 @@ function LockedDeckScreen({card: e}) {
     });
 }
 
-function DeckBrowseScreen({onDeckClick: onDeckClick, onCardClick: onCardClick, selectedDatabase: selectedDatabase, manifestDisplayName: manifestDisplayName, showDatabaseDecks: showDatabaseDecks = !0, autoAdvanceEnabled: autoAdvanceEnabled, autoAdvanceSeconds: autoAdvanceSeconds, onAutoAdvanceEnabledChange: onAutoAdvanceEnabledChange, onAutoAdvanceSecondsChange: onAutoAdvanceSecondsChange, searchQuery: searchQuery = "", showMarkedOnly: showMarkedOnly = !1, autoAdvanceDialogOpen: autoAdvanceDialogOpen, onAutoAdvanceDialogOpenChange: onAutoAdvanceDialogOpenChange}) {
+function DeckBrowseScreen({onDeckClick: onDeckClick, onCardClick: onCardClick, selectedDatabase: selectedDatabase, showDatabaseDecks: showDatabaseDecks = !0, autoAdvanceEnabled: autoAdvanceEnabled, autoAdvanceSeconds: autoAdvanceSeconds, onAutoAdvanceEnabledChange: onAutoAdvanceEnabledChange, onAutoAdvanceSecondsChange: onAutoAdvanceSecondsChange, searchQuery: searchQuery = "", showMarkedOnly: showMarkedOnly = !1, autoAdvanceDialogOpen: autoAdvanceDialogOpen, onAutoAdvanceDialogOpenChange: onAutoAdvanceDialogOpenChange}) {
     const [decks, setDecks] = s.useState([]), [deckSamples, setDeckSamples] = s.useState({}), [loading, setLoading] = s.useState(!0), [tagGroups, setTagGroups] = s.useState({}), [exportingDeck, setExportingDeck] = s.useState(null), runAnkiExport = async (e, t) => {
         if (!exportingDeck) {
             setExportingDeck(t);
@@ -841,7 +839,7 @@ function DeckBrowseScreen({onDeckClick: onDeckClick, onCardClick: onCardClick, s
     });
 }
 
-function DeckStudyScreen({deckId: deckId, onBack: onBack, onCardClick: onCardClick, manifestDisplayName: manifestDisplayName}) {
+function DeckStudyScreen({deckId: deckId, onBack: onBack, onCardClick: onCardClick}) {
     // The deck is paged: the first page renders immediately and the scroll
     // sentinel asks for the next one. A filter (search/marked) needs the whole
     // deck, so it drains the remaining pages once.
@@ -1495,7 +1493,7 @@ function readStudyConfig() {
     }
 }
 
-function StudySetupScreen({selectedDatabase: selectedDatabase, selectedDeckType: selectedDeckType, recordFlashcardSession: recordFlashcardSession}) {
+function StudySetupScreen({selectedDeckType: selectedDeckType, recordFlashcardSession: recordFlashcardSession}) {
     // Lazy ref init: the parse runs on the first render only, not on every
     // render as an eagerly evaluated useRef argument did.
     const savedConfigRef = s.useRef(null);
@@ -1523,7 +1521,7 @@ function StudySetupScreen({selectedDatabase: selectedDatabase, selectedDeckType:
             // rebuild the full card map.
             const snapshot = V.getAllProgress();
             const t = await Promise.all(e.map(async e => {
-                const t = await P.getCardIdsByDeck(e.id), s = V.getDeckStats(e.id, t, snapshot);
+                const t = await P.getCardIdsByDeck(e.id), s = V.getDeckStats(t, snapshot);
                 return {
                     id: e.id,
                     name: e.name,
@@ -2334,8 +2332,6 @@ function FlashcardsScreen({onBack: onBack, selectedDeckType: selectedDeckType, o
     }, []), s.useEffect(() => {
         // Fold the legacy card-marks key once, outside render.
         Y();
-    }, []), s.useEffect(() => () => {
-        _.debug("Flushing flashcard sync queue on unmount", {}, "FlashcardsMode"), V.flushSyncQueue();
     }, []), s.useEffect(() => {
         onViewStateChange && onViewStateChange(!0);
     }, [ screen, onViewStateChange ]);
@@ -2380,7 +2376,6 @@ function FlashcardsScreen({onBack: onBack, selectedDeckType: selectedDeckType, o
                     })
                 }) : "deck" === screen ? a.jsx(DeckStudyScreen, {
                     deckId: selectedDeckId,
-                    manifestDisplayName: manifestDisplayName,
                     onBack: () => {
                         setScreen("browse"), setSelectedDeckId(null), setSelectedCardId(null), setOpenedFromBrowse(!1);
                     },
@@ -2466,14 +2461,12 @@ function FlashcardsScreen({onBack: onBack, selectedDeckType: selectedDeckType, o
                             } : null), setSelectedCardId(e), setOpenedFromBrowse(!0), setScreen("viewer");
                         },
                         selectedDatabase: resolvedDatabase,
-                        manifestDisplayName: manifestDisplayName,
                         showDatabaseDecks: "mydecks" !== selectedDeckType,
                         autoAdvanceEnabled: autoAdvanceEnabled,
                         autoAdvanceSeconds: autoAdvanceSeconds,
                         onAutoAdvanceEnabledChange: setAutoAdvanceEnabled,
                         onAutoAdvanceSecondsChange: setAutoAdvanceSeconds
                     }) : a.jsx(StudySetupScreen, {
-                        selectedDatabase: resolvedDatabase,
                         selectedDeckType: selectedDeckType,
                         recordFlashcardSession: recordFlashcardSession
                     }) ]

@@ -38,10 +38,6 @@ import { Button as y } from "./button.js";
 
 import { DropdownMenu as b, DropdownMenuTrigger as I, DropdownMenuContent as v, DropdownMenuItem as w } from "./dropdown-menu.js";
 
-function offlineSyncStub() {
-    // Sync service removed — app is fully offline
-}
-
 const FLASHCARDS_CATEGORY = LS_KEYS.FLASHCARDS_LIVE, FLASHCARD_DECKS_CATEGORY = LS_KEYS.FLASHCARD_DECKS_LIVE, SELECTED_DECK_ID_KEY = LS_KEYS.SELECTED_DECK_ID;
 
 function readDeckCategories() {
@@ -60,7 +56,7 @@ function addDeckCategory(e) {
     t.unshift({
         isMarked: !1,
         ...e
-    }), o.setItem(FLASHCARDS_CATEGORY, JSON.stringify(t)), offlineSyncStub();
+    }), o.setItem(FLASHCARDS_CATEGORY, JSON.stringify(t));
 }
 
 function findCategoryById(e) {
@@ -69,7 +65,7 @@ function findCategoryById(e) {
 
 function removeCategoryById(e) {
     const t = readDeckCategories().filter(t => t.id !== e);
-    o.setItem(FLASHCARDS_CATEGORY, JSON.stringify(t)), offlineSyncStub();
+    o.setItem(FLASHCARDS_CATEGORY, JSON.stringify(t));
     // The card is gone: its scheduling row would otherwise stay behind.
     flashcardProgressService.clearProgressForCards([ e ]);
 }
@@ -79,7 +75,7 @@ function updateCategoryById(e, t) {
     a >= 0 && (s[a] = {
         ...s[a],
         ...t
-    }, o.setItem(FLASHCARDS_CATEGORY, JSON.stringify(s)), offlineSyncStub());
+    }, o.setItem(FLASHCARDS_CATEGORY, JSON.stringify(s)));
 }
 
 function readNotebookCategories() {
@@ -95,7 +91,7 @@ function readNotebookCategories() {
 
 function addNotebookCategory(e) {
     const t = readNotebookCategories();
-    t.unshift(e), o.setItem(FLASHCARD_DECKS_CATEGORY, JSON.stringify(t)), offlineSyncStub();
+    t.unshift(e), o.setItem(FLASHCARD_DECKS_CATEGORY, JSON.stringify(t));
 }
 
 function findNotesCategory() {
@@ -123,12 +119,12 @@ function updateNotebookCategory(e, t) {
     a >= 0 && (s[a] = {
         ...s[a],
         ...t
-    }, o.setItem(FLASHCARD_DECKS_CATEGORY, JSON.stringify(s)), offlineSyncStub());
+    }, o.setItem(FLASHCARD_DECKS_CATEGORY, JSON.stringify(s)));
 }
 
 function removeNotebookCategory(e) {
     const t = readNotebookCategories().filter(t => t.id !== e);
-    o.setItem(FLASHCARD_DECKS_CATEGORY, JSON.stringify(t)), offlineSyncStub();
+    o.setItem(FLASHCARD_DECKS_CATEGORY, JSON.stringify(t));
     // The deck is gone: drop the scheduling rows of the cards it held. The
     // ids are read before the cards are moved to the fallback deck.
     const r = readDeckCategories().filter(t => t.deckId === e).map(t => t.id);
