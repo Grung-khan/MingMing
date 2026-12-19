@@ -28,7 +28,7 @@ var e = Object.defineProperty, t = (t, s, r) => ((t, s, r) => s in t ? e(t, s, {
 
 import { r as s, _ as r, b as a, y as n, aX as l, aN as o, aZ as c, aC as i, aO as d, B as u, am as m, bd as x, b2 as h, ab as p, b0 as y, aJ as g, aH as f, aA as v, ac as b, bg as j, X as w, a_ as N, be as k } from "./vendor.js";
 
-import { TabPageHeader, TabSearchBar, BackButton } from "./shared-components.js";
+import { TabPageHeader, TabSearchBar, BackButton, TabEmptyState } from "./shared-components.js";
 
 import { offlineSession as C, toastApi as S, UPDATE_MESSAGES as D, logger as _, Dialog as A, DialogContent as M, DialogHeader as I, DialogTitle as R, DialogDescription as L, DialogFooter as O, safeLocalStorage as F, LoadingScreen as U } from "./index.js";
 
@@ -167,7 +167,7 @@ const X = ({onSelect: e, onBack: t}) => {
     }, []);
     const list = tabs || [ MYDECKS_TAB ];
     return a.jsxs("div", {
-        className: "h-screen flex flex-col overflow-hidden mm-tab-root",
+        className: "h-full flex flex-col overflow-hidden mm-tab-root",
         style: {
             background: "var(--bg-primary)"
         },
@@ -1045,42 +1045,19 @@ function DeckStudyScreen({deckId: deckId, onBack: onBack, onCardClick: onCardCli
                 })
             }) ]
         }) ]
-    }) : a.jsxs("div", {
-        className: "flex flex-col items-center justify-center py-16 px-4",
-        children: [ a.jsx("div", {
-            className: "w-16 h-16 mx-auto mb-4 rounded-full flex items-center justify-center",
-            style: {
-                background: "var(--bg-tertiary)"
-            },
-            children: a.jsx(i, {
-                className: "w-8 h-8 opacity-50",
-                style: {
-                    color: "var(--text-secondary)"
-                }
-            })
-        }), a.jsx("h3", {
-            className: "text-lg font-semibold mb-2",
-            style: {
-                color: "var(--text-primary)"
-            },
-            children: "Deck not found"
-        }), a.jsx("p", {
-            className: "text-sm mb-4",
-            style: {
-                color: "var(--text-secondary)"
-            },
-            children: "This deck may have been removed."
-        }), a.jsxs("button", {
+    }) : a.jsx(TabEmptyState, {
+        icon: a.jsx(i, {
+            className: "w-8 h-8"
+        }),
+        title: "Deck not found",
+        message: "This deck may have been removed.",
+        action: a.jsxs("button", {
             onClick: onBack,
-            className: "flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium transition-all",
-            style: {
-                backgroundColor: "var(--accent-primary)",
-                color: "#fff"
-            },
+            className: "mm-btn mm-btn--primary mt-2",
             children: [ a.jsx(l, {
                 className: "w-4 h-4"
             }), "Go Back" ]
-        }) ]
+        })
     });
 }
 
@@ -1896,38 +1873,12 @@ function StudySetupScreen({selectedDatabase: selectedDatabase, selectedDeckType:
             children: [ loading && a.jsx(U, {
                 text: "Loading Statistics",
                 size: "sm"
-            }), !loading && 0 === visibleDecks.length && a.jsxs("div", {
-                className: "text-center py-16 px-4 rounded-xl border border-dashed",
-                style: {
-                    borderColor: "var(--border-color)"
-                },
-                children: [ a.jsx("div", {
-                    className: "w-16 h-16 mx-auto mb-4 rounded-full flex items-center justify-center",
-                    style: {
-                        background: "var(--bg-tertiary)"
-                    },
-                    children: a.jsx(i, {
-                        className: "w-8 h-8 opacity-50",
-                        style: {
-                            color: "var(--text-secondary)"
-                        }
-                    })
-                }), a.jsx("h3", {
-                    className: "text-lg font-semibold mb-2",
-                    style: {
-                        color: "var(--text-primary)"
-                    },
-                    children: "No decks found"
-                }), a.jsxs("p", {
-                    className: "max-w-md mx-auto mb-6",
-                    style: {
-                        color: "var(--text-secondary)"
-                    },
-                    children: [ "Create flashcards from your study materials in", " ", a.jsx("span", {
-                        className: "font-semibold text-[var(--accent-primary)]",
-                        children: "Study Mode (Articles)"
-                    }), " ", "to see them here." ]
-                }) ]
+            }), !loading && 0 === visibleDecks.length && a.jsx(TabEmptyState, {
+                icon: a.jsx(i, {
+                    className: "w-8 h-8"
+                }),
+                title: "No decks found",
+                message: "Create flashcards from your study materials in Study Mode (Articles) to see them here."
             }), !loading && visibleDecks.length > 0 && a.jsxs("div", {
                 className: "mb-6",
                 children: [ a.jsxs("div", {
