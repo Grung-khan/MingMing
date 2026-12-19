@@ -180,6 +180,25 @@ export function externalRedirectTarget(url) {
 }
 
 /**
+ * Keyboard activation for a clickable non-button element: role, focusability
+ * and Enter/Space handling in one place. Returns no props when there is no
+ * click handler, so a non-interactive card stays non-interactive.
+ */
+export function activationProps(onClick, label) {
+    if (!onClick) return {};
+    return {
+        role: "button",
+        tabIndex: 0,
+        "aria-label": label || void 0,
+        onKeyDown: e => {
+            if (e.key !== "Enter" && e.key !== " ") return;
+            e.preventDefault();
+            onClick(e);
+        },
+    };
+}
+
+/**
  * Async thumbnail/card for a Graphics-table row (figure/table/algorithm).
  * `loadGraphic(config, id)` must resolve to { base64Image?, imageHtml?, title? }.
  */
@@ -205,6 +224,7 @@ export function GraphicThumb({ graphicId, databaseConfig, label, subtype, classN
         return n.jsx("div", {
             className: $e("rounded overflow-hidden cursor-pointer flex-shrink-0 flex items-center justify-center", className || "w-16 h-12"),
             style: { backgroundColor: "var(--reader-bg-primary)", border: "1px solid var(--reader-border-color)" },
+            ...activationProps(onClick, title),
             onClick: onClick,
             title: title,
             children: hasImage ? n.jsx("img", { src: `data:image/jpeg;base64,${data.base64Image}`, alt: title, className: "w-full h-full object-cover", loading: "lazy" }) : n.jsx(X, { className: "w-4 h-4", style: { color: "var(--reader-text-secondary)", opacity: loading ? 0.5 : 0.8 } })
@@ -214,6 +234,7 @@ export function GraphicThumb({ graphicId, databaseConfig, label, subtype, classN
         return n.jsxs("div", {
             className: $e("cursor-pointer rounded p-2 hover:opacity-80 transition-opacity border", className),
             style: { backgroundColor: "var(--reader-bg-primary)", borderColor: "var(--reader-border-color)" },
+            ...activationProps(onClick, title),
             onClick: onClick,
             title: title,
             children: [ n.jsxs("div", { className: "flex items-center gap-1.5", children: [ n.jsx(J, { className: "w-3.5 h-3.5 flex-shrink-0", style: { color: "var(--reader-link-color)" } }), n.jsx("span", { className: "text-xs font-medium line-clamp-2", style: { color: "var(--reader-text-primary)" }, children: loading ? "Loading…" : (label || data?.title || "Table") }) ] }), !loading && (data?.title && data.title !== label) && n.jsx("p", { className: "text-[10px] mt-1 line-clamp-2", style: { color: "var(--reader-text-secondary)" }, children: data.title }) ]
@@ -223,6 +244,7 @@ export function GraphicThumb({ graphicId, databaseConfig, label, subtype, classN
         return n.jsx("div", {
             className: $e("rounded overflow-hidden cursor-pointer hover:ring-2 transition-all", className || "aspect-[4/3]"),
             style: { backgroundColor: "var(--reader-bg-primary)", "--tw-ring-color": "var(--reader-link-color)" },
+            ...activationProps(onClick, title),
             onClick: onClick,
             title: title,
             children: n.jsx("img", { src: `data:image/jpeg;base64,${data.base64Image}`, alt: title, className: "w-full h-full object-cover", loading: "lazy" })
@@ -231,6 +253,7 @@ export function GraphicThumb({ graphicId, databaseConfig, label, subtype, classN
     return n.jsxs("div", {
         className: $e("cursor-pointer rounded p-2 hover:opacity-80 transition-opacity border flex flex-col gap-1", className),
         style: { backgroundColor: "var(--reader-bg-primary)", borderColor: "var(--reader-border-color)", minHeight: "56px" },
+        ...activationProps(onClick, title),
         onClick: onClick,
         title: title,
         children: [ n.jsxs("div", { className: "flex items-center gap-1.5", children: [ n.jsx(J, { className: "w-3.5 h-3.5 flex-shrink-0", style: { color: "var(--reader-link-color)" } }), n.jsx("span", { className: "text-xs font-medium line-clamp-2", style: { color: "var(--reader-text-primary)" }, children: loading ? "Loading…" : (label || data?.title || "Graphic") }) ] }) ]
