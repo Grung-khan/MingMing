@@ -871,11 +871,11 @@ const readerService = new class {
 function useAIAvailabilityState() {
     const [e, t] = r.useState(!1), [n, o] = r.useState(null), [a, s] = r.useState(null), [i, l] = r.useState(!1);
     return r.useEffect(() => {
-        l(Qe.isAvailable());
-        const e = setInterval(() => {
-            l(Qe.isAvailable());
-        }, 3e3);
-        return () => clearInterval(e);
+        const update = () => l(Qe.isAvailable());
+        update(), window.addEventListener("focus", update), window.addEventListener("storage", update);
+        return () => {
+            window.removeEventListener("focus", update), window.removeEventListener("storage", update);
+        };
     }, []), {
         isGenerating: e,
         error: n,
@@ -2698,22 +2698,11 @@ const ARTICLE_HIGHLIGHTS_PREFIX = "article_highlights_", articleHighlightsStore 
             highlightId: t
         }, "HighlightService"), !0);
     }
-    updateHighlight(e, t, r) {
-        const n = this.getHighlights(e), o = n.findIndex(e => e.id === t);
-        return -1 === o ? null : (n[o] = {
-            ...n[o],
-            ...r,
-            updatedAt: (new Date).toISOString()
-        }, this.persistHighlights(e, n), n[o]);
-    }
     clearHighlights(e) {
         this.cache.delete(e), De.removeItem(`${ARTICLE_HIGHLIGHTS_PREFIX}${e}`),
         Se.debug("Cleared all highlights", {
             articleId: e
         }, "HighlightService");
-    }
-    checkOverlap(e, t, r, n, o) {
-        return this.getHighlights(e).filter(e => e.sectionId === t && (e.subsectionId === o && !(n <= e.startOffset || e.endOffset <= r)));
     }
     createTextAnchor(e, t, r) {
         return {
@@ -2751,28 +2740,9 @@ const ARTICLE_HIGHLIGHTS_PREFIX = "article_highlights_", articleHighlightsStore 
         for (let a = 0; a < n.length; a++) r.includes(n[a]) && o++;
         return o / n.length > .7;
     }
-    exportHighlights(e) {
-        const t = this.getHighlights(e);
-        return JSON.stringify(t, null, 2);
-    }
-    importHighlights(e, t, r = !0) {
-        try {
-            const n = JSON.parse(t);
-            if (r) {
-                const t = this.getHighlights(e), r = new Set(t.map(e => e.id)), o = n.filter(e => !r.has(e.id));
-                return this.persistHighlights(e, [ ...t, ...o ]), o.length;
-            }
-            return this.persistHighlights(e, n), n.length;
-        } catch (n) {
-            return Se.error("Failed to import highlights", n, "HighlightService"), 0;
-        }
-    }
     getAllArticleIds() {
         const e = Object.keys(Ud.snapshot("highlights", ARTICLE_HIGHLIGHTS_PREFIX));
         return e.map((e) => e.replace(ARTICLE_HIGHLIGHTS_PREFIX, ""));
-    }
-    getTotalCount() {
-        return this.getAllArticleIds().reduce((e, t) => e + this.getHighlights(t).length, 0);
     }
     persistHighlights(e, t) {
         try {
@@ -5027,7 +4997,7 @@ const Separator = r.forwardRef(({className: e, orientation: t = "horizontal", de
 // ----------------------------------------------------------------
 // SettingsModal — reader settings & appearance controls
 // ----------------------------------------------------------------
-function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settings, onSettingsChange: onSettingsChange, showTimerOption: showTimerOption, showTimer: showTimer, onShowTimerChange: onShowTimerChange, splitScreenOption: splitScreenOption, splitScreenExplanations: splitScreenExplanations, onSplitScreenChange: onSplitScreenChange, showQuestionStatsOption: showQuestionStatsOption, showQuestionStats: showQuestionStats, onShowQuestionStatsChange: onShowQuestionStatsChange, accentBoldOption: accentBoldOption, accentBoldText: accentBoldText, onAccentBoldChange: onAccentBoldChange, appearanceOption: appearanceOption, appearance: appearance, onAppearanceChange: onAppearanceChange, pageThemeOption: pageThemeOption, pageTheme: pageTheme, pageThemeOptions: pageThemeOptions, onPageThemeChange: onPageThemeChange, questionNavSideOption: questionNavSideOption, questionNavSide: questionNavSide, onQuestionNavSideChange: onQuestionNavSideChange, showIconLabelsOption: showIconLabelsOption, showIconLabels: showIconLabels, onShowIconLabelsChange: onShowIconLabelsChange, toolsOption: toolsOption = !0}) {
+function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settings, onSettingsChange: onSettingsChange, showTimerOption: showTimerOption, showTimer: showTimer, onShowTimerChange: onShowTimerChange, splitScreenOption: splitScreenOption, splitScreenExplanations: splitScreenExplanations, onSplitScreenChange: onSplitScreenChange, showQuestionStatsOption: showQuestionStatsOption, showQuestionStats: showQuestionStats, onShowQuestionStatsChange: onShowQuestionStatsChange, appearanceOption: appearanceOption, appearance: appearance, onAppearanceChange: onAppearanceChange, pageThemeOption: pageThemeOption, pageTheme: pageTheme, pageThemeOptions: pageThemeOptions, onPageThemeChange: onPageThemeChange, questionNavSideOption: questionNavSideOption, questionNavSide: questionNavSide, onQuestionNavSideChange: onQuestionNavSideChange, showIconLabelsOption: showIconLabelsOption, showIconLabels: showIconLabels, onShowIconLabelsChange: onShowIconLabelsChange, toolsOption: toolsOption = !0}) {
     const [contentReady, setContentReady] = r.useState(!1);
     r.useEffect(() => {
         if (isOpen) {
@@ -5525,7 +5495,7 @@ function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settin
                                 }) ]
                             }) ]
                         }) ]
-                    }), (showTimerOption || splitScreenOption || showQuestionStatsOption || accentBoldOption || showIconLabelsOption) && n.jsxs(n.Fragment, {
+                    }), (showTimerOption || splitScreenOption || showQuestionStatsOption || showIconLabelsOption) && n.jsxs(n.Fragment, {
                         children: [ n.jsx(Separator, {
                             style: {
                                 backgroundColor: activePalette.border
@@ -5580,20 +5550,6 @@ function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settin
                                         id: "showQuestionStats",
                                         checked: showQuestionStats ?? !0,
                                         onCheckedChange: e => onShowQuestionStatsChange?.(e)
-                                    }) ]
-                                }), accentBoldOption && n.jsxs("div", {
-                                    className: "flex items-center justify-between py-1.5",
-                                    children: [ n.jsx(br, {
-                                        htmlFor: "accentBoldText",
-                                        className: "text-sm font-normal cursor-pointer",
-                                        style: {
-                                            color: activePalette.text
-                                        },
-                                        children: "Accent Bold in Explanations"
-                                    }), n.jsx(wt, {
-                                        id: "accentBoldText",
-                                        checked: accentBoldText ?? !0,
-                                        onCheckedChange: e => onAccentBoldChange?.(e)
                                     }) ]
                                 }), showIconLabelsOption && n.jsxs("div", {
                                     className: "flex items-center justify-between py-1.5",
@@ -5791,10 +5747,10 @@ function LibraryNavigationSidebar({isOpen: e, categories: t, tocEntries: o, navi
                 children: e.children.map(e => renderNavRow(e, t + 1))
             }) ]
         }, e.id);
-    }, validBookmarkCount = bookmarks.filter(e => {
+    }, validBookmarks = bookmarks.filter(e => {
         const id = e.article_id ?? e.articleId;
         return null != id && id !== "" && id !== "undefined" && id !== "null";
-    }).length;
+    }), validBookmarkCount = validBookmarks.length;
     const viewBtn = (id, label, icon, badge) => {
         const active = activeView === id;
         return n.jsxs("button", {
@@ -5860,8 +5816,7 @@ function LibraryNavigationSidebar({isOpen: e, categories: t, tocEntries: o, navi
         }) ]
     }) : o && o.length > 0 ? n.jsx("div", { children: o.map(e => renderNavRow(e, 0)) }) : t && t.length > 0 ? n.jsx("div", { children: t.map(e => n.jsxs("div", { children: [ n.jsxs("button", { onClick: () => { const t = e.id; setExpandedCategories(e => { const r = new Set(e); return r.has(t) ? r.delete(t) : r.add(t), r; }); }, className: "flex items-center gap-2 w-full px-4 py-2 transition-colors text-sm", style: { color: "var(--reader-text-primary)" }, onMouseEnter: e => e.currentTarget.style.backgroundColor = "var(--reader-bg-tertiary)", onMouseLeave: e => e.currentTarget.style.backgroundColor = "transparent", children: [ e.articles.length > 0 ? (expandedCategories.has(e.id) ? n.jsx(d, { size: 16 }) : n.jsx(q, { size: 16 })) : ("book" === e.icon ? n.jsx(le, { size: 18 }) : n.jsx(ce, { size: 18 })), n.jsx("span", { className: "flex-1 text-left font-normal", children: e.name }) ] }), expandedCategories.has(e.id) && e.articles.length > 0 && n.jsx("div", { className: "ml-4", children: e.articles.map(e => { const t = e.isActive || e.id === i; return n.jsx("div", { children: n.jsxs("button", { onClick: () => { m && m(e.id); }, className: "flex items-center gap-2 w-full px-4 py-2 transition-colors text-sm", style: { backgroundColor: t ? "var(--reader-bg-tertiary)" : "transparent", color: t ? "var(--reader-accent-primary)" : "var(--reader-text-primary)" }, onMouseEnter: e => !t && (e.currentTarget.style.backgroundColor = "var(--reader-bg-tertiary)"), onMouseLeave: e => !t && (e.currentTarget.style.backgroundColor = "transparent"), children: [ t ? n.jsx(ie, { size: 16, style: { color: "var(--reader-accent-primary)" } }) : null, n.jsx("span", { className: "flex-1 text-left text-sm font-normal", children: e.title }) ] }) }, e.id); }) }) ] }, e.id)) }) : s && s.length > 0 ? n.jsxs("div", { className: "mb-2", children: [ n.jsxs("button", { onClick: () => setCurrentArticleExpanded(!currentArticleExpanded), className: "flex items-center gap-2 w-full px-4 py-2.5 transition-all duration-150 text-sm", style: { color: "var(--reader-accent-primary)", fontWeight: "600", fontFamily: "var(--font-sans)", backgroundColor: "var(--reader-bg-tertiary)" }, children: [ n.jsx("span", { style: { flexShrink: 0, display: "flex", alignItems: "center", opacity: .7 }, children: currentArticleExpanded ? n.jsx(d, { size: 16 }) : n.jsx(q, { size: 16 }) }), n.jsx(le, { size: 16, style: { flexShrink: 0, opacity: .8 } }), n.jsx("span", { className: "flex-1 text-left truncate", style: { lineHeight: "1.4" }, children: l || "Current Article" }) ] }), currentArticleExpanded && n.jsx("div", { style: { marginTop: "1px" }, children: s.filter(e => 0 === e.level).map(e => { const t = s.indexOf(e), r = s.findIndex((e, r) => r > t && 0 === e.level), o = -1 === r ? s.length : r, a = s.slice(t + 1, o).filter(e => 1 === e.level), g = a.length > 0, x = expandedHeadings.has(e.id); return n.jsxs("div", { style: { marginBottom: "1px" }, children: [ n.jsxs("button", { onClick: () => { c(e.id), g && setExpandedHeadings(t => { const r = new Set(t); return r.has(e.id) ? r.delete(e.id) : r.add(e.id), r; }); }, className: "flex items-center gap-2 w-full pl-8 pr-4 py-1.5 transition-all duration-150 text-sm", style: { color: "var(--reader-text-primary)", fontWeight: "500", fontFamily: "var(--font-sans)" }, onMouseEnter: e => { e.currentTarget.style.backgroundColor = "var(--reader-bg-tertiary)"; }, onMouseLeave: e => { e.currentTarget.style.backgroundColor = "transparent"; }, children: [ g ? n.jsx("span", { style: { flexShrink: 0, display: "flex", alignItems: "center", opacity: .6 }, children: x ? n.jsx(d, { size: 12 }) : n.jsx(q, { size: 12 }) }) : n.jsx(q, { size: 12, style: { opacity: .3 } }), n.jsx("span", { className: "flex-1 text-left truncate", style: { lineHeight: "1.4" }, children: e.label }) ] }), x && g && n.jsx("div", { style: { marginTop: "1px" }, children: a.map(e => n.jsx("button", { onClick: () => c(e.id), className: "flex items-center gap-2 w-full pl-12 pr-4 py-1.5 transition-all duration-150 text-sm", style: { color: "var(--reader-text-secondary)", fontWeight: "400", fontSize: "0.8rem", fontFamily: "var(--font-sans)" }, onMouseEnter: e => { e.currentTarget.style.backgroundColor = "var(--reader-bg-tertiary)", e.currentTarget.style.color = "var(--reader-text-primary)"; }, onMouseLeave: e => { e.currentTarget.style.backgroundColor = "transparent", e.currentTarget.style.color = "var(--reader-text-secondary)"; }, children: n.jsx("span", { className: "flex-1 text-left truncate", style: { lineHeight: "1.4" }, children: e.label }) }, e.id)) }) ] }, e.id); }) }) ] }) : n.jsx("div", { className: "px-4 py-8 text-center text-sm", style: { color: "var(--reader-text-secondary)" }, children: "No contents" });
     const bookmarksList = (() => {
-        const valid = bookmarks.filter(e => { const id = e.article_id ?? e.articleId; return null != id && id !== "" && id !== "undefined" && id !== "null"; });
-        return 0 === valid.length ? n.jsx("div", { className: "px-4 py-8 text-center text-sm", style: { color: "var(--reader-text-secondary)" }, children: "No bookmarks yet" }) : n.jsx("div", { className: "px-2", children: valid.map(e => n.jsxs("button", { onClick: () => { const id = e.article_id ?? e.articleId; if (m && null != id && id !== "" && id !== "undefined" && id !== "null") m(String(id)); }, className: "flex items-center gap-2 w-full px-4 py-2 transition-colors text-sm rounded-md", style: { color: "var(--reader-text-primary)", textAlign: "left" }, onMouseEnter: e => e.currentTarget.style.backgroundColor = "var(--reader-bg-tertiary)", onMouseLeave: e => e.currentTarget.style.backgroundColor = "transparent", children: [ n.jsx(G, { size: 16, className: "flex-shrink-0" }), n.jsx("span", { className: "truncate", children: e.article_title || e.articleTitle || "Untitled" }) ] }, e.id || e.article_id || e.articleId)) });
+        return 0 === validBookmarks.length ? n.jsx("div", { className: "px-4 py-8 text-center text-sm", style: { color: "var(--reader-text-secondary)" }, children: "No bookmarks yet" }) : n.jsx("div", { className: "px-2", children: validBookmarks.map(e => n.jsxs("button", { onClick: () => { const id = e.article_id ?? e.articleId; if (m && null != id && id !== "" && id !== "undefined" && id !== "null") m(String(id)); }, className: "flex items-center gap-2 w-full px-4 py-2 transition-colors text-sm rounded-md", style: { color: "var(--reader-text-primary)", textAlign: "left" }, onMouseEnter: e => e.currentTarget.style.backgroundColor = "var(--reader-bg-tertiary)", onMouseLeave: e => e.currentTarget.style.backgroundColor = "transparent", children: [ n.jsx(G, { size: 16, className: "flex-shrink-0" }), n.jsx("span", { className: "truncate", children: e.article_title || e.articleTitle || "Untitled" }) ] }, e.id || e.article_id || e.articleId)) });
     })();
     return e ? n.jsxs("aside", {
         className: "mm-reader-nav-sidebar flex flex-col overflow-hidden " + (p && e ? "animate-slideInLeft" : ""),
