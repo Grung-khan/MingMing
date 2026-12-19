@@ -32,6 +32,7 @@ import { t as r, r as s, b as a, T as n, C as w, p as v, D as _, _ as I, v as k,
 import { assetUrl, iconUrl, iconPath } from "./utils.js";
 
 import { cn } from "./class-names.js";
+import { AppToaster } from "./toast.js";
 
 import { LS_KEYS as He } from "./constants.js";
 import { APP_THEMES, DEFAULT_APP_THEME, applyAppTheme, isDarkTheme } from "./app-themes.js";
@@ -2601,8 +2602,8 @@ const Ga = ({gameMode: e, setupMode: t, filterOptions: r, gameLogic: n, theme: o
 };
 
 function AppBootstrap() {
-    return a.jsx(passthroughProvider, {
-        children: a.jsx(useIndexedDBMigration, {})
+    return a.jsxs(passthroughProvider, {
+        children: [ a.jsx(useIndexedDBMigration, {}), a.jsx(AppToaster, {}) ]
     });
 }
 

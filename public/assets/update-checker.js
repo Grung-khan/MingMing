@@ -3,6 +3,7 @@
 // Storage keys live in constants.js (LS_KEYS) like every other app key.
 
 import { LS_KEYS } from "./constants.js";
+import { toastApi } from "./toast.js";
 import { isNewer } from "./version-utils.js";
 import { fetchLatestRelease, pickAsset } from "./update-service.js";
 
@@ -109,11 +110,8 @@ import { fetchLatestRelease, pickAsset } from "./update-service.js";
 
   function showToast(msg) {
     try {
-      // Prefer app toast if available
-      if (window.toastApi && typeof window.toastApi.show === "function") {
-        window.toastApi.show(msg);
-        return;
-      }
+      toastApi.message(msg);
+      return;
     } catch (_) {}
     // Fallback: transient banner
     const el = document.createElement("div");
