@@ -32,7 +32,7 @@ import { TabPageHeader, TabSearchBar, BackButton, TabEmptyState } from "./shared
 
 import { offlineSession as C, toastApi as S, UPDATE_MESSAGES as D, logger as _, Dialog as A, DialogContent as M, DialogHeader as I, DialogTitle as R, DialogDescription as L, DialogFooter as O, safeLocalStorage as F, LoadingScreen as U } from "./index.js";
 
-import { readDeckCategories as $, readNotebookCategories as Q, FlashcardBankManager as P, filterDeckCategoriesByTags as W, isCardMarked as z, FlashcardViewer as q } from "./FlashcardViewer.js";
+import { readDeckCategories as $, readNotebookCategories as Q, FlashcardBankManager as P, filterDeckCategoriesByTags as W, createCardMarkResolver as K, migrateCardMarks as Y, FlashcardViewer as q } from "./FlashcardViewer.js";
 
 import { flashcardProgressService as V } from "./flashcardProgressService.js";
 
@@ -370,10 +370,7 @@ function DeckBrowseScreen({onDeckClick: onDeckClick, onCardClick: onCardClick, s
             e = !0;
         };
     }, [ selectedDatabase ]);
-    const filterMarkedCards = e => showMarkedOnly ? e.filter(e => {
-        return t = e.id, z(t);
-        var t;
-    }) : e, visibleDecks = decks.filter(e => {
+    const markOf = K(), filterMarkedCards = e => showMarkedOnly ? e.filter(e => markOf(e.id)) : e, visibleDecks = decks.filter(e => {
         if (!showDatabaseDecks) return e.id.startsWith("user_") || e.id.startsWith("deck_");
         if (e.id.startsWith("user_") || e.id.startsWith("deck_")) return !1;
         if (!e.id.startsWith(selectedDatabase + "_")) return !1;
@@ -861,24 +858,27 @@ function DeckStudyScreen({deckId: deckId, onBack: onBack, onCardClick: onCardCli
         } finally {
             setLoading(!1);
         }
-    }, getCardTags = s.useCallback(e => {
+    }, cardTagsById = s.useMemo(() => {
+        // The stored card list is parsed once per deck pass, not once per
+        // card per keystroke.
+        const map = {};
         try {
-            const t = F.getItem("flashcards");
-            if (!t) return [];
-            const s = JSON.parse(t).find(t => t.id === e);
-            return s?.tags || [];
-        } catch {
-            return [];
-        }
-    }, []), filteredCards = s.useMemo(() => cards.filter(e => {
-        if (showMarkedOnly && (t = e.id, !z(t))) return !1;
-        var t;
-        if (searchText.trim()) {
-            const t = searchText.toLowerCase(), s = e.frontHtml.toLowerCase().includes(t), r = getCardTags(e.id).some(e => e.toLowerCase().includes(t));
-            if (!s && !r) return !1;
-        }
-        return !0;
-    }), [ cards, searchText, showMarkedOnly, getCardTags ]), visibleCards = s.useMemo(() => filteredCards.slice(0, visibleCount), [ filteredCards, visibleCount ]), hasMoreCards = visibleCount < filteredCards.length;
+            const t = F.getItem("flashcards"), list = t ? JSON.parse(t) : [];
+            if (Array.isArray(list)) for (const card of list) map[card.id] = Array.isArray(card.tags) ? card.tags : [];
+        } catch {}
+        return map;
+    }, [ cards ]), getCardTags = s.useCallback(e => cardTagsById[e] || [], [ cardTagsById ]), filteredCards = s.useMemo(() => {
+        // One marks snapshot per pass, not one parse per card.
+        const markOf = K();
+        return cards.filter(e => {
+            if (showMarkedOnly && !markOf(e.id)) return !1;
+            if (searchText.trim()) {
+                const t = searchText.toLowerCase(), s = e.frontHtml.toLowerCase().includes(t), r = getCardTags(e.id).some(e => e.toLowerCase().includes(t));
+                if (!s && !r) return !1;
+            }
+            return !0;
+        });
+    }, [ cards, searchText, showMarkedOnly, getCardTags ]), visibleCards = s.useMemo(() => filteredCards.slice(0, visibleCount), [ filteredCards, visibleCount ]), hasMoreCards = visibleCount < filteredCards.length;
     return s.useEffect(() => {
         setVisibleCount(50);
     }, [ searchText, showMarkedOnly ]), s.useEffect(() => {
@@ -1138,7 +1138,7 @@ class DeckQueueManager {
 //   * learning cards are never capped: they are already in progress and
 //     come back until they graduate.
 function buildStudyQueue(cardIds, { markedOnly = !1, dueOnly = !1, shuffle = !1, maxCards = 20 } = {}) {
-    const ids = Array.isArray(cardIds) ? cardIds : [], eligible = markedOnly ? ids.filter(e => z(e)) : ids, snapshot = V.getAllProgress(), categorised = V.getCategorisedCards(eligible, dueOnly ? 0 : Math.max(0, maxCards), snapshot), learning = categorised.learning.slice(), review = categorised.review.slice(), newCards = categorised.newCards.slice();
+    const ids = Array.isArray(cardIds) ? cardIds : [], markOf = K(), eligible = markedOnly ? ids.filter(e => markOf(e)) : ids, snapshot = V.getAllProgress(), categorised = V.getCategorisedCards(eligible, dueOnly ? 0 : Math.max(0, maxCards), snapshot), learning = categorised.learning.slice(), review = categorised.review.slice(), newCards = categorised.newCards.slice();
     if (!dueOnly) {
         // What the categoriser left out is a scheduled card that is not due
         // yet. Studying ahead is allowed when due-only is off; a card with no
@@ -1426,27 +1426,41 @@ function StudySessionSummaryModal({stats: e, onClose: t, deckName: s, scoringRes
 
 const STUDY_CONFIG_KEY = "flashcard_study_config";
 
+const DEFAULT_STUDY_CONFIG = {
+    maxCards: 20,
+    markedOnly: !1,
+    dueOnly: !1,
+    shuffleCards: !1
+};
+
+// Read once per mount. A malformed value is ignored (the config effect
+// rewrites a valid one) - never removed during render.
+function readStudyConfig() {
+    const raw = F.getItem(STUDY_CONFIG_KEY);
+    if (!raw) return DEFAULT_STUDY_CONFIG;
+    try {
+        const s = JSON.parse(raw);
+        return {
+            maxCards: "number" == typeof s.maxCards && s.maxCards > 0 ? s.maxCards : DEFAULT_STUDY_CONFIG.maxCards,
+            markedOnly: "boolean" == typeof s.markedOnly ? s.markedOnly : DEFAULT_STUDY_CONFIG.markedOnly,
+            dueOnly: "boolean" == typeof s.dueOnly ? s.dueOnly : DEFAULT_STUDY_CONFIG.dueOnly,
+            shuffleCards: "boolean" == typeof s.shuffleCards ? s.shuffleCards : DEFAULT_STUDY_CONFIG.shuffleCards
+        };
+    } catch {
+        return DEFAULT_STUDY_CONFIG;
+    }
+}
+
 function StudySetupScreen({selectedDatabase: selectedDatabase, selectedDeckType: selectedDeckType, recordFlashcardSession: recordFlashcardSession}) {
-    const savedConfigRef = s.useRef((() => {
-        const e = {
-            maxCards: 20,
-            markedOnly: !1,
-            dueOnly: !1,
-            shuffleCards: !1
-        }, t = F.getItem(STUDY_CONFIG_KEY);
-        if (!t) return e;
-        try {
-            const s = JSON.parse(t);
-            return {
-                maxCards: "number" == typeof s.maxCards && s.maxCards > 0 ? s.maxCards : e.maxCards,
-                markedOnly: "boolean" == typeof s.markedOnly ? s.markedOnly : e.markedOnly,
-                dueOnly: "boolean" == typeof s.dueOnly ? s.dueOnly : e.dueOnly,
-                shuffleCards: "boolean" == typeof s.shuffleCards ? s.shuffleCards : e.shuffleCards
-            };
-        } catch {
-            return F.removeItem(STUDY_CONFIG_KEY), e;
-        }
-    })()), [deckSearch, setDeckSearch] = s.useState(""), [decks, setDecks] = s.useState([]), [loading, setLoading] = s.useState(!0), [activeDeck, setActiveDeck] = s.useState(null), queueRef = s.useRef(null), [currentCard, setCurrentCard] = s.useState(null), [queuedCardIds, setQueuedCardIds] = s.useState([]), [waitingForDue, setWaitingForDue] = s.useState(!1), [learningDueInSec, setLearningDueInSec] = s.useState(null), [maxCards, setMaxCards] = s.useState(savedConfigRef.current.maxCards), [markedOnly, setMarkedOnly] = s.useState(savedConfigRef.current.markedOnly), [dueOnly, setDueOnly] = s.useState(savedConfigRef.current.dueOnly), [shuffleCards, setShuffleCards] = s.useState(savedConfigRef.current.shuffleCards), [configDialogOpen, setConfigDialogOpen] = s.useState(!1), [sessionStats, setSessionStats] = s.useState(null), [summaryVisible, setSummaryVisible] = s.useState(!1), [reviewedCardIds, setReviewedCardIds] = s.useState(new Set), [scoringResult, setScoringResult] = s.useState(null), scoringRecordedRef = s.useRef(!1);
+    // Lazy ref init: the parse runs on the first render only, not on every
+    // render as an eagerly evaluated useRef argument did.
+    const savedConfigRef = s.useRef(null);
+    null === savedConfigRef.current && (savedConfigRef.current = readStudyConfig());
+    const [deckSearch, setDeckSearch] = s.useState(""), [decks, setDecks] = s.useState([]), [loading, setLoading] = s.useState(!0), [activeDeck, setActiveDeck] = s.useState(null), queueRef = s.useRef(null), advanceTimerRef = s.useRef(null), [currentCard, setCurrentCard] = s.useState(null), [queuedCardIds, setQueuedCardIds] = s.useState([]), [waitingForDue, setWaitingForDue] = s.useState(!1), [learningDueInSec, setLearningDueInSec] = s.useState(null), [maxCards, setMaxCards] = s.useState(savedConfigRef.current.maxCards), [markedOnly, setMarkedOnly] = s.useState(savedConfigRef.current.markedOnly), [dueOnly, setDueOnly] = s.useState(savedConfigRef.current.dueOnly), [shuffleCards, setShuffleCards] = s.useState(savedConfigRef.current.shuffleCards), [configDialogOpen, setConfigDialogOpen] = s.useState(!1), [sessionStats, setSessionStats] = s.useState(null), [summaryVisible, setSummaryVisible] = s.useState(!1), [reviewedCardIds, setReviewedCardIds] = s.useState(new Set), [scoringResult, setScoringResult] = s.useState(null), scoringRecordedRef = s.useRef(!1);
+    s.useEffect(() => () => {
+        // No advance after the screen is gone.
+        advanceTimerRef.current && clearTimeout(advanceTimerRef.current);
+    }, []);
     s.useEffect(() => {
         loadDecks();
     }, []), s.useEffect(() => {
@@ -1540,7 +1554,7 @@ function StudySetupScreen({selectedDatabase: selectedDatabase, selectedDeckType:
         }
     }, [ summaryVisible, sessionStats, recordFlashcardSession, activeDeck ]);
     const resetSession = async () => {
-        setActiveDeck(null), queueRef.current = null, setCurrentCard(null), setQueuedCardIds([]), setWaitingForDue(!1), setLearningDueInSec(null), setSessionStats(null), setSummaryVisible(!1), setReviewedCardIds(new Set), 
+        advanceTimerRef.current && (clearTimeout(advanceTimerRef.current), advanceTimerRef.current = null), setActiveDeck(null), queueRef.current = null, setCurrentCard(null), setQueuedCardIds([]), setWaitingForDue(!1), setLearningDueInSec(null), setSessionStats(null), setSummaryVisible(!1), setReviewedCardIds(new Set), 
         setScoringResult(null), scoringRecordedRef.current = !1, await loadDecks();
     }, handleCardChange = e => {
         setCurrentCard(e);
@@ -1599,7 +1613,9 @@ function StudySetupScreen({selectedDatabase: selectedDatabase, selectedDeckType:
             };
         });
         const s = V.getCardProgress(t);
-        queueRef.current && s && queueRef.current.onCardReviewed(t, s), setTimeout(() => advanceCard(), 400);
+        queueRef.current && s && queueRef.current.onCardReviewed(t, s), advanceTimerRef.current && clearTimeout(advanceTimerRef.current), advanceTimerRef.current = setTimeout(() => {
+            advanceTimerRef.current = null, advanceCard();
+        }, 400);
     }, visibleDecks = decks.filter(e => {
         if ("mydecks" === selectedDeckType) {
             if (!e.id.startsWith("user_") && !e.id.startsWith("deck_")) return !1;
@@ -2271,6 +2287,9 @@ function FlashcardsScreen({onBack: onBack, selectedDeckType: selectedDeckType, o
         }, "FlashcardsMode"), P.setDatabase(resolvedDatabase);
     }, [ resolvedDatabase ]), s.useEffect(() => {
         P.setDemoMode(!1);
+    }, []), s.useEffect(() => {
+        // Fold the legacy card-marks key once, outside render.
+        Y();
     }, []), s.useEffect(() => () => {
         _.debug("Flushing flashcard sync queue on unmount", {}, "FlashcardsMode"), V.flushSyncQueue();
     }, []), s.useEffect(() => {

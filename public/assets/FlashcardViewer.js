@@ -155,21 +155,44 @@ function filterDeckCategoriesByTags(e) {
 
 const DB_FLASHCARD_MARKS_KEY = "dbFlashcardMarks", DB_CARD_MARKS_KEY = "dbCardMarks";
 
+// The legacy marks key is folded into the current one once, outside render.
+function migrateCardMarks() {
+    try {
+        const legacy = o.getItem(DB_CARD_MARKS_KEY);
+        if (!legacy) return;
+        const currentRaw = o.getItem(DB_FLASHCARD_MARKS_KEY), merged = {
+            ...JSON.parse(legacy),
+            ...currentRaw ? JSON.parse(currentRaw) : {}
+        };
+        o.setItem(DB_FLASHCARD_MARKS_KEY, JSON.stringify(merged)), o.removeItem(DB_CARD_MARKS_KEY);
+    } catch {}
+}
+
+// Pure read: legacy entries are merged on the fly, never written here.
 function readCardMarks() {
     try {
         const e = o.getItem(DB_FLASHCARD_MARKS_KEY), t = o.getItem(DB_CARD_MARKS_KEY), s = e ? JSON.parse(e) : {}, a = {
             ...t ? JSON.parse(t) : {},
             ...s
         };
-        return t && (o.setItem(DB_FLASHCARD_MARKS_KEY, JSON.stringify(a)), o.removeItem(DB_CARD_MARKS_KEY)), a;
+        return a;
     } catch {
         return {};
     }
 }
 
+// One resolver per render pass: the deck categories and the marks are
+// parsed once instead of once per card.
+function createCardMarkResolver() {
+    const categories = readDeckCategories(), marks = readCardMarks(), byId = new Map(categories.map(e => [ e.id, e ]));
+    return e => {
+        const t = byId.get(e);
+        return t ? t.isMarked || !1 : marks[e] || !1;
+    };
+}
+
 function isCardMarked(e) {
-    const t = findCategoryById(e);
-    return t ? t.isMarked || !1 : readCardMarks()[e] || !1;
+    return createCardMarkResolver()(e);
 }
 
 const flashcardViewerExports = Object.freeze(Object.defineProperty({
@@ -701,6 +724,13 @@ const FlashcardViewer = a.memo(({cardId: e, onClose: t, onCardChange: a, onEdit:
         good: "1d",
         easy: "4d"
     });
+    // Timers owned by this viewer: a card advance after review and the
+    // browse auto advance. Both are cleared on unmount.
+    const reviewTimerRef = r.useRef(null), autoAdvanceTimerRef = r.useRef(null);
+    r.useEffect(() => () => {
+        reviewTimerRef.current && clearTimeout(reviewTimerRef.current);
+        autoAdvanceTimerRef.current && clearTimeout(autoAdvanceTimerRef.current);
+    }, []);
     r.useEffect(() => {
         let t = !0;
         return (async () => {
@@ -806,7 +836,8 @@ const FlashcardViewer = a.memo(({cardId: e, onClose: t, onCardChange: a, onEdit:
         const r = k || L.deckId;
         if (r) try {
             if (flashcardProgressService.reviewCard(L.id, r, s), z(!0), h && h(s, L.id), S && h) return;
-            setTimeout(() => {
+            reviewTimerRef.current && clearTimeout(reviewTimerRef.current), reviewTimerRef.current = setTimeout(() => {
+                reviewTimerRef.current = null;
                 const s = T.indexOf(e);
                 s >= 0 && s + 1 < T.length && a ? a(T[s + 1]) : t();
             }, 500);
@@ -831,11 +862,14 @@ const FlashcardViewer = a.memo(({cardId: e, onClose: t, onCardChange: a, onEdit:
         X(t);
     }, [ L, S ]), r.useEffect(() => {
         if (S || !D || !F || F <= 0) return;
-        const s = window.setTimeout(() => {
+        autoAdvanceTimerRef.current = window.setTimeout(() => {
+            autoAdvanceTimerRef.current = null;
             const s = T.indexOf(e);
             s >= 0 && s + 1 < T.length ? oe() : t();
         }, 1e3 * F);
-        return () => window.clearTimeout(s);
+        return () => {
+            autoAdvanceTimerRef.current && window.clearTimeout(autoAdvanceTimerRef.current), autoAdvanceTimerRef.current = null;
+        };
     }, [ S, D, F, e, T ]), r.useEffect(() => {
         if (!S) return;
         const e = e => {
@@ -1359,4 +1393,4 @@ const FlashcardViewer = a.memo(({cardId: e, onClose: t, onCardChange: a, onEdit:
     });
 });
 
-export { FlashcardViewer, getSelectedDeckId, findCategoryById, addNotebookCategory, addDeckCategory, findNotesCategory, updateNotebookCategory, readNotebookCategories, removeNotebookCategory, patchNotebookCategory, removeCategoryById, readDeckCategories, FlashcardBankManager, filterDeckCategoriesByTags, isCardMarked, setSelectedDeckId, updateCategoryById };
+export { FlashcardViewer, getSelectedDeckId, findCategoryById, addNotebookCategory, addDeckCategory, findNotesCategory, updateNotebookCategory, readNotebookCategories, removeNotebookCategory, patchNotebookCategory, removeCategoryById, readDeckCategories, FlashcardBankManager, filterDeckCategoriesByTags, isCardMarked, setSelectedDeckId, updateCategoryById, createCardMarkResolver, migrateCardMarks };
