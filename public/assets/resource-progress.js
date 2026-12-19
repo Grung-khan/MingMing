@@ -16,18 +16,10 @@ import { questionBankProgressService } from "./settings-config.js";
 import { flashcardProgressService } from "./flashcardProgressService.js";
 import { userDataRepository } from "./user-data-repository.js";
 import { logger } from "./logger.js";
+import { keyMatchesAnySegment } from "./progress-keys.js";
 
 // Groups whose row keys carry the bank id.
 const GROUPS = ["highlights", "sessions", "answers", "progress"];
-
-// A bank id must match a whole key segment: "uworld" must not match
-// "uworld-step2-2025".
-function keyMatches(key, variants) {
-    return variants.some(variant => {
-        const escaped = String(variant).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        return new RegExp(`(^|_)${escaped}(_|$)`).test(key);
-    });
-}
 
 export async function purgeResourceProgress(resourceId) {
     const id = String(resourceId || "");
@@ -57,7 +49,7 @@ export async function purgeResourceProgress(resourceId) {
             continue;
         }
         for (const key of Object.keys(rows)) {
-            if (!keyMatches(key, variants)) continue;
+            if (!keyMatchesAnySegment(key, variants)) continue;
             try {
                 userDataRepository.remove(key);
                 removedRows += 1;
