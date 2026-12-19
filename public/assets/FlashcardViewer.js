@@ -23,7 +23,7 @@ var e = Object.defineProperty, t = (t, s, a) => ((t, s, a) => s in t ? e(t, s, {
 
 import { _ as s, R as a, r, b as n, aX as i, ab as c, cs as l } from "./vendor.js";
 
-import { safeLocalStorage as o, BaseSessionAdapter as d, logger as u, unifiedDatabaseService as h, LoadingScreen as m } from "./index.js";
+import { safeLocalStorage as o, BaseSessionAdapter as d, logger as u, unifiedDatabaseService as h, LoadingScreen as m, Z_LAYER } from "./index.js";
 import { engineLoad, engineQuery } from "./session-services.js";
 
 import { flashcardProgressService, FlashcardScheduler as p } from "./flashcardProgressService.js";
@@ -881,8 +881,9 @@ const FlashcardViewer = a.memo(({cardId: e, onClose: t, onCardChange: a, onEdit:
             size: "sm"
         })
     }) : L ? n.jsxs("div", {
-        className: "fixed inset-0 flex flex-col z-50 flashcard-viewer",
+        className: "fixed inset-0 flex flex-col flashcard-viewer",
         style: {
+            zIndex: Z_LAYER.dialog,
             background: Z,
             paddingTop: "env(safe-area-inset-top)",
             paddingBottom: "env(safe-area-inset-bottom)",
@@ -1012,7 +1013,7 @@ const FlashcardViewer = a.memo(({cardId: e, onClose: t, onCardChange: a, onEdit:
                     }), n.jsxs(v, {
                         align: "end",
                         side: "bottom",
-                        className: "z-[999999]",
+                        className: `z-[${Z_LAYER.flashcardMenu}]`,
                         children: [ n.jsx(w, {
                             onClick: () => {
                                 !e || isDatabaseCardId(e) || (o ? o(e) : window.dispatchEvent(new CustomEvent("edit-flashcard", {

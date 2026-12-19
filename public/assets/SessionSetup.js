@@ -11,7 +11,7 @@
 
 import { R as e, r, b as t, B as s, a_ as a, a9 as i, X as o } from "./vendor.js";
 
-import { useHaptics as l } from "./index.js";
+import { useHaptics as l, Z_LAYER } from "./index.js";
 
 import "./idUtils.js";
 
@@ -308,7 +308,7 @@ const DEFAULT_FILTERS = {
                     }) ]
                 }) ]
             }), F && i.createPortal(t.jsx("div", {
-                className: "fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[9999]",
+                className: `fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[${Z_LAYER.importModal}]`,
                 onClick: () => T(null),
                 children: t.jsxs("div", {
                     className: "bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-2xl w-full max-w-md max-h-[80vh] overflow-hidden shadow-2xl mx-4",
