@@ -78,6 +78,14 @@ pub fn app_files_dir() -> PathBuf {
     }
 }
 
+/// The one temp root for ZIP imports and chunked uploads. Both used to have
+/// their own (`<app-files>/tmp-imports` vs `<local-databases>/tmp-imports`),
+/// so a chunked upload and the importer could disagree about where the file
+/// is, and neither swept the other's leftovers.
+pub fn tmp_imports_dir() -> PathBuf {
+    app_files_dir().join("tmp-imports")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
