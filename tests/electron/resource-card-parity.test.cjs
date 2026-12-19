@@ -27,7 +27,8 @@ test('flashcard tab renders resource cards built from installed resources', () =
   assert.match(src, /const MYDECKS_TAB = \{/);
   assert.doesNotMatch(src, /UWorld Ready Deck/);
   // Cards are built at runtime from the installed flashcard resources.
-  assert.match(src, /downloaded\.filter/);
+  assert.match(src, /discoverFlashcardResources\(\)/);
+  assert.match(read('public', 'assets', 'flashcard-resources.js'), /"flashcard" !== type/);
   assert.match(src, /const resourceCards = /);
   assert.match(src, /MYDECKS_TAB, \.\.\.resourceCards/);
   // The resource cards carry the manifest publisher for the footer slot.

@@ -28,6 +28,8 @@ import { engineLoad, engineQuery } from "./session-services.js";
 
 import { flashcardProgressService, FlashcardScheduler as p } from "./flashcardProgressService.js";
 
+import { discoverFlashcardResources } from "./flashcard-resources.js";
+
 import { SafeHtml as g, ImageViewer as x } from "./ImageViewer.js";
 
 import { Button as y } from "./button.js";
@@ -352,38 +354,8 @@ const FlashcardBankManager = new class {
         if (this._discoveryPromise) return this._discoveryPromise;
         this._discoveryPromise = (async () => {
             try {
-                let loader = null;
-                try {
-                    const idx = await import("./index.js");
-                    loader = idx.localResourceLoader || null;
-                } catch (_) {}
-                if (!loader) {
-                    try {
-                        const vend = await import("./vendor.js");
-                        loader = vend.localResourceLoader || null;
-                    } catch (_) {}
-                }
-                let downloaded = [];
-                if (loader && typeof loader.getDownloadedResources === "function") {
-                    try { downloaded = await loader.getDownloadedResources(); } catch (_) { downloaded = []; }
-                }
-                if (!Array.isArray(downloaded) || downloaded.length === 0) {
-                    try {
-                        const catalogLoader = loader || (await import("./index.js")).localResourceLoader || (await import("./vendor.js")).localResourceLoader;
-                        if (catalogLoader && typeof catalogLoader.getResourcesByTypePreferCache === "function") {
-                            downloaded = await catalogLoader.getResourcesByTypePreferCache("flashcard").catch(() => []);
-                        } else if (catalogLoader && typeof catalogLoader.getResourcesByType === "function") {
-                            downloaded = await catalogLoader.getResourcesByType("flashcard").catch(() => []);
-                        }
-                    } catch (_) {}
-                }
-                for (const r of downloaded || []) {
-                    const manifest = r.manifest || r;
-                    const rid = r.resourceId || r.id || manifest.resourceId || manifest.id;
-                    if (!rid) continue;
-                    const type = manifest.type || manifest.adapter || r.type;
-                    if (type && type !== "flashcard") continue;
-                    const id = rid;
+                const resources = await discoverFlashcardResources();
+                for (const {resourceId: id, manifest} of resources) {
                     const demoId = manifest.demoResourceId || manifest.demoId || (id.includes("-demo") ? id : `${id}-demo`);
                     const schema = manifest.schema || {
                         tables: { questions: "Questions", subjects: "Subjects", systems: "Systems", answers: "Answers" },
