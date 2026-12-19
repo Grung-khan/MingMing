@@ -24,6 +24,7 @@ import { _ as __lazy } from "./vendor.js";
 
 import { getUserId as getAnonymousUserId, safeLocalStorage as storage, logger as logger } from "./index.js";
 import { userDataRepository as dataRepo } from "./user-data-repository.js";
+import { keyMatchesAnySegment } from "./progress-keys.js";
 
 const LEARNING_DELAYS = [ 1, 10 ], RELEARNING_DELAYS = [ 10 ], DEFAULT_EASE_FACTOR = 2.5;
 
@@ -356,19 +357,42 @@ const PROGRESS_KEY = "flashcard_progress", CARD_ROW_PREFIX = "flashcard_progress
             logger.error("[FlashcardProgressService] Error resetting progress:", error);
         }
     }
-    async clearProgressForBank(deckPrefix) {
+    async clearProgressForBank(resourceId) {
         try {
+            const id = String(resourceId || "");
+            if (!id) return;
+            // Card ids are "<bank>_<card>" (or "<local bank>_<card>"); the
+            // bank id must match a whole segment, never a prefix of a longer
+            // bank id. No platform string is involved: the row key already
+            // carries the id the card was stored under.
+            const variants = [ id, `local:${id}` ];
             const keysToRemove = [];
             for (const cardId of Object.keys(this.getAllProgress())) {
-                if (cardId.startsWith(`${deckPrefix}_`)) keysToRemove.push(this.cardRowKey(cardId));
+                if (keyMatchesAnySegment(cardId, variants)) keysToRemove.push(this.cardRowKey(cardId));
             }
             for (const key of keysToRemove) dataRepo.remove(key);
             logger.info("[FlashcardProgressService] Bank progress cleared", {
-                deckPrefix,
+                resourceId: id,
                 count: keysToRemove.length
             });
         } catch (error) {
             logger.error("[FlashcardProgressService] Error clearing bank progress:", error);
+        }
+    }
+    async clearProgressForCards(cardIds) {
+        try {
+            const ids = Array.isArray(cardIds) ? cardIds.filter(Boolean) : [];
+            if (0 === ids.length) return;
+            // getAllProgress first so a legacy blob gets lifted before the
+            // rows disappear - otherwise the cleared cards would resurface
+            // out of the blob on the next read.
+            this.getAllProgress();
+            for (const cardId of ids) dataRepo.remove(this.cardRowKey(cardId));
+            logger.info("[FlashcardProgressService] Card progress cleared", {
+                count: ids.length
+            });
+        } catch (error) {
+            logger.error("[FlashcardProgressService] Error clearing card progress:", error);
         }
     }
     async clearAllProgress() {

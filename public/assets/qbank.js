@@ -18829,7 +18829,7 @@ const SESSION_STATUS_LABELS = [ "Correct", "Incorrect", "Marked for Review", "No
             try {
                 const e = safeLocalStorage.getItem("MM_user_id") || safeLocalStorage.getItem("mm_user_id") || "anonymous", t = platform || "other";
                 It.resetInProgress = !0, ut.resetBankProgress(resolvedBankId), ut.resetBankProgress(`local:${resolvedBankId}`), 
-                platform && ut.resetBankProgress(`${platform}_${resolvedBankId}`), Zs.clearHighlightsForBank(e, t, resolvedBankId), await fps.clearProgressForBank(t);
+                platform && ut.resetBankProgress(`${platform}_${resolvedBankId}`), Zs.clearHighlightsForBank(e, t, resolvedBankId), await fps.clearProgressForBank(resolvedBankId);
                 try {
                     await It.deleteProgressForBank(t, resolvedBankId), await It.deleteSessionsForBank(t, resolvedBankId);
                 } catch (r) {

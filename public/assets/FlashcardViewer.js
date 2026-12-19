@@ -66,6 +66,8 @@ function findCategoryById(e) {
 function removeCategoryById(e) {
     const t = readDeckCategories().filter(t => t.id !== e);
     o.setItem(FLASHCARDS_CATEGORY, JSON.stringify(t)), offlineSyncStub();
+    // The card is gone: its scheduling row would otherwise stay behind.
+    flashcardProgressService.clearProgressForCards([ e ]);
 }
 
 function updateCategoryById(e, t) {
@@ -123,11 +125,15 @@ function updateNotebookCategory(e, t) {
 function removeNotebookCategory(e) {
     const t = readNotebookCategories().filter(t => t.id !== e);
     o.setItem(FLASHCARD_DECKS_CATEGORY, JSON.stringify(t)), offlineSyncStub();
+    // The deck is gone: drop the scheduling rows of the cards it held. The
+    // ids are read before the cards are moved to the fallback deck.
+    const r = readDeckCategories().filter(t => t.deckId === e).map(t => t.id);
     const s = findNotesCategory(), a = readDeckCategories().map(t => t.deckId === e ? {
         ...t,
         deckId: s.id
     } : t);
     o.setItem(FLASHCARDS_CATEGORY, JSON.stringify(a)), getSelectedDeckId() === e && setSelectedDeckId(s.id);
+    r.length > 0 && flashcardProgressService.clearProgressForCards(r);
 }
 
 function patchNotebookCategory(e, t) {
