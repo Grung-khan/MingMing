@@ -51,6 +51,7 @@ const LS_KEYS = {
     QBANK_QUIZ_SETTINGS: "MM_qbank_quiz_settings",
     SESSION_SEQUENCE: "MM_session_sequence",
     PAGE_THEME: "MM_page_theme",
+    READER_SETTINGS: "MM_reader_settings",
     LAST_OPENED_ARTICLE: "MM_last_opened_article",
     BACKUP_REMINDER_ENABLED: "MM_backup_reminder_enabled",
     BACKUP_REMINDER_LAST_SHOWN: "MM_backup_reminder_last_shown",
