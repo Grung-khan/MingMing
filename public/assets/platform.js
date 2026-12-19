@@ -9,12 +9,14 @@
 // Exports: isValidUserId, parseUserIdFromJson, getUserId,
 //          getAllUserIds, isElectron, isTauri, isNativeRuntime,
 //          getElectronAPI, getPlatformInfo
-// Imports: helpers.js (safeLocalStorage), constants.js (LS_KEYS)
+// Imports: helpers.js (safeLocalStorage), constants.js (LS_KEYS),
+//          runtime-bridge.js (isTauri, isElectron, isNativeRuntime)
 // Used by: unified-resource-manager.js, many services, UI components
 // ----------------------------------------------------------------
 
 import { safeLocalStorage as at } from "./helpers.js";
 import { LS_KEYS as He } from "./constants.js";
+import { isTauri, isElectron, isNativeRuntime } from "./runtime-bridge.js";
 
 function isValidUserId(e) {
     if (!e) return !1;
@@ -43,18 +45,6 @@ function getAllUserIds(e) {
     const t = [ e, at.getItem("mm_encryption_user_id"), at.getItem(He.USER_ID), at.getItem("MM_user_id"), at.getItem("mm_user_id"), at.getItem("mm_anon_id") ], r = [];
     for (const s of t) isValidUserId(s) && (r.includes(s) || r.push(s));
     return r;
-}
-
-function isElectron() {
-    return "undefined" != typeof window && !!window.electronAPI?.isElectron;
-}
-
-function isTauri() {
-    return "undefined" != typeof window && !!window.__TAURI__;
-}
-
-function isNativeRuntime() {
-    return isElectron() || isTauri();
 }
 
 function getElectronAPI() {
