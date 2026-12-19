@@ -7,6 +7,7 @@
 //          decodeHtmlEntities, processQbankHtml
 // ----------------------------------------------------------------
 import { logger as Xe } from "./logger.js";
+import { decodeHtmlEntities } from "./html-utils.js";
 import { dbInvoke } from "./db-invoke.js";
 import { parseQuestionItemIndex } from "./question-sets.js";
 import { classifyTocRows, normalizeTocIndex } from "./toc-classify.js";
@@ -1816,9 +1817,9 @@ export class ArticleDatabaseAdapter extends LibraryAdapter {
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
-export function decodeHtmlEntities(e) {
-    return e ? e.replace(/&#(\d+);/g, (e, t) => String.fromCodePoint(parseInt(t, 10))).replace(/&#x([0-9a-fA-F]+);/g, (e, t) => String.fromCodePoint(parseInt(t, 16))) : e;
-}
+// decodeHtmlEntities is implemented in html-utils.js and re-exported here
+// because index.js has always imported it from session-services.
+export { decodeHtmlEntities };
 
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
