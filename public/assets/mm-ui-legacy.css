@@ -625,6 +625,38 @@ body.mm-about-nav-hidden nav[aria-label="Main navigation"] {
     width:100%;
   }
 }
+/* On phones the header search collapses to its icon and expands on focus
+   (or while it holds a query), so the title and actions keep their room. */
+@media (max-width:640px) {
+  .mm-tab-header-search {
+    width:38px;
+    flex:0 0 auto;
+    transition:width 0.2s ease;
+  }
+  .mm-tab-header-search .mm-tab-search-input {
+    padding-right:0;
+    color:transparent;
+    caret-color:transparent;
+  }
+  .mm-tab-header-search .mm-tab-search-input::placeholder {
+    color:transparent;
+  }
+  .mm-tab-header-search:focus-within,
+  .mm-tab-header-search:has(.mm-tab-search-input:not(:placeholder-shown)) {
+    width:100%;
+    flex:1 1 auto;
+  }
+  .mm-tab-header-search:focus-within .mm-tab-search-input,
+  .mm-tab-header-search:has(.mm-tab-search-input:not(:placeholder-shown)) .mm-tab-search-input {
+    padding-right:16px;
+    color:var(--text-primary);
+    caret-color:var(--text-primary);
+  }
+  .mm-tab-header-search:focus-within .mm-tab-search-input::placeholder,
+  .mm-tab-header-search:has(.mm-tab-search-input:not(:placeholder-shown)) .mm-tab-search-input::placeholder {
+    color:var(--text-secondary);
+  }
+}
 /*---- Tab search bar + count line (shared TabSearchBar / TabCountLine) ----*/
 .mm-tab-search {
   position:relative;
@@ -2025,7 +2057,7 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
           radial-gradient(ellipse 60% 42% at 8% -6%, #F5E8E6 0%, #FAF4F2 72%),
           radial-gradient(ellipse 50% 38% at 96% 104%, #F2EBE3 0%, #FAF4F2 70%);
       }
-      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) main {
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) .app-root-container > main {
         position: relative;
         isolation: isolate;
         background-image: var(--mm-tint);
@@ -2034,7 +2066,7 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         background-repeat: no-repeat;
         background-attachment: fixed;
       }
-      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) main::before {
+      :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) .app-root-container > main::before {
         content: '';
         position: fixed;
         inset: -20%;
@@ -2061,7 +2093,7 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         }
       }
       @media (prefers-reduced-motion: reduce) {
-        :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) main::before {
+        :is([data-theme='modern'], [data-theme='modern-dark'], [data-theme='khyber'], [data-theme='khyber-light'], [data-theme='light'], [data-theme='dark']) .app-root-container > main::before {
           animation: none;
         }
       }
