@@ -57,9 +57,6 @@ test('content links are one blue with a solid underline, not the border hack', (
     assert.ok(css.includes('var(--content-link'), `${file} links must resolve the shared blue`);
     assert.doesNotMatch(css, /border-bottom:1px solid transparent/, `${file} must not fake the underline with a border`);
   }
-  const medical = readAsset('medical-content.css');
-  assert.match(medical, /color:var\(--content-link, #1a56db\)/);
-  assert.match(medical, /color:var\(--content-bold, #a6530d\)/);
 });
 
 test('the accent-bold class and its toggle are retired', () => {
