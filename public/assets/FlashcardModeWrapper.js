@@ -1606,8 +1606,21 @@ function StudySetupScreen({selectedDatabase: selectedDatabase, selectedDeckType:
         } else if (!e.id.startsWith(selectedDeckType + "_")) return !1;
         return e.name.toLowerCase().includes(deckSearch.toLowerCase());
     });
+    // Props handed to the memoised viewer: keep the object identities stable
+    // across parent renders instead of relying on a memo comparator.
+    const queueCounts = queueRef.current?.getCounts() ?? null, activeDeckProps = s.useMemo(() => activeDeck ? {
+        id: activeDeck.id,
+        name: activeDeck.name,
+        color: activeDeck.color
+    } : void 0, [ activeDeck ]), studyProgressProps = s.useMemo(() => queueCounts ? {
+        newCards: queueCounts.newCards,
+        learning: queueCounts.learning,
+        review: queueCounts.review,
+        reviewed: reviewedCardIds.size,
+        total: sessionStats?.totalCards ?? 0
+    } : void 0, [ queueCounts?.newCards, queueCounts?.learning, queueCounts?.review, reviewedCardIds.size, sessionStats?.totalCards ]);
     if (activeDeck) {
-        const e = sessionStats?.totalCards ?? 0, t = e > 0 ? Math.round(reviewedCardIds.size / e * 100) : 0, s = queueRef.current?.getCounts();
+        const e = sessionStats?.totalCards ?? 0, t = e > 0 ? Math.round(reviewedCardIds.size / e * 100) : 0, s = queueCounts;
         return a.jsxs("div", {
             className: "relative h-[calc(100vh-100px)] sm:h-[calc(100vh-120px)]",
             children: [ a.jsx("div", {
@@ -1721,20 +1734,10 @@ function StudySetupScreen({selectedDatabase: selectedDatabase, selectedDeckType:
                     onCardChange: handleCardChange,
                     onReview: ye,
                     deckId: activeDeck.id,
-                    currentDeck: {
-                        id: activeDeck.id,
-                        name: activeDeck.name,
-                        color: activeDeck.color
-                    },
+                    currentDeck: activeDeckProps,
                     studyMode: !0,
                     cardIds: queuedCardIds,
-                    studyProgress: s ? {
-                        newCards: s.newCards,
-                        learning: s.learning,
-                        review: s.review,
-                        reviewed: reviewedCardIds.size,
-                        total: e
-                    } : void 0
+                    studyProgress: studyProgressProps
                 }) ]
             }), summaryVisible && sessionStats && a.jsx(StudySessionSummaryModal, {
                 stats: sessionStats,
