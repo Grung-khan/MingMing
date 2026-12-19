@@ -57,6 +57,7 @@ const caches = new Map();      // group -> Map(canonicalKey -> stringValue)
 // single source for raw getItem, and a write parses just its own row.
 const parsedCaches = new Map(); // group -> Map(canonicalKey -> parsed value)
 const outbox = new Map();      // group -> [{op:"put"|"del", key, value?}]
+const flushingQueues = new Set(); // outbox arrays with an IPC batch in flight
 const lsFallback = new Set();  // groups staying on raw localStorage
 let readyFlag = false;
 let flushScheduled = false;
@@ -124,19 +125,31 @@ async function flushGroup(group) {
     const invoke = getInvoke();
     if (!invoke || lsFallback.has(group)) return;
     const queue = outbox.get(group);
-    if (!queue || !queue.length) return;
+    if (!queue || !queue.length || flushingQueues.has(queue)) return;
     const epoch = resetEpoch;
     const target = ns(group);
-    while (queue.length) {
-        if (epoch !== resetEpoch) return; // the reset wiped this group
-        const puts = [];
-        while (queue.length && queue[0].op === "put") puts.push(queue.shift());
-        if (puts.length) {
-            await invoke("ud_put_many", { group: target, entries: puts.map((p) => [ p.key, p.value ]) });
+    flushingQueues.add(queue);
+    try {
+        while (queue.length) {
+            if (epoch !== resetEpoch || outbox.get(group) !== queue) return; // the reset wiped/replaced this group
+            // Coalesce the head run of one op, but splice it off only after the
+            // IPC resolves. A rejected flush leaves the entries at the head, so
+            // the next flush retries them (ud_put_many upserts, ud_delete_many
+            // deletes -- replays are idempotent).
+            const op = queue[0].op;
+            let count = 0;
+            while (count < queue.length && queue[count].op === op) count++;
+            const batch = queue.slice(0, count);
+            if (op === "put") {
+                await invoke("ud_put_many", { group: target, entries: batch.map((e) => [ e.key, e.value ]) });
+            } else {
+                await invoke("ud_delete_many", { group: target, keys: batch.map((e) => e.key) });
+            }
+            if (epoch !== resetEpoch || outbox.get(group) !== queue) return;
+            queue.splice(0, count);
         }
-        const dels = [];
-        while (queue.length && queue[0].op === "del") dels.push(queue.shift().key);
-        if (dels.length) await invoke("ud_delete_many", { group: target, keys: dels });
+    } finally {
+        flushingQueues.delete(queue);
     }
 }
 
