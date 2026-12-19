@@ -763,9 +763,18 @@ export class QuestionBankAdapter extends BaseSessionAdapter {
 
     async getQuestionIds(e, t) {
         const r = await engineLoad(e.path);
+        const cols = await this.getColumns(e, "Questions");
+        // Same guards as getQuestionsFallback: a filter whose columns are
+        // missing must never reach the SQL. A bank without the column simply
+        // has nothing behind that filter, so it matches nothing.
+        if (!cols.includes("id")) {
+            Xe.warn("[QuestionBankAdapter] Questions.id is missing - bank cannot be read", { path: e.path, cols }, "SessionServices");
+            return [];
+        }
         let s = "SELECT q.id FROM Questions q WHERE 1=1";
         const a = [], n = [];
         if (t?.disciplines && t.disciplines.length > 0) {
+            if (!cols.includes("subId")) return [];
             const e = t.disciplines.map(() => "?").join(","), s = await engineQuery(r, `SELECT id FROM Subjects WHERE name IN (${e})`, t.disciplines);
             if (!s.length || !s[0].values.length) return [];
             {
@@ -774,6 +783,7 @@ export class QuestionBankAdapter extends BaseSessionAdapter {
             }
         }
         if (t?.systems && t.systems.length > 0) {
+            if (!cols.includes("sysId")) return [];
             const e = t.systems.map(() => "?").join(","), s = await engineQuery(r, `SELECT id FROM Systems WHERE name IN (${e})`, t.systems);
             if (!s.length || !s[0].values.length) return [];
             {
@@ -781,8 +791,11 @@ export class QuestionBankAdapter extends BaseSessionAdapter {
                 n.push(this.buildCsvFieldCondition("q.sysId", e));
             }
         }
-        if (t?.topics && t.topics.length > 0 && (n.push(`q.title IN (${t.topics.map(() => "?").join(",")})`),
-        a.push(...t.topics)), t?.difficulty && t.difficulty.length > 0 && t.difficulty.length < 5) {
+        if (t?.topics && t.topics.length > 0) {
+            if (!cols.includes("title")) return [];
+            n.push(`q.title IN (${t.topics.map(() => "?").join(",")})`), a.push(...t.topics);
+        }
+        if (cols.includes("pplTaken") && cols.includes("corrTaken") && t?.difficulty && t.difficulty.length > 0 && t.difficulty.length < 5) {
             const e = [];
             t.difficulty.forEach(t => {
                 switch (t) {
@@ -807,7 +820,7 @@ export class QuestionBankAdapter extends BaseSessionAdapter {
                 }
             }), e.length > 0 && n.push(`(${e.join(" OR ")} OR q.pplTaken = 0)`);
         }
-        t?.imagesOnly && n.push("(\n        (q.mediaName IS NOT NULL AND TRIM(q.mediaName) != '')\n        OR (q.otherMedias IS NOT NULL AND TRIM(q.otherMedias) != '')\n        OR q.question LIKE '%<img %'\n      )"),
+        cols.includes("mediaName") && cols.includes("otherMedias") && t?.imagesOnly && n.push("(\n        (q.mediaName IS NOT NULL AND TRIM(q.mediaName) != '')\n        OR (q.otherMedias IS NOT NULL AND TRIM(q.otherMedias) != '')\n        OR q.question LIKE '%<img %'\n      )"),
         n.length > 0 && (s += " AND " + n.join(" AND "));
         const o = await engineQuery(r, s, a);
         return o.length && o[0].values.length ? o[0].values.map(e => e[0]) : [];
