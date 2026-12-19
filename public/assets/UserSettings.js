@@ -454,14 +454,14 @@ const SettingsModal = ({title, subtitle, onClose, children}) => {
                     children: [ e.jsx("h3", { children: title }), subtitle && e.jsx("p", { children: subtitle }) ]
                 }), e.jsx("button", {
                     type: "button",
-                    className: "mm-notes-icon-btn",
+                    className: "mm-icon-btn",
                     onClick: onClose,
                     "aria-label": "Close",
                     children: e.jsx(o, { size: 16 })
                 }) ]
             }), e.jsx("div", { className: "mm-settings-modal-body", children: children }), e.jsx("div", {
                 className: "mm-settings-modal-foot",
-                children: e.jsx("button", { type: "button", className: "mm-notes-btn is-primary", onClick: onClose, children: "Done" })
+                children: e.jsx("button", { type: "button", className: "mm-btn mm-btn--primary", onClick: onClose, children: "Done" })
             }) ]
         })
     });
@@ -523,7 +523,7 @@ const SettingsCard = ({icon, title, description, tone, children, collapsible = !
                     children: modalSummary
                 }), e.jsx("button", {
                     type: "button",
-                    className: "mm-notes-btn shrink-0",
+                    className: "mm-btn shrink-0",
                     onClick: () => setModalOpen(!0),
                     children: "Manage"
                 }) ]
@@ -1419,7 +1419,7 @@ const HighlightColorPickerModal = ({colors, onChange, onClose}) => {
                     }) ]
                 }), e.jsx("button", {
                     type: "button",
-                    className: "mm-notes-icon-btn",
+                    className: "mm-icon-btn",
                     onClick: onClose,
                     "aria-label": "Close",
                     children: e.jsx(o, { size: 16 })
@@ -1478,7 +1478,7 @@ const HighlightColorPickerModal = ({colors, onChange, onClose}) => {
                     onKeyDown: ev => { if (ev.key === "Enter") { ev.preventDefault(); addCustom(); } }
                 }), e.jsx("button", {
                     type: "button",
-                    className: "mm-notes-btn is-primary",
+                    className: "mm-btn mm-btn--primary",
                     onClick: addCustom,
                     children: "Add colour"
                 }) ]
@@ -1486,7 +1486,7 @@ const HighlightColorPickerModal = ({colors, onChange, onClose}) => {
                 className: "mm-hl-modal-foot",
                 children: [ e.jsx("span", { className: "mm-hl-modal-muted", children: "The toolbar shows these in order." }), e.jsx("button", {
                     type: "button",
-                    className: "mm-notes-btn is-primary",
+                    className: "mm-btn mm-btn--primary",
                     onClick: onClose,
                     children: "Done"
                 }) ]
@@ -1615,7 +1615,7 @@ const HighlightSettingsCard = () => {
                     }) ]
                 }), e.jsx("button", {
                     type: "button",
-                    className: "mm-notes-btn shrink-0",
+                    className: "mm-btn shrink-0",
                     onClick: () => setPickerOpen(true),
                     children: "Choose colours"
                 }) ]
@@ -1751,7 +1751,7 @@ const AppShortcutsCard = () => {
             }), e.jsx("button", {
                 type: "button",
                 onClick: () => setOpen(!0),
-                className: "mm-notes-btn shrink-0 self-start sm:self-auto",
+                className: "mm-btn shrink-0 self-start sm:self-auto",
                 children: "View all shortcuts"
             }) ]
         }), e.jsx(ShortcutsDialog, { open: open, onClose: () => setOpen(!1) }) ]
