@@ -14528,20 +14528,27 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
     // Linked sets (parentQId / questionType). The index is the WHOLE bank, not
     // the filtered pool: a set is one indivisible unit, so a filter that drops
     // member 2 must still let the session carry it. Read once per bank.
-    const [questionSetIndex, setQuestionSetIndex] = i.useState(() => buildLinkedSetIndex([])), questionSetIndexRef = i.useRef(questionSetIndex), expandedQuestionCount = i.useMemo(() => filteredQuestionIds.length === 0 ? 0 : expandSessionPool(filteredQuestionIds, questionSetIndex).expandedCount, [ filteredQuestionIds, questionSetIndex ]), sessionPoolCap = Math.min(expandedQuestionCount, maxQuestionsPerSession), linkedSetExtraCount = Math.max(0, expandedQuestionCount - matchedQuestionCount);
+    const [questionSetIndex, setQuestionSetIndex] = i.useState(() => buildLinkedSetIndex([])), questionSetIndexRef = i.useRef(questionSetIndex), [questionSetIndexLoading, setQuestionSetIndexLoading] = i.useState(!0), questionSetIndexPromiseRef = i.useRef(Promise.resolve(questionSetIndexRef.current)), expandedQuestionCount = i.useMemo(() => filteredQuestionIds.length === 0 ? 0 : expandSessionPool(filteredQuestionIds, questionSetIndex).expandedCount, [ filteredQuestionIds, questionSetIndex ]), sessionPoolCap = Math.min(expandedQuestionCount, maxQuestionsPerSession), linkedSetExtraCount = Math.max(0, expandedQuestionCount - matchedQuestionCount);
     const usmleSimulationAvailable = bankTotal >= MIN_USMLE_QUESTIONS;
     i.useEffect(() => {
         let alive = !0;
         const empty = buildLinkedSetIndex([]);
-        questionSetIndexRef.current = empty, setQuestionSetIndex(empty);
-        (async () => {
+        questionSetIndexRef.current = empty, setQuestionSetIndex(empty), setQuestionSetIndexLoading(!0);
+        const load = (async () => {
             try {
                 const e = resolveDatabaseId();
-                if (!e) return;
+                if (!e) return empty;
                 const t = buildLinkedSetIndex(await ft.getQuestionSets(e));
                 alive && (questionSetIndexRef.current = t, setQuestionSetIndex(t));
-            } catch (_) {}
+                return t;
+            } catch (error) {
+                at.warn("Question set index load failed", error);
+                return questionSetIndexRef.current;
+            } finally {
+                alive && setQuestionSetIndexLoading(!1);
+            }
         })();
+        questionSetIndexPromiseRef.current = load;
         return () => {
             alive = !1;
         };
@@ -15258,7 +15265,7 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                             // set integrity beats filtering), the members keep
                             // their "Item N of M" order, and chaos shuffles the
                             // units, never the inside of one.
-                            const setIndexNow = questionSetIndexRef.current;
+                            const setIndexNow = await questionSetIndexPromiseRef.current;
                             const toUnits = (ids) => expandQuestionIdUnits(ids.map(String), setIndexNow);
                             // Fill to an EXACT count: a set that does not fit is
                             // skipped and a later standalone takes the slot, so a
@@ -15344,13 +15351,13 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                                 }
                             });
                         },
-                        disabled: qidValidating ? !0 : "usmle" === sessionMode ? expandedQuestionCount < MIN_USMLE_QUESTIONS : (orderActive && orderingMissing) ? !0 : 0 === questionCount || 0 === matchedQuestionCount,
+                        disabled: questionSetIndexLoading || qidValidating ? !0 : "usmle" === sessionMode ? expandedQuestionCount < MIN_USMLE_QUESTIONS : (orderActive && orderingMissing) ? !0 : 0 === questionCount || 0 === matchedQuestionCount,
                         className: "px-8 py-2.5 bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] disabled:bg-gray-400 disabled:cursor-not-allowed text-white text-sm font-medium rounded-xl transition-all duration-200 hover:-translate-y-[1px] hover:shadow-soft-lg active:translate-y-0",
                         children: "usmle" === sessionMode ? "Start Simulation" : "Start"
                     }) ]
-                }), (qidValidating || (orderActive && orderingMissing) ? !0 : ("usmle" === sessionMode ? expandedQuestionCount < MIN_USMLE_QUESTIONS : 0 === questionCount || 0 === matchedQuestionCount)) && s.jsx("div", {
+                }), (questionSetIndexLoading || qidValidating || (orderActive && orderingMissing) ? !0 : ("usmle" === sessionMode ? expandedQuestionCount < MIN_USMLE_QUESTIONS : 0 === questionCount || 0 === matchedQuestionCount)) && s.jsx("div", {
                     className: "mt-3 text-xs text-[var(--text-tertiary)]",
-                    children: qidValidating ? "Checking question IDs\u2026" : orderActive && orderingMissing ? `Select at least one ${orderingMissing} to sort.` : "usmle" === sessionMode ? `Need at least ${MIN_USMLE_QUESTIONS} questions for this simulation.` : 0 === matchedQuestionCount ? "No questions match current filters." : "Increase the number of questions to at least 1 to start."
+                    children: questionSetIndexLoading ? "Loading linked question sets\u2026" : qidValidating ? "Checking question IDs\u2026" : orderActive && orderingMissing ? `Select at least one ${orderingMissing} to sort.` : "usmle" === sessionMode ? `Need at least ${MIN_USMLE_QUESTIONS} questions for this simulation.` : 0 === matchedQuestionCount ? "No questions match current filters." : "Increase the number of questions to at least 1 to start."
                 }) ]
             }) ]
         }), s.jsx(FilterListModal, {
