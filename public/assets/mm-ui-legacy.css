@@ -497,6 +497,23 @@ body.mm-about-nav-hidden nav[aria-label="Main navigation"] {
   background:var(--bg-tertiary);
   box-shadow:0 2px 12px -2px rgba(0,0,0,0.08);
 }
+.mm-back-btn-icon {
+  width:16px;
+  height:16px;
+  flex-shrink:0;
+}
+.mm-back-btn-label {
+  display:none;
+}
+@media (min-width:640px) {
+  .mm-back-btn-label {
+    display:inline;
+  }
+}
+.mm-back-btn--icon {
+  width:30px;
+  padding:0;
+}
 /* Keyboard focus is visible on every custom control (the native buttons
    already have their own ring). */
 .mm-tab-header-back:focus-visible,

@@ -9,7 +9,7 @@
 //
 // Exports (public aliases): B (Badge), C (Card), I (Input),
 //   a (CardHeader), b (CardTitle), c (CardContent), d (CardDescription),
-//   TabPageHeader, TabSearchBar, TabCountLine, TabEmptyState,
+//   TabPageHeader, BackButton, TabSearchBar, TabCountLine, TabEmptyState,
 //   e (formatTimeMMSS), f (formatTimeHuman), g (formatTimeHoursMinutes),
 //   h (formatTimeHMS), i (formatTimeShort)
 // Imports: vendor.js (React, cva, lucide icons), index.js (cn utility)
@@ -129,6 +129,21 @@ Input.displayName = "Input";
 //   title    — h1 text
 //   subtitle — optional description under the title (hidden < 480px)
 //   actions  — optional node pinned to the right edge of the row
+function BackButton({onClick: onBack, label: backLabel = "Back", iconOnly: backIconOnly = false}) {
+    return jsxRuntime.jsxs("button", {
+        type: "button",
+        onClick: onBack,
+        className: "mm-back-btn" + (backIconOnly ? " mm-back-btn--icon" : ""),
+        "aria-label": backLabel,
+        children: [ jsxRuntime.jsx(ArrowLeft, {
+            className: "mm-back-btn-icon"
+        }), backIconOnly ? null : jsxRuntime.jsx("span", {
+            className: "mm-back-btn-label",
+            children: backLabel
+        }) ]
+    });
+}
+
 function TabPageHeader({onBack: pageBack, icon: pageIcon, title: headerTitle, subtitle: headerSubtitle, actions: headerActions}) {
     return jsxRuntime.jsxs("div", {
         className: "mm-tab-header",
@@ -136,16 +151,8 @@ function TabPageHeader({onBack: pageBack, icon: pageIcon, title: headerTitle, su
             className: "mm-tab-header-inner",
             children: jsxRuntime.jsxs("div", {
                 className: "mm-tab-header-row",
-                children: [ jsxRuntime.jsx("button", {
-                    onClick: pageBack,
-                    className: "mm-tab-header-back",
-                    "aria-label": "Back",
-                    children: [ jsxRuntime.jsx(ArrowLeft, {
-                        className: "mm-tab-header-back-icon"
-                    }), jsxRuntime.jsx("span", {
-                        className: "mm-tab-header-back-label",
-                        children: "Back"
-                    }) ]
+                children: [ jsxRuntime.jsx(BackButton, {
+                    onClick: pageBack
                 }), jsxRuntime.jsx("div", {
                     className: "mm-tab-header-chip",
                     children: pageIcon
@@ -334,4 +341,4 @@ function TabEmptyState({icon: emptyIcon, title: emptyTitle, message: emptyMessag
     });
 }
 
-export { Badge as B, Card as C, Input as I, CardHeader as a, CardTitle as b, CardContent as c, CardDescription as d, TabPageHeader, TabCountLine, TabSearchBar, TabEmptyState, LibraryBookIcon, BrainIcon as QbankBrainIcon, formatTimeMMSS as e, formatTimeHuman as f, formatTimeHoursMinutes as g, formatTimeHMS as h, formatTimeShort as i };
+export { Badge as B, Card as C, Input as I, CardHeader as a, CardTitle as b, CardContent as c, CardDescription as d, TabPageHeader, BackButton, TabCountLine, TabSearchBar, TabEmptyState, LibraryBookIcon, BrainIcon as QbankBrainIcon, formatTimeMMSS as e, formatTimeHuman as f, formatTimeHoursMinutes as g, formatTimeHMS as h, formatTimeShort as i };

@@ -35,7 +35,7 @@ import { readKeyboardCaretEnabled, writeKeyboardCaretEnabled, readSelectToHighli
 import { SHORTCUT_SECTIONS as ALL_SHORTCUT_SECTIONS } from "./app-shortcuts.js";
 
 import { Switch as Ce } from "./switch.js";
-import { TabPageHeader, TabSearchBar } from "./shared-components.js";
+import { TabPageHeader, TabSearchBar, BackButton } from "./shared-components.js";
 
 import { geminiClient as Ae } from "./geminiService.js";
 
@@ -1915,21 +1915,10 @@ const SettingsSubpage = ({title, description, onBack, children}) => e.jsxs("div"
     className: "mm-settings-subpage",
     children: [ e.jsxs("div", {
         className: "mm-settings-subpage-head",
-        children: [ e.jsx("button", {
-            type: "button",
-            className: "mm-settings-back",
+        children: [ e.jsx(BackButton, {
             onClick: onBack,
-            "aria-label": "Back to settings",
-            children: e.jsx("svg", {
-                viewBox: "0 0 24 24",
-                fill: "none",
-                stroke: "currentColor",
-                strokeWidth: 2,
-                strokeLinecap: "round",
-                strokeLinejoin: "round",
-                "aria-hidden": "true",
-                children: e.jsx("path", { d: "m15 18-6-6 6-6" })
-            })
+            iconOnly: true,
+            label: "Back to settings"
         }), e.jsxs("div", {
             className: "min-w-0",
             children: [ e.jsx("h2", {
