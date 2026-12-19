@@ -35,7 +35,7 @@ import { cn } from "./class-names.js";
 import { NAV_MODES } from "./screen-modes.js";
 import { AppToaster } from "./toast.js";
 
-import { LS_KEYS as He } from "./constants.js";
+import { LS_KEYS as He, Z_LAYER } from "./constants.js";
 import { APP_THEMES, DEFAULT_APP_THEME, applyAppTheme, isDarkTheme } from "./app-themes.js";
 import { isNewer } from "./version-utils.js";
 import { fetchLatestRelease } from "./update-service.js";
@@ -52,7 +52,7 @@ import { CARD_ROW_PREFIX } from "./flashcardProgressService.js";
 import { isElectron as Kr, getElectronAPI as Yr, isValidUserId as Wr } from "./platform.js";
 
 // ---- Utility stubs (used throughout Ui component) ----
-const AppTopBar = ({setGameMode: e, onToggleSidebar: t, gameMode: n}) => a.jsxs("header", { className: "safe-header fixed top-0 left-0 right-0 z-30 bg-[var(--bg-primary)] border-b border-[var(--border-color)]", style: { paddingTop: "env(safe-area-inset-top)" }, children: [ a.jsxs("div", { className: "flex items-center justify-between px-3 h-12", children: [ a.jsx("button", { onClick: t, className: "p-2 -ml-2 rounded-lg hover:bg-[var(--bg-tertiary)] transition-colors", "aria-label": "Menu", children: a.jsx("svg", { width: "22", height: "22", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", children: a.jsxs(a.Fragment, { children: [ a.jsx("line", { x1: "3", y1: "6", x2: "21", y2: "6" }), a.jsx("line", { x1: "3", y1: "12", x2: "21", y2: "12" }), a.jsx("line", { x1: "3", y1: "18", x2: "21", y2: "18" }) ] }) }) }), a.jsx("button", { onClick: () => e(NAV_MODES.Home), className: "flex items-center gap-0.5 cursor-pointer bg-transparent border-none p-0", "aria-label": "Home", children: a.jsxs("span", { className: "text-3xl font-black tracking-tighter", style: { color: "var(--text-primary)" }, children: [ a.jsx("span", { style: { color: "var(--accent-primary)" }, children: "Ming" }), "Ming" ] }) }), a.jsx("button", { onClick: () => e(n === NAV_MODES.Profile ? NAV_MODES.Home : NAV_MODES.Profile), className: "p-2 rounded-lg hover:bg-[var(--bg-tertiary)] transition-colors", "aria-label": n === NAV_MODES.Profile ? "Home" : "Settings", title: n === NAV_MODES.Profile ? "Home" : "Settings", children: n === NAV_MODES.Profile ? a.jsx(X, { size: 22 }) : a.jsx(SettingsIcon, { size: 22 }) }) ] }) ] });
+const AppTopBar = ({setGameMode: e, onToggleSidebar: t, gameMode: n}) => a.jsxs("header", { className: "safe-header fixed top-0 left-0 right-0 bg-[var(--bg-primary)] border-b border-[var(--border-color)]", style: { zIndex: Z_LAYER.header, paddingTop: "env(safe-area-inset-top)" }, children: [ a.jsxs("div", { className: "flex items-center justify-between px-3 h-12", children: [ a.jsx("button", { onClick: t, className: "p-2 -ml-2 rounded-lg hover:bg-[var(--bg-tertiary)] transition-colors", "aria-label": "Menu", children: a.jsx("svg", { width: "22", height: "22", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", children: a.jsxs(a.Fragment, { children: [ a.jsx("line", { x1: "3", y1: "6", x2: "21", y2: "6" }), a.jsx("line", { x1: "3", y1: "12", x2: "21", y2: "12" }), a.jsx("line", { x1: "3", y1: "18", x2: "21", y2: "18" }) ] }) }) }), a.jsx("button", { onClick: () => e(NAV_MODES.Home), className: "flex items-center gap-0.5 cursor-pointer bg-transparent border-none p-0", "aria-label": "Home", children: a.jsxs("span", { className: "text-3xl font-black tracking-tighter", style: { color: "var(--text-primary)" }, children: [ a.jsx("span", { style: { color: "var(--accent-primary)" }, children: "Ming" }), "Ming" ] }) }), a.jsx("button", { onClick: () => e(n === NAV_MODES.Profile ? NAV_MODES.Home : NAV_MODES.Profile), className: "p-2 rounded-lg hover:bg-[var(--bg-tertiary)] transition-colors", "aria-label": n === NAV_MODES.Profile ? "Home" : "Settings", title: n === NAV_MODES.Profile ? "Home" : "Settings", children: n === NAV_MODES.Profile ? a.jsx(X, { size: 22 }) : a.jsx(SettingsIcon, { size: 22 }) }) ] }) ] });
 let goalCompletionCallback = null, profileRefreshCallback = null;
 
 const SessionServiceClass = class e {
@@ -314,7 +314,8 @@ function themeFallbackStyles(e) {
  const DialogRoot = G, DialogPortal = V, DialogOverlay = s.forwardRef(({className: e, ...t}, r) => a.jsx(q, {
     ref: r,
     "data-slot": "dialog-overlay",
-    className: cn("data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-black/60 backdrop-blur-sm", e),
+    className: cn("data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 bg-black/60 backdrop-blur-sm", e),
+    style: { zIndex: Z_LAYER.dialog },
     ...t
 }));
 
@@ -324,7 +325,8 @@ const DialogContent = s.forwardRef(({className: e, children: t, showCloseButton:
     children: [ a.jsx(DialogOverlay, {}), a.jsxs(B, {
         ref: n,
         "data-slot": "dialog-content",
-        className: cn("bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-2xl border p-6 shadow-lift duration-200 sm:max-w-lg", e),
+        className: cn("bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-2xl border p-6 shadow-lift duration-200 sm:max-w-lg", e),
+        style: { zIndex: Z_LAYER.dialog },
         ...s,
         children: [ t, r && a.jsxs(z, {
             "data-slot": "dialog-close",
@@ -2436,7 +2438,7 @@ const AppSidebar = s.memo(({currentMode: e, setGameMode: t, isOpen: r, onClose: 
     useFocusTrap(sbRef, n, r);
     if (!mounted) return null;
     return a.jsxs(a.Fragment, { children: [
-        a.jsx("div", { className: "fixed inset-0 z-[100] flex", children: [
+        a.jsx("div", { className: `fixed inset-0 z-[${Z_LAYER.sidebar}] flex`, children: [
             a.jsx("div", { className: "absolute inset-0 bg-black/50 mm-sidebar-backdrop", onClick: n, ref: bdRef, style: {opacity: 0} }),
             a.jsxs("div", { className: "mm-app-sidebar", ref: sbRef, style: {transform: "translateX(-100%)"}, role: "dialog", "aria-modal": "true", "aria-labelledby": "mm-sidebar-title", children: [
                 a.jsxs("div", { className: "p-5 pb-2 flex items-start gap-2", children: [
@@ -2678,9 +2680,9 @@ const ImportProgressModal = ({ isOpen, phase, detail, done, total, currentFile, 
         // instead of the screen.
         return "undefined" != typeof document ? ie.createPortal(modal, document.body) : modal;
     })(a.jsxs(a.Fragment, { children: [
-        a.jsx("div", { className: "fixed inset-0 z-[9998]", style: { backgroundColor: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)", WebkitBackdropFilter: "blur(4px)" }, onClick: requestClose }),
+        a.jsx("div", { className: `fixed inset-0 z-[${Z_LAYER.importBackdrop}]`, style: { backgroundColor: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)", WebkitBackdropFilter: "blur(4px)" }, onClick: requestClose }),
         a.jsx("div", {
-            className: "fixed z-[9999] max-w-md w-full p-4",
+            className: `fixed z-[${Z_LAYER.importModal}] max-w-md w-full p-4`,
             style: { top: "50%", left: "50%", transform: "translate(-50%, -50%)" },
             children: a.jsx("div", {
                 ref: dialogRef,

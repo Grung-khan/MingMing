@@ -1,6 +1,6 @@
 import { cO as e, r as t, cP as a, C as s, b as r, X as o, cQ as n, aP as i, aQ as l, cR as c, cS as d, cT as m, bS as h, B as u, cU as p, bt as g, a9 as x, bR as MinimizeIcon, cA as UndoIcon, dK as InvertIcon, dP as ContrastIcon } from "./vendor.js";
 
-import { logger as b, toastApi as f } from "./index.js";
+import { logger as b, toastApi as f, Z_LAYER } from "./index.js";
 
 import { base64ToBytes } from "./helpers.js";
 
@@ -401,7 +401,7 @@ function ImageViewer({onClose: e, title: a, imageUrl: v, filename: y, showCaptio
     const compactAdjust = mediaWidth ? mediaWidth < 420 : viewport.w < 480;
     const tooNarrowForHint = mediaWidth ? mediaWidth < 300 : viewport.w < 340;
     const J = () => _(!1), ee = "var(--text-primary)", te = "#ffffff", ae = "var(--border-color)", se = r.jsx("div", {
-        className: "fixed inset-0 flex items-center justify-center z-[10001] sm:p-4 animate-in fade-in duration-200 pointer-events-none",
+        className: `fixed inset-0 flex items-center justify-center z-[${Z_LAYER.imageViewer}] sm:p-4 animate-in fade-in duration-200 pointer-events-none`,
         // Press on the backdrop only: a drag released outside the viewer would
         // otherwise deliver a click here and close it.
         onPointerDown: ev => ev.target === ev.currentTarget && e(),
@@ -424,8 +424,9 @@ function ImageViewer({onClose: e, title: a, imageUrl: v, filename: y, showCaptio
                 } : {})
             },
             children: [ r.jsxs("div", {
-                className: "mm-media-header px-3 py-1.5 sm:px-4 sm:py-2 flex justify-between items-center sm:rounded-t-lg shadow z-10 shrink-0 gap-2",
+                className: "mm-media-header px-3 py-1.5 sm:px-4 sm:py-2 flex justify-between items-center sm:rounded-t-lg shadow shrink-0 gap-2",
                 style: {
+                    zIndex: Z_LAYER.mediaChrome,
                     backgroundColor: "var(--accent-primary)",
                     color: te,
                     cursor: isFullscreen ? "default" : "move",
@@ -598,8 +599,9 @@ function ImageViewer({onClose: e, title: a, imageUrl: v, filename: y, showCaptio
                     },
                     children: "Double tap or pinch to zoom"
                 }), !qe && !F && r.jsxs("div", {
-                    className: "mm-media-controls absolute bottom-3 right-3 z-20 flex flex-col items-center gap-1 rounded-xl border p-1 shadow-lg select-none",
+                    className: "mm-media-controls absolute bottom-3 right-3 flex flex-col items-center gap-1 rounded-xl border p-1 shadow-lg select-none",
                     style: {
+                        zIndex: Z_LAYER.mediaControls,
                         borderColor: ae,
                         color: ee,
                         opacity: controlsVisible ? 1 : 0,
@@ -654,8 +656,9 @@ function ImageViewer({onClose: e, title: a, imageUrl: v, filename: y, showCaptio
                         })
                     }) ]
                 }), !qe && !F && r.jsxs("div", {
-                    className: "mm-media-adjust absolute bottom-3 left-3 z-20 flex items-center gap-1.5 rounded-xl border px-2 py-1.5 shadow-lg select-none",
+                    className: "mm-media-adjust absolute bottom-3 left-3 flex items-center gap-1.5 rounded-xl border px-2 py-1.5 shadow-lg select-none",
                     style: {
+                        zIndex: Z_LAYER.mediaControls,
                         borderColor: ae,
                         color: ee,
                         // Leave room for the zoom stack on the right (42px + 12px

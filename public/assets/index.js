@@ -44,7 +44,7 @@ if (typeof document !== "undefined") {
     else document.addEventListener("DOMContentLoaded", () => attachCardTilt(document.body), { once: true });
 }
 
-import { LS_KEYS as He } from "./constants.js";
+import { LS_KEYS as He, Z_LAYER } from "./constants.js";
 
 import { loggerService as Qe, logger, loggerModule } from "./logger.js";
 import { safeAsyncTuple as et, logError as tt, retryAsync as rt, createDebouncedErrorHandler as st, safeLocalStorage as at, helpersModule } from "./helpers.js";
@@ -218,7 +218,7 @@ function SheetPortal({...e}) {
 const SheetOverlay = s.forwardRef(({className: e, ...t}, r) => a.jsx(q, {
     ref: r,
     "data-slot": "sheet-overlay",
-    className: cn("data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-[99998] bg-black/60 backdrop-blur-sm", e),
+    className: cn(`data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-[${Z_LAYER.sheetBackdrop}] bg-black/60 backdrop-blur-sm`, e),
     ...t
 }));
 
@@ -228,7 +228,7 @@ const SheetContent = s.forwardRef(({className: e, children: t, side: r = "right"
     children: [ a.jsx(SheetOverlay, {}), a.jsxs(B, {
         ref: o,
         "data-slot": "sheet-content",
-        className: cn("bg-background data-[state=open]:animate-in data-[state=closed]:animate-out fixed z-[99999] flex flex-col gap-4 shadow-lift transition ease-in-out data-[state=closed]:duration-300 data-[state=open]:duration-500", "right" === r && "data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right inset-y-0 right-0 h-full w-3/4 border-l sm:max-w-sm", "left" === r && "data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left inset-y-0 left-0 h-full w-3/4 border-r sm:max-w-sm", "top" === r && "data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top inset-x-0 top-0 h-auto border-b", "bottom" === r && "data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom inset-x-0 bottom-0 h-auto border-t", e),
+        className: cn(`bg-background data-[state=open]:animate-in data-[state=closed]:animate-out fixed z-[${Z_LAYER.sheet}] flex flex-col gap-4 shadow-lift transition ease-in-out data-[state=closed]:duration-300 data-[state=open]:duration-500", "right" === r && "data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right inset-y-0 right-0 h-full w-3/4 border-l sm:max-w-sm", "left" === r && "data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left inset-y-0 left-0 h-full w-3/4 border-r sm:max-w-sm", "top" === r && "data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top inset-x-0 top-0 h-auto border-b", "bottom" === r && "data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom inset-x-0 bottom-0 h-auto border-t`, e),
         ...n,
         children: [ t, !s && a.jsxs(z, {
             className: "ring-offset-background focus:ring-ring absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none",
@@ -396,7 +396,7 @@ const En = ARTICLE_DATABASES; // article databases array
 
 applyContentFontOnBoot();
 
-export { importContentFonts, deleteContentFont, setContentFontEnabled, currentContentFont, listContentFonts, selectContentFont, previewFontFamily, releaseFontPreviewFaces, Gr as getUserId, resolveErrorKind, ms as resourceEventEmitter, useDeviceViewport, Un as platformDetector, xa as NAV_MODES, et as safeAsyncTuple, tt as logError, Qs as UPDATE_MESSAGES, assetUrl, Yr as getElectronAPI, Ai as dataExportService, cn, it as initSoundSettings, DEFAULT_SOUND_SETTINGS, ct as saveSoundSettings, iconPath, Gn as questionBankProgressService, si as useTheme, iconUrl, Ur as groupByThenFlatten, ai as getThemeColors, jn as processQbankHtml, On as decodeHtmlEntities, En as ARTICLE_DATABASES, Xs as BOOKMARK_MESSAGES, vi as Dialog, _i as DialogContent, xi as DialogHeader, Ei as DialogTitle, Ii as DialogFooter, ki as DialogDescription, Tn as BaseSessionAdapter, Lb as LibraryAdapter, Qb as QuestionBankAdapter, Sheet, SheetContent, SheetTitle, SheetDescription, Nr as cacheService, ro as localResourceLoader, ks as offlineSession, at as safeLocalStorage, He as LS_KEYS, Kr as isElectron, Jr as getPlatformInfo, logger, bs as unifiedResourceManager, qn as unifiedDatabaseService, toastApi, AppToaster, useHaptics, LoadingScreen };
+export { importContentFonts, deleteContentFont, setContentFontEnabled, currentContentFont, listContentFonts, selectContentFont, previewFontFamily, releaseFontPreviewFaces, Gr as getUserId, resolveErrorKind, ms as resourceEventEmitter, useDeviceViewport, Un as platformDetector, xa as NAV_MODES, et as safeAsyncTuple, tt as logError, Qs as UPDATE_MESSAGES, assetUrl, Yr as getElectronAPI, Ai as dataExportService, cn, it as initSoundSettings, DEFAULT_SOUND_SETTINGS, ct as saveSoundSettings, iconPath, Gn as questionBankProgressService, si as useTheme, iconUrl, Ur as groupByThenFlatten, ai as getThemeColors, jn as processQbankHtml, On as decodeHtmlEntities, En as ARTICLE_DATABASES, Xs as BOOKMARK_MESSAGES, vi as Dialog, _i as DialogContent, xi as DialogHeader, Ei as DialogTitle, Ii as DialogFooter, ki as DialogDescription, Tn as BaseSessionAdapter, Lb as LibraryAdapter, Qb as QuestionBankAdapter, Sheet, SheetContent, SheetTitle, SheetDescription, Nr as cacheService, ro as localResourceLoader, ks as offlineSession, at as safeLocalStorage, He as LS_KEYS, Kr as isElectron, Jr as getPlatformInfo, logger, bs as unifiedResourceManager, qn as unifiedDatabaseService, toastApi, AppToaster, Z_LAYER, useHaptics, LoadingScreen };
 
 // Keyboard cursor (Settings -> Preferences). The module attaches its listeners
 // once and stays inert until the preference is on; nothing here touches the

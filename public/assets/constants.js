@@ -4,7 +4,7 @@
 // Defines LS_KEYS (localStorage key names for tokens, user data,
 // settings).
 //
-// Exports: LS_KEYS
+// Exports: LS_KEYS, Z_LAYER
 // Used by: platform.js, unified-resource-manager.js, many services
 // ----------------------------------------------------------------
 
@@ -70,4 +70,23 @@ const LS_KEYS = {
     ABOUT_DOC: e => `mm_about_doc_${e}`
 };
 
-export { LS_KEYS };
+// Stacking layers used by the shell and overlays. Every value is the
+// number that was already hard-coded at the call site; naming them must
+// never change the order (header < dialog < sidebar < import modal <
+// sheet < flashcard menu). CSS-owned layers sit above: the update prompt
+// at 1000000 and the boot loader at 2147483647.
+const Z_LAYER = Object.freeze({
+    header: 30,
+    dialog: 50,
+    sidebar: 100,
+    mediaChrome: 10,
+    mediaControls: 20,
+    imageViewer: 10001,
+    importBackdrop: 9998,
+    importModal: 9999,
+    sheetBackdrop: 99998,
+    sheet: 99999,
+    flashcardMenu: 999999
+});
+
+export { LS_KEYS, Z_LAYER };
