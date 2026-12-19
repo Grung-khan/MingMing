@@ -84,10 +84,12 @@ test('privacy details are reachable', () => {
 });
 
 test('the dialog traps focus and closes on Escape', () => {
-  assert.match(about, /event\.key === "Escape"/);
-  assert.match(about, /event\.key !== "Tab"/);
-  assert.match(about, /lastEl\.focus\(\)/);
-  assert.match(about, /firstEl\.focus\(\)/);
+  assert.match(about, /useFocusTrap\(modalRef, onClose\)/);
+  assert.match(ui, /function useFocusTrap\(ref, onClose, active = true\)/);
+  assert.match(ui, /event\.key === "Escape"/);
+  assert.match(ui, /event\.key !== "Tab"/);
+  assert.match(ui, /lastEl\.focus\(\)/);
+  assert.match(ui, /firstEl\.focus\(\)/);
 });
 
 test('privacy comes before the donate note', () => {

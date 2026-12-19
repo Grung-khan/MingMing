@@ -44,10 +44,10 @@ function Badge({className: t, variant: r, ...s}) {
     });
 }
 
-const Card = React.forwardRef(({className: t, ...r}, s) => jsxRuntime.jsx("div", {
-    ref: s,
-    className: cn(t && t.includes("mm-tab-card") ? "" : "rounded-2xl border bg-card text-card-foreground shadow-soft transition-shadow duration-200 hover:shadow-soft-lg", t),
-    ...r
+const Card = React.forwardRef(({className: t, bare: r = false, ...s}, a) => jsxRuntime.jsx("div", {
+    ref: a,
+    className: cn(r ? "" : "rounded-2xl border bg-card text-card-foreground shadow-soft transition-shadow duration-200 hover:shadow-soft-lg", t),
+    ...s
 }));
 
 Card.displayName = "Card";
@@ -130,6 +130,7 @@ Input.displayName = "Input";
 //   subtitle — optional description under the title (hidden < 480px)
 //   actions  — optional node pinned to the right edge of the row
 function BackButton({onClick: onBack, label: backLabel = "Back", iconOnly: backIconOnly = false}) {
+    if (typeof onBack !== "function") return null;
     return jsxRuntime.jsxs("button", {
         type: "button",
         onClick: onBack,
@@ -250,6 +251,7 @@ function LibraryBookIcon({ className: iconClass, size: iconSize = 20, ...iconPro
 function TabCountLine({count: shownCount, singular: unitSingular, plural: unitPlural}) {
     return jsxRuntime.jsxs("p", {
         className: "mm-tab-count",
+        "aria-live": "polite",
         children: [ "Showing", " ", jsxRuntime.jsx("span", {
             className: "mm-tab-count-number",
             children: shownCount
@@ -279,8 +281,20 @@ function TabSearchBar({placeholder: searchPlaceholder, value: searchValue, onCha
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
     }, []);
+    const setInputValue = value => {
+        const el = inputRef.current;
+        if (el) {
+            // Drive the real input so React's onChange runs from a native
+            // event instead of a hand-made {target:{value}} object.
+            const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+            setter.call(el, value);
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+            return;
+        }
+        onSearchChange({ target: { value } });
+    };
     const clear = () => {
-        onSearchChange({ target: { value: "" } });
+        setInputValue("");
         inputRef.current && inputRef.current.focus();
     };
     return jsxRuntime.jsxs("div", {
@@ -291,12 +305,13 @@ function TabSearchBar({placeholder: searchPlaceholder, value: searchValue, onCha
             ref: inputRef,
             type: "text",
             placeholder: searchPlaceholder,
+            "aria-label": searchPlaceholder || "Search",
             value: searchValue,
             onChange: onSearchChange,
             onKeyDown: event => {
                 if ("Escape" === event.key && searchValue) {
                     event.preventDefault();
-                    onSearchChange({ target: { value: "" } });
+                    setInputValue("");
                 }
             },
             className: "mm-tab-search-input"
