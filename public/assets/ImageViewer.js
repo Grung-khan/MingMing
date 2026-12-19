@@ -4,6 +4,8 @@ import { logger as b, toastApi as f, Z_LAYER } from "./index.js";
 
 import { base64ToBytes } from "./helpers.js";
 
+import { useDraggableWindow } from "./ui-hooks.js";
+
 const v = {
     BASIC: {
         ALLOWED_TAGS: [ "p", "br", "b", "i", "em", "strong", "u", "s", "sub", "sup", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote", "code", "pre", "a", "span", "div" ],
@@ -128,78 +130,6 @@ function parseMediaList(e) {
 
 function isAudioFile(e) {
     return /\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(e);
-}
-
-function useDraggableWindow() {
-    const nodeRef = t.useRef(null), dragStateRef = t.useRef(null);
-    const dragRef = t.useCallback(node => {
-        nodeRef.current = node;
-    }, []);
-    const lockSelect = () => {
-        document.body.style.userSelect = "none";
-        document.body.style.webkitUserSelect = "none";
-    }, unlockSelect = () => {
-        document.body.style.userSelect = "";
-        document.body.style.webkitUserSelect = "";
-    };
-    t.useEffect(() => () => {
-        // A modal can unmount mid-drag (Escape); never leave the page locked.
-        unlockSelect();
-        document.documentElement.classList.remove("mm-drag-active");
-    }, []);
-    const onPointerMove = t.useCallback(e => {
-        const d = dragStateRef.current, node = nodeRef.current;
-        if (!d || !node) return;
-        e.preventDefault();
-        const maxX = Math.max(0, window.innerWidth - d.w), maxY = Math.max(0, window.innerHeight - d.h);
-        const x = Math.min(Math.max(0, e.clientX - d.offX), maxX);
-        const y = Math.min(Math.max(0, e.clientY - d.offY), maxY);
-        node.style.left = `${x}px`;
-        node.style.top = `${y}px`;
-    }, []);
-    const endDrag = t.useCallback(e => {
-        if (!dragStateRef.current) return;
-        dragStateRef.current = null;
-        unlockSelect();
-        nodeRef.current && nodeRef.current.classList.remove("mm-dragging");
-        document.documentElement.classList.remove("mm-drag-active");
-        document.removeEventListener("pointermove", onPointerMove);
-        document.removeEventListener("pointerup", endDrag);
-        document.removeEventListener("pointercancel", endDrag);
-    }, [ onPointerMove ]);
-    const onPointerDown = t.useCallback(e => {
-        const node = nodeRef.current;
-        if (!node) return;
-        if (e.button != null && 0 !== e.button) return;
-        if (e.target.closest && e.target.closest("button, a, input, select, textarea, [data-no-drag]")) return;
-        e.preventDefault();
-        const r = node.getBoundingClientRect();
-        // Freeze the rendered geometry and switch to explicit left/top so the
-        // drag moves the box directly. `left`/`top` are not in the global `*`
-        // transition list, so the window follows the cursor with no easing.
-        node.style.position = "fixed";
-        node.style.left = `${r.left}px`;
-        node.style.top = `${r.top}px`;
-        node.style.width = `${r.width}px`;
-        node.style.height = `${r.height}px`;
-        node.style.maxWidth = "none";
-        node.style.maxHeight = "none";
-        node.style.margin = "0";
-        node.style.transform = "none";
-        lockSelect();
-        node.classList.add("mm-dragging");
-        document.documentElement.classList.add("mm-drag-active");
-        dragStateRef.current = {
-            offX: e.clientX - r.left,
-            offY: e.clientY - r.top,
-            w: r.width,
-            h: r.height
-        };
-        document.addEventListener("pointermove", onPointerMove);
-        document.addEventListener("pointerup", endDrag);
-        document.addEventListener("pointercancel", endDrag);
-    }, [ onPointerMove, endDrag ]);
-    return { dragRef, handleProps: { onPointerDown } };
 }
 
 // Fullscreen wrappers: WebKitGTK / older WebViews only expose the prefixed API,

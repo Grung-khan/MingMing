@@ -114,6 +114,7 @@ import { Button as ss } from "./button.js";
 import { MIN_QUESTIONS_CONFIG as MIN_QUESTIONS_CONFIG, isQBankForAnalysis as isQBankForAnalysis, detectExamType as detectExamType, computeEPC as computeEPC, thetaToScore as thetaToScore, computePassProbability as computePassProbability, computeSubjectEPC as computeSubjectEPC, buildQuestionPool as buildQuestionPool, buildAttemptSequence as buildAttemptSequence, aggregateByCategory as aggregateByCategory, classifySystemStep2 as classifySystemStep2, classifySystemStep1 as classifySystemStep1, classifyDiscipline as classifyDiscipline, classifySubject as classifySubject, distributeQuestionsBySystem as distributeQuestionsBySystem, isStep2Bank as isStep2Bank, formatBankName as formatBankName } from "./crossBankAnalysisService.js";
 
 import { SafeHtml as SafeHtml, isAudioFile as ks, parseMediaList as parseMediaList, ImageViewer as ImageViewer } from "./ImageViewer.js";
+import { useDraggableWindow } from "./ui-hooks.js";
 
 import { geminiClient as geminiClient } from "./geminiService.js";
 
@@ -7285,79 +7286,6 @@ const NON_USMLE_SYSTEM_PERCENTAGES = [ {
     range: "5 - 10%",
     targetPct: 7
 } ];
-
-// ---- Draggable session windows (left/top, same technique as the Medical Library) ----
-function useDraggableWindow() {
-    const nodeRef = i.useRef(null), dragStateRef = i.useRef(null);
-    const dragRef = i.useCallback(node => {
-        nodeRef.current = node;
-    }, []);
-    const lockSelect = () => {
-        document.body.style.userSelect = "none";
-        document.body.style.webkitUserSelect = "none";
-    }, unlockSelect = () => {
-        document.body.style.userSelect = "";
-        document.body.style.webkitUserSelect = "";
-    };
-    i.useEffect(() => () => {
-        // A modal can unmount mid-drag (Escape); never leave the page locked.
-        unlockSelect();
-        document.documentElement.classList.remove("mm-drag-active");
-    }, []);
-    const onPointerMove = i.useCallback(e => {
-        const d = dragStateRef.current, node = nodeRef.current;
-        if (!d || !node) return;
-        e.preventDefault();
-        const maxX = Math.max(0, window.innerWidth - d.w), maxY = Math.max(0, window.innerHeight - d.h);
-        const x = Math.min(Math.max(0, e.clientX - d.offX), maxX);
-        const y = Math.min(Math.max(0, e.clientY - d.offY), maxY);
-        node.style.left = `${x}px`;
-        node.style.top = `${y}px`;
-    }, []);
-    const endDrag = i.useCallback(e => {
-        if (!dragStateRef.current) return;
-        dragStateRef.current = null;
-        unlockSelect();
-        nodeRef.current && nodeRef.current.classList.remove("mm-dragging");
-        document.documentElement.classList.remove("mm-drag-active");
-        document.removeEventListener("pointermove", onPointerMove);
-        document.removeEventListener("pointerup", endDrag);
-        document.removeEventListener("pointercancel", endDrag);
-    }, [ onPointerMove ]);
-    const onPointerDown = i.useCallback(e => {
-        const node = nodeRef.current;
-        if (!node) return;
-        if (e.button != null && 0 !== e.button) return;
-        if (e.target.closest && e.target.closest("button, a, input, select, textarea, [data-no-drag]")) return;
-        e.preventDefault();
-        const r = node.getBoundingClientRect();
-        // Freeze the rendered geometry and switch to explicit left/top so the
-        // drag moves the box directly. `left`/`top` are not in the global `*`
-        // transition list, so the window follows the cursor with no easing.
-        node.style.position = "fixed";
-        node.style.left = `${r.left}px`;
-        node.style.top = `${r.top}px`;
-        node.style.width = `${r.width}px`;
-        node.style.height = `${r.height}px`;
-        node.style.maxWidth = "none";
-        node.style.maxHeight = "none";
-        node.style.margin = "0";
-        node.style.transform = "none";
-        lockSelect();
-        node.classList.add("mm-dragging");
-        document.documentElement.classList.add("mm-drag-active");
-        dragStateRef.current = {
-            offX: e.clientX - r.left,
-            offY: e.clientY - r.top,
-            w: r.width,
-            h: r.height
-        };
-        document.addEventListener("pointermove", onPointerMove);
-        document.addEventListener("pointerup", endDrag);
-        document.addEventListener("pointercancel", endDrag);
-    }, [ onPointerMove, endDrag ]);
-    return { dragRef, handleProps: { onPointerDown } };
-}
 
 function xa({onClose: onClose}) {
     const { dragRef: dragNodeRef, handleProps: dragHandle } = useDraggableWindow(), [currentEntry, setCurrentEntry] = i.useState("0"), [expressionDisplay, setExpressionDisplay] = i.useState("0"), [pendingOperator, setPendingOperator] = i.useState(null), [pendingOperand, setPendingOperand] = i.useState(null), [isFreshEntry, setIsFreshEntry] = i.useState(!0), appendDigit = e => {
