@@ -34,8 +34,14 @@ test('index.html shows approved branded loading screen before app bundle boots',
 
   assert.match(
     legacyCssSrc,
-    /#mm-boot-loader[\s\S]*?min-height:\s*100vh[\s\S]*?background:\s*linear-gradient\(135deg,#fff8f1/,
-    'boot loader should cover the startup viewport with the approved warm gradient'
+    /#mm-boot-loader[\s\S]*?min-height:\s*100vh[\s\S]*?background:\s*var\(--bg-primary\)[\s\S]*?color:\s*var\(--text-primary\)/,
+    'boot loader should cover the startup viewport painted from the saved theme tokens'
+  );
+
+  assert.doesNotMatch(
+    legacyCssSrc,
+    /#mm-boot-loader[\s\S]*?background:\s*linear-gradient\(135deg,#fff8f1/,
+    'boot loader must not hard-code the old cream gradient'
   );
 
   assert.doesNotMatch(
