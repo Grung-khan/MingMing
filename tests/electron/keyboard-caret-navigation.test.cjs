@@ -15,9 +15,11 @@ test('word moves always land at the start of a word', () => {
     'word positions must be computed over the root text');
   assert.match(caret, /if \(granularity === "word"\) \{\s*const target = nextWordCaret\(originRoot, direction\);/,
     'moveGranularity must use word starts instead of Selection.modify');
-  assert.match(caret, /const WORD_CHAR = \/\[\\p\{L\}\\p\{N\}\]\/u/,
-    'word boundaries must use unicode letters/numbers');
-  assert.match(caret, /while \(i < stream\.length && WORD_CHAR\.test\(stream\[i\]\)\) i \+= 1;/,
+  assert.match(caret, /import \{ isWordChar, readHighlightFullWords \} from "\.\/highlight-word\.js";/,
+    'the word-character definition must come from highlight-word.js');
+  assert.doesNotMatch(caret, /const WORD_CHAR = /,
+    'the caret must not keep a second word definition');
+  assert.match(caret, /while \(i < stream\.length && isWordChar\(stream\[i\]\)\) i \+= 1;/,
     'forward moves skip the rest of the current word');
   assert.match(caret, /const BLOCK_SELECTOR = /,
     'block boundaries must act as word separators');

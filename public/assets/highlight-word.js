@@ -6,7 +6,14 @@
 
 import { LS_KEYS } from "./constants.js";
 
-const WORD_CHAR = /[A-Za-z0-9_]/;
+// One word definition for every consumer (highlight expansion, keyboard caret):
+// Unicode letters and numbers plus underscore. No `g` flag, so `.test` is
+// stateless and safe to call from a loop.
+export const WORD_CHAR = /[\p{L}\p{N}_]/u;
+
+export function isWordChar(ch) {
+    return WORD_CHAR.test(ch || "");
+}
 
 /**
  * Expand [start, end) within `text` to the surrounding word.
@@ -20,11 +27,11 @@ export function expandRangeToWord(text, start, end) {
     // Only snap outward when a boundary actually sits *inside* a word. A
     // boundary already on a word edge — e.g. the keyboard caret rests just
     // before a word — must not pull that word into the selection.
-    if (s > 0 && WORD_CHAR.test(text[s - 1]) && WORD_CHAR.test(text[s] || "")) {
-        while (s > 0 && WORD_CHAR.test(text[s - 1])) s--;
+    if (s > 0 && isWordChar(text[s - 1]) && isWordChar(text[s])) {
+        while (s > 0 && isWordChar(text[s - 1])) s--;
     }
-    if (e < text.length && WORD_CHAR.test(text[e]) && WORD_CHAR.test(text[e - 1] || "")) {
-        while (e < text.length && WORD_CHAR.test(text[e])) e++;
+    if (e < text.length && isWordChar(text[e]) && isWordChar(text[e - 1])) {
+        while (e < text.length && isWordChar(text[e])) e++;
     }
     return { start: s, end: e };
 }
