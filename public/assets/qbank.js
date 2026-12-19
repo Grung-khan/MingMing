@@ -132,7 +132,7 @@ import "./switch.js";
 import "./ImageCacheService.js";
 import { userDataRepository as UdRepo } from "./user-data-repository.js";
 import { buildLinkedSetIndex, expandQuestionIdUnits, expandSessionPool, orderLinkedQuestionSets, extendSlicePastSet, partitionBlocksBySets, parseQuestionItemIndex } from "./question-sets.js";
-import { batchIds, orderRowsByIds } from "./qbank-session-core.js";
+import { batchIds, orderRowsByIds, orderingMissingKey } from "./qbank-session-core.js";
 
 
 // Qbank capabilities for a registered bank: the manifest declares them, the
@@ -14545,7 +14545,7 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
         loadTopics();
     }, [ selectedDisciplines, selectedSystems, dbPath ]), i.useEffect(() => {
         recomputeFilteredQuestions();
-    }, [ selectedDisciplines, selectedSystems, selectedTopics, selectedDifficulties, selectedStatuses, markedOnly, imagesOnly, dbPath, qidFilterActive, parsedQids, orderChaos, sessionMode ]), i.useEffect(() => {
+    }, [ selectedDisciplines, selectedSystems, selectedTopics, selectedDifficulties, selectedStatuses, markedOnly, imagesOnly, dbPath, qidFilterActive, parsedQids, orderChaos, orderPriorities, sessionMode ]), i.useEffect(() => {
         usmleSimulationAvailable || "usmle" !== sessionMode || setSessionMode("study");
     }, [ sessionMode, usmleSimulationAvailable ]), i.useEffect(() => {
         setAppearanceMode(appearanceForBank(platform, dbPath));
@@ -14645,7 +14645,7 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
             }
             const e = resolveDatabaseId();
             if (e) {
-                if (orderActive && (selectedDisciplines.length === 0 || selectedSystems.length === 0 || selectedTopics.length === 0)) {
+                if (orderActive && orderingMissingKey({ orderActive, selectedDisciplines, selectedSystems, selectedTopics, topicFilterEnabled, orderPriorities })) {
                     setMatchedQuestionCount(0); setFilteredQuestionIds([]); setQuestionCount(0); return;
                 }
                 const s = {};
@@ -14698,7 +14698,7 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
     };
     const orderSelectionFor = (key) => key === "subject" ? selectedDisciplines : key === "system" ? selectedSystems : key === "topic" ? selectedTopics : null;
     const orderLabelFor = (key) => key === "subject" ? "Subject" : key === "system" ? "System" : key === "topic" ? "Topic" : "Difficulty";
-    const orderingMissing = orderActive ? (selectedDisciplines.length === 0 ? "Subject" : selectedSystems.length === 0 ? "System" : topicFilterEnabled && selectedTopics.length === 0 ? "Topic" : null) : null;
+    const orderingMissing = orderingMissingKey({ orderActive, selectedDisciplines, selectedSystems, selectedTopics, topicFilterEnabled, orderPriorities });
 
     return s.jsxs("div", {
         className: "min-h-screen bg-[var(--bg-primary)]",
@@ -15011,7 +15011,7 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                                         }) ]
                                     }, ok.key);
                                 })
-                            }), orderActive && ["subject","system","topic"].some(k => orderPriorities.includes(k) && (orderSelectionFor(k)||[]).length === 0) && s.jsx("div", { className: "text-xs text-red-500", children: `Select items in ${topicFilterEnabled ? "Subject/System/Topic" : "Subject/System"} for each active sort key before starting.` }) ]
+                            }), orderActive && [ "subject", "system", ...(topicFilterEnabled ? [ "topic" ] : []) ].some(k => orderPriorities.includes(k) && (orderSelectionFor(k)||[]).length === 0) && s.jsx("div", { className: "text-xs text-red-500", children: `Select items in ${topicFilterEnabled ? "Subject/System/Topic" : "Subject/System"} for each active sort key before starting.` }) ]
                         }), s.jsxs("div", {
                             className: "mt-3 space-y-3",
                             children: [ s.jsxs("div", {
