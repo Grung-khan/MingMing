@@ -6,6 +6,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
@@ -304,4 +305,46 @@ test("groupAnswerRows groups answer rows by session in one pass", async () => {
 
     assert.equal(groupAnswerRows(undefined).size, 0);
     assert.equal(groupAnswerRows([]).size, 0);
+});
+
+test("requested-id paging tiles the full order and restores each page", async () => {
+    const { batchIds, orderRowsByIds } = await load();
+    const ids = Array.from({ length: 250 }, (_, i) => i + 1);
+    // A 10-member set straddles the first nominal page boundary.
+    const keyOf = id => id >= 96 && id <= 105 ? 42 : 0;
+    // The DB returns an id batch in arbitrary order (no ORDER BY on the IN query).
+    const fetchRows = batch => [ ...batch ].reverse().map(id => ({ id }));
+
+    let offset = 0;
+    const pages = [];
+    const seen = [];
+    while (offset < ids.length) {
+        const batch = batchIds(ids, offset, 100, keyOf);
+        if (batch.length === 0) break;
+        const rows = orderRowsByIds(fetchRows(batch), batch);
+        assert.deepEqual(rows.map(row => row.id), batch, "each page is restored to the requested order");
+        pages.push(batch);
+        seen.push(...batch);
+        offset += batch.length;
+    }
+
+    assert.equal(pages.length, 3);
+    // Disjoint and complete: no id repeats, no id is unreachable.
+    assert.deepEqual(seen, ids);
+    assert.equal(new Set(seen).size, ids.length);
+    assert.equal(pages[0].length, 105, "the set is whole at the page boundary");
+});
+
+test("the three session skins share the batched fetch pipeline", () => {
+    const source = fs.readFileSync(path.join(process.cwd(), "public", "assets", "qbank.js"), "utf8");
+
+    // Amboss, NBME/UWorld and MingMing each call the one shared pipeline.
+    assert.equal((source.match(/\n\s+requestedBatch = await fetchSessionQuestionBatch\(\{/g) || []).length, 3);
+    // Every skin pages the requested order instead of re-fetching it all.
+    assert.equal((source.match(/\n\s+const setKey = await sessionSetKeyFor\(/g) || []).length, 3);
+    // The outer-boolean comparator (QB-2) is gone; order comes from the helper.
+    assert.equal(source.includes("_o.get(String(b.id))"), false);
+    assert.equal(source.includes("orderRowsByIds"), true);
+    // Preview asks for the one question in each skin.
+    assert.equal((source.match(/\n\s+questionIds: \[ previewId \],?/g) || []).length, 3);
 });

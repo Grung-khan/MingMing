@@ -132,6 +132,7 @@ import "./switch.js";
 import "./ImageCacheService.js";
 import { userDataRepository as UdRepo } from "./user-data-repository.js";
 import { buildLinkedSetIndex, expandQuestionIdUnits, expandSessionPool, orderLinkedQuestionSets, extendSlicePastSet, partitionBlocksBySets, parseQuestionItemIndex } from "./question-sets.js";
+import { batchIds, orderRowsByIds } from "./qbank-session-core.js";
 
 
 // Qbank capabilities for a registered bank: the manifest declares them, the
@@ -3519,6 +3520,53 @@ function orderLinkedQuestionSets4Session(list) {
     return orderLinkedQuestionSets(list, qbankSetKey, qbankSetItemIndex);
 }
 
+// ---- Shared session fetch pipeline --------------------------------------
+// The three skin loaders (Amboss, NBME/UWorld, MingMing) page the same way:
+// resolve the requested id order once, fetch ONE disjoint batch of it, and
+// advance by the batch that was asked for. Keeping it here means a paging fix
+// cannot land in one skin and miss the other two.
+
+// Linked-set membership by id for a bank, cached for the app session. The
+// adapter caches the whole-bank index too, so this is normally a cache hit
+// (the setup screen has just read the same index).
+const sessionSetIndexCache = new Map();
+
+async function sessionSetKeyFor(dbId) {
+    if (!dbId) return () => 0;
+    let index = sessionSetIndexCache.get(dbId);
+    if (!index) {
+        let rows = [];
+        try {
+            rows = await ft.getQuestionSets(dbId);
+        } catch (e) {
+            at.warn("Question set index unavailable; batching by plain slice", {
+                dbId,
+                error: e
+            }, "QBankSession");
+        }
+        index = buildLinkedSetIndex(rows || []), sessionSetIndexCache.set(dbId, index);
+    }
+    return id => index.groupOf.get(String(id)) || 0;
+}
+
+// One batch of a requested order (explicit QIDs or a resume order).
+//
+// `orderRef` keeps the FULL order for the whole session -- the resume order is
+// needed on every batch, not only the first -- and each batch is a disjoint
+// slice of it (never ending inside a linked set). The caller advances its
+// offset by the batch length it asked for, so a session longer than one page
+// reaches its tail instead of re-fetching the first page forever.
+async function fetchSessionQuestionBatch({ orderRef, source, offset, limit, setKey, fetchRows }) {
+    if (offset === 0) orderRef.current = [];
+    const list = Array.isArray(source) ? source : [];
+    if (list.length > 0 && orderRef.current.length === 0) orderRef.current = list.slice();
+    const order = orderRef.current;
+    if (order.length === 0) return { order, batch: [], rows: [] };
+    const batch = batchIds(order, offset, limit, setKey);
+    if (batch.length === 0) return { order, batch, rows: [] };
+    return { order, batch, rows: await fetchRows(batch) };
+}
+
 const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionId, sessionTitle: sessionTitle, questionBankName: questionBankName, totalQuestions: totalQuestions, mode: mode, dbPath: dbPath, platform: platform, filters: filters, onHome: onHome, onNavigateToArticleMode: onNavigateToArticleMode, onSwitchAppearance: switchAppearance, currentAppearance: currentAppearance = "amboss", previewMode: previewMode = !1, previewQuestionId: previewQuestionId, resumeSessionId: resumeSessionId, recordQbankSession: recordQbankSession}) {
     const resolvedBankName = questionBankName || (bankId ? bankId.toString() : void 0);
     bankId && platform && ut.registerBankPlatform(bankId.toString(), platform);
@@ -3580,7 +3628,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
             document.documentElement.style.overflow = "", document.body.style.overflow = "";
         };
     }, [ isLibraryArticleOpen ]);
-    const activeSessionIdRef = i.useRef(null), currentQuestionIndexRef = i.useRef(0), showResultsRef = i.useRef(!1), pendingQuestionOrderRef = i.useRef(null);
+    const activeSessionIdRef = i.useRef(null), currentQuestionIndexRef = i.useRef(0), showResultsRef = i.useRef(!1), pendingQuestionOrderRef = i.useRef(null), requestedOrderRef = i.useRef([]), resumeOrderRef = i.useRef(null);
     i.useEffect(() => {
         activeSessionIdRef.current = activeSessionId;
     }, [ activeSessionId ]), i.useEffect(() => {
@@ -3932,19 +3980,31 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                     }
                     const a = totalQuestions - e, o = Math.min(100, a);
                     if (o <= 0) return void setIsLoadingMore(!1);
-                    const i = resumeSessionId && !t ? await It.loadSessionQuestionOrderAsync(resumeSessionId) : null, l = !!(i && i.length > 0), u = 4, x = !l && !filters.questionIds && filters.statuses && filters.statuses.length > 0 && filters.statuses.length < u;
-                    let h = await ft.getQuestions(s, l ? {
-                        questionIds: i
-                    } : {
+                    const i = resumeSessionId ? t ? resumeOrderRef.current : resumeOrderRef.current = await It.loadSessionQuestionOrderAsync(resumeSessionId) : null, l = !!(i && i.length > 0), u = 4, x = !l && !filters.questionIds && filters.statuses && filters.statuses.length > 0 && filters.statuses.length < u, requestedIds = l ? i : filters.questionIds && filters.questionIds.length > 0 ? filters.questionIds : null;
+                    let requestedBatch = null;
+                    if (requestedIds) {
+                        const setKey = await sessionSetKeyFor(s);
+                        requestedBatch = await fetchSessionQuestionBatch({
+                            orderRef: requestedOrderRef,
+                            source: requestedIds,
+                            offset: e,
+                            limit: o,
+                            setKey,
+                            fetchRows: batch => ft.getQuestions(s, {
+                                questionIds: batch
+                            })
+                        });
+                    }
+                    let h = requestedBatch ? requestedBatch.rows : await ft.getQuestions(s, {
                         disciplines: filters.disciplines,
                         systems: filters.systems,
                         topics: filters.topics,
                         difficulty: filters.difficulty,
                         imagesOnly: filters.imagesOnly,
-                        questionIds: filters.questionIds,
                         limit: x ? void 0 : o,
                         offset: x ? 0 : e
                     });
+                    requestedBatch && (h = orderRowsByIds(h, requestedBatch.batch));
                     if (x && !l) {
                         const t = ut.getProgress(resolvedBankName || s);
                         h = h.filter(e => {
@@ -4008,9 +4068,9 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                             } else setQuestions(r);
                         } else {
                             const e = orderLinkedQuestionSets4Session(r);
-                            setQuestions(e), pendingQuestionOrderRef.current = e.map(e => e.id);
+                            setQuestions(e), pendingQuestionOrderRef.current = requestedBatch ? requestedBatch.order.slice() : e.map(e => e.id);
                         }
-                        setLoadedQuestionCount(e + r.length), setIsLoadingMore(!1);
+                        setLoadedQuestionCount(e + (requestedBatch ? requestedBatch.batch.length : r.length)), setIsLoadingMore(!1);
                     } else setIsLoadingMore(!1);
                 } else at.warn("No dbPath provided — cannot load questions");
             } catch (s) {
@@ -11018,7 +11078,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
     bankId && platform && ut.registerBankPlatform(bankId.toString(), platform);
     const isNarrow = isMobile && !isTablet;
     pt();
-    const {user: user} = et(), userId = user?.id || "anonymous", questionContentRef = i.useRef(null), rootRef = i.useRef(null), createdObjectUrlsRef = i.useRef([]), questionLoadGuardRef = i.useRef(!1), elapsedTimeRef = i.useRef(0), questionStartRef = i.useRef(Date.now()), prevQuestionIndexRef = i.useRef(null), activeSessionIdRef = i.useRef(null), currentQuestionIndexRef = i.useRef(0), showResultsRef = i.useRef(!1), questionOrderRef = i.useRef(null), sessionStartedRef = i.useRef(!1), transientStateRef = i.useRef(readTransientCache(sessionId)), uiSettingsRef = i.useRef({
+    const {user: user} = et(), userId = user?.id || "anonymous", questionContentRef = i.useRef(null), rootRef = i.useRef(null), createdObjectUrlsRef = i.useRef([]), questionLoadGuardRef = i.useRef(!1), elapsedTimeRef = i.useRef(0), questionStartRef = i.useRef(Date.now()), prevQuestionIndexRef = i.useRef(null), activeSessionIdRef = i.useRef(null), currentQuestionIndexRef = i.useRef(0), showResultsRef = i.useRef(!1), questionOrderRef = i.useRef(null), requestedOrderRef = i.useRef([]), resumeOrderRef = i.useRef(null), sessionStartedRef = i.useRef(!1), transientStateRef = i.useRef(readTransientCache(sessionId)), uiSettingsRef = i.useRef({
         fontSize: 15,
         colorTheme: "app",
         defaultHighlighter: "#fff59d",
@@ -11337,17 +11397,28 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                         }))
                     }), setIsLoadingQuestions(!1), void setIsLoadingMore(!1);
                     let l = null;
-                    const c = totalQuestions - t, u = usmleConfig && 0 === t && !s ? totalQuestions : Math.min(blockQuestionLimit, c), x = resumeSessionId && !s ? await It.loadSessionQuestionOrderAsync(resumeSessionId) : null, h = !!(x && x.length > 0);
+                    const c = totalQuestions - t, u = usmleConfig && 0 === t && !s ? totalQuestions : Math.min(blockQuestionLimit, c), x = resumeSessionId ? s ? resumeOrderRef.current : resumeOrderRef.current = await It.loadSessionQuestionOrderAsync(resumeSessionId) : null, h = !!(x && x.length > 0);
                     if (!h && filters.questionIds && filters.questionIds.length > 0) ; else if (filters.markedOnly && bankId) {
                         const t = ut.getProgress(bankId.toString());
                         if (l = new Set(Object.entries(t.questions).filter(([, e]) => e.marked).map(([e]) => e)), 
                         0 === l.size) return at.warn("No marked questions found"), setIsLoadingQuestions(!1), void setIsLoadingMore(!1);
                     }
-                    const g = 4, f = !h && !filters.questionIds && filters.statuses && filters.statuses.length > 0 && filters.statuses.length < g, b = !(h || !l && !f), y = await ft.getQuestions(i, h ? {
-                        questionIds: x
-                    } : filters.questionIds && filters.questionIds.length > 0 ? {
-                        questionIds: filters.questionIds
-                    } : {
+                    const g = 4, f = !h && !filters.questionIds && filters.statuses && filters.statuses.length > 0 && filters.statuses.length < g, b = !(h || !l && !f), requestedIds = h ? x : filters.questionIds && filters.questionIds.length > 0 ? filters.questionIds : null;
+                    let requestedBatch = null;
+                    if (requestedIds) {
+                        const setKey = await sessionSetKeyFor(i);
+                        requestedBatch = await fetchSessionQuestionBatch({
+                            orderRef: requestedOrderRef,
+                            source: requestedIds,
+                            offset: t,
+                            limit: u,
+                            setKey,
+                            fetchRows: batch => ft.getQuestions(i, {
+                                questionIds: batch
+                            })
+                        });
+                    }
+                    const y = requestedBatch ? requestedBatch.rows : await ft.getQuestions(i, {
                         disciplines: filters.disciplines,
                         systems: filters.systems,
                         topics: filters.topics,
@@ -11374,8 +11445,8 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                             return !1;
                         });
                     }
-                    if (!h && filters.questionIds && filters.questionIds.length > 0) { const _o = new Map(filters.questionIds.map((id, i) => [String(id), i])); v = [...v].sort((a, b2) => (_o.get(String(a.id)) ?? 1e9) - (_o.get(String(b2.id)) ?? 1e9)); }
-                    if (b && (v = v.slice(t, extendSlicePastSet(v, t + u, qbankSetKey))), !v || 0 === v.length) return s || at.warn("No questions found with current filters", {
+                    requestedBatch && (v = orderRowsByIds(v, requestedBatch.batch));
+                    if (!requestedBatch && b && (v = v.slice(t, extendSlicePastSet(v, t + u, qbankSetKey))), !v || 0 === v.length) return s || at.warn("No questions found with current filters", {
                         filters: filters
                     }), setIsLoadingQuestions(!1), void setIsLoadingMore(!1);
                     const w = [], j = {}, S = await ft.getAnswerChoicesBatch(i, v.map(e => e.id));
@@ -11428,7 +11499,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     if (usmleConfig && usmleBlockSizes && 0 === t && !s) {
                         const dist = orderLinkedQuestionSets4Session(distributeQuestionsBySystem(w, totalQuestions, 2 === usmleConfig.step ? USMLE_SYSTEM_PERCENTAGES : NON_USMLE_SYSTEM_PERCENTAGES, 2 === usmleConfig.step ? classifySystemStep2 : void 0));
                         T = dist.slice(0, extendSlicePastSet(dist, totalQuestions, qbankSetKey));
-                    } else T = w.slice(0, u);
+                    } else T = requestedBatch ? w : w.slice(0, u);
                     const E = {};
                     for (const e of T) E[e.id] = j[e.id];
                     if (s) setQuestions(e => [ ...e, ...T ]), setAnswersByQuestionId(e => ({
@@ -11471,9 +11542,9 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                             const s = {};
                             for (const r of b0) s[r.id] = E[r.id];
                             setAnswersByQuestionId(s), questionOrderRef.current = e.map(e => e.id);
-                        } else setQuestions(e), setAnswersByQuestionId(E), questionOrderRef.current = e.map(e => e.id);
+                        } else setQuestions(e), setAnswersByQuestionId(E), questionOrderRef.current = requestedBatch ? requestedBatch.order.slice() : e.map(e => e.id);
                     }
-                    setLoadedQuestionCount(t + T.length);
+                    setLoadedQuestionCount(requestedBatch ? t + requestedBatch.batch.length : t + T.length);
                 } else at.warn("No dbPath provided — cannot load questions");
             } catch (r) {
                 at.error("Error loading questions", {
@@ -16747,7 +16818,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             document.removeEventListener("touchend", s);
         };
     }, [ Pt ]);
-    const questionLoadGuardRef = i.useRef(!1), resolveDbId = i.useCallback(async () => {
+    const questionLoadGuardRef = i.useRef(!1), requestedOrderRef = i.useRef([]), resumeOrderRef = i.useRef(null), resolveDbId = i.useCallback(async () => {
         if (dbPath) {
             if (dbPath.startsWith("local:")) {
                 const e = dbPath.replace("local:", ""), t = `local:${e}`;
@@ -16837,17 +16908,28 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                         }))
                     }), setIsLoadingQuestions(!1), void setIsLoadingMore(!1);
                     let l = null;
-                    const c = totalQuestions - t, u = Math.min(100, c), x = resumeSessionId && !s ? await It.loadSessionQuestionOrderAsync(resumeSessionId) : null, h = !!(x && x.length > 0);
+                    const c = totalQuestions - t, u = Math.min(100, c), x = resumeSessionId ? s ? resumeOrderRef.current : resumeOrderRef.current = await It.loadSessionQuestionOrderAsync(resumeSessionId) : null, h = !!(x && x.length > 0);
                     if (!h && filters.questionIds && filters.questionIds.length > 0) ; else if (filters.markedOnly && bankId) {
                         const t = ut.getProgress(bankId.toString());
                         if (l = new Set(Object.entries(t.questions).filter(([, e]) => e.marked).map(([e]) => e)), 
                         0 === l.size) return at.warn("No marked questions found"), setIsLoadingQuestions(!1), void setIsLoadingMore(!1);
                     }
-                    const g = 4, f = !h && !filters.questionIds && filters.statuses && filters.statuses.length > 0 && filters.statuses.length < g, b = !(h || !l && !f), v = await ft.getQuestions(i, h ? {
-                        questionIds: x
-                    } : filters.questionIds && filters.questionIds.length > 0 ? {
-                        questionIds: filters.questionIds
-                    } : {
+                    const g = 4, f = !h && !filters.questionIds && filters.statuses && filters.statuses.length > 0 && filters.statuses.length < g, b = !(h || !l && !f), requestedIds = h ? x : filters.questionIds && filters.questionIds.length > 0 ? filters.questionIds : null;
+                    let requestedBatch = null;
+                    if (requestedIds) {
+                        const setKey = await sessionSetKeyFor(i);
+                        requestedBatch = await fetchSessionQuestionBatch({
+                            orderRef: requestedOrderRef,
+                            source: requestedIds,
+                            offset: t,
+                            limit: u,
+                            setKey,
+                            fetchRows: batch => ft.getQuestions(i, {
+                                questionIds: batch
+                            })
+                        });
+                    }
+                    const v = requestedBatch ? requestedBatch.rows : await ft.getQuestions(i, {
                         disciplines: filters.disciplines,
                         systems: filters.systems,
                         topics: filters.topics,
@@ -16873,8 +16955,8 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                             return !1;
                         });
                     }
-                    if (!h && filters.questionIds && filters.questionIds.length > 0) { const _o = new Map(filters.questionIds.map((id, i) => [String(id), i])); w = [...w].sort((a, b2) => (_o.get(String(a.id)) ?? 1e9) - (_o.get(String(b.id)) ?? 1e9)); }
-                    if (b && (w = w.slice(t, extendSlicePastSet(w, t + u, qbankSetKey))), !w || 0 === w.length) return s || at.warn("No questions found with current filters", {
+                    requestedBatch && (w = orderRowsByIds(w, requestedBatch.batch));
+                    if (!requestedBatch && b && (w = w.slice(t, extendSlicePastSet(w, t + u, qbankSetKey))), !w || 0 === w.length) return s || at.warn("No questions found with current filters", {
                         filters: filters
                     }), setIsLoadingQuestions(!1), void setIsLoadingMore(!1);
                     if (w && w.length > 0) {
@@ -16916,7 +16998,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                             }));
                             r[x.id] = h;
                         }
-                        const c = e.slice(0, u), d = {};
+                        const c = requestedBatch ? e : e.slice(0, u), d = {};
                         for (const t of c) d[t.id] = r[t.id];
                         if (s) setQuestions(e => [ ...e, ...c ]), setAnswersByQuestionId(e => ({
                             ...e,
@@ -16943,9 +17025,9 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                             setAnswersByQuestionId(d);
                         } else {
                             const e = orderLinkedQuestionSets4Session(c);
-                            setQuestions(e), setAnswersByQuestionId(d), questionOrderRef.current = e.map(e => e.id);
+                            setQuestions(e), setAnswersByQuestionId(d), questionOrderRef.current = requestedBatch ? requestedBatch.order.slice() : e.map(e => e.id);
                         }
-                        setLoadedQuestionCount(t + c.length);
+                        setLoadedQuestionCount(t + (requestedBatch ? requestedBatch.batch.length : c.length));
                     } else at.warn("No questions found with current filters", {
                         filters: filters
                     });
