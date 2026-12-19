@@ -11,6 +11,19 @@
         return _runtime;
       })();
 
+      // Atmosphere (the sparkle dot field painted by the theme CSS) follows
+      // the motion preference: off under reduced motion, live on change.
+      (function() {
+        var mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+        function apply() {
+          if (mq.matches) document.documentElement.setAttribute('data-atmosphere', 'off');
+          else document.documentElement.removeAttribute('data-atmosphere');
+        }
+        apply();
+        if (mq.addEventListener) mq.addEventListener('change', apply);
+        else if (mq.addListener) mq.addListener(apply);
+      })();
+
       // Kill stale service workers immediately, but keep the current app's
       // generated SW (`./sw.js`). Unregistering every registration broke the
       // offline PWA shell on reload.
