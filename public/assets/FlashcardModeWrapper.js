@@ -605,14 +605,14 @@ function DeckBrowseScreen({onDeckClick: onDeckClick, onCardClick: onCardClick, s
                                     }) : a.jsxs("div", {
                                         className: "mm-tab-grid mm-tab-grid-flashcard",
                                         children: [ r.map(s => a.jsx("div", {
-                                            onClick: () => onCardClick?.(s.id, s.deckId || "notes", e, l),
+                                            onClick: () => onCardClick?.(s.id, s.deckId, e, l),
                                             className: "cursor-pointer",
                                             children: a.jsx(LockedDeckScreen, {
                                                 card: {
                                                     id: s.id,
                                                     question: s.frontHtml.replace(/<[^>]*>/g, "").substring(0, 100),
                                                     is_locked: !1,
-                                                    deck_id: s.deckId || "notes",
+                                                    deck_id: s.deckId,
                                                     answer: "",
                                                     order_index: 0,
                                                     created_at: ""
@@ -695,14 +695,14 @@ function DeckBrowseScreen({onDeckClick: onDeckClick, onCardClick: onCardClick, s
                                     }), a.jsxs("div", {
                                         className: "mm-tab-grid mm-tab-grid-flashcard",
                                         children: [ r.map(s => a.jsx("div", {
-                                            onClick: () => onCardClick?.(s.id, s.deckId || "notes", e, l),
+                                            onClick: () => onCardClick?.(s.id, s.deckId, e, l),
                                             className: "cursor-pointer",
                                             children: a.jsx(LockedDeckScreen, {
                                                 card: {
                                                     id: s.id,
                                                     question: s.frontHtml.replace(/<[^>]*>/g, "").substring(0, 100),
                                                     is_locked: !1,
-                                                    deck_id: s.deckId || "notes",
+                                                    deck_id: s.deckId,
                                                     answer: "",
                                                     order_index: 0,
                                                     created_at: ""
@@ -2387,11 +2387,11 @@ function FlashcardsScreen({onBack: onBack, selectedDeckType: selectedDeckType, o
                             }), setScreen("deck");
                         },
                         onCardClick: (e, t, s, r) => {
-                            setSelectedDeckId(t), setSelectedDeckInfo({
+                            setSelectedDeckId(t || null), setSelectedDeckInfo(t ? {
                                 id: t,
                                 name: s,
                                 color: r
-                            }), setSelectedCardId(e), setOpenedFromBrowse(!0), setScreen("viewer");
+                            } : null), setSelectedCardId(e), setOpenedFromBrowse(!0), setScreen("viewer");
                         },
                         selectedDatabase: resolvedDatabase,
                         manifestDisplayName: manifestDisplayName,
