@@ -28,7 +28,7 @@ var e = Object.defineProperty, t = (t, s, r) => ((t, s, r) => s in t ? e(t, s, {
 
 import { r as s, _ as r, b as a, y as n, aX as l, aN as o, aZ as c, aC as i, aO as d, B as u, am as m, bd as x, b2 as h, ab as p, b0 as y, aJ as g, aH as f, aA as v, ac as b, bg as j, X as w, a_ as N, be as k } from "./vendor.js";
 
-import { TabPageHeader, TabSearchBar } from "./shared-components.js";
+import { TabPageHeader, TabSearchBar, BackButton } from "./shared-components.js";
 
 import { offlineSession as C, toastApi as S, UPDATE_MESSAGES as D, logger as _, Dialog as A, DialogContent as M, DialogHeader as I, DialogTitle as R, DialogDescription as L, DialogFooter as O, safeLocalStorage as F, LoadingScreen as U } from "./index.js";
 
@@ -913,20 +913,8 @@ function DeckStudyScreen({deckId: deckId, onBack: onBack, onCardClick: onCardCli
             className: "flex flex-col gap-3 sm:gap-4 mb-4 sm:mb-6",
             children: [ a.jsxs("div", {
                 className: "flex items-center gap-3",
-                children: [ a.jsxs("button", {
-                    onClick: onBack,
-                    className: "flex items-center gap-1.5 px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-lg text-sm font-medium transition-all flex-shrink-0",
-                    style: {
-                        backgroundColor: "var(--bg-secondary)",
-                        border: "1px solid var(--border-color)",
-                        color: "var(--text-primary)"
-                    },
-                    children: [ a.jsx(l, {
-                        className: "w-4 h-4"
-                    }), a.jsx("span", {
-                        className: "hidden xs:inline",
-                        children: "Back"
-                    }) ]
+                children: [ a.jsx(BackButton, {
+                    onClick: onBack
                 }), a.jsx("div", {
                     className: "w-10 h-10 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center flex-shrink-0",
                     style: {
