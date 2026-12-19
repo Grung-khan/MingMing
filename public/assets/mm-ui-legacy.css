@@ -497,6 +497,22 @@ body.mm-about-nav-hidden nav[aria-label="Main navigation"] {
   background:var(--bg-tertiary);
   box-shadow:0 2px 12px -2px rgba(0,0,0,0.08);
 }
+/* Keyboard focus is visible on every custom control (the native buttons
+   already have their own ring). */
+.mm-tab-header-back:focus-visible,
+.mm-back-btn:focus-visible,
+.mm-settings-back:focus-visible,
+.mm-nav-item:focus-visible,
+.mm-settings-nav-item:focus-visible,
+.mm-settings-navcard:focus-visible,
+.mm-notes-btn:focus-visible,
+.mm-notes-icon-btn:focus-visible,
+.mm-rm-sort-btn:focus-visible,
+.mm-theme-card:focus-visible,
+.mm-tab-card:focus-visible {
+  outline:2px solid var(--accent-primary);
+  outline-offset:2px;
+}
 .mm-tab-header-back:active {
   transform:translateY(0);
   transition-duration:100ms;
