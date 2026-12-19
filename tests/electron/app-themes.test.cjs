@@ -226,10 +226,10 @@ test('the atmosphere can be tuned or switched off', () => {
   assert.match(css, /prefers-reduced-transparency/);
 });
 
-test('the Modern header reuses the greeting gradient', () => {
+test('the Modern header reuses the greeting gradient, mirrored', () => {
   const gradient = /linear-gradient\(135deg, var\(--accent-primary\), #FFB74D\)/;
   assert.match(homescreen, gradient, 'greeting gradient');
-  assert.match(css, gradient, 'header gradient');
+  assert.match(css, /linear-gradient\(135deg, #FFB74D, var\(--accent-primary\)\)/, 'header gradient');
   assert.match(css, /header button\[aria-label='Home'\] > span > span \{\s*-webkit-text-fill-color: transparent;/);
 });
 
