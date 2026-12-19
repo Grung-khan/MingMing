@@ -71,8 +71,8 @@ test('Notebook is mode 16 on home and in the drawer', () => {
 });
 
 test('backup reads and writes notes.db', () => {
-  assert.match(backup, /crate::notes::export_notes_json_from_disk\(\)/);
-  assert.match(backup, /crate::notes::import_notes_json_to_disk/);
+  assert.match(backup, /crate::notes::export_notes_json_at\(path\)/);
+  assert.match(backup, /crate::notes::stage_notes_import_at\(path, &text\)/);
   assert.match(backup, /crate::notes::notes_db_exists\(\)/);
   assert.match(ui, /getCachedNotesValue\(\)/);
 });
