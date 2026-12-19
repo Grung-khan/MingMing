@@ -3875,7 +3875,7 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--modal-backdrop, rgba(0, 0, 0, 0.35));
 }
 .mm-settings-modal {
   width: min(620px, 100%);
@@ -3884,11 +3884,11 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   flex-direction: column;
   gap: 12px;
   padding: 16px;
-  border-radius: 14px;
+  border-radius: var(--mm-radius-card, 14px);
   background: var(--bg-primary);
   color: var(--text-primary);
   border: 1px solid var(--border-color);
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--mm-shadow-3, 0 30px 80px rgba(0, 0, 0, 0.45));
 }
 .mm-settings-modal-head {
   display: flex;
@@ -4014,10 +4014,53 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   border-color: transparent;
   color: var(--mm-accent-ink);
 }
+/* Inline feedback: one look for form and action messages. */
+.mm-inline-message,
 .mm-rm-message {
-  font-size: 12px;
-  color: var(--text-secondary);
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
   margin-bottom: 10px;
+  border-radius: var(--mm-radius-control, 8px);
+  border: 1px solid var(--border-color);
+  border-left: 3px solid var(--accent-primary);
+  background: color-mix(in srgb, var(--accent-primary) 6%, var(--bg-secondary));
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.mm-inline-message--error {
+  border-left-color: var(--incorrect, #ef4444);
+  background: color-mix(in srgb, var(--incorrect, #ef4444) 6%, var(--bg-secondary));
+}
+.mm-inline-message--success {
+  border-left-color: var(--correct, #22c55e);
+  background: color-mix(in srgb, var(--correct, #22c55e) 6%, var(--bg-secondary));
+}
+
+/* Skeleton placeholders for list loading. */
+@keyframes mm-skeleton-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+.mm-skeleton {
+  min-height: 12px;
+  border-radius: calc(var(--mm-radius-control, 8px) / 2);
+  background: linear-gradient(90deg, var(--bg-tertiary) 25%, color-mix(in srgb, var(--bg-tertiary) 55%, var(--text-tertiary)) 50%, var(--bg-tertiary) 75%);
+  background-size: 200% 100%;
+  animation: mm-skeleton-shimmer 1.4s linear infinite;
+}
+.mm-skeleton-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mm-skeleton {
+    animation: none;
+  }
 }
 .mm-rm-group { margin-bottom: 18px; }
 .mm-rm-group-title {
