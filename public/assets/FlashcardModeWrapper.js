@@ -229,6 +229,23 @@ const X = ({onSelect: e, onBack: t}) => {
     });
 };
 
+// Card images are stored beside the HTML (frontImages/backImages), so the
+// exported note has to carry them as <img> tags or Anki loses them.
+function imagesToHtml(images) {
+    return (Array.isArray(images) ? images : []).filter(Boolean).map((src, i) => `<img src="${String(src).replace(/&/g, "&amp;").replace(/"/g, "&quot;")}" alt="Image ${i + 1}">`).join("");
+}
+
+// One deck-membership predicate for the browse grouping, the Anki export and
+// the unsorted bucket. A card belongs to a deck when its deckId matches the
+// deck id with or without the "user_" prefix; a card whose deck no longer
+// exists falls to the first deck. `deckId` null asks for "no known deck".
+function cardBelongsToDeck(card, deckId, allDeckIds) {
+    const ids = Array.isArray(allDeckIds) ? allDeckIds : [], id = String(deckId || ""), raw = id.replace(/^user_/, ""), cardDeck = String(card?.deckId || ""), known = !!cardDeck && ids.some(e => e === cardDeck || e.replace(/^user_/, "") === cardDeck);
+    if (!id) return !known;
+    if (known) return cardDeck === id || cardDeck === raw;
+    return ids[0] === id;
+}
+
 async function ne(e) {
     const {deckName: t, cards: s} = e;
     _.info(`[AnkiExport] Exporting ${s.length} cards as "${t}"`, {}, "AnkiExport");
@@ -244,8 +261,8 @@ async function ne(e) {
             req: {
                 deckName: t,
                 cards: s.map(e => ({
-                    frontHtml: e.frontHtml || "",
-                    backHtml: e.backHtml || "",
+                    frontHtml: (e.frontHtml || "") + imagesToHtml(e.frontImages),
+                    backHtml: (e.backHtml || "") + imagesToHtml(e.backImages),
                     tags: e.tags || []
                 }))
             }
@@ -495,10 +512,9 @@ function DeckBrowseScreen({onDeckClick: onDeckClick, onCardClick: onCardClick, s
                             }), "all" === exportingDeck ? "Exporting..." : "Export All to Anki" ]
                         })
                     }), decks.filter(e => e.id.startsWith("user_") || e.id.startsWith("deck_")).map(e => {
-                        const s = decks.filter(e => e.id.startsWith("user_") || e.id.startsWith("deck_")), r = s.flatMap(e => [ e.id, e.id.replace("user_", "") ]), n = s[0]?.id === e.id, l = new Set, o = allTaggedCards.filter(t => {
-                            if (l.has(t.id)) return !1;
-                            const s = t.deckId === e.id || t.deckId === e.id.replace("user_", ""), a = !t.deckId || !r.includes(t.deckId);
-                            return !!(s || n && a) && (l.add(t.id), !0);
+                        const s = decks.filter(e => e.id.startsWith("user_") || e.id.startsWith("deck_")), r = s.map(e => e.id), n = new Set, o = allTaggedCards.filter(t => {
+                            if (n.has(t.id) || !cardBelongsToDeck(t, e.id, r)) return !1;
+                            return n.add(t.id), !0;
                         }), c = filterMarkedCards(o);
                         if (0 === c.length) return null;
                         const i = {};
@@ -525,10 +541,7 @@ function DeckBrowseScreen({onDeckClick: onDeckClick, onCardClick: onCardClick, s
                                 }), a.jsxs("button", {
                                     onClick: t => {
                                         t.stopPropagation(), runAnkiExport(() => async function(e) {
-                                            const t = $(), s = Q(), r = e.replace("user_", ""), a = s.find(t => t.id === r || t.id === e), n = a?.name || "MingMing Deck", l = s.flatMap(e => [ e.id, `user_${e.id}` ]), o = s.length <= 1 || s[0]?.id === r, c = t.filter(t => {
-                                                const s = t.deckId === r || t.deckId === e, a = !t.deckId || !l.includes(t.deckId);
-                                                return s || o && a;
-                                            });
+                                            const t = $(), s = Q(), r = e.replace("user_", ""), a = s.find(t => t.id === r || t.id === e), n = a?.name || "MingMing Deck", l = s.map(e => e.id), c = t.filter(t => cardBelongsToDeck(t, e, l));
                                             if (0 === c.length) throw new Error("No cards found in this deck");
                                             return le(await ne({
                                                 deckName: n,
@@ -634,8 +647,10 @@ function DeckBrowseScreen({onDeckClick: onDeckClick, onCardClick: onCardClick, s
                             }) ]
                         }, e.id);
                     }), 0 === decks.filter(e => e.id.startsWith("user_") || e.id.startsWith("deck_")).length && (() => {
-                        const e = decks.filter(e => e.id.startsWith("user_") || e.id.startsWith("deck_")).flatMap(e => [ e.id, e.id.replace("user_", "") ]), s = new Set, r = allTaggedCards.filter(t => !(t.deckId && e.includes(t.deckId) || s.has(t.id) || (s.add(t.id), 
-                        0))), n = filterMarkedCards(r);
+                        const e = decks.filter(e => e.id.startsWith("user_") || e.id.startsWith("deck_")).map(e => e.id), s = new Set, r = allTaggedCards.filter(t => {
+                            if (s.has(t.id) || !cardBelongsToDeck(t, null, e)) return !1;
+                            return s.add(t.id), !0;
+                        }), n = filterMarkedCards(r);
                         if (0 === n.length) return null;
                         const l = {};
                         return n.forEach(e => {
