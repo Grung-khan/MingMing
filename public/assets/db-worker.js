@@ -2,8 +2,9 @@
 // Speaks the same command names/argument shapes as the Tauri db commands so
 // dbInvoke can fall back to it without touching renderer call sites.
 import sqlite3InitModule from "../wasm/sqlite3.mjs";
-import initCore, { ping, query, calculate_difficulty, correct_percentage, quote_fts_query } from "../wasm/mm_web_core.js";
+import initCore, { ping, query, calculate_difficulty, correct_percentage } from "../wasm/mm_web_core.js";
 import { openIdb } from "./idb-connection.js";
+import { searchRows, searchQuestions, tocSearch, tocIndex } from "./db-worker-queries.js";
 
 let sqlite3 = null;
 let pool = null;
@@ -376,22 +377,22 @@ async function handle(cmd, args = {}) {
 
         case "db_search": {
             useDb(args.dbId);
-            return searchRows(args.query || "", args.limit || 20);
+            return searchRows(activeDb, args.query || "", args.limit || 20);
         }
 
         case "db_search_questions": {
             useDb(args.dbId);
-            return searchQuestions(args.query || "", args.limit || 50);
+            return searchQuestions(activeDb, args.query || "", args.limit || 50);
         }
 
         case "db_toc_search": {
             useDb(args.dbId);
-            return tocSearch(args.query || "", args.limit || 20, args.offset || 0, args.schema || null);
+            return tocSearch(activeDb, args.query || "", args.limit || 20, args.offset || 0);
         }
 
         case "db_toc_index": {
             useDb(args.dbId);
-            return tocIndex(args.schema || null);
+            return tocIndex(activeDb);
         }
 
         case "export_anki":
@@ -573,50 +574,6 @@ function rewriteMediaSrc(html, dir) {
     if (!dir) return html;
     const d = dir.startsWith("/databases/") ? dir : `/databases${dir}`;
     return String(html || "").replace(/src=(["'])(?!https?:|data:|blob:|file:|\/)([^"']+)\1/gi, (m, q, src) => `src=${q}${d}/media/${src}${q}`);
-}
-
-function searchRows(query, limit) {
-    const q = String(query || "").trim();
-    const lim = Math.max(1, num(limit, 20));
-    if (!q) return [];
-    const fts = quote_fts_query(q);
-    try { return activeDb.selectObjects("SELECT * FROM Search WHERE Search MATCH ? LIMIT ?", [fts, lim]); } catch {}
-    try { const like = `%${q.replace(/[%_]/g, "\\$&")}%`; return activeDb.selectObjects("SELECT * FROM Search WHERE name LIKE ? ESCAPE '\\' OR text LIKE ? ESCAPE '\\' OR question LIKE ? ESCAPE '\\' LIMIT ?", [like, like, like, lim]); } catch { return []; }
-}
-
-function searchQuestions(query, limit) {
-    const q = String(query || "").trim();
-    const lim = Math.max(1, num(limit, 50));
-    if (!q) return { total: 0, questions: [], ids: [] };
-    const fts = quote_fts_query(q);
-    let ids = [];
-    try {
-        ids = activeDb.selectObjects("SELECT DISTINCT rowid AS id FROM Search WHERE Search MATCH ? LIMIT ?", [fts, Math.max(lim, 5000)]).map((r) => r.id);
-    } catch { ids = []; }
-    const total = ids.length;
-    const slice = ids.slice(0, lim);
-    return { total, ids: slice, questions: [] };
-}
-
-function tocSearch(query, limit, offset, _schema) {
-    const q = `%${String(query || "").replace(/[%_]/g, "\\$&")}%`;
-    try { return activeDb.selectObjects("SELECT id, name, docId, parentId, leaf, section FROM TOC WHERE name LIKE ? ESCAPE '\\' LIMIT ? OFFSET ?", [q, num(limit, 20), num(offset, 0)]); }
-    catch { return []; }
-}
-
-function tocIndex(_schema) {
-    const out = { parents: [], branchParents: [], docIds: [], titles: {}, tocColumns: [], docsColumns: [] };
-    try { out.tocColumns = tableColumns("TOC"); out.docsColumns = tableColumns("Docs"); } catch {}
-    try {
-        const rows = activeDb.selectObjects("SELECT id, name, docId, parentId, leaf FROM TOC");
-        for (const r of rows) {
-            if (!r.parentId) out.parents.push(r.id);
-            else out.branchParents.push(r.parentId);
-            if (r.docId) out.docIds.push(r.docId);
-            out.titles[String(r.id)] = r.name;
-        }
-    } catch {}
-    return out;
 }
 
 self.addEventListener("message", async (event) => {
