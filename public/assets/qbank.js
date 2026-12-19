@@ -3881,13 +3881,15 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                         path: r
                     }), void setIsLoadingMore(!1);
                     if (previewMode && previewQuestionId) {
-                        const e = (await ft.getQuestions(s, {
+                        const previewId = Number(previewQuestionId), previewRows = Number.isFinite(previewId) ? await ft.getQuestions(s, {
+                            questionIds: [ previewId ]
+                        }) : await ft.getQuestions(s, {
                             disciplines: [],
                             systems: [],
                             topics: [],
                             difficulty: [],
                             offset: 0
-                        })).find(e => e.id.toString() === previewQuestionId || e.id.toString() === previewQuestionId.toString() || e.id === previewQuestionId || e.id === parseInt(previewQuestionId));
+                        }), e = previewRows.find(e => e.id.toString() === previewQuestionId || e.id.toString() === previewQuestionId.toString() || e.id === previewQuestionId || e.id === parseInt(previewQuestionId));
                         if (!e) return at.error("Preview question not found", {
                             previewQuestionId: previewQuestionId
                         }), void setIsLoadingMore(!1);
@@ -11274,18 +11276,20 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     // The export/preview HTML overlay runs in Rust at query
                     // time (qbank_questions `html` option); the dir is the
                     // db path's directory, derived here as before.
-                    const o = dbPath?.lastIndexOf("/") ?? -1, i = (o > 0 ? dbPath?.substring(0, o) : dbPath) || "";
-                    const s = (await ft.getQuestions(t, {
+                    const o = dbPath?.lastIndexOf("/") ?? -1, i = (o > 0 ? dbPath?.substring(0, o) : dbPath) || "", previewId = Number(previewQuestionId), previewHtml = {
+                        dir: i,
+                        stripHint: !0
+                    }, previewRows = Number.isFinite(previewId) ? await ft.getQuestions(t, {
+                        questionIds: [ previewId ],
+                        html: previewHtml
+                    }) : await ft.getQuestions(t, {
                         disciplines: [],
                         systems: [],
                         topics: [],
                         difficulty: [],
                         offset: 0,
-                        html: {
-                            dir: i,
-                            stripHint: !0
-                        }
-                    })).find(e => e.id.toString() === previewQuestionId || e.id === parseInt(previewQuestionId));
+                        html: previewHtml
+                    }), s = previewRows.find(e => e.id.toString() === previewQuestionId || e.id === parseInt(previewQuestionId));
                     if (!s) return at.error("Preview question not found", {
                         previewQuestionId: previewQuestionId
                     }), void setIsLoadingQuestions(!1);
@@ -16773,17 +16777,19 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                     if (!t) return at.error("Database not found for path", {
                         path: a
                     }), void setIsLoadingQuestions(!1);
-                    const o = dbPath?.lastIndexOf("/") ?? -1, i = (o > 0 ? dbPath?.substring(0, o) : dbPath) || "";
-                    const s = (await ft.getQuestions(t, {
+                    const o = dbPath?.lastIndexOf("/") ?? -1, i = (o > 0 ? dbPath?.substring(0, o) : dbPath) || "", previewId = Number(previewQuestionId), previewHtml = {
+                        dir: i
+                    }, previewRows = Number.isFinite(previewId) ? await ft.getQuestions(t, {
+                        questionIds: [ previewId ],
+                        html: previewHtml
+                    }) : await ft.getQuestions(t, {
                         disciplines: [],
                         systems: [],
                         topics: [],
                         difficulty: [],
                         offset: 0,
-                        html: {
-                            dir: i
-                        }
-                    })).find(e => e.id.toString() === previewQuestionId || e.id.toString() === previewQuestionId.toString() || e.id === previewQuestionId || e.id === parseInt(previewQuestionId));
+                        html: previewHtml
+                    }), s = previewRows.find(e => e.id.toString() === previewQuestionId || e.id.toString() === previewQuestionId.toString() || e.id === previewQuestionId || e.id === parseInt(previewQuestionId));
                     if (!s) return at.error("Preview question not found", {
                         previewQuestionId: previewQuestionId
                     }), void setIsLoadingQuestions(!1);
