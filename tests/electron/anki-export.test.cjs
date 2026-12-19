@@ -36,6 +36,14 @@ test('the export calls the Rust command', () => {
   );
 });
 
+test('card images are exported into the note fields', () => {
+  // Images live beside the HTML (frontImages/backImages); a note that only
+  // carries the HTML loses them in Anki.
+  assert.match(wrapper, /function imagesToHtml\(images\)/);
+  assert.match(wrapper, /frontHtml: \(e\.frontHtml \|\| ""\) \+ imagesToHtml\(e\.frontImages\)/);
+  assert.match(wrapper, /backHtml: \(e\.backHtml \|\| ""\) \+ imagesToHtml\(e\.backImages\)/);
+});
+
 test('the deck save goes through the native dialog on desktop', () => {
   // Same dead path as the backup export: no webview download handler on
   // WebKitGTK, so a blob anchor clicks into nothing.
