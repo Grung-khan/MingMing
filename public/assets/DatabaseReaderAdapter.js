@@ -4232,20 +4232,20 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
             children: n.jsxs("div", {
                 className: "relative w-full h-full flex flex-col",
                 style: {
-                    backgroundColor: "dark" === settings.colorTheme ? "#1a1a1a" : "#ffffff",
-                    color: "dark" === settings.colorTheme ? "#ffffff" : "#000000"
+                    backgroundColor: "var(--bg-primary)",
+                    color: "var(--text-primary)"
                 },
                 onClick: e => e.stopPropagation(),
                 children: [ n.jsxs("div", {
                     className: "flex items-start justify-between p-4 border-b flex-shrink-0",
                     style: {
-                        borderColor: "dark" === settings.colorTheme ? "#333" : "#e5e7eb",
-                        backgroundColor: "dark" === settings.colorTheme ? "#1a1a1a" : "#ffffff"
+                        borderColor: "var(--border-color)",
+                        backgroundColor: "var(--bg-primary)"
                     },
                     children: [ graphicViewer.title && n.jsx("h2", {
                         className: "text-lg md:text-xl font-semibold pr-4 flex-1",
                         style: {
-                            color: "dark" === settings.colorTheme ? "#ffffff" : "#000000",
+                            color: "var(--text-primary)",
                             lineHeight: "1.4"
                         },
                         children: graphicViewer.title
@@ -4253,8 +4253,8 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
                         onClick: () => setGraphicViewer(null),
                         className: "transition-opacity hover:opacity-70 flex-shrink-0",
                         style: {
-                            color: "dark" === settings.colorTheme ? "#ffffff" : "#000000",
-                            backgroundColor: "dark" === settings.colorTheme ? "rgba(255, 255, 255, 0.1)" : "rgba(0, 0, 0, 0.1)",
+                            color: "var(--text-primary)",
+                            backgroundColor: "var(--bg-tertiary)",
                             border: "none",
                             borderRadius: "50%",
                             width: "36px",
@@ -4280,12 +4280,43 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
                             sanitizeLevel: "MEDICAL",
                             className: "graphic-content",
                             style: {
-                                color: "dark" === settings.colorTheme ? "#e0e0e0" : "#333333"
+                                color: "var(--text-primary)"
                             }
                         })
                     })
                 }), n.jsx("style", {
-                    children: `\n              .graphic-content table {\n                border: 1px solid ${"dark" === settings.colorTheme ? "#444" : "#d1d5db"};\n                background-color: ${"dark" === settings.colorTheme ? "#1a1a1a" : "#ffffff"};\n              }\n\n              .graphic-content th,\n              .graphic-content td {\n                border: 1px solid ${"dark" === settings.colorTheme ? "#444" : "#d1d5db"};\n              }\n\n              .graphic-content th {\n                background-color: ${"dark" === settings.colorTheme ? "#2a2a2a" : "#f9fafb"};\n                color: ${"dark" === settings.colorTheme ? "#ffffff" : "#111827"};\n              }\n\n              .graphic-content tbody tr:nth-child(odd) {\n                background-color: ${"dark" === settings.colorTheme ? "#1f1f1f" : "#ffffff"};\n              }\n\n              .graphic-content tbody tr:nth-child(even) {\n                background-color: ${"dark" === settings.colorTheme ? "#252525" : "#f9fafb"};\n              }\n\n              .graphic-content tbody tr:hover {\n                background-color: ${"dark" === settings.colorTheme ? "#333" : "#f3f4f6"};\n              }\n\n              .graphic-content caption {\n                color: ${"dark" === settings.colorTheme ? "#ffffff" : "#111827"};\n              }\n            `
+                    children: `
+              .graphic-content table {
+                border: 1px solid var(--border-color);
+                background-color: var(--bg-primary);
+              }
+
+              .graphic-content th,
+              .graphic-content td {
+                border: 1px solid var(--border-color);
+              }
+
+              .graphic-content th {
+                background-color: var(--bg-tertiary);
+                color: var(--text-primary);
+              }
+
+              .graphic-content tbody tr:nth-child(odd) {
+                background-color: var(--bg-primary);
+              }
+
+              .graphic-content tbody tr:nth-child(even) {
+                background-color: var(--bg-secondary);
+              }
+
+              .graphic-content tbody tr:hover {
+                background-color: var(--bg-tertiary);
+              }
+
+              .graphic-content caption {
+                color: var(--text-primary);
+              }
+            `
                 }) ]
             })
         }), document.body), referenceCard && _.createPortal(n.jsx("div", {
@@ -4299,16 +4330,16 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
             children: n.jsxs("div", {
                 className: "relative w-full max-w-lg rounded-lg shadow-2xl flex flex-col",
                 style: {
-                    backgroundColor: "dark" === settings.colorTheme ? "#1a1a1a" : "#ffffff",
-                    color: "dark" === settings.colorTheme ? "#e0e0e0" : "#000000",
+                    backgroundColor: "var(--bg-primary)",
+                    color: "var(--text-primary)",
                     maxHeight: "70vh"
                 },
                 onClick: e => e.stopPropagation(),
                 children: [ n.jsx("div", {
                     className: "px-5 py-3 rounded-t-lg flex-shrink-0",
                     style: {
-                        backgroundColor: "dark" === settings.colorTheme ? "#1a5276" : "#1a6b8a",
-                        color: "#ffffff"
+                        backgroundColor: "var(--accent-primary)",
+                        color: "var(--mm-accent-ink, #fff)"
                     },
                     children: n.jsx("h3", {
                         className: "text-base font-bold tracking-wide",
@@ -4319,7 +4350,7 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
                     children: n.jsxs("p", {
                         className: "text-sm leading-relaxed",
                         style: {
-                            color: "dark" === settings.colorTheme ? "#d0d0d0" : "#333333"
+                            color: "var(--text-secondary)"
                         },
                         children: [ n.jsxs("span", {
                             className: "font-semibold mr-2",
@@ -4358,8 +4389,8 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
                         },
                         className: "w-full py-3 rounded-md font-bold text-sm",
                         style: {
-                            backgroundColor: "dark" === settings.colorTheme ? "#1a5276" : "#1a6b8a",
-                            color: "#ffffff",
+                            backgroundColor: "var(--accent-primary)",
+                            color: "var(--mm-accent-ink, #fff)",
                             border: "none",
                             cursor: "pointer"
                         },
@@ -4368,8 +4399,8 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
                         onClick: () => setReferenceCard(null),
                         className: "w-full py-3 rounded-md font-bold text-sm",
                         style: {
-                            backgroundColor: "dark" === settings.colorTheme ? "#333" : "#e5e7eb",
-                            color: "dark" === settings.colorTheme ? "#ffffff" : "#000000",
+                            backgroundColor: "var(--bg-secondary)",
+                            color: "var(--text-primary)",
                             border: "none",
                             cursor: "pointer"
                         },
