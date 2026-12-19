@@ -11,7 +11,7 @@
 // Exports: safeAsyncTuple, logError, retryAsync,
 //          createDebouncedErrorHandler, safeLocalStorage,
 //          notifyStorageWriteFailure, runStorageCanary, base64ToBytes,
-//          helpersModule
+//          sanitizeSqlIdentifier, helpersModule
 // Imports: logger.js (logger), user-data-repository.js (userDataRepository)
 // Used by: platform.js, unified-resource-manager.js, many services
 // ----------------------------------------------------------------
@@ -112,6 +112,16 @@ function base64ToBytes(base64) {
     return bytes;
 }
 
+// SQL identifiers can only be bound as values, never as parameters, so any
+// manifest-supplied table/column name that reaches a query must be a plain
+// identifier. Anything else falls back to the caller's default.
+const SQL_IDENTIFIER_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+function sanitizeSqlIdentifier(value, fallback) {
+    const text = value == null ? "" : String(value).trim();
+    return SQL_IDENTIFIER_RE.test(text) ? text : fallback;
+}
+
 const safeLocalStorage = {
     getItem(e, t = null) {
         try {
@@ -206,9 +216,10 @@ const safeLocalStorage = {
     retryAsync,
     runStorageCanary,
     safeAsyncTuple,
-    safeLocalStorage
+    safeLocalStorage,
+    sanitizeSqlIdentifier
 }, Symbol.toStringTag, {
     value: "Module"
 }));
 
-export { safeAsyncTuple, logError, retryAsync, createDebouncedErrorHandler, safeLocalStorage, notifyStorageWriteFailure, runStorageCanary, base64ToBytes, helpersModule };
+export { safeAsyncTuple, logError, retryAsync, createDebouncedErrorHandler, safeLocalStorage, notifyStorageWriteFailure, runStorageCanary, base64ToBytes, sanitizeSqlIdentifier, helpersModule };

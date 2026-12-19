@@ -23,7 +23,7 @@ const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = ["./vendor.js
 import { logger as Xe } from "./logger.js";
 
 // Local-storage wrapper (provides getItem / setItem / getJSON / setJSON / removeItem)
-import { safeLocalStorage as at, runStorageCanary, base64ToBytes } from "./helpers.js";
+import { safeLocalStorage as at, runStorageCanary, base64ToBytes, sanitizeSqlIdentifier } from "./helpers.js";
 
 // Network / offline detection (import removed — was only used by deleted cloud-sync code)
 
@@ -57,6 +57,45 @@ function defineClassField(target, key, value) {
     enumerable: false,
     configurable: true,
   });
+}
+
+// One choke point for manifest-declared schema names. A JSON manifest is
+// untrusted input and its table/column names are interpolated into SQL (they
+// cannot be bound as parameters), so anything that is not a plain identifier
+// is dropped here. Callers keep their own `|| "TOC"` / `|| "id"` fallbacks.
+// Numeric field types are interpolated too, so only integers survive.
+function normalizeDeclaredSchema(declared) {
+  if (!declared || typeof declared !== "object" || Array.isArray(declared)) return null;
+  const schema = {};
+  if (declared.tables && typeof declared.tables === "object" && !Array.isArray(declared.tables)) {
+    const tables = {};
+    for (const [key, value] of Object.entries(declared.tables)) {
+      const identifier = sanitizeSqlIdentifier(value, null);
+      if (identifier) tables[key] = identifier;
+    }
+    schema.tables = tables;
+  }
+  if (declared.columns && typeof declared.columns === "object" && !Array.isArray(declared.columns)) {
+    const columns = {};
+    for (const [table, tableColumns] of Object.entries(declared.columns)) {
+      if (!tableColumns || typeof tableColumns !== "object" || Array.isArray(tableColumns)) continue;
+      const clean = {};
+      for (const [key, value] of Object.entries(tableColumns)) {
+        const identifier = sanitizeSqlIdentifier(value, null);
+        if (identifier) clean[key] = identifier;
+      }
+      if (Object.keys(clean).length) columns[table] = clean;
+    }
+    schema.columns = columns;
+  }
+  if (declared.fieldTypes && typeof declared.fieldTypes === "object" && !Array.isArray(declared.fieldTypes)) {
+    const fieldTypes = {};
+    for (const [key, value] of Object.entries(declared.fieldTypes)) {
+      if (typeof value === "number" && Number.isInteger(value)) fieldTypes[key] = value;
+    }
+    if (Object.keys(fieldTypes).length) schema.fieldTypes = fieldTypes;
+  }
+  return schema;
 }
 
 // ---------------------------------------------------------------------------
@@ -342,9 +381,9 @@ const databaseRegistry = (() => {
                     search: { text: "text", content: "content", contentId: "contentId" }
                 }
             };
-            const declaredSchema = manifest?.reader?.schema;
+            const declaredSchema = normalizeDeclaredSchema(manifest?.reader?.schema);
             let schema = { tables: {}, columns: {} };
-            if (declaredSchema && typeof declaredSchema === "object" && declaredSchema.tables) {
+            if (declaredSchema && declaredSchema.tables) {
                 schema = declaredSchema;
             } else if (type === DB_TYPE.LIBRARY) {
                 // A library whose format keeps figures/tables in a separate
