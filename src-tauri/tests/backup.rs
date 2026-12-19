@@ -8,7 +8,8 @@
 // namespace the renderer prefixes every store group with.
 
 use mingming_lib::backup::{
-    apply_import, build_export, match_group, normalize_key, rescope_user_key, BackupExportRequest,
+    apply_import_with_notes, build_export_with_notes, match_group, normalize_key, rescope_user_key,
+    BackupExportRequest, BackupImportOutcome,
 };
 use rusqlite::Connection;
 use serde_json::{json, Map, Value};
@@ -129,6 +130,17 @@ fn text_of(value: &Value) -> String {
     serde_json::to_string(value).unwrap()
 }
 
+/// Export without a notebook: the notes category comes from the store, so
+/// these tests never read the real notes.db.
+fn export(conn: &Connection, stamp: &str) -> Value {
+    build_export_with_notes(conn, &export_request(stamp), None).unwrap()
+}
+
+/// Import without a notebook: the notes document stays in the store.
+fn import(conn: &Connection, text: &str, uid: &str) -> Result<BackupImportOutcome, String> {
+    apply_import_with_notes(conn, None, text, uid, NS, &groups())
+}
+
 #[test]
 fn group_routing_matches_the_renderer() {
     // Every canonical family lands in the group the JS repository assigns.
@@ -192,7 +204,7 @@ fn rescope_matches_rescopeuserkey() {
 #[test]
 fn the_export_covers_every_progress_category() {
     let conn = seeded_store();
-    let doc = build_export(&conn, &export_request("2026-10-26T00:00:00.000Z")).unwrap();
+    let doc = export(&conn, "2026-10-26T00:00:00.000Z");
     let text = text_of(&doc);
     assert!(text.starts_with(r#"{"version":"2.0.0","exportDate":"#), "{text}");
     let data = doc.get("data").and_then(Value::as_object).unwrap();
@@ -278,7 +290,7 @@ fn an_unmigrated_group_falls_back_to_the_renderer_value() {
         "highlights".to_string(),
         json!({"highlight_v1_u_doc":{"id":"from-ls"}}),
     );
-    let doc = build_export(&conn, &request).unwrap();
+    let doc = build_export_with_notes(&conn, &request, None).unwrap();
     assert_eq!(doc["data"]["highlights"]["highlight_v1_u_doc"]["id"], json!("from-ls"));
     // Categories the renderer did not supply have no store to read from.
     assert_eq!(doc["data"]["notes"], Value::Null);
@@ -296,7 +308,7 @@ fn a_legacy_progress_blob_is_wrapped_like_the_getter_did() {
         ],
     )
     .unwrap();
-    let doc = build_export(&conn, &export_request("stamp")).unwrap();
+    let doc = export(&conn, "stamp");
     assert_eq!(doc["data"]["questionBankProgress"]["qbank_progress"]["version"], json!(2));
 }
 
@@ -304,12 +316,12 @@ fn a_legacy_progress_blob_is_wrapped_like_the_getter_did() {
 fn export_import_export_is_lossless() {
     let source = seeded_store();
     let stamp = "2026-10-26T00:00:00.000Z";
-    let first = build_export(&source, &export_request(stamp)).unwrap();
+    let first = export(&source, stamp);
 
     // Import into a fresh store, same user — the round trip a user performs
     // when they restore a backup on a reinstalled app.
     let target = empty_store();
-    let outcome = apply_import(&target, &text_of(&first), UID, NS, &groups()).unwrap();
+    let outcome = import(&target, &text_of(&first), UID).unwrap();
 
     // Every category the document carried is reported once.
     let expected_categories = vec![
@@ -349,20 +361,25 @@ fn export_import_export_is_lossless() {
         .iter()
         .any(|(k, v)| k == "MM_highlight_color_index" && v == "2"));
 
-    let second = build_export(&target, &export_request(stamp)).unwrap();
+    // Restoring the same backup a second time must be a no-op: the notes
+    // restore is keyed by stable id and every merged row is idempotent.
+    let again = import(&target, &text_of(&first), UID).unwrap();
+    assert_eq!(again.categories, expected_categories);
+
+    let second = export(&target, stamp);
     assert_eq!(
         text_of(&first),
         text_of(&second),
-        "export → import → export must reproduce the same document"
+        "export → import twice → export must reproduce the same document"
     );
 }
 
 #[test]
 fn importing_as_another_user_rescopes_every_key() {
     let source = seeded_store();
-    let first = build_export(&source, &export_request("stamp")).unwrap();
+    let first = export(&source, "stamp");
     let target = empty_store();
-    let outcome = apply_import(&target, &text_of(&first), OTHER_UID, NS, &groups()).unwrap();
+    let outcome = import(&target, &text_of(&first), OTHER_UID).unwrap();
 
     let mut keys: Vec<&str> = outcome.rows.iter().map(|(_, k, _)| k.as_str()).collect();
     keys.sort();
@@ -448,7 +465,7 @@ fn a_collapsed_answer_row_is_restored_from_its_own_session_id() {
         }
     });
     let conn = empty_store();
-    let outcome = apply_import(&conn, &text_of(&doc), UID, NS, &groups()).unwrap();
+    let outcome = import(&conn, &text_of(&doc), UID).unwrap();
     assert_eq!(outcome.categories, vec!["QBanks Progress"]);
 
     let stored = |key: &str| -> Option<String> {
@@ -500,7 +517,7 @@ fn a_recovered_row_never_overwrites_live_history() {
             }
         }
     });
-    apply_import(&conn, &text_of(&doc), UID, NS, &groups()).unwrap();
+    import(&conn, &text_of(&doc), UID).unwrap();
     let stored: String = conn
         .query_row(
             "SELECT value FROM kv WHERE group_name = ?1 AND key = ?2",
@@ -530,7 +547,7 @@ fn a_backup_of_a_collapsed_store_round_trips_into_session_rows() {
         ],
     )
     .unwrap();
-    let source = build_export(&conn, &export_request("stamp")).unwrap();
+    let source = export(&conn, "stamp");
     assert!(
         source["data"]["qbankProgress"]
             .as_object()
@@ -540,7 +557,7 @@ fn a_backup_of_a_collapsed_store_round_trips_into_session_rows() {
     );
 
     let target = empty_store();
-    apply_import(&target, &text_of(&source), "anonymous", NS, &groups()).unwrap();
+    import(&target, &text_of(&source), "anonymous").unwrap();
     let restored: String = target
         .query_row(
             "SELECT value FROM kv WHERE group_name = ?1 AND key = ?2",
@@ -558,9 +575,9 @@ fn a_backup_of_a_collapsed_store_round_trips_into_session_rows() {
 #[test]
 fn a_malformed_document_is_rejected_without_writing() {
     let conn = empty_store();
-    assert!(apply_import(&conn, "not json", UID, NS, &groups()).is_err());
-    assert!(apply_import(&conn, r#"{"data":{}}"#, UID, NS, &groups()).is_err());
-    assert!(apply_import(&conn, r#"{"version":"2.0.0"}"#, UID, NS, &groups()).is_err());
+    assert!(import(&conn, "not json", UID).is_err());
+    assert!(import(&conn, r#"{"data":{}}"#, UID).is_err());
+    assert!(import(&conn, r#"{"version":"2.0.0"}"#, UID).is_err());
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM kv", [], |r| r.get(0))
         .unwrap();
@@ -583,7 +600,7 @@ fn import_merges_instead_of_overwriting() {
         "version": "2.0.0",
         "data": { "gameState": {"xp": 9, "badges": ["a"]} }
     });
-    let outcome = apply_import(&conn, &text_of(&doc), UID, NS, &groups()).unwrap();
+    let outcome = import(&conn, &text_of(&doc), UID).unwrap();
     assert_eq!(outcome.categories, vec!["Game State"]);
     let stored: String = conn
         .query_row(
@@ -597,4 +614,122 @@ fn import_merges_instead_of_overwriting() {
     assert_eq!(merged["xp"], json!(9));
     assert_eq!(merged["level"], json!(2));
     assert_eq!(merged["badges"][0], json!("a"));
+}
+
+// ---- Notes restore inside the transaction (SEC-6) -----------------
+
+fn temp_notes_db() -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "mingming-backup-notes-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("notes.db");
+    let conn = Connection::open(&path).unwrap();
+    mingming_lib::notes::init_schema(&conn).unwrap();
+    path
+}
+
+fn notes_counts(path: &std::path::Path) -> (i64, i64) {
+    let conn = Connection::open(path).unwrap();
+    let docs = conn.query_row("SELECT COUNT(*) FROM Docs", [], |r| r.get(0)).unwrap();
+    let search = conn.query_row("SELECT COUNT(*) FROM Search", [], |r| r.get(0)).unwrap();
+    (docs, search)
+}
+
+#[test]
+fn a_malformed_notes_document_leaves_store_and_notes_untouched() {
+    let conn = empty_store();
+    let notes = temp_notes_db();
+    let doc = json!({
+        "version": "2.0.0",
+        "data": {
+            "gameState": {"xp": 5},
+            "notes": {"notes": "not an array"}
+        }
+    });
+    let err = apply_import_with_notes(&conn, Some(&notes), &text_of(&doc), UID, NS, &groups())
+        .unwrap_err();
+    assert!(err.contains("Notes import failed"), "{err}");
+    let stored: i64 = conn.query_row("SELECT COUNT(*) FROM kv", [], |r| r.get(0)).unwrap();
+    assert_eq!(stored, 0, "the store must not be written when notes fail");
+    assert_eq!(notes_counts(&notes), (0, 0), "the notes transaction rolled back");
+}
+
+#[test]
+fn a_store_failure_rolls_the_notes_import_back() {
+    let conn = empty_store();
+    conn.execute_batch(
+        "CREATE TRIGGER fail_insert BEFORE INSERT ON kv
+         BEGIN SELECT RAISE(ABORT, 'store boom'); END;",
+    )
+    .unwrap();
+    let notes = temp_notes_db();
+    let doc = json!({
+        "version": "2.0.0",
+        "data": {
+            "gameState": {"xp": 5},
+            "notes": {"notes": [{
+                "id": "note-1",
+                "title": "N",
+                "content": "<p>x</p>",
+                "createdAt": "2026-01-01T00:00:00Z"
+            }]}
+        }
+    });
+    let err = apply_import_with_notes(&conn, Some(&notes), &text_of(&doc), UID, NS, &groups())
+        .unwrap_err();
+    assert!(err.contains("store boom"), "{err}");
+    let stored: i64 = conn.query_row("SELECT COUNT(*) FROM kv", [], |r| r.get(0)).unwrap();
+    assert_eq!(stored, 0);
+    assert_eq!(notes_counts(&notes), (0, 0), "staged notes must roll back with the store");
+}
+
+#[test]
+fn a_restore_commits_notes_and_store_together() {
+    let conn = empty_store();
+    let notes = temp_notes_db();
+    let doc = json!({
+        "version": "2.0.0",
+        "data": {
+            "gameState": {"xp": 5},
+            "notes": {"notes": [{
+                "id": "note-1",
+                "title": "N",
+                "content": "<p>x</p>",
+                "createdAt": "2026-01-01T00:00:00Z",
+                "topicName": "Topic"
+            }]}
+        }
+    });
+    let outcome =
+        apply_import_with_notes(&conn, Some(&notes), &text_of(&doc), UID, NS, &groups()).unwrap();
+    assert_eq!(outcome.categories, vec!["Notes", "Game State"]);
+
+    let stored: String = conn
+        .query_row(
+            "SELECT value FROM kv WHERE group_name = ?1 AND key = ?2",
+            rusqlite::params![format!("{NS}::progress"), "MM_game_state"],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&stored).unwrap()["xp"], json!(5));
+
+    let notebook = Connection::open(&notes).unwrap();
+    let title: String = notebook
+        .query_row("SELECT title FROM Docs WHERE id = 1", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(title, "N");
+    let topic: String = notebook
+        .query_row(
+            "SELECT t.name FROM TOC t JOIN TOC n ON n.parentId = t.id WHERE n.docId = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(topic, "Topic");
+    assert_eq!(notes_counts(&notes), (1, 1));
 }

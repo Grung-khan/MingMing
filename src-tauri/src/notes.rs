@@ -15,7 +15,7 @@ use crate::db_pool::DbPool;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::State;
@@ -805,7 +805,7 @@ pub fn export_notes_json_from_disk() -> Result<Option<String>, String> {
     export_notes_json_at(&notes_db_path())
 }
 
-fn export_notes_json_at(path: &std::path::Path) -> Result<Option<String>, String> {
+pub(crate) fn export_notes_json_at(path: &Path) -> Result<Option<String>, String> {
     if !path.is_file() {
         return Ok(None);
     }
@@ -814,20 +814,64 @@ fn export_notes_json_at(path: &std::path::Path) -> Result<Option<String>, String
     Ok(Some(serde_json::to_string(&value).map_err(|e| e.to_string())?))
 }
 
-/// Restore a backup's `notes` document into notes.db (creating it if needed).
-pub fn import_notes_json_to_disk(raw: &str) -> Result<usize, String> {
-    ensure_notebook_resource()?;
-    import_notes_json_at(&notes_db_path(), raw)
+/// An open notes.db transaction holding a parsed legacy import. Dropping it
+/// without committing rolls the import back, so a restore can stage notes
+/// before the user-data transaction and commit both together.
+pub struct StagedNotesImport {
+    conn: Connection,
+    committed: bool,
+    count: usize,
 }
 
-fn import_notes_json_at(path: &std::path::Path, raw: &str) -> Result<usize, String> {
+impl StagedNotesImport {
+    pub fn count(&self) -> usize {
+        self.count
+    }
+
+    /// Commits the staged import, returning how many notes were imported.
+    pub fn commit(mut self) -> Result<usize, String> {
+        self.conn
+            .execute_batch("COMMIT")
+            .map_err(|e| format!("notes commit: {e}"))?;
+        self.committed = true;
+        Ok(self.count)
+    }
+}
+
+impl Drop for StagedNotesImport {
+    fn drop(&mut self) {
+        if !self.committed {
+            let _ = self.conn.execute_batch("ROLLBACK");
+        }
+    }
+}
+
+/// Parses and imports `raw` inside a `BEGIN IMMEDIATE` transaction on `path`.
+/// The caller owns the outcome: `commit()` keeps it, dropping the guard rolls
+/// it back.
+pub fn stage_notes_import_at(path: &Path, raw: &str) -> Result<StagedNotesImport, String> {
     let conn = Connection::open(path).map_err(|e| format!("open notes.db: {e}"))?;
     conn.busy_timeout(std::time::Duration::from_millis(5000))
         .map_err(|e| e.to_string())?;
-    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-    let count = import_legacy_value(&tx, raw)?;
-    tx.commit().map_err(|e| e.to_string())?;
-    Ok(count)
+    conn.execute_batch("BEGIN IMMEDIATE")
+        .map_err(|e| format!("notes begin: {e}"))?;
+    match import_legacy_value(&conn, raw) {
+        Ok(count) => Ok(StagedNotesImport {
+            conn,
+            committed: false,
+            count,
+        }),
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(e)
+        }
+    }
+}
+
+/// Restore a backup's `notes` document into notes.db (creating it if needed).
+pub fn import_notes_json_to_disk(raw: &str) -> Result<usize, String> {
+    ensure_notebook_resource()?;
+    stage_notes_import_at(&notes_db_path(), raw)?.commit()
 }
 
 // ---- Commands ---------------------------------------------------
@@ -1186,7 +1230,7 @@ mod tests {
             seed_root_topic(&conn).unwrap();
         }
         let legacy = json!({"notes":[{ "title": "A", "content": "<p>x</p>", "tags": [] }], "version": 1});
-        assert_eq!(import_notes_json_at(&path, &legacy.to_string()).unwrap(), 1);
+        assert_eq!(stage_notes_import_at(&path, &legacy.to_string()).unwrap().commit().unwrap(), 1);
         let exported = export_notes_json_at(&path).unwrap().unwrap();
         let value: Value = serde_json::from_str(&exported).unwrap();
         assert_eq!(value["notes"].as_array().unwrap().len(), 1);
