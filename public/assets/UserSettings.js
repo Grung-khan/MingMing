@@ -236,31 +236,37 @@ function ApiKeysDialog({open: t, initialKeys: a, onSave: s, onClose: i}) {
 }
 
 function AiSettingsPanel() {
-    const t = Ae.getSettings(), [a, s] = r.useState(t.enabled), [i, n] = r.useState(t.apiKey), [l, h] = r.useState(t.additionalApiKeys ?? []), [v, g] = r.useState(!1), [b, y] = r.useState(!1), [f, j] = r.useState(!1), [w, N] = r.useState(!1), k = r.useCallback(e => {
+    // Write-only key field: `i` is the unsaved draft, never the stored key.
+    // `keyConfigured` only records that MM_ai_settings already holds one.
+    const t = Ae.getSettings(), [a, s] = r.useState(t.enabled), [i, n] = r.useState(""), [keyConfigured, setKeyConfigured] = r.useState(!!t.apiKey), [l, h] = r.useState(t.additionalApiKeys ?? []), [v, g] = r.useState(!1), [b, y] = r.useState(!1), [f, j] = r.useState(!1), [w, N] = r.useState(!1), k = r.useCallback(e => {
         s(e), Ae.saveSettings({
             enabled: e,
-            apiKey: i,
+            apiKey: Ae.getSettings().apiKey,
             additionalApiKeys: l
         });
-    }, [ i, l ]), C = r.useCallback(() => {
+    }, [ l ]), C = r.useCallback(() => {
+        const e = i.trim();
         Ae.saveSettings({
             enabled: a,
-            apiKey: i.trim(),
+            apiKey: e,
             additionalApiKeys: l
-        }), y(!0), setTimeout(() => y(!1), 2e3);
+        }), n(""), setKeyConfigured(!!e), y(!0), setTimeout(() => y(!1), 2e3);
     }, [ a, i, l ]), A = r.useCallback(() => {
-        n(""), y(!1), Ae.saveSettings({
-            enabled: !1,
+        // Clear only the primary key; the additional keys list is untouched.
+        // AI stays enabled while another usable key remains.
+        const e = l.some(e => e.trim().length > 10), t = e ? a : !1;
+        n(""), setKeyConfigured(!1), y(!1), s(t), Ae.saveSettings({
+            enabled: t,
             apiKey: "",
-            additionalApiKeys: []
-        }), s(!1), h([]);
-    }, []), S = r.useCallback(e => {
+            additionalApiKeys: l
+        });
+    }, [ a, l ]), S = r.useCallback(e => {
         h(e), Ae.saveSettings({
             enabled: a,
-            apiKey: i,
+            apiKey: Ae.getSettings().apiKey,
             additionalApiKeys: e
         });
-    }, [ a, i ]), E = (i.trim().length > 10 ? 1 : 0) + l.filter(e => e.trim().length > 10).length;
+    }, [ a ]), E = ((keyConfigured || i.trim().length > 10) ? 1 : 0) + l.filter(e => e.trim().length > 10).length;
     return e.jsxs(SettingsCard, {
         title: "AI features",
         description: "Gemini explanations and hints using your own API key.",
@@ -315,7 +321,7 @@ function AiSettingsPanel() {
                             onChange: e => {
                                 n(e.target.value), y(!1);
                             },
-                            placeholder: "AIzaSy...",
+                            placeholder: keyConfigured ? "Configured" : "AIzaSy...",
                             className: "w-full px-3 py-2 pr-12 rounded-lg text-sm outline-none transition-colors",
                             style: {
                                 backgroundColor: "var(--bg-secondary)",
@@ -369,15 +375,16 @@ function AiSettingsPanel() {
                             color: "#ffffff"
                         },
                         children: b ? "Saved ✓" : "Save"
-                    }), i && e.jsxs("button", {
+                    }), (keyConfigured || i) && e.jsxs("button", {
                         onClick: A,
+                        title: "Remove the saved API key",
                         className: "flex items-center gap-1 px-3 py-1.5 rounded text-xs font-medium transition-colors",
                         style: {
                             color: "var(--incorrect, #ef4444)"
                         },
                         children: [ e.jsx(u, {
                             size: 12
-                        }), "Clear" ]
+                        }), "Clear key" ]
                     }) ]
                 }) ]
             }) ]
