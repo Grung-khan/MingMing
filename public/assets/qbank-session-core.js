@@ -260,6 +260,42 @@ export function wipeQbankDataKeys(storage) {
 // object lands in its session's bucket in input order, and one bad row never
 // aborts the pass. `entries` is an iterable of [key, rawValue] pairs (or a
 // plain object of them); `parse(raw, key)` defaults to JSON.parse for strings.
+// Canonical identity of each answer option: the option id in one direction,
+// the answer key (falling back to the display label) in the other.
+//
+// Invariant: the maps only ever hold stringified values, and the first option
+// that claims a key keeps it, so a duplicated label cannot shadow an earlier
+// answer. The Amboss skin stores option ids while NBME and MingMing store
+// answer keys, so this is the common vocabulary between them.
+export function answerKeys(options) {
+    const byId = new Map();
+    const byKey = new Map();
+    for (const option of asArray(options)) {
+        if (!option) continue;
+        const key = option.answer_key !== undefined && option.answer_key !== null
+            ? option.answer_key
+            : option.label;
+        if (key === undefined || key === null) continue;
+        const keyText = String(key);
+        const id = option.id === undefined || option.id === null ? null : String(option.id);
+        if (id !== null && !byId.has(id)) byId.set(id, keyText);
+        if (!byKey.has(keyText)) byKey.set(keyText, id);
+    }
+    return { byId, byKey };
+}
+
+// Translate a stored answer into the canonical answer key.
+//
+// Invariant: a value that is an option id becomes that option's answer key; a
+// value that is already a key (or anything unrecognised) passes through
+// unchanged, so a half-loaded question never loses the user's answer.
+export function resolveStoredAnswer(options, stored) {
+    if (stored === undefined || stored === null || stored === "") return stored;
+    const { byId } = answerKeys(options);
+    const text = String(stored);
+    return byId.get(text) ?? text;
+}
+
 export function groupAnswerRows(entries, parse) {
     const rows = entries && typeof entries[Symbol.iterator] === "function"
         ? entries

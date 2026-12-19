@@ -132,7 +132,7 @@ import "./switch.js";
 import "./ImageCacheService.js";
 import { userDataRepository as UdRepo } from "./user-data-repository.js";
 import { buildLinkedSetIndex, expandQuestionIdUnits, expandSessionPool, orderLinkedQuestionSets, extendSlicePastSet, partitionBlocksBySets, parseQuestionItemIndex } from "./question-sets.js";
-import { batchIds, normalizeFilterPreset, orderRowsByIds, orderingMissingKey, parseQidList, progressBankKey, validQidList } from "./qbank-session-core.js";
+import { batchIds, normalizeFilterPreset, orderRowsByIds, orderingMissingKey, parseQidList, progressBankKey, resolveStoredAnswer, validQidList } from "./qbank-session-core.js";
 
 // ---- Progress key: one bank, one key ----
 // Marks, answer status and recorded answers all belong to the same bank, so
@@ -1555,6 +1555,81 @@ function removeTransientCache(e) {
     try {
         localStorage.removeItem(APPEARANCE_SWITCH_STORAGE_KEY + e);
     } catch {}
+}
+
+// One payload shape for every appearance switch.
+//
+// Invariant: each skin captures the same fields, so a session switched in any
+// direction (Amboss <-> NBME <-> MingMing) can be restored by the next skin.
+// A field the skin does not have (e.g. submittedInExam in Amboss) is stored
+// empty rather than omitted, which keeps the readers total.
+function captureTransientSession(e) {
+    const eliminatedAnswers = {};
+    for (const [index, values] of Object.entries(e.eliminatedAnswers || {})) {
+        eliminatedAnswers[index] = Array.isArray(values) ? values.slice() : Array.from(values || []);
+    }
+    return {
+        questionIds: (e.questions || []).map(question => question.id),
+        currentQuestionIndex: e.currentQuestionIndex,
+        selectedAnswers: e.selectedAnswers || {},
+        showResults: e.answered || {},
+        submittedInExam: e.submittedInExam || {},
+        markedQuestions: Array.from(e.markedQuestions || []),
+        elapsedTime: e.elapsedTime || 0,
+        questionTimes: e.questionTimes || {},
+        eliminatedAnswers: eliminatedAnswers,
+        sessionId: e.activeSessionId,
+        savedAt: Date.now()
+    };
+}
+
+// Apply a captured payload to a skin's state.
+//
+// Invariant: the cache is only removed by the caller after this returns, and
+// the one per-skin difference is how a stored answer is represented, so
+// `resolveAnswers` is the only hook a skin has to customise.
+function restoreTransientSession(payload, skin) {
+    if (!payload) return false;
+    skin.setCurrentQuestionIndex(payload.currentQuestionIndex);
+    skin.setSelectedAnswers(skin.resolveAnswers(payload.selectedAnswers || {}));
+    skin.setAnswered(payload.showResults || {});
+    skin.setSubmittedInExam && skin.setSubmittedInExam(payload.submittedInExam || {});
+    skin.setMarkedQuestions(new Set(payload.markedQuestions || []));
+    skin.setElapsedTime(payload.elapsedTime || 0);
+    skin.setQuestionTimes(payload.questionTimes || {});
+    if (skin.setEliminatedAnswers) {
+        const eliminatedAnswers = {};
+        for (const [index, values] of Object.entries(payload.eliminatedAnswers || {})) {
+            eliminatedAnswers[index] = new Set(values);
+        }
+        skin.setEliminatedAnswers(eliminatedAnswers);
+    }
+    if (payload.sessionId && skin.setActiveSessionId) skin.setActiveSessionId(payload.sessionId);
+    return true;
+}
+
+// Translate stored answers against the options of the question they belong
+// to. An index whose batch is not loaded yet keeps its stored value.
+function resolveTransientAnswers(storedAnswers, questions, answersByQuestionId, toSkinAnswer) {
+    const resolved = {};
+    for (const [index, stored] of Object.entries(storedAnswers || {})) {
+        const question = questions[Number(index)];
+        const options = question ? answersByQuestionId[question.id] || [] : [];
+        resolved[index] = toSkinAnswer(options, stored);
+    }
+    return resolved;
+}
+
+// NBME and MingMing keep the answer key in selectedAnswerByIndex.
+function answerKeyForSkin(options, stored) {
+    return resolveStoredAnswer(options, stored);
+}
+
+// Amboss keeps the answer option id in selectedAnswerByIndex.
+function answerIdForSkin(options, stored) {
+    const key = resolveStoredAnswer(options, stored);
+    const option = options.find(candidate => String(candidate.answer_key ?? candidate.label) === String(key));
+    return option ? option.id : key;
 }
 
 function RenderInlineMarkdown(e) {
@@ -3624,7 +3699,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
     }), {theme: theme} = pt(), themeTokens = vt(theme), ambossStylesCss = i.useMemo(() => `\n    .nowrap { white-space: nowrap; }\n    .scientific-name { font-style: italic; }\n    .wichtig { font-weight: 600; }\n    /* AMBOSS Key Info: .selected spans are hidden by default, shown with underline when Key Info is toggled */\n    .selected { text-decoration: none; }\n    .show-key-info .selected {\n      text-decoration: underline;\n      text-decoration-color: #0ea5e9;\n      text-decoration-thickness: 2px;\n      text-underline-offset: 3px;\n    }\n    .prose {\n      max-width: none !important;\n      color: ${themeTokens.contentText} !important;\n      font-family: 'Lato', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;\n      font-size: 16px;\n      line-height: 1.65;\n      -webkit-font-smoothing: antialiased;\n      -moz-osx-font-smoothing: grayscale;\n      text-rendering: optimizeLegibility;\n    }\n    .prose p { margin: 0.5em 0; line-height: 1.65; color: ${themeTokens.contentText} !important; font-weight: 400; font-size: inherit; }\n    .prose * { color: inherit !important; }\n    .prose img {\n      display: block; max-width: min(600px, 90vw); width: auto; height: auto; max-height: 500px;\n      margin: 1rem auto; image-rendering: -webkit-optimize-contrast; cursor: pointer;\n      border: 1px solid ${themeTokens.border}; border-radius: 8px;\n      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1); transition: all 0.2s ease; object-fit: contain;\n    }\n    /* Question images float right like AMBOSS - target both img and its wrapper */\n    .amboss-question-content img {\n      display: inline !important;\n      float: right !important;\n      max-width: min(280px, 40%) !important;\n      max-height: 280px !important;\n      margin: 0 0 1rem 1.5rem !important;\n      border-radius: 6px;\n      clear: right;\n    }\n    .amboss-question-content > div:has(> img),\n    .amboss-question-content > p:has(> img) {\n      float: right !important;\n      max-width: min(280px, 40%);\n      margin: 0 0 1rem 1.5rem;\n      display: block;\n    }\n    .amboss-question-content > div:has(> img) img,\n    .amboss-question-content > p:has(> img) img {\n      float: none !important;\n      max-width: 100% !important;\n      margin: 0 !important;\n    }\n    .amboss-question-content::after {\n      content: '';\n      display: table;\n      clear: both;\n    }\n    @media (max-width: 640px) {\n      .amboss-question-content img {\n        float: none !important;\n        display: block !important;\n        max-width: 100% !important;\n        margin: 1rem auto !important;\n      }\n      .amboss-question-content > div:has(> img),\n      .amboss-question-content > p:has(> img) {\n        float: none !important;\n        max-width: 100%;\n        margin: 1rem auto;\n      }\n    }\n    @media (max-width: 768px) { .prose img { max-width: 85vw; max-height: 400px; } }\n    .prose img:hover { box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15); border-color: ${themeTokens.border} !important; }\n    .explanation-content img,\n    .prose.explanation-content img,\n    .amboss-explanation-content img,\n    .amboss-explanation-content .prose img {\n      background: ${themeTokens.contentBg} !important;\n      padding: 4px !important;\n      max-width: 120px !important;\n      width: auto !important;\n      height: auto !important;\n      max-height: 150px !important;\n      margin: 0.5rem 0 !important;\n      border-radius: 6px !important;\n      border: 1px solid ${themeTokens.border} !important;\n      display: block !important;\n      box-shadow: none !important;\n    }\n    .explanation-content { display: block !important; opacity: 1 !important; visibility: visible !important; }\n    .explanation-content > div { display: block !important; }\n    .explanation-content p, .explanation-content div { color: ${themeTokens.contentText} !important; display: block !important; }\n    .explanation-inner > * { display: block !important; margin-bottom: 0.5rem; }\n    /* Remove underlines from medical terms inside explanations */\n    .explanation-content .medical-term,\n    .amboss-explanation-content .medical-term,\n    .explanation-content .prose u,\n    .amboss-explanation-content .prose u,\n    .explanation-content u,\n    .amboss-explanation-content u {\n      text-decoration: none !important;\n    }\n    .prose strong, .prose b, .prose .wichtig { font-weight: 700; color: ${themeTokens.contentText} !important; }\n    .prose em, .prose i { font-style: italic; }\n    .prose u { text-decoration: underline; text-decoration-color: currentColor; text-decoration-thickness: 1px; text-underline-offset: 2px; }\n    .prose sup { font-size: 0.75em; vertical-align: super; }\n    .prose sub { font-size: 0.75em; vertical-align: sub; }\n    .prose { overflow-x: auto; }\n    .prose table { width: 100%; border-collapse: collapse; margin: 1rem 0; background-color: ${themeTokens.contentBg}; display: block; overflow-x: auto; max-width: 100%; }\n    .prose th, .prose td {\n      border: 1px solid ${themeTokens.border}; padding: 0.5rem 0.75rem; text-align: left;\n      color: ${themeTokens.contentText} !important; background-color: ${themeTokens.contentBg};\n    }\n    .prose th { background-color: ${themeTokens.hoverBg} !important; font-weight: 600; color: ${themeTokens.contentText} !important; }\n    .prose tbody tr:hover { background-color: ${themeTokens.hoverBg}; }\n    .prose a[href="#"], .prose .show-hint, .prose div:has(> a[href="#"]) { display: none !important; }\n    .prose a { user-select: text; -webkit-user-select: text; -webkit-user-drag: none; }\n    .medical-term {\n      text-decoration: underline;\n      text-decoration-color: currentColor;\n      text-decoration-thickness: 1px;\n      text-underline-offset: 3px;\n      cursor: default;\n    }\n    .wichtig .medical-term, .medical-term.wichtig {\n      text-decoration: none;\n      font-weight: 600;\n    }\n    /* Smooth slide-down animation for explanation sections */\n    @keyframes ambossSlideDown {\n      from {\n        opacity: 0;\n        max-height: 0;\n        padding-top: 0;\n        padding-bottom: 0;\n      }\n      to {\n        opacity: 1;\n        max-height: 2000px;\n        padding-top: 1rem;\n        padding-bottom: 1rem;\n      }\n    }\n    .amboss-explanation-animate {\n      animation: ambossSlideDown 0.35s ease-out forwards;\n      overflow: hidden;\n    }\n    @keyframes ambossSlideUp {\n      from {\n        opacity: 1;\n        max-height: 2000px;\n      }\n      to {\n        opacity: 0;\n        max-height: 0;\n        padding-top: 0;\n        padding-bottom: 0;\n        margin-bottom: 0;\n      }\n    }\n    .amboss-explanation-close {\n      animation: ambossSlideUp 0.25s ease-in forwards;\n      overflow: hidden;\n    }\n  `, [ themeTokens ]), ambossImageStylesCss = i.useMemo(() => `\n  .amboss-question-content img,\n  .amboss-explanation-content img {\n    max-width: 60% !important; max-height: 350px; width: auto !important; height: auto !important;\n    display: block; margin: 1.5em auto; border-radius: 8px;\n    box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.15);\n    transition: transform 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), box-shadow 0.3s ease;\n    border: 3px solid ${themeTokens.accent || themeTokens.border};\n    cursor: zoom-in; background-color: ${themeTokens.contentBg}; padding: 4px; object-fit: contain;\n  }\n  .amboss-question-content img:hover, .amboss-explanation-content img:hover {\n    transform: scale(1.02); box-shadow: 0 20px 40px -12px rgba(0, 0, 0, 0.25);\n  }\n  @media (max-width: 768px) {\n    .amboss-question-content img, .amboss-explanation-content img {\n      max-width: 85vw !important; max-height: 400px; box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.1);\n    }\n  }\n  .amboss-question-content, .amboss-question-content *,\n  .amboss-explanation-content, .amboss-explanation-content * {\n    color: ${themeTokens.contentText} !important; -webkit-font-smoothing: antialiased;\n    -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; font-weight: 400;\n  }\n  .amboss-question-content strong, .amboss-explanation-content strong,\n  .amboss-question-content b, .amboss-explanation-content b { font-weight: 600 !important; }\n  .amboss-question-content table, .amboss-explanation-content table {\n    background-color: ${themeTokens.contentBg}; color: ${themeTokens.contentText}; border-collapse: collapse;\n  }\n  .amboss-question-content td, .amboss-question-content th,\n  .amboss-explanation-content td, .amboss-explanation-content th {\n    border: 1px solid ${themeTokens.border}; padding: 8px; color: ${themeTokens.contentText};\n    -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;\n  }\n  /* Highlight marks must override the wildcard color rule but preserve text weight */\n  .amboss-question-content mark[data-highlight],\n  .amboss-question-content mark,\n  .amboss-explanation-content mark[data-highlight],\n  .amboss-explanation-content mark,\n  .prose mark[data-highlight],\n  .prose mark {\n    color: #000000 !important;\n    font-weight: inherit !important;\n    text-shadow: none !important;\n    padding: 2px 0 !important;\n    border-radius: 2px !important;\n  }\n`, [ themeTokens ]), {user: user} = et(), userId = user?.id || "anonymous", {showMobileNav: showMobileNav, setShowMobileNav: setShowMobileNav} = useSwipeNavigation({
         edge: "left",
         enabled: isMobile
-    }), [currentQuestionIndex, setCurrentQuestionIndex] = i.useState(0), [questions, setQuestions] = i.useState([]), [answersByQuestionId, setAnswersByQuestionId] = i.useState({}), [selectedAnswerByIndex, setSelectedAnswerByIndex] = i.useState({}), [markedQuestionIndexes, setMarkedQuestionIndexes] = i.useState(new Set), [answeredByIndex, setAnsweredByIndex] = i.useState({}), [sessionSeconds, setSessionSeconds] = i.useState(0), [questionSeconds, setQuestionSeconds] = i.useState(0), totalTimeRef = i.useRef(0), questionTimeRef = i.useRef(0), [timeSpentByIndex, setTimeSpentByIndex] = i.useState({}), timeSpentSnapshotRef = i.useRef({}), answeredFlagRef = i.useRef(!1), [isTimerPaused, setIsTimerPaused] = i.useState(!1), [showResults, setShowResults] = i.useState(!1), [finalTotalTime, setFinalTotalTime] = i.useState(0), [sessionScoreResult, setSessionScoreResult] = i.useState(void 0), [showAttendingTip, setShowAttendingTip] = i.useState(!1), [showKeyInfo, setShowKeyInfo] = i.useState(!1), [hintUsedIndexes, setHintUsedIndexes] = i.useState(new Set), [clickedImageSrc, setClickedImageSrc] = i.useState(null), [clickedVideoName, setClickedVideoName] = i.useState(void 0), [revealedExplanationIds, setRevealedExplanationIds] = i.useState(new Set), [struckAnswerIds, setStruckAnswerIds] = i.useState(new Set), [visitedQuestionIndexes, setVisitedQuestionIndexes] = i.useState(new Set([ 0 ])), [isLabValuesOpen, setIsLabValuesOpen] = i.useState(!1), [labValuesFilterLegacy, setLabValuesFilterLegacy] = i.useState("serum"), [isResuming, setIsResuming] = i.useState(!!resumeSessionId), [activeSessionId, setActiveSessionId] = i.useState(null), [isEndBlockModalOpen, setIsEndBlockModalOpen] = i.useState(!1), [isAttendingTipClosing, setIsAttendingTipClosing] = i.useState(!1), [isReviewMode, setIsReviewMode] = i.useState(!1), [reviewQueue, setReviewQueue] = i.useState([]), [reviewPosition, setReviewPosition] = i.useState(0), [isAddNotesModalOpen, setIsAddNotesModalOpen] = i.useState(!1), [addNotesDraft, setAddNotesDraft] = i.useState(""), [isNavigatorCollapsed, setIsNavigatorCollapsed] = i.useState(!1), [mediaGalleryItems, setMediaGalleryItems] = i.useState([]), [mediaGalleryIndex, setMediaGalleryIndex] = i.useState(0), [mediaViewedIndexes, setMediaViewedIndexes] = i.useState(new Set), [attendingImage] = i.useState(() => {
+    }), [currentQuestionIndex, setCurrentQuestionIndex] = i.useState(0), [questions, setQuestions] = i.useState([]), [answersByQuestionId, setAnswersByQuestionId] = i.useState({}), [selectedAnswerByIndex, setSelectedAnswerByIndex] = i.useState({}), [markedQuestionIndexes, setMarkedQuestionIndexes] = i.useState(new Set), [answeredByIndex, setAnsweredByIndex] = i.useState({}), [sessionSeconds, setSessionSeconds] = i.useState(0), [questionSeconds, setQuestionSeconds] = i.useState(0), totalTimeRef = i.useRef(0), questionTimeRef = i.useRef(0), [timeSpentByIndex, setTimeSpentByIndex] = i.useState({}), timeSpentSnapshotRef = i.useRef({}), answeredFlagRef = i.useRef(!1), [isTimerPaused, setIsTimerPaused] = i.useState(!1), [showResults, setShowResults] = i.useState(!1), [finalTotalTime, setFinalTotalTime] = i.useState(0), [sessionScoreResult, setSessionScoreResult] = i.useState(void 0), [showAttendingTip, setShowAttendingTip] = i.useState(!1), [showKeyInfo, setShowKeyInfo] = i.useState(!1), [hintUsedIndexes, setHintUsedIndexes] = i.useState(new Set), [clickedImageSrc, setClickedImageSrc] = i.useState(null), [clickedVideoName, setClickedVideoName] = i.useState(void 0), [revealedExplanationIds, setRevealedExplanationIds] = i.useState(new Set), [struckAnswerIds, setStruckAnswerIds] = i.useState(new Set), [visitedQuestionIndexes, setVisitedQuestionIndexes] = i.useState(new Set([ 0 ])), [isLabValuesOpen, setIsLabValuesOpen] = i.useState(!1), [labValuesFilterLegacy, setLabValuesFilterLegacy] = i.useState("serum"), [isResuming, setIsResuming] = i.useState(!!resumeSessionId || !!readTransientCache(sessionId)), [activeSessionId, setActiveSessionId] = i.useState(null), [isEndBlockModalOpen, setIsEndBlockModalOpen] = i.useState(!1), [isAttendingTipClosing, setIsAttendingTipClosing] = i.useState(!1), [isReviewMode, setIsReviewMode] = i.useState(!1), [reviewQueue, setReviewQueue] = i.useState([]), [reviewPosition, setReviewPosition] = i.useState(0), [isAddNotesModalOpen, setIsAddNotesModalOpen] = i.useState(!1), [addNotesDraft, setAddNotesDraft] = i.useState(""), [isNavigatorCollapsed, setIsNavigatorCollapsed] = i.useState(!1), [mediaGalleryItems, setMediaGalleryItems] = i.useState([]), [mediaGalleryIndex, setMediaGalleryIndex] = i.useState(0), [mediaViewedIndexes, setMediaViewedIndexes] = i.useState(new Set), [attendingImage] = i.useState(() => {
         const e = Math.floor(10 * Math.random()) + 1;
         return gt(`images/attending/${e}.svg`);
     }), [loadedQuestionCount, setLoadedQuestionCount] = i.useState(0), [isLoadingMore, setIsLoadingMore] = i.useState(!1), [isFlashcardCreatorOpen, setIsFlashcardCreatorOpen] = i.useState(!1), [isFlashcardCreatorMinimized, setIsFlashcardCreatorMinimized] = i.useState(!1), {openNotebook: openNotebook} = _t(), [pendingFlashcard, setPendingFlashcard] = i.useState({
@@ -3676,7 +3751,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
             document.documentElement.style.overflow = "", document.body.style.overflow = "";
         };
     }, [ isLibraryArticleOpen ]);
-    const activeSessionIdRef = i.useRef(null), currentQuestionIndexRef = i.useRef(0), showResultsRef = i.useRef(!1), pendingQuestionOrderRef = i.useRef(null), requestedOrderRef = i.useRef([]), resumeOrderRef = i.useRef(null);
+    const activeSessionIdRef = i.useRef(null), currentQuestionIndexRef = i.useRef(0), showResultsRef = i.useRef(!1), pendingQuestionOrderRef = i.useRef(null), requestedOrderRef = i.useRef([]), resumeOrderRef = i.useRef(null), transientStateRef = i.useRef(readTransientCache(sessionId));
     i.useEffect(() => {
         activeSessionIdRef.current = activeSessionId;
     }, [ activeSessionId ]), i.useEffect(() => {
@@ -3698,11 +3773,29 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         !e || s || previewMode || (It.updateCurrentQuestion(e, t, totalTimeRef.current).catch(() => {}), It.saveSessionTime(e, totalTimeRef.current));
     }, []), i.useEffect(() => {
         loadQuestions();
-    }, [ dbPath, totalQuestions, filters ]);
+    }, [ dbPath, totalQuestions, filters ]), i.useEffect(() => {
+        const payload = transientStateRef.current;
+        if (!payload || 0 === questions.length) return;
+        restoreTransientSession(payload, {
+            resolveAnswers: answers => resolveTransientAnswers(answers, questions, answersByQuestionId, answerIdForSkin),
+            setCurrentQuestionIndex: setCurrentQuestionIndex,
+            setSelectedAnswers: setSelectedAnswerByIndex,
+            setAnswered: setAnsweredByIndex,
+            setMarkedQuestions: setMarkedQuestionIndexes,
+            setElapsedTime: value => {
+                setSessionSeconds(value), totalTimeRef.current = value;
+            },
+            setQuestionTimes: setTimeSpentByIndex,
+            setActiveSessionId: setActiveSessionId
+        }), transientStateRef.current = null, removeTransientCache(sessionId), setIsResuming(!1);
+        const questionTime = (payload.questionTimes || {})[payload.currentQuestionIndex] || 0;
+        setQuestionSeconds(questionTime), questionTimeRef.current = questionTime, answeredFlagRef.current = !!(payload.showResults || {})[payload.currentQuestionIndex], 
+        it.success(`Switched to Amboss style — question ${payload.currentQuestionIndex + 1}`);
+    }, [ questions ]);
     const sessionStartedRef = i.useRef(!1);
     i.useEffect(() => {
         (async () => {
-            if (!previewMode && !resumeSessionId && platform && sessionTitle && !sessionStartedRef.current) {
+            if (!previewMode && !resumeSessionId && null === transientStateRef.current && platform && sessionTitle && !sessionStartedRef.current) {
                 try {
                     const e = safeLocalStorage.getItem(`qbank_quiz_sid_${sessionId}`);
                     if (e) return setActiveSessionId(e), void (sessionStartedRef.current = !0);
@@ -4108,7 +4201,15 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                         if (setAnswersByQuestionId(e => ({
                             ...e,
                             ...a
-                        })), t) setQuestions(e => [ ...e, ...r ]); else if (resumeSessionId) {
+                        })), t) setQuestions(e => [ ...e, ...r ]); else if (transientStateRef.current) {
+                            const order = transientStateRef.current.questionIds, byId = new Map(r.map(e => [ e.id, e ])), ordered = [];
+                            for (const id of order) {
+                                const question = byId.get(id);
+                                question && ordered.push(question);
+                            }
+                            for (const question of r) order.includes(question.id) || ordered.push(question);
+                            setQuestions(ordered);
+                        } else if (resumeSessionId) {
                             const e = i ?? await It.loadSessionQuestionOrderAsync(resumeSessionId);
                             if (e && e.length > 0) {
                                 const t = new Map(r.map(e => [ e.id, e ])), s = [];
@@ -4448,6 +4549,18 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         void 0 !== e.addToFlashcard && (t.addToFlashcard = e.addToFlashcard), 
         void 0 !== e.addToNotebook && (t.addToNotebook = e.addToNotebook), void 0 !== e.aiChatbot && (t.aiChatbot = e.aiChatbot), 
         void 0 !== e.showQuestionStats && (t.showQuestionStats = e.showQuestionStats), Object.keys(t).length > 0 && saveUiPreferences(t);
+    }, handleSwitchAppearance = e => {
+        if (!switchAppearance) return;
+        writeTransientCache(sessionId, captureTransientSession({
+            questions: questions,
+            currentQuestionIndex: currentQuestionIndex,
+            selectedAnswers: selectedAnswerByIndex,
+            answered: answeredByIndex,
+            markedQuestions: markedQuestionIndexes,
+            elapsedTime: totalTimeRef.current,
+            questionTimes: timeSpentByIndex,
+            activeSessionId: activeSessionId
+        })), switchAppearance(e);
     };
     i.useEffect(() => {
         const e = questionContentRef.current;
@@ -5891,7 +6004,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                 appearanceOption: !!switchAppearance,
                 appearance: currentAppearance,
                 onAppearanceChange: e => {
-                    switchAppearance?.(e);
+                    handleSwitchAppearance(e);
                 }
             }), isSelectionToolbarVisible && "undefined" != typeof document && w.createPortal(s.jsx(Ot, {
                 position: selectionPopoverPosition,
@@ -11625,14 +11738,22 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
     }, [ dbPath, totalQuestions, filters ]), i.useEffect(() => {
         questionsPerBlock || !isLoadingQuestions && !isLoadingMore && loadedQuestionCount < totalQuestions && currentQuestionIndex >= loadedQuestionCount - 10 && dbPath && loadQuestions(loadedQuestionCount, !0);
     }, [ currentQuestionIndex, loadedQuestionCount, totalQuestions, isLoadingQuestions, isLoadingMore, dbPath, questionsPerBlock ]), i.useEffect(() => {
-        const e = transientStateRef.current;
-        if (!e || 0 === questions.length) return;
-        transientStateRef.current = null, removeTransientCache(sessionId), setCurrentQuestionIndex(e.currentQuestionIndex), setSelectedAnswerByIndex(e.selectedAnswers), setAnsweredByIndex(e.showResults), 
-        setSubmittedInExam(e.submittedInExam), setMarkedQuestionIndexes(new Set(e.markedQuestions)), setElapsedTime(e.elapsedTime), elapsedTimeRef.current = e.elapsedTime, 
-        setTimeSpentByIndex(e.questionTimes);
-        const s = {};
-        for (const [t, r] of Object.entries(e.eliminatedAnswers)) s[t] = new Set(r);
-        setEliminatedAnswers(s), e.sessionId && setActiveSessionId(e.sessionId), setIsResuming(!1), it.success(`Switched to NBME style — question ${e.currentQuestionIndex + 1}`), 
+        const payload = transientStateRef.current;
+        if (!payload || 0 === questions.length) return;
+        restoreTransientSession(payload, {
+            resolveAnswers: answers => resolveTransientAnswers(answers, questions, answersByQuestionId, answerKeyForSkin),
+            setCurrentQuestionIndex: setCurrentQuestionIndex,
+            setSelectedAnswers: setSelectedAnswerByIndex,
+            setAnswered: setAnsweredByIndex,
+            setSubmittedInExam: setSubmittedInExam,
+            setMarkedQuestions: setMarkedQuestionIndexes,
+            setElapsedTime: value => {
+                setElapsedTime(value), elapsedTimeRef.current = value;
+            },
+            setQuestionTimes: setTimeSpentByIndex,
+            setEliminatedAnswers: setEliminatedAnswers,
+            setActiveSessionId: setActiveSessionId
+        }), transientStateRef.current = null, removeTransientCache(sessionId), setIsResuming(!1), it.success(`Switched to NBME style — question ${payload.currentQuestionIndex + 1}`), 
         setTimeout(() => bs(), 200), setTimeout(() => bs(), 600);
     }, [ questions ]), i.useEffect(() => {
         (async () => {
@@ -12096,21 +12217,18 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         openNotebook();
     }, [ openNotebook ]), handleSwitchAppearance = i.useCallback(e => {
         if (!onSwitchAppearance) return;
-        const s = {};
-        for (const [t, r] of Object.entries(eliminatedAnswers)) s[t] = Array.from(r);
-        writeTransientCache(sessionId, {
-            questionIds: questions.map(e => e.id),
+        writeTransientCache(sessionId, captureTransientSession({
+            questions: questions,
             currentQuestionIndex: currentQuestionIndex,
             selectedAnswers: selectedAnswerByIndex,
-            showResults: answeredByIndex,
+            answered: answeredByIndex,
             submittedInExam: submittedInExam,
-            markedQuestions: Array.from(markedQuestionIndexes),
+            markedQuestions: markedQuestionIndexes,
             elapsedTime: elapsedTimeRef.current,
             questionTimes: timeSpentByIndex,
-            eliminatedAnswers: s,
-            sessionId: activeSessionId,
-            savedAt: Date.now()
-        }), onSwitchAppearance(e);
+            eliminatedAnswers: eliminatedAnswers,
+            activeSessionId: activeSessionId
+        })), onSwitchAppearance(e);
     }, [ onSwitchAppearance, sessionId, questions, currentQuestionIndex, selectedAnswerByIndex, answeredByIndex, submittedInExam, markedQuestionIndexes, timeSpentByIndex, eliminatedAnswers, activeSessionId ]), updateUiSettings = e => {
         setUiSettings({
             ...uiSettings,
@@ -16738,14 +16856,22 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
     i.useEffect(() => {
         questionLoadGuardRef.current = !1, loadQuestions();
     }, [ dbPath, totalQuestions, filters ]), i.useEffect(() => {
-        const e = transientStateRef.current;
-        if (!e || 0 === questions.length) return;
-        transientStateRef.current = null, removeTransientCache(sessionId), setCurrentQuestionIndex(e.currentQuestionIndex), setSelectedAnswerByIndex(e.selectedAnswers), setAnsweredByIndex(e.showResults), 
-        setSubmittedInExam(e.submittedInExam), setMarkedQuestionIndexes(new Set(e.markedQuestions)), setElapsedTime(e.elapsedTime), totalTimeRef.current = e.elapsedTime, 
-        setTimeSpentByIndex(e.questionTimes);
-        const s = {};
-        for (const [t, r] of Object.entries(e.eliminatedAnswers)) s[t] = new Set(r);
-        Je(s), e.sessionId && setActiveSessionId(e.sessionId), setIsResuming(!1), it.success(`Switched to MingMing style — question ${e.currentQuestionIndex + 1}`), 
+        const payload = transientStateRef.current;
+        if (!payload || 0 === questions.length) return;
+        restoreTransientSession(payload, {
+            resolveAnswers: answers => resolveTransientAnswers(answers, questions, answersByQuestionId, answerKeyForSkin),
+            setCurrentQuestionIndex: setCurrentQuestionIndex,
+            setSelectedAnswers: setSelectedAnswerByIndex,
+            setAnswered: setAnsweredByIndex,
+            setSubmittedInExam: setSubmittedInExam,
+            setMarkedQuestions: setMarkedQuestionIndexes,
+            setElapsedTime: value => {
+                setElapsedTime(value), totalTimeRef.current = value;
+            },
+            setQuestionTimes: setTimeSpentByIndex,
+            setEliminatedAnswers: Je,
+            setActiveSessionId: setActiveSessionId
+        }), transientStateRef.current = null, removeTransientCache(sessionId), setIsResuming(!1), it.success(`Switched to MingMing style — question ${payload.currentQuestionIndex + 1}`), 
         setTimeout(() => $t(), 200), setTimeout(() => $t(), 600);
     }, [ questions ]), i.useEffect(() => {
         (async () => {
@@ -17489,21 +17615,18 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         });
     }, handleSwitchAppearance = i.useCallback(e => {
         if (!onSwitchAppearance) return;
-        const s = {};
-        for (const [t, r] of Object.entries(eliminatedAnswers)) s[String(t)] = Array.from(r);
-        writeTransientCache(sessionId, {
-            questionIds: questions.map(e => e.id),
+        writeTransientCache(sessionId, captureTransientSession({
+            questions: questions,
             currentQuestionIndex: currentQuestionIndex,
             selectedAnswers: selectedAnswerByIndex,
-            showResults: answeredByIndex,
+            answered: answeredByIndex,
             submittedInExam: submittedInExam,
-            markedQuestions: Array.from(markedQuestionIndexes),
+            markedQuestions: markedQuestionIndexes,
             elapsedTime: totalTimeRef.current,
             questionTimes: timeSpentByIndex,
-            eliminatedAnswers: s,
-            sessionId: activeSessionId,
-            savedAt: Date.now()
-        }), onSwitchAppearance(e);
+            eliminatedAnswers: eliminatedAnswers,
+            activeSessionId: activeSessionId
+        })), onSwitchAppearance(e);
     }, [ onSwitchAppearance, sessionId, questions, currentQuestionIndex, selectedAnswerByIndex, answeredByIndex, submittedInExam, markedQuestionIndexes, timeSpentByIndex, eliminatedAnswers, activeSessionId ]);
     i.useEffect(() => {
         const e = questionContentRef.current;

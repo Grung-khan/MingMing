@@ -308,6 +308,40 @@ test("groupAnswerRows groups answer rows by session in one pass", async () => {
     assert.equal(groupAnswerRows([]).size, 0);
 });
 
+test("resolveStoredAnswer maps an option id or key to the canonical key", async () => {
+    const { answerKeys, resolveStoredAnswer } = await load();
+    const options = [
+        { id: 41, answer_key: "A", label: "A" },
+        { id: "42", answer_key: "B", label: "B. option text" },
+        { id: 43, label: "C" },
+        { id: 44, answer_key: 7 },
+        { id: 45 },
+        null,
+    ];
+
+    const { byId, byKey } = answerKeys(options);
+    assert.equal(byId.get("41"), "A");
+    assert.equal(byId.get("42"), "B");
+    assert.equal(byId.get("43"), "C", "a missing answer_key falls back to the label");
+    assert.equal(byId.get("44"), "7", "a numeric key is stringified");
+    assert.equal(byId.has("45"), false, "an option with no key is not mapped");
+    assert.equal(byKey.get("A"), "41");
+    assert.equal(byKey.get("B"), "42");
+
+    // An option id (what Amboss stores) becomes the answer key.
+    assert.equal(resolveStoredAnswer(options, 41), "A");
+    assert.equal(resolveStoredAnswer(options, "42"), "B");
+    // An answer key (what NBME and MingMing store) passes through.
+    assert.equal(resolveStoredAnswer(options, "B"), "B");
+    // Unknown values never lose the user's answer.
+    assert.equal(resolveStoredAnswer(options, "Z"), "Z");
+    assert.equal(resolveStoredAnswer(options, 999), "999");
+    assert.equal(resolveStoredAnswer(options, undefined), undefined);
+    assert.equal(resolveStoredAnswer(options, null), null);
+    assert.equal(resolveStoredAnswer(options, ""), "");
+    assert.equal(resolveStoredAnswer(undefined, "A"), "A");
+});
+
 test("requested-id paging tiles the full order and restores each page", async () => {
     const { batchIds, orderRowsByIds } = await load();
     const ids = Array.from({ length: 250 }, (_, i) => i + 1);
