@@ -4396,11 +4396,10 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
                 children: [ mediaCaption.title && n.jsx("p", {
                     className: "text-sm font-semibold leading-snug",
                     children: mediaCaption.title
-                }), mediaCaption.desc && n.jsx("div", {
-                    className: "text-xs mt-1 opacity-80 leading-relaxed",
-                    dangerouslySetInnerHTML: {
-                        __html: mediaCaption.desc
-                    }
+                }), mediaCaption.desc && n.jsx(ft, {
+                    html: mediaCaption.desc,
+                    sanitizeLevel: "MEDICAL",
+                    className: "text-xs mt-1 opacity-80 leading-relaxed"
                 }), mediaCaption.meta && n.jsx("p", {
                     className: "text-xs mt-1 opacity-50 italic",
                     children: mediaCaption.meta

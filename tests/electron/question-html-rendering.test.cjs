@@ -31,3 +31,25 @@ test('local media links are visually distinct in nbme and mingming content', () 
   assert.match(css, /\[href\*="media" i\]/);
   assert.match(css, /\[href\$="\.jpg" i\]/);
 });
+
+test('visualdx condition content renders through SafeHtml, never raw html', () => {
+  const src = fs.readFileSync(path.join(process.cwd(), 'public', 'assets', 'VisualDxWorkflow.js'), 'utf8');
+
+  assert.doesNotMatch(src, /dangerouslySetInnerHTML/);
+  assert.doesNotMatch(src, /sanitizeAnchorTags/);
+  assert.match(src, /r\.jsx\(SafeHtml, \{[\s\S]{0,160}sanitizeLevel: "MEDICAL_NO_LINKS"/);
+});
+
+test('image viewer defines a no-links medical sanitize level', () => {
+  const src = fs.readFileSync(path.join(process.cwd(), 'public', 'assets', 'ImageViewer.js'), 'utf8');
+
+  assert.match(src, /MEDICAL_NO_LINKS/);
+  assert.match(src, /MEDICAL_NO_LINKS\s*=\s*\{[\s\S]{0,80}FORBID_TAGS: \[ "a" \]/);
+});
+
+test('reader media captions render through SafeHtml, never raw html', () => {
+  const src = fs.readFileSync(path.join(process.cwd(), 'public', 'assets', 'DatabaseReaderAdapter.js'), 'utf8');
+
+  assert.doesNotMatch(src, /__html: mediaCaption\.desc/);
+  assert.match(src, /n\.jsx\(ft, \{\s*html: mediaCaption\.desc/);
+});
