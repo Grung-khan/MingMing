@@ -22,7 +22,7 @@
 // ----------------------------------------------------------------
 
 import { LS_KEYS } from "./constants.js";
-import { readHighlightFullWords } from "./highlight-word.js";
+import { isWordChar, readHighlightFullWords } from "./highlight-word.js";
 
 const PREF_STORE_KEY = LS_KEYS.QBANK_QUIZ_SETTINGS;
 
@@ -392,7 +392,9 @@ function pointAtTextOffset(root, wanted) {
 // forward on some engines and at the start on others. Word moves therefore
 // compute the next/previous word start directly over the root's text: every
 // jump lands at a word start, so consecutive moves read start → start → start.
-const WORD_CHAR = /[\p{L}\p{N}]/u;
+// The word-character definition is shared with highlight expansion
+// (`isWordChar` in highlight-word.js) so the caret and the highlighter always
+// agree on what a word is.
 
 // Block-level elements start a new word: raw textContent concatenates cells and
 // paragraphs with no separator ("FooBar"), so a word move could merge the end
@@ -479,11 +481,11 @@ function nextWordCaret(root, direction) {
         : streamIndexForRealOffset(spans, at);
     let i = Math.max(0, Math.min(streamAt, stream.length));
     if (direction > 0) {
-        while (i < stream.length && WORD_CHAR.test(stream[i])) i += 1;
-        while (i < stream.length && !WORD_CHAR.test(stream[i])) i += 1;
+        while (i < stream.length && isWordChar(stream[i])) i += 1;
+        while (i < stream.length && !isWordChar(stream[i])) i += 1;
     } else {
-        while (i > 0 && !WORD_CHAR.test(stream[i - 1])) i -= 1;
-        while (i > 0 && WORD_CHAR.test(stream[i - 1])) i -= 1;
+        while (i > 0 && !isWordChar(stream[i - 1])) i -= 1;
+        while (i > 0 && isWordChar(stream[i - 1])) i -= 1;
     }
     return pointAtStream(spans, i);
 }

@@ -9,6 +9,16 @@ const load = async () => (await import(moduleUrl)).expandRangeToWord;
 const text = 'First alpha beta paragraph.';
 const span = r => text.slice(r.start, r.end);
 
+test('one word-character definition covers unicode letters, numbers and underscore', async () => {
+  const { isWordChar } = await import(moduleUrl);
+  for (const ch of ['a', '9', '_', 'é', '日']) {
+    assert.equal(isWordChar(ch), true, `${JSON.stringify(ch)} is a word character`);
+  }
+  for (const ch of ['-', ' ']) {
+    assert.equal(isWordChar(ch), false, `${JSON.stringify(ch)} is a separator`);
+  }
+});
+
 test('a boundary already on a word start does not pull in that word', async () => {
   const expand = await load();
   // caret sits just before "alpha": selection is "First "
