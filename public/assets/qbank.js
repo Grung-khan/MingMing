@@ -15599,7 +15599,7 @@ function QbankDashboard({platform: platform, questionBank: questionBank, onResum
             const s = await It.getAllSessions(platform, questionBank);
             setSessions(s);
         } catch (s) {
-            console.error("[SessionHistoryTab] error fetching sessions:", s);
+            at.error("[SessionHistoryTab] error fetching sessions", s, "SessionHistoryTab");
         } finally {
             silent || setIsLoading(!1);
         }

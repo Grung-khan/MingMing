@@ -495,7 +495,7 @@ class LexiDrugsDatabaseAdapter extends LibraryAdapter {
     async getMediaBlob(resource, filename) {
         try {
             const db = await engineLoad(resource.path), result = await engineQuery(db, "\n        SELECT data FROM media WHERE filename = ? LIMIT 1\n      ", [ filename ]);
-            if (!result.length || !result[0].values.length) return console.warn(`[LexiAdapter] getMediaBlob: no rows for ${filename}`), 
+            if (!result.length || !result[0].values.length) return logger.warn(`LexiAdapter: getMediaBlob: no rows for ${filename}`, null, "LexiDrugsDatabaseAdapter"), 
             null;
             const data = result[0].values[0][0];
             if (data instanceof Uint8Array) return data;
@@ -504,16 +504,16 @@ class LexiDrugsDatabaseAdapter extends LibraryAdapter {
             if ("string" == typeof data && data.length > 0) try {
                 return base64ToBytes(data);
             } catch (error) {
-                return console.error("[LexiAdapter] getMediaBlob: base64 decode failed:", error), null;
+                return logger.error("LexiAdapter: getMediaBlob: base64 decode failed", error, "LexiDrugsDatabaseAdapter"), null;
             }
             if (data && "object" == typeof data && "data" in data) {
                 const dataArr = data.data;
                 if (Array.isArray(dataArr)) return new Uint8Array(dataArr);
             }
-            return console.warn("[LexiAdapter] getMediaBlob: unhandled data type, returning null"), 
+            return logger.warn("LexiAdapter: getMediaBlob: unhandled data type, returning null", null, "LexiDrugsDatabaseAdapter"), 
             null;
         } catch (error) {
-            return console.error("[LexiAdapter] getMediaBlob: error:", error), logger.error("LexiAdapter: Failed to load media", error, "LexiDrugsDatabaseAdapter"), 
+            return logger.error("LexiAdapter: Failed to load media", error, "LexiDrugsDatabaseAdapter"), 
             null;
         }
     }
