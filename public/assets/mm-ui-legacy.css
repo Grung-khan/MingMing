@@ -589,6 +589,12 @@ body.mm-about-nav-hidden nav[aria-label="Main navigation"] {
   color:var(--text-secondary);
   margin-top:1px;
 }
+/* The subtitle is the first thing to go when the band has to stay thin. */
+@media (max-width:640px) {
+  .mm-tab-header-subtitle {
+    display:none;
+  }
+}
 @media (min-width:640px) {
   .mm-tab-header-title {
     font-size:18px;
@@ -630,27 +636,20 @@ body.mm-about-nav-hidden nav[aria-label="Main navigation"] {
     display:none !important;
   }
 }
+/* On narrow screens the header search collapses to its icon and expands on
+   focus (or while it holds a query) instead of wrapping to a second line. */
 @media (max-width:720px) {
-  .mm-tab-header-row:has(.mm-tab-header-search) {
-    flex-wrap:wrap;
-  }
-  .mm-tab-header-row:has(.mm-tab-header-search) .mm-tab-header-actions {
-    flex:1 1 100%;
-    margin-left:0;
-  }
-  .mm-tab-header-search {
-    width:100%;
-  }
-}
-/* On phones the header search collapses to its icon and expands on focus
-   (or while it holds a query), so the title and actions keep their room. */
-@media (max-width:640px) {
   .mm-tab-header-search {
     width:38px;
     flex:0 0 auto;
     transition:width 0.2s ease;
   }
   .mm-tab-header-search .mm-tab-search-input {
+    width:100%;
+    max-width:100%;
+    min-width:0;
+    box-sizing:border-box;
+    padding-left:0;
     padding-right:0;
     color:transparent;
     caret-color:transparent;
@@ -665,6 +664,7 @@ body.mm-about-nav-hidden nav[aria-label="Main navigation"] {
   }
   .mm-tab-header-search:focus-within .mm-tab-search-input,
   .mm-tab-header-search:has(.mm-tab-search-input:not(:placeholder-shown)) .mm-tab-search-input {
+    padding-left:40px;
     padding-right:38px;
     color:var(--text-primary);
     caret-color:var(--text-primary);
