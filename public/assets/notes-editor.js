@@ -96,7 +96,16 @@ export function NotesSelect({ value, options, onChange, placeholder = "None", di
                 className: "mm-notes-select-btn",
                 disabled,
                 title: title || (current ? current.label : placeholder),
+                "aria-haspopup": "listbox",
+                "aria-expanded": open,
                 onClick: () => setOpen(v => !v),
+                onKeyDown: e => {
+                    if (e.key === "Escape" && open) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setOpen(false);
+                    }
+                },
                 children: [
                     jsx("span", { children: current ? current.label : placeholder }),
                     jsx(ChevronDownIcon, { size: 12 })
@@ -104,9 +113,19 @@ export function NotesSelect({ value, options, onChange, placeholder = "None", di
             }),
             open && jsx("div", {
                 className: "mm-notes-select-menu",
+                role: "listbox",
+                onKeyDown: e => {
+                    if (e.key === "Escape") {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setOpen(false);
+                    }
+                },
                 children: (options || []).map(o => jsx("button", {
                     key: String(o.value),
                     type: "button",
+                    role: "option",
+                    "aria-selected": String(o.value) === String(value ?? ""),
                     className: "mm-notes-select-option" + (String(o.value) === String(value ?? "") ? " is-active" : ""),
                     onClick: () => {
                         onChange(o.value);
@@ -155,6 +174,8 @@ export function NotesEditor({
     const [topicDraft, setTopicDraft] = React.useState(null);
     const [formatState, setFormatState] = React.useState({});
     const editorRef = React.useRef(null);
+    const panelRef = React.useRef(null);
+    const titleRef = React.useRef(null);
     const fileInputRef = React.useRef(null);
     const readFormatStateRef = React.useRef(null);
     const formRef = React.useRef(form);
@@ -241,6 +262,13 @@ export function NotesEditor({
             if (token === loadSeqRef.current) logger.error("Failed to load note", e, "NotesEditor");
         }
     }, [newDraftKey]);
+
+    // Move focus into the dialog when it opens.
+    React.useEffect(() => {
+        if (!isOpen) return;
+        const timer = window.setTimeout(() => titleRef.current?.focus(), 0);
+        return () => window.clearTimeout(timer);
+    }, [isOpen]);
 
     React.useEffect(() => {
         if (!isOpen) return;
@@ -501,14 +529,65 @@ export function NotesEditor({
         setTopicDraft(null);
     };
 
+    // Escape unwinds one layer at a time; Tab stays inside the dialog.
+    const onPanelKeyDown = e => {
+        if (e.key === "Escape") {
+            if (showInsert) {
+                e.preventDefault();
+                e.stopPropagation();
+                setShowInsert(null);
+                return;
+            }
+            if (topicDraft) {
+                e.preventDefault();
+                e.stopPropagation();
+                setTopicDraft(null);
+                return;
+            }
+            if (confirmAction) {
+                e.preventDefault();
+                e.stopPropagation();
+                setConfirmAction(null);
+                return;
+            }
+            if (!saving) {
+                e.preventDefault();
+                guard(closeNow);
+            }
+            return;
+        }
+        if (e.key !== "Tab") return;
+        const panel = panelRef.current;
+        if (!panel) return;
+        const focusable = Array.from(panel.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), [contenteditable="true"], [tabindex]:not([tabindex="-1"])'))
+            .filter(el => el.getClientRects().length > 0);
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const active = document.activeElement;
+        if (e.shiftKey && (active === first || !panel.contains(active))) {
+            e.preventDefault();
+            last.focus();
+        } else if (!e.shiftKey && (active === last || !panel.contains(active))) {
+            e.preventDefault();
+            first.focus();
+        }
+    };
+
     if (!isOpen) return null;
 
     return jsx("div", {
         className: "mm-notes-overlay",
+        onKeyDown: onPanelKeyDown,
         onMouseDown: e => { if (e.target === e.currentTarget) guard(closeNow); },
         children: jsx("div", {
             className: "mm-notes-panel",
+            ref: panelRef,
+            role: "dialog",
+            "aria-modal": "true",
+            "aria-labelledby": "mm-notes-dialog-title",
             children: [
+                jsx("h2", { id: "mm-notes-dialog-title", className: "sr-only", children: "Note editor" }),
                 jsx("section", { className: "mm-notes-main", children: [
                     jsx("div", { className: "mm-notes-toolbar", children: [
                         jsx(ToolButton, { title: "Heading 1", active: formatState.h1, onClick: () => exec("formatBlock", "<h1>"), children: jsx(H1Icon, { size: 15 }) }),
@@ -544,7 +623,6 @@ export function NotesEditor({
                                     if (insertUrl.trim()) exec("createLink", insertUrl.trim());
                                     setShowInsert(null);
                                 }
-                                if (e.key === "Escape") setShowInsert(null);
                             }
                         }),
                         jsx("button", { type: "button", className: "mm-btn mm-btn--primary", onClick: () => {
@@ -555,6 +633,7 @@ export function NotesEditor({
                     ] }),
                     jsx("div", { className: "mm-notes-title-row", children: [
                         jsx("input", {
+                            ref: titleRef,
                             className: "mm-notes-title",
                             value: form.title,
                             placeholder: "Untitled Note",
@@ -607,7 +686,6 @@ export function NotesEditor({
                             onChange: e => setTopicDraft(prev => ({ ...prev, name: e.target.value })),
                             onKeyDown: e => {
                                 if (e.key === "Enter") { e.preventDefault(); createTopicInline(topicDraft.parent); }
-                                if (e.key === "Escape") setTopicDraft(null);
                             }
                         }),
                         jsx("button", { type: "button", className: "mm-btn mm-btn--primary", onClick: () => createTopicInline(topicDraft.parent), children: "Create" }),
@@ -630,6 +708,9 @@ export function NotesEditor({
                         contentEditable: true,
                         suppressContentEditableWarning: true,
                         spellCheck: true,
+                        role: "textbox",
+                        "aria-multiline": "true",
+                        "aria-label": "Note content",
                         onInput: syncFromEditor,
                         onPaste: onEditorPaste,
                         onKeyDown: e => {
