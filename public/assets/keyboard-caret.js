@@ -62,6 +62,10 @@ const WIDGET_SELECTOR = [
     "[role='combobox']"
 ].join(", ");
 
+// Real modal layers that own the screen. Overlapping chrome (sticky headers,
+// floating toolbars, the scrollbar gutter) is deliberately not in this list.
+const MODAL_LAYER_SELECTOR = "[aria-modal='true'], [role='dialog'], .mm-about-overlay.mm-open, .mm-update-overlay";
+
 const NAV_KEYS = new Set([
     "ArrowLeft",
     "ArrowRight",
@@ -109,6 +113,7 @@ export function readKeyboardCaretEnabled() {
 
 export function writeKeyboardCaretEnabled(value) {
     updateQuizSettings({ keyboardCaret: !!value });
+    invalidatePrefCache();
 }
 
 export function readSelectToHighlight() {
@@ -117,6 +122,7 @@ export function readSelectToHighlight() {
 
 export function writeSelectToHighlight(value) {
     updateQuizSettings({ selectToHighlight: !!value });
+    invalidatePrefCache();
 }
 
 export function readMulticolorCaret() {
@@ -125,10 +131,34 @@ export function readMulticolorCaret() {
 
 export function writeMulticolorCaret(value) {
     updateQuizSettings({ multicolorCaret: !!value });
+    invalidatePrefCache();
+}
+
+// updateOverlay runs on every scroll frame, and each preference read parses
+// the whole settings blob. A short cache keeps scrolling cheap while a toggle
+// still lands immediately: every writer and both preference listeners
+// invalidate it.
+const PREF_CACHE_MS = 250;
+let prefCache = null;
+
+function cachedPrefs() {
+    const now = Date.now();
+    if (prefCache && now - prefCache.at < PREF_CACHE_MS) return prefCache;
+    prefCache = {
+        at: now,
+        enabled: readKeyboardCaretEnabled(),
+        selectToHighlight: readSelectToHighlight(),
+        multicolor: readMulticolorCaret()
+    };
+    return prefCache;
+}
+
+function invalidatePrefCache() {
+    prefCache = null;
 }
 
 function isEnabled() {
-    return readKeyboardCaretEnabled();
+    return cachedPrefs().enabled;
 }
 
 // ---- Content roots ----------------------------------------------
@@ -360,12 +390,34 @@ function blockKeyOf(node) {
     return el.closest(BLOCK_SELECTOR);
 }
 
+// Text inside these never reaches the reading stream: scripts and templates
+// carry code, and hidden / aria-hidden / inert subtrees are not on screen.
+const SKIPPED_TEXT_CONTAINER = "script, style, noscript, template, [aria-hidden='true'], [inert], [hidden]";
+
 // The root text as one string, with a virtual space between blocks, plus the
 // mapping back to real text nodes.
 function rootTextIndex(root) {
     // Text AND elements: an image (or a rule/media element) between two text
     // nodes is a word boundary even though it contributes no text.
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, null);
+    const styleCache = new Map();
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+        acceptNode(node) {
+            const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+            if (!el || el.closest(SKIPPED_TEXT_CONTAINER)) return NodeFilter.FILTER_REJECT;
+            // Rejecting an element prunes its whole subtree, so a display:none
+            // container never contributes text. visibility is inherited, so
+            // checking the node's own computed style covers its ancestors.
+            let style = styleCache.get(el);
+            if (!style) {
+                style = window.getComputedStyle(el);
+                styleCache.set(el, style);
+            }
+            if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse") {
+                return NodeFilter.FILTER_REJECT;
+            }
+            return NodeFilter.FILTER_ACCEPT;
+        }
+    });
     const spans = [];
     let stream = "", previousBlock = null, pendingBreak = false, node;
     while ((node = walker.nextNode())) {
@@ -594,6 +646,18 @@ function activateMediaTarget() {
     return true;
 }
 
+// A modal layer above the content means the reading surface is not what the
+// user is interacting with; placing a caret there would only be hidden by the
+// overlay one frame later.
+function modalLayerOver(root) {
+    for (const layer of document.querySelectorAll(MODAL_LAYER_SELECTOR)) {
+        if (!isVisible(layer)) continue;
+        if (layer === root || layer.contains(root) || root.contains(layer)) continue;
+        return true;
+    }
+    return false;
+}
+
 function placeInitialCaret() {
     if (editingSurfaceHasFocus()) return false;
     const selection = window.getSelection();
@@ -602,6 +666,7 @@ function placeInitialCaret() {
     for (const root of roots) {
         const box = visibleBox(root);
         if (!box) continue;
+        if (modalLayerOver(root)) continue;
         const point = placeAtPoint(
             box.left + Math.min(28, Math.max(8, box.width * 0.06)),
             box.top + Math.min(26, Math.max(10, box.height * 0.25))
@@ -757,7 +822,7 @@ function scheduleOverlay() {
 
 function applyCaretColor(el) {
     if (!el) return;
-    const palette = readMulticolorCaret() ? CARET_COLORS : [ CARET_COLORS[0] ];
+    const palette = cachedPrefs().multicolor ? CARET_COLORS : [ CARET_COLORS[0] ];
     el.style.backgroundColor = palette[caretColorIndex % palette.length];
 }
 
@@ -786,7 +851,7 @@ function startBlink() {
         }
         blinkOn = !blinkOn;
         if (caretEl && caretEl.classList.contains("is-visible")) {
-            if (blinkOn && readMulticolorCaret()) caretColorIndex = (caretColorIndex + 1) % CARET_COLORS.length;
+            if (blinkOn && cachedPrefs().multicolor) caretColorIndex = (caretColorIndex + 1) % CARET_COLORS.length;
             caretEl.style.display = blinkOn ? "block" : "none";
             if (blinkOn) applyCaretColor(caretEl);
         }
@@ -931,7 +996,7 @@ function cancelSelectToHighlight() {
 function finishKeyboardSelection() {
     if (!keyboardSelecting) return;
     cancelSelectToHighlight();
-    if (!isEnabled() || !readSelectToHighlight()) return;
+    if (!isEnabled() || !cachedPrefs().selectToHighlight) return;
     const selection = window.getSelection();
     if (!selection || !selection.rangeCount || selection.isCollapsed) return;
     const root = rootFor(selection.focusNode);
@@ -1045,7 +1110,7 @@ function caretIsCovered(root, rect) {
         return !(top === root || root.contains(top) || top === caretEl);
     }
     // No hit-testing available: fall back to the dialog-layer check.
-    for (const layer of document.querySelectorAll("[aria-modal='true'], [role='dialog'], .mm-about-overlay.mm-open, .mm-update-overlay")) {
+    for (const layer of document.querySelectorAll(MODAL_LAYER_SELECTOR)) {
         if (!isVisible(layer)) continue;
         if (layer === root || layer.contains(root) || root.contains(layer)) continue;
         return true;
@@ -1294,12 +1359,14 @@ function syncFromPointer() {
     cancelSelectToHighlight();
     cancelHighlightRestore();
     keyboardSelecting = false;
+    // A click starts a new gesture: the sticky goal column and the extend
+    // anchor from the previous keyboard run must never leak into it.
+    goalX = null;
     const selection = window.getSelection();
     if (!selection || !selection.rangeCount || !rootFor(selection.focusNode)) return;
-    if (!selection.isCollapsed) {
-        anchor = { node: selection.anchorNode, offset: selection.anchorOffset };
-        goalX = null;
-    }
+    anchor = selection.isCollapsed
+        ? { node: selection.focusNode, offset: selection.focusOffset }
+        : { node: selection.anchorNode, offset: selection.anchorOffset };
     scheduleOverlay();
 }
 
@@ -1372,6 +1439,13 @@ function boot() {
     document.addEventListener("mouseup", releasePointer, true);
     window.addEventListener("blur", () => {
         pointerDown = false;
+        // The Shift keyup never arrives once the window loses focus mid-gesture.
+        // Reset it here so the caret cannot stay solid / "selecting" forever, and
+        // drop the pending select-to-highlight before it can fire on a stale
+        // selection.
+        shiftHeld = false;
+        cancelSelectToHighlight();
+        keyboardSelecting = false;
         // Do not hide on blur: WebKitGTK/Tauri reports spurious blurs and
         // DevTools focus also blurs the webview. visibilitychange covers the
         // real "tab hidden" case; a stale caret is harmless and the next
@@ -1379,6 +1453,7 @@ function boot() {
     });
     window.addEventListener("storage", event => {
         if (event.key !== PREF_STORE_KEY) return;
+        invalidatePrefCache();
         shiftHeld = false;
         cancelSelectToHighlight();
         cancelHighlightRestore();
@@ -1387,6 +1462,7 @@ function boot() {
         else hideOverlay();
     });
     window.addEventListener("mm-keyboard-caret-changed", () => {
+        invalidatePrefCache();
         shiftHeld = false;
         cancelSelectToHighlight();
         cancelHighlightRestore();
