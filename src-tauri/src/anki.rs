@@ -16,6 +16,7 @@ use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::json;
 use std::io::{Cursor, Write};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::command;
 use zip::write::FileOptions;
@@ -326,16 +327,11 @@ fn dconf_json(deck_id: i64, mod_time: i64) -> String {
 
 /// Build the Anki collection and return the bytes of the .apkg.
 pub fn build_apkg(deck_name: &str, cards: &[AnkiCard]) -> Result<Vec<u8>, String> {
-    let temp_path = std::env::temp_dir().join(format!(
-        "mingming-anki-{}-{}.anki",
-        std::process::id(),
-        epoch_secs() * 1000
-    ));
+    // The collection is built on disk and only needed until it is zipped;
+    // the guard removes it on every path, including a failed build.
+    let temp = TempCollection::new()?;
 
-    let result = build_collection(&temp_path, deck_name, cards);
-    // The collection file is only needed while it is being zipped.
-    let _ = std::fs::remove_file(&temp_path);
-    let collection = result?;
+    let collection = build_collection(temp.path(), deck_name, cards)?;
 
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let options = FileOptions::default().compression_method(CompressionMethod::Deflated);
@@ -346,6 +342,67 @@ pub fn build_apkg(deck_name: &str, cards: &[AnkiCard]) -> Result<Vec<u8>, String
     zip.write_all(b"{}").map_err(|e| e.to_string())?;
     let cursor = zip.finish().map_err(|e| e.to_string())?;
     Ok(cursor.into_inner())
+}
+
+/// One collection build's temp file, removed on drop.
+struct TempCollection {
+    path: std::path::PathBuf,
+}
+
+static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Reserve a unique temp collection path.
+///
+/// The old name was pid + whole seconds: two exports in the same second
+/// (a retry, two windows, threads sharing the clock) opened the same
+/// SQLite file and corrupted each other. Nanoseconds + pid + a process
+/// counter make a collision vanishingly unlikely, and create_new makes
+/// the claim atomic - if it still exists, the next sequence value retries.
+fn unique_temp_path() -> std::io::Result<std::path::PathBuf> {
+    let dir = std::env::temp_dir();
+    for _ in 0..100 {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let path = dir.join(format!(
+            "mingming-anki-{}-{}-{}.anki",
+            std::process::id(),
+            nanos,
+            seq
+        ));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(_) => return Ok(path),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "could not reserve a temp collection path",
+    ))
+}
+
+impl TempCollection {
+    fn new() -> Result<Self, String> {
+        let path = unique_temp_path().map_err(|e| format!("temp collection: {e}"))?;
+        Ok(Self { path })
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+impl Drop for TempCollection {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
 }
 
 fn build_collection(path: &std::path::Path, deck_name: &str, cards: &[AnkiCard]) -> Result<Vec<u8>, String> {
@@ -504,6 +561,31 @@ mod tests {
         let b = ids.next();
         assert!(b > a);
         assert_eq!(b - a, 1);
+    }
+
+    #[test]
+    fn temp_collection_paths_are_unique_and_created() {
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..100 {
+            let temp = TempCollection::new().unwrap();
+            assert!(temp.path().is_file(), "{}", temp.path().display());
+            assert!(
+                seen.insert(temp.path().to_path_buf()),
+                "duplicate {}",
+                temp.path().display()
+            );
+        }
+    }
+
+    #[test]
+    fn dropping_the_temp_collection_removes_it() {
+        let path = {
+            let temp = TempCollection::new().unwrap();
+            let path = temp.path().to_path_buf();
+            assert!(path.is_file());
+            path
+        };
+        assert!(!path.exists(), "{} survived the drop", path.display());
     }
 
     #[test]
