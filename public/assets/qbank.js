@@ -111,7 +111,7 @@ import { Button as ss } from "./button.js";
 
 
 
-import { MIN_QUESTIONS_CONFIG as MIN_QUESTIONS_CONFIG, isQBankForAnalysis as isQBankForAnalysis, detectExamType as detectExamType, computeEPC as computeEPC, thetaToScore as thetaToScore, computePassProbability as computePassProbability, computeSubjectEPC as computeSubjectEPC, buildQuestionPool as buildQuestionPool, buildAttemptSequence as buildAttemptSequence, aggregateByCategory as aggregateByCategory, classifySystemStep2 as classifySystemStep2, classifySystemStep1 as classifySystemStep1, classifyDiscipline as classifyDiscipline, classifySubject as classifySubject, distributeQuestionsBySystem as distributeQuestionsBySystem, isStep1Bank as isStep1Bank, isStep2Bank as isStep2Bank, formatBankName as formatBankName } from "./crossBankAnalysisService.js";
+import { MIN_QUESTIONS_CONFIG as MIN_QUESTIONS_CONFIG, isQBankForAnalysis as isQBankForAnalysis, detectExamType as detectExamType, computeEPC as computeEPC, thetaToScore as thetaToScore, computePassProbability as computePassProbability, computeSubjectEPC as computeSubjectEPC, buildQuestionPool as buildQuestionPool, buildAttemptSequence as buildAttemptSequence, aggregateByCategory as aggregateByCategory, classifySystemStep2 as classifySystemStep2, classifySystemStep1 as classifySystemStep1, classifyDiscipline as classifyDiscipline, classifySubject as classifySubject, distributeQuestionsBySystem as distributeQuestionsBySystem, isStep2Bank as isStep2Bank, formatBankName as formatBankName } from "./crossBankAnalysisService.js";
 
 import { SafeHtml as SafeHtml, isAudioFile as ks, parseMediaList as parseMediaList, ImageViewer as ImageViewer } from "./ImageViewer.js";
 
@@ -293,7 +293,6 @@ const QbankHomeScreen = ({onBack: onBack, onOpenQuestionBank: onOpenQuestionBank
                     count: t.length
                 }, "QbankDashboard");
                 let r = new Map;
-                new Set(t.map(e => e.resourceId));
                 const findLocalManifest = res => {
                     if (res && res.manifest && typeof res.manifest === "object") return res.manifest;
                     const canonical = v => String(v || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
@@ -14770,11 +14769,7 @@ const appearanceForBank = (platform, dbPath) => {
 // ---- Session Builder ----
 function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId, bankName: bankName, progressKey: progressKey, onStart: onStart}) {
     const maxQuestionsPerSession = getQbankSessionMaxQuestions(), topicFilterEnabled = readTopicFilterEnabled();
-    const isStep1BankDetected = isStep1Bank({
-        bankId: bankId,
-        bankName: bankName,
-        dbPath: dbPath
-    }), isStep2BankResult = isStep2Bank({
+    const isStep2BankResult = isStep2Bank({
         bankId: bankId,
         bankName: bankName,
         dbPath: dbPath
