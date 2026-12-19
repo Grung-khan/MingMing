@@ -36,6 +36,8 @@ import { readDeckCategories as $, readNotebookCategories as Q, FlashcardBankMana
 
 import { flashcardProgressService as V } from "./flashcardProgressService.js";
 
+import { discoverFlashcardResources } from "./flashcard-resources.js";
+
 import { base64ToBytes } from "./helpers.js";
 
 import { Switch as G } from "./switch.js";
@@ -115,28 +117,16 @@ const X = ({onSelect: e, onBack: t}) => {
     s.useEffect(() => {
       (async () => {
         try {
-          // qbank.js uses the same two services: the local resource loader
-          // (imported DBs on disk) and the unified resource manager (catalog).
+          // One discovery helper: installed flashcard resources, manifest included.
           const idx = await import("./index.js");
-          const st = idx.localResourceLoader;
           const um = idx.unifiedResourceManager;
-          const downloaded = await (st && st.getDownloadedResources ? st.getDownloadedResources() : Promise.resolve([]));
-          const flashcards = downloaded.filter(r => r && r.manifest && (r.manifest.adapter === "flashcard" || r.manifest.type === "flashcard" || r.type === "flashcard"));
-          // Map resource folder -> entry (only installed resources carry
+          const resources = await discoverFlashcardResources();
+          // Map resource folder -> manifest (only installed resources carry
           // manifests). Cards are built from this list alone - the catalog is
           // only an enrichment source for ids already here, never a source of
-          // new cards. Entries whose id is the actual folder name win over
-          // aliases (e.g. step2-flashcards -> step2-flashcards-demo).
-          const byId = {};
-          for (const r of flashcards) {
-              const rid = r.resourceId || r.id;
-              if (!rid) continue;
-              const dir = r.localDir || rid;
-              const cur = byId[dir];
-              if (!cur || (cur.resourceId !== dir && (r.resourceId || r.id) === dir)) byId[dir] = r;
-          }
+          // new cards.
           const byManifest = {};
-          for (const r of Object.values(byId)) byManifest[r.resourceId || r.id] = r.manifest && typeof r.manifest === "object" ? r.manifest : r;
+          for (const r of resources) byManifest[r.resourceId] = r.manifest && typeof r.manifest === "object" ? r.manifest : r;
           // Best-effort enrichment (icon/tags/version) for the same ids.
           const catalogLoader = um;
           const catalogFlashcards = catalogLoader && catalogLoader.getResourcesByTypePreferCache ? await catalogLoader.getResourcesByTypePreferCache("flashcard").catch(() => []) : [];
@@ -2233,12 +2223,10 @@ function FlashcardsScreen({onBack: onBack, selectedDeckType: selectedDeckType, o
     s.useEffect(() => {
       (async () => {
         try {
-          const loader = (await import("./vendor.js")).localResourceLoader || (await import("./index.js")).localResourceLoader;
-          if (!loader) return;
-          const downloaded = await loader.getDownloadedResources?.() || [];
+          const resources = await discoverFlashcardResources();
           const rid = resolvedDatabase; // the resource id, or "mydecks"
-          const mf = downloaded.find(r => {
-            const id = r.resourceId || r.id || "";
+          const mf = resources.find(r => {
+            const id = r.resourceId || "";
             return id && (id === rid || id.startsWith(rid + "-"));
           })?.manifest;
           setManifestDisplayName(mf?.displayName || mf?.name || D.name);
