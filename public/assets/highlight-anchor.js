@@ -12,12 +12,29 @@
 // were unwrapped. Skipping them made the stored offset short by the length of
 // every earlier highlight, which landed the restore on another occurrence of
 // the same phrase.
-function textNodesIn(root, skipMarks = false) {
+//
+// One walker serves every offset computation. `skipSelector` is an optional
+// compatibility escape hatch (e.g. "script,style") for callers that must keep
+// an older skip list; the default counts every non-empty text node.
+export function textNodeEntries(root, { skipSelector = null } = {}) {
     if (!root) return [];
-    const nodes = [], walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    const entries = [];
+    let total = 0;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
     let node;
     while ((node = walker.nextNode())) {
-        if (!node.nodeValue) continue;
+        const length = node.nodeValue ? node.nodeValue.length : 0;
+        if (!length) continue;
+        if (skipSelector && node.parentElement?.closest?.(skipSelector)) continue;
+        entries.push({ node, globalStart: total, length });
+        total += length;
+    }
+    return entries;
+}
+
+function textNodesIn(root, skipMarks = false) {
+    const nodes = [];
+    for (const { node } of textNodeEntries(root)) {
         if (skipMarks && node.parentElement?.closest?.('mark[data-highlight="true"]')) continue;
         nodes.push(node);
     }
