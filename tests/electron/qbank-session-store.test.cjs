@@ -250,3 +250,23 @@ test('an unparseable suffix key is kept', async () => {
   assert.equal(ls.getItem('qbank_session_time_platform_bank'), 'not json');
   assert.equal(ls.getItem('qbank_session_time_anonymous_platform_bank'), '42');
 });
+
+test('QB-25: updateCurrentQuestion writes the session blob once plus the time row', async () => {
+  const sid = 'sid-1';
+  const { service, ls, writes } = await boot({
+    [SCOPED]: JSON.stringify({ [sid]: { id: sid, current_question: 0, elapsed_time: 0 } }),
+  });
+  writes.length = 0;
+
+  await service.updateCurrentQuestion(sid, 3, 42);
+
+  const blobWrites = writes.filter((k) => k.startsWith('qbank_session_cache_'));
+  const timeWrites = writes.filter((k) => k.startsWith('qbank_session_time_'));
+  assert.equal(blobWrites.length, 1, `the session blob must be written once, got ${blobWrites.length}`);
+  assert.equal(timeWrites.length, 1, `the time row must be written once, got ${timeWrites.length}`);
+
+  const blob = JSON.parse(ls.getItem(SCOPED));
+  assert.equal(blob[sid].current_question, 3);
+  assert.equal(blob[sid].elapsed_time, 42, 'the blob carries the elapsed time too');
+  assert.equal(ls.getItem(`qbank_session_time_anonymous_${sid}`), '42');
+});

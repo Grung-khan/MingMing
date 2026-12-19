@@ -414,10 +414,11 @@ const QbankSessionService = class QbankSessionServiceImpl {
         void 0 !== s && this.saveSessionTime(e, s);
     }
     saveSessionTime(e, t) {
+        // Only the time row: updateCurrentQuestion already merges
+        // elapsed_time into its single session-blob write, and writing the
+        // blob here too rewrote it twice per update.
         try {
-            this.writeScopedComposite("qbank_session_time", e, String(t)), this.updateSessionFieldInLocalStorage(e, {
-                elapsed_time: t
-            });
+            this.writeScopedComposite("qbank_session_time", e, String(t));
         } catch {}
     }
     getSessionTime(e) {
