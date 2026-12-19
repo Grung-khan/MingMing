@@ -7,7 +7,7 @@ var e = Object.defineProperty, t = (t, r, s) => ((t, r, s) => r in t ? e(t, r, {
     value: s
 }) : t[r] = s)(t, "symbol" != typeof r ? r + "" : r, s);
 
-import { t as r, r as s, b as a, T as n, C as w, p as v, D as _, _ as I, v as k, w as C, x as A, R as D, L as T, M as N, y as P, z as M, A as R, B as j, E as L, H as F, O as q, K as B, N as z, X as W, P as V, Q as G, V as H, W as K, Y, Z as J, $ as Q, a1 as Z, a4 as re, a5 as se, a6 as ae, a7 as ne, a8 as oe, a9 as ie, aa as ce, ab as le, ac as de, ad as ue, ae as me, af as he, ag as pe, ah as ge, ak as we, al as ve, am as be, an as Se, ao as _e, ap as xe, aq as Ie, ar as Ee, as as ke, at as Ce, au as Ae, av as De, aw as Te, ax as Ne, ay as Pe, az as Me, aA as Re, aB as Oe, aC as je, aG as $e } from "./vendor.js";
+import { r as s, b as a, p as v, D as _, _ as I, v as k, w as C, x as A, R as D, L as T, M as N, y as P, z as M, A as R, B as j, E as L, H as F, O as q, K as B, N as z, X as W, P as V, Q as G, V as H, W as K, Y, Z as J, $ as Q, a1 as Z, a4 as re, a5 as se, a6 as ae, a7 as ne, a8 as oe, a9 as ie, aa as ce, ab as le, ac as de, ad as ue, ae as me, af as he, ag as pe, ah as ge, ak as we, al as ve, am as be, an as Se, ao as _e, ap as xe, aq as Ie, ar as Ee, as as ke, at as Ce, au as Ae, av as De, aw as Te, ax as Ne, ay as Pe, az as Me, aA as Re, aB as Oe, aC as je, aG as $e } from "./vendor.js";
 import { assetUrl, iconUrl, iconPath } from "./utils.js";
 
 !function() {
@@ -37,7 +37,6 @@ import { assetUrl, iconUrl, iconPath } from "./utils.js";
 import "./local-resource-resolver.js";
 
 import "./app-shortcuts.js";
-import { isDarkTheme } from "./app-themes.js";
 import { attachCardTilt } from "./card-tilt.js";
 // One delegated listener drives the 3D tilt on every screen.
 if (typeof document !== "undefined") {
@@ -99,57 +98,7 @@ const DEFAULT_SOUND_SETTINGS = {
     } catch {}
 };
 
-const toastApi = {
-    success: (...e) => r.success(...e),
-    error: (...e) => r.error(...e),
-    info: (...e) => r.info(...e),
-    warning: (...e) => r.warning(...e),
-    loading: r.loading,
-    promise: r.promise,
-    custom: r.custom,
-    message: r.message,
-    dismiss: r.dismiss
-}, pt = ({...e}) => {
-    const [t, r] = s.useState("dark");
-    return s.useEffect(() => {
-        const e = () => {
-            const e = document.documentElement.getAttribute("data-theme");
-            r(isDarkTheme(e) ? "dark" : "light");
-        };
-        e();
-        const t = new MutationObserver(e);
-        return t.observe(document.documentElement, {
-            attributes: !0,
-            attributeFilter: [ "data-theme" ]
-        }), () => t.disconnect();
-    }, []), a.jsx(n, {
-        theme: t,
-        className: "toaster group",
-        position: "top-center",
-        toastOptions: {
-            duration: 2e3,
-            style: {
-                backgroundColor: "var(--bg-secondary)",
-                color: "var(--text-primary)",
-                borderColor: "var(--border-color)",
-                boxShadow: "0 4px 12px rgba(0, 0, 0, 0.3)"
-            },
-            classNames: {
-                toast: "group toast group-[.toaster]:max-w-[400px] group-[.toaster]:w-[calc(100vw-2rem)]",
-                description: "group-[.toast]:!text-[var(--text-secondary)]",
-                actionButton: "group-[.toast]:!bg-[var(--accent-primary)] group-[.toast]:!text-white",
-                cancelButton: "group-[.toast]:!bg-[var(--bg-tertiary)] group-[.toast]:!text-[var(--text-secondary)] group-[.toast]:!border-[var(--border-color)]"
-            }
-        },
-        ...e
-    });
-}, gt = Object.freeze(Object.defineProperty({
-    __proto__: null,
-    Toaster: pt,
-    toast: toastApi
-}, Symbol.toStringTag, {
-    value: "Module"
-}));
+
 
 
 
@@ -457,6 +406,7 @@ function resolveErrorKind(e) {
 }
 
 import { cn } from "./class-names.js";
+import { toastApi, AppToaster } from "./toast.js";
 
 function Sheet({...e}) {
     return a.jsx(G, {
@@ -906,7 +856,7 @@ const En = ARTICLE_DATABASES; // article databases array
 
 applyContentFontOnBoot();
 
-export { importContentFonts, deleteContentFont, setContentFontEnabled, currentContentFont, listContentFonts, selectContentFont, previewFontFamily, releaseFontPreviewFaces, Gr as getUserId, resolveErrorKind, ms as resourceEventEmitter, useDeviceViewport, Un as platformDetector, xa as NAV_MODES, et as safeAsyncTuple, tt as logError, Qs as UPDATE_MESSAGES, assetUrl, Yr as getElectronAPI, Ai as dataExportService, cn, it as initSoundSettings, DEFAULT_SOUND_SETTINGS, ct as saveSoundSettings, iconPath, Gn as questionBankProgressService, si as useTheme, iconUrl, Ur as groupByThenFlatten, ai as getThemeColors, jn as processQbankHtml, On as decodeHtmlEntities, En as ARTICLE_DATABASES, Xs as BOOKMARK_MESSAGES, vi as Dialog, _i as DialogContent, xi as DialogHeader, Ei as DialogTitle, Ii as DialogFooter, ki as DialogDescription, Tn as BaseSessionAdapter, Lb as LibraryAdapter, Qb as QuestionBankAdapter, Sheet, SheetContent, SheetTitle, SheetDescription, Nr as cacheService, ro as localResourceLoader, ks as offlineSession, at as safeLocalStorage, He as LS_KEYS, Kr as isElectron, Jr as getPlatformInfo, logger, bs as unifiedResourceManager, qn as unifiedDatabaseService, toastApi, useHaptics, LoadingScreen };
+export { importContentFonts, deleteContentFont, setContentFontEnabled, currentContentFont, listContentFonts, selectContentFont, previewFontFamily, releaseFontPreviewFaces, Gr as getUserId, resolveErrorKind, ms as resourceEventEmitter, useDeviceViewport, Un as platformDetector, xa as NAV_MODES, et as safeAsyncTuple, tt as logError, Qs as UPDATE_MESSAGES, assetUrl, Yr as getElectronAPI, Ai as dataExportService, cn, it as initSoundSettings, DEFAULT_SOUND_SETTINGS, ct as saveSoundSettings, iconPath, Gn as questionBankProgressService, si as useTheme, iconUrl, Ur as groupByThenFlatten, ai as getThemeColors, jn as processQbankHtml, On as decodeHtmlEntities, En as ARTICLE_DATABASES, Xs as BOOKMARK_MESSAGES, vi as Dialog, _i as DialogContent, xi as DialogHeader, Ei as DialogTitle, Ii as DialogFooter, ki as DialogDescription, Tn as BaseSessionAdapter, Lb as LibraryAdapter, Qb as QuestionBankAdapter, Sheet, SheetContent, SheetTitle, SheetDescription, Nr as cacheService, ro as localResourceLoader, ks as offlineSession, at as safeLocalStorage, He as LS_KEYS, Kr as isElectron, Jr as getPlatformInfo, logger, bs as unifiedResourceManager, qn as unifiedDatabaseService, toastApi, AppToaster, useHaptics, LoadingScreen };
 
 // Keyboard cursor (Settings -> Preferences). The module attaches its listeners
 // once and stays inert until the preference is on; nothing here touches the

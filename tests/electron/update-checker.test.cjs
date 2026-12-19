@@ -51,6 +51,15 @@ test('Ask later stores a timestamp so relaunches skip the check for 8 hours', ()
     'the Ask later button must call markDeferred');
 });
 
+test('toasts go through the mounted app Toaster, not window.toastApi', () => {
+  assert.match(checker, /import \{ toastApi \} from "\.\/toast\.js";/);
+  assert.match(checker, /toastApi\.message\(msg\)/);
+  assert.doesNotMatch(checker, /window\.toastApi/);
+  const toast = fs.readFileSync(path.join(process.cwd(), 'public', 'assets', 'toast.js'), 'utf8');
+  assert.match(toast, /const AppToaster = /);
+  assert.match(toast, /export \{ toastApi, AppToaster \};/);
+});
+
 test('update modal is class-based and cannot be made transparent by the theme safety net', () => {
   assert.ok(checker.includes('className = "mm-update-overlay"'));
   assert.ok(checker.includes('className = "mm-update-card"'));
