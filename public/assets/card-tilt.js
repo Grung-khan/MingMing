@@ -26,7 +26,7 @@ const TILT_SELECTOR = [
     ".mm-settings-nav-item",
     ".mm-settings-navcard",
     ".mm-theme-card",
-    ".mm-notes-btn",
+    ".mm-btn",
     ".mm-quick-resume"
 ].join(", ");
 
