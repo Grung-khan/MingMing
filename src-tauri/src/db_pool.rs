@@ -6,8 +6,18 @@ use rusqlite::{Connection, OpenFlags};
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
+
+/// Take a lock, ignoring poisoning: a panic elsewhere must not lock the pool
+/// out for the rest of the process. Only used for the plain maps - a poisoned
+/// *connection* is reopened instead (see `with_conn`), because the SQLite
+/// handle may have been mid-statement when the panic happened.
+fn lock_or_recover<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 pub struct DbPool {
     conns: Mutex<LruCache<String, Arc<Mutex<Connection>>>>,
@@ -36,22 +46,20 @@ impl DbPool {
 
     /// Remember the file backing a db_id (idempotent).
     pub fn register_path(&self, db_id: &str, path: &Path) {
-        if let Ok(mut paths) = self.paths.lock() {
-            paths.insert(db_id.to_string(), path.to_path_buf());
-        }
+        lock_or_recover(&self.paths).insert(db_id.to_string(), path.to_path_buf());
     }
 
     /// Known file for a db_id, if it was registered.
     pub fn known_path(&self, db_id: &str) -> Option<PathBuf> {
-        self.paths.lock().ok().and_then(|p| p.get(db_id).cloned())
+        lock_or_recover(&self.paths).get(db_id).cloned()
     }
 
     pub fn get_or_open(&self, db_id: &str, path: &Path) -> Result<Arc<Mutex<Connection>>, String> {
-        if let Some(conn) = self.lookup(db_id)? {
+        if let Some(conn) = self.lookup(db_id) {
             return Ok(conn);
         }
         let open_lock = {
-            let mut opening = self.opening.lock().map_err(|_| "pool lock poisoned")?;
+            let mut opening = lock_or_recover(&self.opening);
             opening
                 .entry(db_id.to_string())
                 .or_insert_with(|| Arc::new(Mutex::new(())))
@@ -60,9 +68,9 @@ impl DbPool {
         let result = {
             let _open_guard = open_lock
                 .lock()
-                .map_err(|_| "pool open lock poisoned")?;
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             // Another thread may have opened it while we waited for the lock.
-            match self.lookup(db_id)? {
+            match self.lookup(db_id) {
                 Some(conn) => Ok(conn),
                 None => self.open_and_insert(db_id, path),
             }
@@ -71,9 +79,38 @@ impl DbPool {
         result
     }
 
-    fn lookup(&self, db_id: &str) -> Result<Option<Arc<Mutex<Connection>>>, String> {
-        let mut cache = self.conns.lock().map_err(|_| "pool lock poisoned")?;
-        Ok(cache.get(db_id).cloned())
+    /// Run `f` against the pooled connection of a database.
+    ///
+    /// A poisoned connection lock means a holder panicked mid-statement, and
+    /// the SQLite handle may be half inside a transaction. The guard is
+    /// dropped, the connection is closed and a fresh one is opened (and
+    /// indexed) before `f` runs - permanent lockout is not an option for a
+    /// content database that is only ever read.
+    pub fn with_conn<T>(
+        &self,
+        db_id: &str,
+        path: &Path,
+        f: impl FnOnce(&Connection) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let conn = self.get_or_open(db_id, path)?;
+        let out = match conn.lock() {
+            Ok(guard) => f(&guard),
+            Err(poisoned) => {
+                // Dropping the error drops the guard it holds.
+                drop(poisoned);
+                self.close(db_id);
+                let fresh = self.get_or_open(db_id, path)?;
+                let guard = fresh
+                    .lock()
+                    .map_err(|_| "db lock poisoned after reopen".to_string())?;
+                f(&guard)
+            }
+        };
+        out
+    }
+
+    fn lookup(&self, db_id: &str) -> Option<Arc<Mutex<Connection>>> {
+        lock_or_recover(&self.conns).get(db_id).cloned()
     }
 
     fn open_and_insert(
@@ -94,14 +131,12 @@ impl DbPool {
         // definitions are idempotent and never fatal.
         crate::db_commands::ensure_indexes(&conn);
         let arc = Arc::new(Mutex::new(conn));
-        let mut cache = self.conns.lock().map_err(|_| "pool lock poisoned")?;
+        let mut cache = lock_or_recover(&self.conns);
         if let Some((evicted_id, _conn)) = cache.push(db_id.to_string(), Arc::clone(&arc)) {
             // The LRU connection is gone: forget its file too, or known_path
             // would keep handing out a path for a database that is no longer
             // pooled.
-            if let Ok(mut paths) = self.paths.lock() {
-                paths.remove(&evicted_id);
-            }
+            lock_or_recover(&self.paths).remove(&evicted_id);
         }
         Ok(arc)
     }
@@ -111,29 +146,25 @@ impl DbPool {
     /// call another, so anything above two is a waiter that must keep the
     /// entry alive.
     fn release_open_lock(&self, db_id: &str, lock: &Arc<Mutex<()>>) {
-        if let Ok(mut opening) = self.opening.lock() {
-            if Arc::strong_count(lock) <= 2 {
-                opening.remove(db_id);
-            }
+        let mut opening = lock_or_recover(&self.opening);
+        if Arc::strong_count(lock) <= 2 {
+            opening.remove(db_id);
         }
     }
 
     pub fn close(&self, db_id: &str) {
-        if let Ok(mut cache) = self.conns.lock() {
-            cache.pop(db_id);
-            // Same lock order as open (conns -> paths): a close cannot race a
-            // fresh open into leaving a stale path behind.
-            if let Ok(mut paths) = self.paths.lock() {
-                paths.remove(db_id);
-            }
-        }
+        let mut cache = lock_or_recover(&self.conns);
+        cache.pop(db_id);
+        // Same lock order as open (conns -> paths): a close cannot race a
+        // fresh open into leaving a stale path behind.
+        lock_or_recover(&self.paths).remove(db_id);
     }
 
     pub fn list(&self) -> Vec<String> {
-        self.conns
-            .lock()
-            .map(|c| c.iter().map(|(k, _)| k.clone()).collect())
-            .unwrap_or_default()
+        lock_or_recover(&self.conns)
+            .iter()
+            .map(|(k, _)| k.clone())
+            .collect()
     }
 
     fn open_connection(path: &Path) -> Result<Connection, String> {
@@ -227,5 +258,52 @@ mod tests {
         assert!(err.contains("content db not found"), "{err}");
         assert!(pool.list().is_empty());
         assert!(pool.opening.lock().unwrap().is_empty());
+    }
+
+    /// A holder panicked mid-use: the connection lock is poisoned. The pool
+    /// must drop that handle, reopen the database and keep serving.
+    #[test]
+    fn poisoned_connection_is_reopened() {
+        let path = temp_db("poison");
+        let pool = Arc::new(DbPool::new(2));
+        let conn = pool.get_or_open("local:poison", &path).unwrap();
+        {
+            let poisoner = Arc::clone(&conn);
+            let _ = std::thread::spawn(move || {
+                let _guard = poisoner.lock().unwrap();
+                panic!("poison the connection lock");
+            })
+            .join();
+        }
+        assert!(conn.lock().is_err(), "the lock must be poisoned");
+
+        let n: i64 = pool
+            .with_conn("local:poison", &path, |c| {
+                c.query_row("SELECT COUNT(*) FROM t", [], |r| r.get(0))
+                    .map_err(|e| e.to_string())
+            })
+            .unwrap();
+        assert_eq!(n, 0);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// The pool's own maps are plain data: a panic while one was held is
+    /// recovered through into_inner, not reopened. (The connection case is
+    /// the one that needs a fresh handle - see above.)
+    #[test]
+    fn poisoned_map_lock_does_not_lock_the_pool_out() {
+        let path = temp_db("poison-map");
+        let pool = DbPool::new(2);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = pool.paths.lock().unwrap();
+            panic!("poison the paths map");
+        }));
+        assert!(result.is_err());
+
+        pool.register_path("local:x", &path);
+        assert_eq!(pool.known_path("local:x"), Some(path.clone()));
+        pool.get_or_open("local:x", &path).unwrap();
+        assert_eq!(pool.list(), vec!["local:x".to_string()]);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }
