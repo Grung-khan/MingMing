@@ -23,8 +23,9 @@ var e = Object.defineProperty, t = (t, s, r) => ((t, s, r) => s in t ? e(t, s, {
     value: r
 }) : t[s] = r)(t, "symbol" != typeof s ? s + "" : s, r);
 
-import { safeLocalStorage as i, logger as n, getUserId as c } from "./index.js";
-import { getProgressScopeId } from "./platform.js";
+import { safeLocalStorage as i } from "./helpers.js";
+import { logger as n } from "./logger.js";
+import { getUserId as c, getProgressScopeId } from "./platform.js";
 // retry-on-import helper — the vendor `_` builtin (defined in vendor-map.json).
 import { _ as retryImport } from "./vendor.js";
 import { userDataRepository as UdRepo } from "./user-data-repository.js";

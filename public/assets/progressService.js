@@ -14,7 +14,7 @@ var defineProperty = Object.defineProperty, defineHiddenProperty = (obj, prop, v
     value: value
 }) : obj[prop] = value)(obj, "symbol" != typeof prop ? prop + "" : prop, value);
 
-import { logger as logger } from "./index.js";
+import { logger } from "./logger.js";
 
 import "./vendor.js";
 

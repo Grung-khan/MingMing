@@ -17,7 +17,8 @@ var e = Object.defineProperty, t = (t, n, i) => ((t, n, i) => n in t ? e(t, n, {
     value: i
 }) : t[n] = i)(t, "symbol" != typeof n ? n + "" : n, i);
 
-import { LS_KEYS as n, logger as i } from "./index.js";
+import { LS_KEYS as n } from "./constants.js";
+import { logger as i } from "./logger.js";
 
 function htmlToText(e) {
     const t = document.createElement("div");

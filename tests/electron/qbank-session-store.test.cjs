@@ -43,10 +43,27 @@ export const safeLocalStorage = {
 
 const REPO_STUB = dataUrl(`export const userDataRepository = { clearGroupsForReset: async () => {} };`);
 const VENDOR_STUB = dataUrl(`export const _ = (fn) => fn();`);
+// The service reaches the storage facade and the progress scope through
+// their leaf modules now, so the harness has to stub those too.
+const HELPERS_STUB = dataUrl(`
+export const safeLocalStorage = {
+  getItem: (k, d = null) => globalThis.__MM_LS__.getItem(k, d),
+  setItem: (k, v) => globalThis.__MM_LS__.setItem(k, v),
+  removeItem: (k) => globalThis.__MM_LS__.removeItem(k),
+  entriesWithPrefix: (p) => globalThis.__MM_LS__.entriesWithPrefix(p),
+  entriesWithPrefixParsed: (p) => globalThis.__MM_LS__.entriesWithPrefixParsed(p),
+};
+`);
+const PLATFORM_STUB = dataUrl(`
+export const getUserId = () => globalThis.__MM_USER_ID__ || "anonymous";
+export const getProgressScopeId = () => getUserId() || "anonymous";
+`);
 
 const HOOK = dataUrl(`
 const map = ${JSON.stringify({
   './index.js': INDEX_STUB,
+  './helpers.js': HELPERS_STUB,
+  './platform.js': PLATFORM_STUB,
   './user-data-repository.js': REPO_STUB,
   './vendor.js': VENDOR_STUB,
 })};

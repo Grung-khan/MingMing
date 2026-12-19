@@ -11,7 +11,8 @@
 
 var defineProperty = Object.defineProperty;
 
-import { logger as logger, safeLocalStorage as storage } from "./index.js";
+import { logger } from "./logger.js";
+import { safeLocalStorage as storage } from "./helpers.js";
 
 import { hashToId } from "./idUtils.js";
 
