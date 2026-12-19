@@ -1,95 +1,91 @@
 // ----------------------------------------------------------------
 // resource-event-emitter.js — Event emitter for resource events
 // ----------------------------------------------------------------
-// Singleton event emitter built on EventTarget for broadcasting
-// resource-related events (database loaded, content updated, etc.)
-// across decoupled components without direct imports.
+// Singleton event emitter (a type -> Set of listeners Map) for
+// broadcasting resource-related events (database loaded, content
+// updated, etc.) across decoupled components without direct imports.
 //
 // Exports: ResourceEventEmitter (class), resourceEventEmitter (singleton)
 // Imports: logger.js (logger)
 // Used by: index.js, unified-resource-manager.js
 // ----------------------------------------------------------------
 
-var e = Object.defineProperty, t = (t, r, s) => ((t, r, s) => r in t ? e(t, r, {
-    enumerable: !0,
-    configurable: !0,
-    writable: !0,
-    value: s
-}) : t[r] = s)(t, "symbol" != typeof r ? r + "" : r, s);
+import { logger } from "./logger.js";
 
-import { logger as Xe } from "./logger.js";
-
-const ResourceEventEmitter = class e extends EventTarget {
+class ResourceEventEmitter {
     constructor() {
-        super(), t(this, "listeners", new Map), Xe.info("ResourceEventEmitter initialized");
+        this.listeners = new Map();
+        logger.info("ResourceEventEmitter initialized");
     }
     static getInstance() {
-        return e.instance || (e.instance = new e), e.instance;
+        return ResourceEventEmitter.instance || (ResourceEventEmitter.instance = new ResourceEventEmitter), ResourceEventEmitter.instance;
     }
-    emit(e) {
-        Xe.debug("Event emitted", {
-            type: e.type,
-            resourceId: e.resourceId
+    emit(event) {
+        logger.debug("Event emitted", {
+            type: event.type,
+            resourceId: event.resourceId
         });
-        const t = this.listeners.get(e.type);
-        t && t.forEach(t => {
+        const set = this.listeners.get(event.type);
+        if (!set) return;
+        set.forEach(listener => {
             try {
-                t(e);
-            } catch (r) {
-                Xe.error("Event listener error", {
-                    error: r,
-                    eventType: e.type
+                listener(event);
+            } catch (error) {
+                logger.error("Event listener error", {
+                    error,
+                    eventType: event.type
                 });
             }
-        }), this.dispatchEvent(new CustomEvent(e.type, {
-            detail: e
-        }));
+        });
     }
-    on(e, t) {
-        this.listeners.has(e) || this.listeners.set(e, new Set);
-        const r = this.listeners.get(e);
-        return r ? (r.add(t), Xe.debug("Event listener added", {
-            type: e
-        }), () => this.off(e, t)) : () => {};
+    on(type, listener) {
+        this.listeners.has(type) || this.listeners.set(type, new Set);
+        const set = this.listeners.get(type);
+        return set ? (set.add(listener), logger.debug("Event listener added", {
+            type
+        }), () => this.off(type, listener)) : () => {};
     }
-    off(e, t) {
-        const r = this.listeners.get(e);
-        r && (r.delete(t), Xe.debug("Event listener removed", {
-            type: e
-        }));
+    off(type, listener) {
+        const set = this.listeners.get(type);
+        if (!set) return;
+        set.delete(listener), logger.debug("Event listener removed", {
+            type
+        });
+        // Do not keep a Set that no longer holds anything.
+        0 === set.size && this.listeners.delete(type);
     }
-    removeAllListeners(e) {
-        e ? (this.listeners.delete(e), Xe.debug("All listeners removed", {
-            type: e
-        })) : (this.listeners.clear(), Xe.debug("All listeners removed"));
+    removeAllListeners(type) {
+        type ? (this.listeners.delete(type), logger.debug("All listeners removed", {
+            type
+        })) : (this.listeners.clear(), logger.debug("All listeners removed"));
     }
-    getListenerCount(e) {
-        return this.listeners.get(e)?.size || 0;
+    getListenerCount(type) {
+        return this.listeners.get(type)?.size || 0;
     }
-    emitResourceDeleted(e, t) {
+    emitResourceDeleted(resourceId, resourceName) {
         this.emit({
             type: "resourceDeleted",
-            resourceId: e,
+            resourceId,
             timestamp: Date.now(),
             data: {
-                resourceName: t
+                resourceName
             }
         });
     }
-    emitCatalogRefreshed(e, t) {
+    emitCatalogRefreshed(resourceCount, newResources) {
         this.emit({
             type: "catalogRefreshed",
             resourceId: "catalog",
             timestamp: Date.now(),
             data: {
-                resourceCount: e,
-                newResources: t
+                resourceCount,
+                newResources
             }
         });
     }
-};
+}
 
-t(ResourceEventEmitter, "instance");
+ResourceEventEmitter.instance = null;
 
 const resourceEventEmitter = ResourceEventEmitter.getInstance();
 
