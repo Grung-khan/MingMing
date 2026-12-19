@@ -1139,6 +1139,38 @@ class DeckQueueManager {
     }
 }
 
+// One study queue from a deck's card ids.
+//   * markedOnly / dueOnly are filters, maxCards caps the whole queue;
+//   * a card that is new but beyond the new-card limit is DROPPED - it is
+//     never pushed into the review queue (that made the limit a no-op and
+//     the header counts lie);
+//   * learning cards are never capped: they are already in progress and
+//     come back until they graduate.
+function buildStudyQueue(cardIds, { markedOnly = !1, dueOnly = !1, shuffle = !1, maxCards = 20 } = {}) {
+    const ids = Array.isArray(cardIds) ? cardIds : [], eligible = markedOnly ? ids.filter(e => z(e)) : ids, snapshot = V.getAllProgress(), categorised = V.getCategorisedCards(eligible, dueOnly ? 0 : Math.max(0, maxCards), snapshot), learning = categorised.learning.slice(), review = categorised.review.slice(), newCards = categorised.newCards.slice();
+    if (!dueOnly) {
+        // What the categoriser left out is a scheduled card that is not due
+        // yet. Studying ahead is allowed when due-only is off; a card with no
+        // progress (or the new state) is new and waits for its own limit.
+        const seen = new Set([ ...learning.map(e => e.cardId), ...review, ...newCards ]);
+        for (const id of eligible) {
+            if (seen.has(id)) continue;
+            const progress = snapshot[id];
+            progress && "review" === progress.state && review.push(id);
+        }
+    }
+    if (shuffle) {
+        learning.sort(() => Math.random() - .5), review.sort(() => Math.random() - .5), newCards.sort(() => Math.random() - .5);
+    }
+    const capacity = Math.max(0, maxCards - learning.length), cappedReview = review.slice(0, capacity), cappedNew = newCards.slice(0, Math.max(0, capacity - cappedReview.length));
+    return {
+        learning,
+        review: cappedReview,
+        newCards: cappedNew,
+        total: learning.length + cappedReview.length + cappedNew.length
+    };
+}
+
 function StudySessionSummaryModal({stats: e, onClose: t, deckName: s, scoringResult: r}) {
     const n = e.againCount + e.hardCount + e.goodCount + e.easyCount, l = n > 0 ? Math.round((e.goodCount + e.easyCount) / n * 100) : 0, o = e.endTime.getTime() - e.startTime.getTime(), c = Math.floor(o / 6e4), i = Math.floor(o % 6e4 / 1e3), d = c > 0 ? `${c}m ${i}s` : `${i}s`, u = n > 0 ? Math.round(o / n / 1e3) : 0, m = l >= 90 ? {
         label: "Excellent!",
@@ -1451,6 +1483,28 @@ function StudySetupScreen({selectedDatabase: selectedDatabase, selectedDeckType:
         } finally {
             setLoading(!1);
         }
+    }, beginSession = (deck, cardIds, emptyMessage) => {
+        const queue = buildStudyQueue(cardIds, {
+            markedOnly,
+            dueOnly,
+            shuffle: shuffleCards,
+            maxCards
+        });
+        if (0 === queue.total) return alert(emptyMessage), 0;
+        const manager = new DeckQueueManager(queue.learning, queue.review, queue.newCards);
+        queueRef.current = manager;
+        const next = manager.getNextCard();
+        if (!next) return alert("No cards available right now."), 0;
+        return setCurrentCard(next), setQueuedCardIds(manager.getAllCardIds()), setWaitingForDue(!1), setLearningDueInSec(null), setSessionStats({
+            totalCards: queue.total,
+            cardsReviewed: 0,
+            againCount: 0,
+            hardCount: 0,
+            goodCount: 0,
+            easyCount: 0,
+            startTime: new Date,
+            endTime: new Date
+        }), setReviewedCardIds(new Set), setSummaryVisible(!1), setActiveDeck(deck), queue.total;
     }, startStudySession = async (e, t, s) => {
         _.debug("Starting study for deck", {
             deckId: e,
@@ -1460,36 +1514,11 @@ function StudySetupScreen({selectedDatabase: selectedDatabase, selectedDeckType:
             const r = await P.getCardIdsByDeck(e);
             _.debug("Loaded card IDs", {
                 count: r.length
-            }, "StudyTab");
-            const a = markedOnly ? r.filter(e => z(e)) : r, n = V.getCategorisedCards(a, dueOnly ? 0 : 20);
-            let l = [ ...n.review ], o = [ ...n.newCards ];
-            if (!dueOnly) {
-                const e = new Set([ ...n.learning.map(e => e.cardId), ...n.review, ...n.newCards ]), t = a.filter(t => !e.has(t));
-                l.push(...t);
-            }
-            shuffleCards && (l = l.sort(() => Math.random() - .5), o = o.sort(() => Math.random() - .5));
-            const c = Math.max(0, maxCards - n.learning.length);
-            l = l.slice(0, c), o = o.slice(0, Math.max(0, c - l.length));
-            const i = n.learning.length + l.length + o.length;
-            if (0 === i) return void alert(dueOnly ? "No due cards found for this deck." : "No cards in this deck!");
-            const d = new DeckQueueManager(n.learning, l, o);
-            queueRef.current = d;
-            const u = d.getNextCard();
-            if (!u) return void alert("No cards available right now.");
-            setCurrentCard(u), setQueuedCardIds(d.getAllCardIds()), setWaitingForDue(!1), setLearningDueInSec(null), setSessionStats({
-                totalCards: i,
-                cardsReviewed: 0,
-                againCount: 0,
-                hardCount: 0,
-                goodCount: 0,
-                easyCount: 0,
-                startTime: new Date,
-                endTime: new Date
-            }), setReviewedCardIds(new Set), setSummaryVisible(!1), setActiveDeck({
+            }, "StudyTab"), beginSession({
                 id: e,
                 name: t,
                 color: s
-            }), _.debug("Study session started", {}, "StudyTab");
+            }, r, dueOnly ? "No due cards found for this deck." : "No cards in this deck!"), _.debug("Study session started", {}, "StudyTab");
         } catch (r) {
             _.error("Error starting study session", r, "StudyTab");
         }
@@ -1905,36 +1934,12 @@ function StudySetupScreen({selectedDatabase: selectedDatabase, selectedDeckType:
                                 const s = (await Promise.all(e.map(async e => ({
                                     deck: e,
                                     cardIds: await P.getCardIdsByDeck(e.id)
-                                })))).flatMap(e => e.cardIds), r = markedOnly ? s.filter(e => z(e)) : s, a = V.getCategorisedCards(r, dueOnly ? 0 : 20);
-                                let n = [ ...a.review ], l = [ ...a.newCards ];
-                                if (!dueOnly) {
-                                    const e = new Set([ ...a.learning.map(e => e.cardId), ...a.review, ...a.newCards ]), t = r.filter(t => !e.has(t));
-                                    n.push(...t);
-                                }
-                                shuffleCards && (n = n.sort(() => Math.random() - .5), l = l.sort(() => Math.random() - .5));
-                                const o = Math.max(0, maxCards - a.learning.length);
-                                n = n.slice(0, o), l = l.slice(0, Math.max(0, o - n.length));
-                                const c = a.learning.length + n.length + l.length;
-                                if (0 === c) return void alert(dueOnly ? "No due cards found across your visible decks." : "No cards available across your visible decks.");
-                                const i = new DeckQueueManager(a.learning, n, l);
-                                queueRef.current = i;
-                                const d = i.getNextCard();
-                                if (!d) return void alert("No cards available right now.");
-                                const u = "mydecks" === selectedDeckType ? "All My Decks" : "All Decks";
-                                setCurrentCard(d), setQueuedCardIds(i.getAllCardIds()), setWaitingForDue(!1), setLearningDueInSec(null), setSessionStats({
-                                    totalCards: c,
-                                    cardsReviewed: 0,
-                                    againCount: 0,
-                                    hardCount: 0,
-                                    goodCount: 0,
-                                    easyCount: 0,
-                                    startTime: new Date,
-                                    endTime: new Date
-                                }), setReviewedCardIds(new Set), setSummaryVisible(!1), setActiveDeck({
+                                })))).flatMap(e => e.cardIds), u = "mydecks" === selectedDeckType ? "All My Decks" : "All Decks", c = beginSession({
                                     id: `all_${selectedDeckType}`,
                                     name: u,
                                     color: "var(--accent-primary)"
-                                }), _.debug("Study-all session started", {
+                                }, s, dueOnly ? "No due cards found across your visible decks." : "No cards available across your visible decks.");
+                                _.debug("Study-all session started", {
                                     decks: e.length,
                                     cards: c
                                 }, "StudyTab");
