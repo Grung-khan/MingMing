@@ -96,10 +96,10 @@ function ResourceRow({ resource, usage, onDetails, onDelete, integrity }) {
                 ] })
             ] }),
             jsx("span", { className: "mm-rm-row-size", children: sizeLabel }),
-            jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "Details", "aria-label": `Details for ${name}`, onClick: () => onDetails(resource), children: jsx(ChevronRightIcon, { size: 16 }) }),
+            jsx("button", { type: "button", className: "mm-icon-btn", title: "Details", "aria-label": `Details for ${name}`, onClick: () => onDetails(resource), children: jsx(ChevronRightIcon, { size: 16 }) }),
             notebook
                 ? jsx("span", { className: "mm-rm-row-lock", title: "The notebook cannot be deleted", children: jsx(LockIcon, { size: 14 }) })
-                : jsx("button", { type: "button", className: "mm-notes-icon-btn mm-rm-danger", title: "Delete resource", "aria-label": `Delete ${name}`, onClick: () => onDelete(resource), children: jsx(TrashIcon, { size: 15 }) })
+                : jsx("button", { type: "button", className: "mm-icon-btn mm-rm-danger", title: "Delete resource", "aria-label": `Delete ${name}`, onClick: () => onDelete(resource), children: jsx(TrashIcon, { size: 15 }) })
         ]
     });
 }
@@ -131,7 +131,7 @@ function ResourceDetailsModal({ resource, usage, onClose }) {
                         jsx("h3", { children: resource.display_name || resource.name || resourceId(resource) }),
                         jsx("p", { children: "Installed resource details" })
                     ] }),
-                    jsx("button", { type: "button", className: "mm-notes-icon-btn", onClick: onClose, "aria-label": "Close", children: jsx(XIcon, { size: 16 }) })
+                    jsx("button", { type: "button", className: "mm-icon-btn", onClick: onClose, "aria-label": "Close", children: jsx(XIcon, { size: 16 }) })
                 ] }),
                 jsxs("div", { className: "mm-settings-modal-body", children: [
                     jsx("div", { className: "mm-rm-details", children: rows.map(([label, value]) => jsxs("div", { className: "mm-rm-detail-row", children: [
@@ -143,7 +143,7 @@ function ResourceDetailsModal({ resource, usage, onClose }) {
                         jsx("pre", { children: JSON.stringify(manifest, null, 2) })
                     ] })
                 ] }),
-                jsx("div", { className: "mm-settings-modal-foot", children: jsx("button", { type: "button", className: "mm-notes-btn is-primary", onClick: onClose, children: "Done" }) })
+                jsx("div", { className: "mm-settings-modal-foot", children: jsx("button", { type: "button", className: "mm-btn mm-btn--primary", onClick: onClose, children: "Done" }) })
             ]
         })
     });
@@ -180,8 +180,8 @@ function DeleteResourceDialog({ resource, usage, onCancel, onConfirm, busy }) {
                     jsx("p", { className: "mm-rm-warning", children: "The resource files are permanently removed from local-databases, together with its saved progress, highlights, answers and session data. Re-importing the original package brings the content back, but not that saved data." })
                 ] }),
                 jsxs("div", { className: "mm-settings-modal-foot", children: [
-                    jsx("button", { type: "button", className: "mm-notes-btn", disabled: busy, onClick: onCancel, children: "Cancel" }),
-                    jsx("button", { type: "button", className: "mm-notes-btn mm-rm-delete-btn", disabled: busy, onClick: onConfirm, children: busy ? "Deleting…" : "Delete permanently" })
+                    jsx("button", { type: "button", className: "mm-btn", disabled: busy, onClick: onCancel, children: "Cancel" }),
+                    jsx("button", { type: "button", className: "mm-btn mm-rm-delete-btn", disabled: busy, onClick: onConfirm, children: busy ? "Deleting…" : "Delete permanently" })
                 ] })
             ]
         })
@@ -412,8 +412,8 @@ export function ResourceManagerScreen({ onBack }) {
                 subtitle: "Installed content & storage",
                 actions: jsxs("div", { className: "mm-tab-header-search-group", children: [
                     jsx("div", { className: "mm-tab-header-search", children: jsx(TabSearchBar, { placeholder: "Search resources...", value: query, onChange: e => setQuery(e.target.value) }) }),
-                    jsxs("button", { type: "button", className: "mm-notes-btn", onClick: refresh, disabled: refreshing, children: [jsx(RefreshIcon, { size: 14, className: refreshing ? "mm-rm-spin" : undefined }), jsx("span", { className: "mm-label-collapse", children: refreshing ? "Refreshing…" : "Refresh" })] }),
-                    jsxs("button", { type: "button", className: "mm-notes-btn is-primary", onClick: importZip, disabled: importing, children: [jsx(DownloadIcon, { size: 14 }), jsx("span", { className: "mm-label-collapse", children: importing ? "Importing…" : "Import" })] })
+                    jsxs("button", { type: "button", className: "mm-btn", onClick: refresh, disabled: refreshing, children: [jsx(RefreshIcon, { size: 14, className: refreshing ? "mm-rm-spin" : undefined }), jsx("span", { className: "mm-label-collapse", children: refreshing ? "Refreshing…" : "Refresh" })] }),
+                    jsxs("button", { type: "button", className: "mm-btn mm-btn--primary", onClick: importZip, disabled: importing, children: [jsx(DownloadIcon, { size: 14 }), jsx("span", { className: "mm-label-collapse", children: importing ? "Importing…" : "Import" })] })
                 ] })
             }),
             jsx("div", { className: "flex-1 overflow-y-auto", children: jsxs("div", { className: "max-w-6xl mx-auto py-4 md:py-8 pb-8 px-4 sm:px-6 lg:px-8", children: [
@@ -443,7 +443,7 @@ export function ResourceManagerScreen({ onBack }) {
                     icon: jsx(DatabaseIcon, { size: 32 }),
                     title: query ? "No resources found" : "No resources installed",
                     message: query ? "Try a different search." : "Import a database ZIP to get started.",
-                    action: !query && jsx("button", { type: "button", className: "mm-notes-btn is-primary mt-2", onClick: importZip, children: "Import a resource" })
+                    action: !query && jsx("button", { type: "button", className: "mm-btn mm-btn--primary mt-2", onClick: importZip, children: "Import a resource" })
                 }),
                 !loading && groups.filter(g => g.rows.length > 0).map(group => jsxs("section", { className: "mm-rm-group", children: [
                     jsxs("h2", { className: "mm-rm-group-title", children: [
