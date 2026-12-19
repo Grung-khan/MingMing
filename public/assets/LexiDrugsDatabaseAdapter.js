@@ -13,7 +13,7 @@
 import { LibraryAdapter, logger as logger } from "./index.js";
 import { engineLoad, engineQuery } from "./session-services.js";
 import { base64ToBytes } from "./helpers.js";
-import { DRUG_STRUCTURE_DEFAULTS, imageFilenameSql, chapterLabel } from "./lexi-structure.js";
+import { DRUG_STRUCTURE_DEFAULTS, DRUG_SEARCH_PAGE_SIZE, imageFilenameSql, chapterLabel, buildSearchQuery, buildSearchCountQuery } from "./lexi-structure.js";
 
 import "./vendor.js";
 
@@ -444,39 +444,45 @@ class LexiDrugsDatabaseAdapter extends LibraryAdapter {
             null;
         }
     }
-    async search(resource, query, limit = 50) {
+    async searchPage(resource, query, { limit = DRUG_SEARCH_PAGE_SIZE, offset = 0 } = {}) {
         if (!query || query.trim().length < 2) return [];
-        const cacheKey = this.cacheKey(resource.id, "search", query, limit), cached = this.getCached(cacheKey);
-        if (cached) return cached;
         try {
-            const db = await engineLoad(resource.path), searchTerm = `%${query.trim()}%`;
+            const db = await engineLoad(resource.path);
             const info = await this._resolveLexiStructure(resource);
             const chIds = info.searchChapterIds && info.searchChapterIds.length ? info.searchChapterIds : [ ...DRUG_STRUCTURE_DEFAULTS.searchChapterIds ];
-            const inClause = chIds.map(() => "?").join(", ");
-            const result = await engineQuery(db, `
-        SELECT DISTINCT d.id, d.title, d.chapter_id
-        FROM document d
-        LEFT JOIN indexitem_document iid ON d.id = iid.document_id
-        LEFT JOIN indexitem ii ON iid.indexitem_id = ii.id
-        WHERE d.chapter_id IN (${inClause})
-          AND (d.title LIKE ? OR ii.name LIKE ?)
-        ORDER BY
-          CASE WHEN d.title LIKE ? THEN 0 ELSE 1 END,
-          d.title COLLATE NOCASE
-        LIMIT ?
-      `, [ ...chIds, searchTerm, searchTerm, `${query.trim()}%`, limit ]);
+            const { sql, params } = buildSearchQuery({ chapterIds: chIds, query, limit, offset });
+            const result = await engineQuery(db, sql, params);
             if (!result.length || !result[0].values.length) return [];
-            const searchResults = result[0].values.map(row => ({
+            return result[0].values.map(row => ({
                 id: row[0],
                 title: row[1],
                 snippet: "Chapter: " + chapterLabel(info.chapters, row[2]),
                 type: "document",
                 relevance: 1
             }));
-            return this.setCached(cacheKey, searchResults), searchResults;
         } catch (error) {
-            return logger.error("LexiAdapter: Search failed", error, "LexiDrugsDatabaseAdapter"), [];
+            return logger.error("LexiAdapter: Search page failed", error, "LexiDrugsDatabaseAdapter"), [];
         }
+    }
+    async countSearch(resource, query) {
+        if (!query || query.trim().length < 2) return 0;
+        try {
+            const db = await engineLoad(resource.path);
+            const info = await this._resolveLexiStructure(resource);
+            const chIds = info.searchChapterIds && info.searchChapterIds.length ? info.searchChapterIds : [ ...DRUG_STRUCTURE_DEFAULTS.searchChapterIds ];
+            const { sql, params } = buildSearchCountQuery({ chapterIds: chIds, query });
+            const result = await engineQuery(db, sql, params);
+            return result[0]?.values[0]?.[0] || 0;
+        } catch (error) {
+            return logger.error("LexiAdapter: Search count failed", error, "LexiDrugsDatabaseAdapter"), 0;
+        }
+    }
+    async search(resource, query, limit = 50) {
+        if (!query || query.trim().length < 2) return [];
+        const cacheKey = this.cacheKey(resource.id, "search", query, limit), cached = this.getCached(cacheKey);
+        if (cached) return cached;
+        const searchResults = await this.searchPage(resource, query, { limit, offset: 0 });
+        return searchResults.length ? (this.setCached(cacheKey, searchResults), searchResults) : [];
     }
     async checkAudioExists(resource, globalId) {
         try {

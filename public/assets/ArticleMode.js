@@ -33,6 +33,8 @@ import { NotesEditor } from "./notes-editor.js";
 
 import { resolveReaderCapabilities, READER_CAPABILITY } from "./reader-capabilities.js";
 
+import { DRUG_SEARCH_PAGE_SIZE } from "./lexi-structure.js";
+
 import { MINGMING_PAGE_THEMES, getPageThemeCssVars, normalizePageTheme, buildPageThemeOptions, readPageTheme, writePageTheme } from "./page-themes.js";
 
 import { onOpenSettings as onOpenSettings } from "./app-shortcuts.js";
@@ -70,7 +72,7 @@ function LexiDrugSearchScreen({config: e, onBack: t, onDrugSelect: i}) {
     const {isMobile: c} = _({
         listenForResize: !0,
         componentName: "LexiDrugsBrowser"
-    }), [d, u] = s.useState("All"), [x, m] = s.useState(""), [h, p] = s.useState([]), [g, f] = s.useState([]), [y, b] = s.useState(2), [v, j] = s.useState(!0), w = s.useRef(null), N = s.useRef(null), C = s.useRef(null);
+    }), [d, u] = s.useState("All"), [x, m] = s.useState(""), [h, p] = s.useState([]), [g, f] = s.useState([]), [y, b] = s.useState(2), [v, j] = s.useState(!0), [searchTotal, setSearchTotal] = s.useState(0), [searchMoreLoading, setSearchMoreLoading] = s.useState(!1), searchGen = s.useRef(0), w = s.useRef(null), N = s.useRef(null), C = s.useRef(null);
     s.useEffect(() => {
         let t = !1;
         return async function() {
@@ -114,24 +116,58 @@ function LexiDrugSearchScreen({config: e, onBack: t, onDrugSelect: i}) {
         b(t), x.length >= 2 || k(d, t);
     }, [ d, x, k ]), D = s.useCallback(t => {
         const s = t.target.value;
-        m(s), N.current && (clearTimeout(N.current), N.current = null), s.length < 2 ? 0 === s.length && k(d, y) : N.current = setTimeout(async () => {
+        m(s), N.current && (clearTimeout(N.current), N.current = null), searchGen.current++;
+        if (s.length < 2) {
+            if (0 === s.length) k(d, y);
+            else p([]), setSearchTotal(0);
+            return;
+        }
+        N.current = setTimeout(async () => {
             const t = w.current;
-            if (t) try {
+            if (!t) return;
+            const gen = ++searchGen.current;
+            try {
                 j(!0);
-                const r = (await t.search(e, s, 100)).map(e => ({
+                const [rows, total] = await Promise.all([
+                    t.searchPage(e, s, { limit: DRUG_SEARCH_PAGE_SIZE, offset: 0 }),
+                    t.countSearch(e, s)
+                ]);
+                if (gen !== searchGen.current) return;
+                p(rows.map(e => ({
                     id: e.id,
                     title: e.title,
                     globalId: 0,
                     chapterId: 0
-                }));
-                p(r);
+                }))), setSearchTotal(total);
             } catch (r) {
-                B.error("[LexiDrugsBrowser] Search failed:", r), p([]);
+                gen === searchGen.current && (B.error("[LexiDrugsBrowser] Search failed:", r), p([]), setSearchTotal(0));
             } finally {
-                j(!1);
+                gen === searchGen.current && j(!1);
             }
         }, 300);
-    }, [ e, d, y, k ]), L = s.useCallback(() => {
+    }, [ e, d, y, k ]), loadMoreSearch = s.useCallback(async () => {
+        const t = w.current;
+        if (!t || x.length < 2 || searchMoreLoading) return;
+        const gen = searchGen.current;
+        setSearchMoreLoading(!0);
+        try {
+            const rows = await t.searchPage(e, x, { limit: DRUG_SEARCH_PAGE_SIZE, offset: h.length });
+            if (gen !== searchGen.current) return;
+            p(prev => {
+                const seen = new Set(prev.map(e => e.id));
+                return [ ...prev, ...rows.filter(e => !seen.has(e.id)).map(e => ({
+                    id: e.id,
+                    title: e.title,
+                    globalId: 0,
+                    chapterId: 0
+                })) ];
+            });
+        } catch (r) {
+            B.error("[LexiDrugsBrowser] Load more failed:", r);
+        } finally {
+            setSearchMoreLoading(!1);
+        }
+    }, [ e, x, h.length, searchMoreLoading ]), L = s.useCallback(() => {
         m(""), C.current && (C.current.value = "", C.current.focus()), k(d, y);
     }, [ d, y, k ]);
     return s.useEffect(() => () => {
@@ -298,12 +334,12 @@ function LexiDrugSearchScreen({config: e, onBack: t, onDrugSelect: i}) {
                 borderBottom: "1px solid var(--border-color)",
                 padding: c ? "4px 12px" : "5px 16px"
             },
-            children: [ r.jsx("span", {
+            children: [ x.length >= 2 ? "Showing " : "", r.jsx("span", {
                 style: {
                     fontWeight: 600
                 },
                 children: h.length
-            }), " ", 1 === h.length ? "drug" : "drugs", x.length >= 2 ? ` matching "${x}"` : "All" === d ? "" : ` starting with "${d}"` ]
+            }), x.length >= 2 ? ` of ${searchTotal}` : "", " ", 1 === (x.length >= 2 ? searchTotal : h.length) ? "drug" : "drugs", x.length >= 2 ? ` matching "${x}"` : "All" === d ? "" : ` starting with "${d}"` ]
         }), r.jsxs("div", {
             className: "flex-1 overflow-y-auto",
             style: {
@@ -359,7 +395,24 @@ function LexiDrugSearchScreen({config: e, onBack: t, onDrugSelect: i}) {
                         opacity: .6
                     }
                 }) ]
-            }, e.id)), r.jsx("div", {
+            }, e.id)), x.length >= 2 && h.length < searchTotal && r.jsx("div", {
+                className: "flex justify-center",
+                style: {
+                    padding: "12px"
+                },
+                children: r.jsx("button", {
+                    onClick: loadMoreSearch,
+                    disabled: searchMoreLoading,
+                    className: "rounded-lg px-4 py-2 text-sm font-medium transition-colors",
+                    style: {
+                        backgroundColor: "var(--bg-tertiary)",
+                        color: "var(--text-primary)",
+                        border: "1px solid var(--border-color)",
+                        opacity: searchMoreLoading ? .6 : 1
+                    },
+                    children: searchMoreLoading ? "Loading…" : `Load more (${searchTotal - h.length} left)`
+                })
+            }), r.jsx("div", {
                 style: {
                     height: c ? "100px" : "80px"
                 }
