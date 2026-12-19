@@ -32,3 +32,44 @@ export function chapterLabel(chapters, chapterId) {
     const chapter = (chapters || []).find(c => Number(c.id) === Number(chapterId));
     return chapter?.title || `Chapter ${chapterId}`;
 }
+
+/** Page size shared by the search UI and the adapter. */
+export const DRUG_SEARCH_PAGE_SIZE = 50;
+
+const searchChaptersClause = chapterIds => (chapterIds || []).map(() => "?").join(", ");
+
+/** Paged search over document titles and index terms. Pure: sql + params. */
+export function buildSearchQuery({ chapterIds, query, limit = DRUG_SEARCH_PAGE_SIZE, offset = 0 }) {
+    const term = String(query || "").trim(), contains = `%${term}%`, prefix = `${term}%`;
+    return {
+        sql: `
+        SELECT DISTINCT d.id, d.title, d.chapter_id
+        FROM document d
+        LEFT JOIN indexitem_document iid ON d.id = iid.document_id
+        LEFT JOIN indexitem ii ON iid.indexitem_id = ii.id
+        WHERE d.chapter_id IN (${searchChaptersClause(chapterIds)})
+          AND (d.title LIKE ? OR ii.name LIKE ?)
+        ORDER BY
+          CASE WHEN d.title LIKE ? THEN 0 ELSE 1 END,
+          d.title COLLATE NOCASE
+        LIMIT ? OFFSET ?
+      `,
+        params: [ ...(chapterIds || []), contains, contains, prefix, limit, offset ]
+    };
+}
+
+/** Total matches for the same predicate; DISTINCT because the join fans out. */
+export function buildSearchCountQuery({ chapterIds, query }) {
+    const contains = `%${String(query || "").trim()}%`;
+    return {
+        sql: `
+        SELECT COUNT(DISTINCT d.id)
+        FROM document d
+        LEFT JOIN indexitem_document iid ON d.id = iid.document_id
+        LEFT JOIN indexitem ii ON iid.indexitem_id = ii.id
+        WHERE d.chapter_id IN (${searchChaptersClause(chapterIds)})
+          AND (d.title LIKE ? OR ii.name LIKE ?)
+      `,
+        params: [ ...(chapterIds || []), contains, contains ]
+    };
+}
