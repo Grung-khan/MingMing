@@ -25,6 +25,7 @@ import { _ as __lazy } from "./vendor.js";
 import { getUserId as getAnonymousUserId, safeLocalStorage as storage, logger as logger } from "./index.js";
 import { userDataRepository as dataRepo } from "./user-data-repository.js";
 import { keyMatchesAnySegment } from "./progress-keys.js";
+import { LS_KEYS } from "./constants.js";
 
 const LEARNING_DELAYS = [ 1, 10 ], RELEARNING_DELAYS = [ 10 ], DEFAULT_EASE_FACTOR = 2.5;
 
@@ -150,7 +151,7 @@ class FlashcardScheduler {
 // into these rows once and then removed; it is read to fill in cards the
 // rows do not have, and backup import keeps writing it — the next
 // getAllProgress migrates it.
-const PROGRESS_KEY = "flashcard_progress", CARD_ROW_PREFIX = "flashcard_progress_card", flashcardProgressService = new class {
+const PROGRESS_KEY = LS_KEYS.FLASHCARD_PROGRESS, CARD_ROW_PREFIX = LS_KEYS.FLASHCARD_PROGRESS_CARD, flashcardProgressService = new class {
     constructor() {
         defineHiddenProperty(this, "userId", null), 
         defineHiddenProperty(this, "schedulerColumnsAvailable", null);

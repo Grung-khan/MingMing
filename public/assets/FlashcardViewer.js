@@ -30,6 +30,8 @@ import { flashcardProgressService, FlashcardScheduler as p } from "./flashcardPr
 
 import { discoverFlashcardResources } from "./flashcard-resources.js";
 
+import { LS_KEYS } from "./constants.js";
+
 import { SafeHtml as g, ImageViewer as x } from "./ImageViewer.js";
 
 import { Button as y } from "./button.js";
@@ -40,7 +42,7 @@ function offlineSyncStub() {
     // Sync service removed — app is fully offline
 }
 
-const FLASHCARDS_CATEGORY = "flashcards", FLASHCARD_DECKS_CATEGORY = "flashcardDecks", SELECTED_DECK_ID_KEY = "selectedDeckId";
+const FLASHCARDS_CATEGORY = LS_KEYS.FLASHCARDS_LIVE, FLASHCARD_DECKS_CATEGORY = LS_KEYS.FLASHCARD_DECKS_LIVE, SELECTED_DECK_ID_KEY = LS_KEYS.SELECTED_DECK_ID;
 
 function readDeckCategories() {
     try {
