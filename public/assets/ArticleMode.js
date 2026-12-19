@@ -347,7 +347,11 @@ function LexiDrugSearchScreen({config: e, onBack: t, onDrugSelect: i}) {
             },
             children: [ v ? r.jsx("div", {
                 className: "flex items-center justify-center py-12",
-                children: null
+                children: r.jsx(V, {
+                    text: "Loading drugs",
+                    size: "sm",
+                    spinnerStyle: "custom"
+                })
             }) : 0 === h.length ? r.jsxs("div", {
                 className: "flex flex-col items-center justify-center py-12 px-4 text-center",
                 style: {
@@ -1108,24 +1112,45 @@ function LexiDocumentReader({config: e, documentId: t, onBack: a}) {
     });
 }
 
+// One level loader for both topic screens: a child level is complete, the
+// root is paged ({ nodes, nextCursor }).
+async function loadTocLevel(e, t = null, onAttempt = null) {
+    let lastError = null;
+    for (let attempt = 0; attempt < 3; attempt++) try {
+        return null != t ? { nodes: await D.getTOCChildren(e, t), nextCursor: null } : await D.getRootTOCPage(e);
+    } catch (error) {
+        lastError = error, B.warn(`TOC load attempt ${attempt + 1} failed`, {
+            error: error.message
+        }, "TOC"), onAttempt && onAttempt(attempt + 1), attempt < 2 && await new Promise(e => setTimeout(e, 1e3 * Math.pow(2, attempt)));
+    }
+    throw lastError || new Error("Failed to load TOC");
+}
+
 function LexiTopicListScreen({config: e, onBack: t, onTopicSelect: n}) {
-    const [i, c] = s.useState(!0), [d, u] = s.useState(null), [x, m] = s.useState([]), [h, p] = s.useState([]), [g, f] = s.useState(""), [y, b] = s.useState(0), [j, w] = s.useState([]), [N, C] = s.useState(!1);
+    const [i, c] = s.useState(!0), [d, u] = s.useState(null), [x, m] = s.useState([]), [h, p] = s.useState([]), [g, f] = s.useState(""), [y, b] = s.useState(0), [j, w] = s.useState([]), [N, C] = s.useState(!1), [tocCursor, setTocCursor] = s.useState(null);
     s.useEffect(() => {
         v();
     }, [ e ]);
     const v = async (t, s = !1) => {
         c(!0), s || (u(null), b(0));
-        let r = null;
-        for (let o = 0; o < 3; o++) try {
-            const s = t ? await D.getTOCChildren(e, t) : await D.getRootTOC(e);
-            return m(s), b(0), void c(!1);
-        } catch (a) {
-            r = a, B.warn(`TOC load attempt ${o + 1} failed`, {
-                error: r.message
-            }, "TOCBrowser"), b(o + 1), o < 2 && await new Promise(e => setTimeout(e, 1e3 * Math.pow(2, o)));
+        try {
+            const level = await loadTocLevel(e, t, n => b(n));
+            m(level.nodes), setTocCursor(level.nextCursor), b(0), c(!1);
+        } catch (r) {
+            B.error("Failed to load TOC after all retries", r, "TOCBrowser"), u(`Failed to load table of contents. ${r?.message || "Please try again."}`), 
+            c(!1);
         }
-        B.error("Failed to load TOC after all retries", r, "TOCBrowser"), u(`Failed to load table of contents. ${r?.message || "Please try again."}`), 
-        c(!1);
+    }, loadMore = async () => {
+        if (!tocCursor) return;
+        c(!0);
+        try {
+            const page = await D.getRootTOCPage(e, tocCursor);
+            m(prev => [ ...prev, ...page.nodes ]), setTocCursor(page.nextCursor);
+        } catch (r) {
+            B.warn("Failed to load more topics", { error: r }, "TOCBrowser");
+        } finally {
+            c(!1);
+        }
     };
     s.useEffect(() => {
         if (!g.trim()) return w([]), C(!1), void 0;
@@ -1273,7 +1298,7 @@ function LexiTopicListScreen({config: e, onBack: t, onTopicSelect: n}) {
                 style: {
                     borderColor: "var(--border-color)"
                 },
-                children: A.map(e => r.jsxs("button", {
+                children: [ A.map(e => r.jsxs("button", {
                     onClick: () => {
                         if (N && e.docId) {
                             n(e.docId, e.name);
@@ -1305,7 +1330,16 @@ function LexiTopicListScreen({config: e, onBack: t, onTopicSelect: n}) {
                             color: "var(--text-secondary)"
                         }
                     }) ]
-                }, e.id))
+                }, e.id)), tocCursor && !g.trim() && r.jsx("button", {
+                    onClick: loadMore,
+                    disabled: i,
+                    className: "w-full flex items-center justify-center px-4 py-3.5 text-sm transition-colors disabled:opacity-50",
+                    style: {
+                        background: "transparent",
+                        color: "var(--text-secondary)"
+                    },
+                    children: i ? "Loading..." : "Load more topics"
+                }) ]
             })
         }) ]
     });
@@ -1326,21 +1360,7 @@ const TOPIC_FILTER_OPTIONS = [ {
 } ];
 
 function LexiTopicSearchScreen({config: e, onBack: t, onTopicSelect: i}) {
-    const [c, d] = s.useState(!0), [u, h] = s.useState(null), [p, g] = s.useState([]), [f, y] = s.useState("all"), [b, v] = s.useState(""), [j, w] = s.useState([]), [N, C] = s.useState(!1), k = p.length > 0 ? p[p.length - 1] : null, S = s.useMemo(() => k?.entries ?? [], [ k ]), I = k?.entry?.name ?? e.name, L = p.length <= 1, E = s.useCallback(async t => {
-        let s = null;
-        for (let a = 0; a < 3; a++) try {
-            // The root of a large library is paged - it can hold tens of
-            // thousands of top level entries. A child level is complete.
-            // One shape everywhere: { nodes, nextCursor } - the same one the
-            // adapter returns.
-            return null != t ? { nodes: await D.getTOCChildren(e, t), nextCursor: null } : await D.getRootTOCPage(e);
-        } catch (r) {
-            s = r, B.warn(`TOC load attempt ${a + 1} failed`, {
-                error: s.message
-            }, "UpToDateTOC"), a < 2 && await new Promise(e => setTimeout(e, 1e3 * Math.pow(2, a)));
-        }
-        throw s || new Error("Failed to load TOC");
-    }, [ e ]);
+    const [c, d] = s.useState(!0), [u, h] = s.useState(null), [p, g] = s.useState([]), [f, y] = s.useState("all"), [b, v] = s.useState(""), [j, w] = s.useState([]), [N, C] = s.useState(!1), k = p.length > 0 ? p[p.length - 1] : null, S = s.useMemo(() => k?.entries ?? [], [ k ]), I = k?.entry?.name ?? e.name, L = p.length <= 1, E = s.useCallback(t => loadTocLevel(e, t), [ e ]);
     s.useEffect(() => {
         let cancelled = !1;
         return (async () => {
