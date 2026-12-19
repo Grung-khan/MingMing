@@ -40,8 +40,15 @@ export const SHORTCUT_SECTIONS = [
 ];
 
 // Ignore shortcuts while typing in a field or an editable content region.
+// Canonical definition: keyboard-caret.js imports this one. On a real Element
+// the whole ancestor chain is checked, so a span inside a contenteditable div
+// counts; non-Element shapes (plain objects in tests/embeds) fall back to the
+// tag/type checks below.
 export function isTypingTarget(target) {
-    if (!target || !(target instanceof HTMLElement)) return !1;
+    if (!target) return !1;
+    if (typeof Element !== "undefined" && target instanceof Element && typeof target.closest === "function") {
+        return !!target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])");
+    }
     if (target.isContentEditable) return !0;
     const tag = target.tagName;
     if (tag === "TEXTAREA" || tag === "SELECT") return !0;

@@ -24,6 +24,7 @@
 import { LS_KEYS } from "./constants.js";
 import { isWordChar, readHighlightFullWords } from "./highlight-word.js";
 import { readQuizSettings, updateQuizSettings } from "./qbank-session-prefs.js";
+import { isTypingTarget } from "./app-shortcuts.js";
 
 const PREF_STORE_KEY = LS_KEYS.QBANK_QUIZ_SETTINGS;
 
@@ -1084,12 +1085,6 @@ function hasOwnedWidgetFocus() {
     if (active.closest(WIDGET_SELECTOR)) return true;
     if (active.closest("[role='dialog'], [aria-modal='true']")) return true;
     return false;
-}
-
-function isTypingTarget(target) {
-    if (!target || target.nodeType !== Node.ELEMENT_NODE) return false;
-    if (typeof target.closest !== "function") return false;
-    return !!target.closest(FORM_CONTROL_SELECTOR);
 }
 
 // Only a real modal layer hides the caret. Overlapping chrome (sticky headers,
