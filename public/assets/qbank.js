@@ -11966,13 +11966,20 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             elapsedTimeRef.current = a, setElapsedTime(a);
         }, 1e3);
         return () => clearInterval(s);
-    }, [ isTimerPaused, showResults, isReviewMode, isResuming, usmleConfig, examPhase ]), i.useEffect(() => {
+    }, [ isTimerPaused, showResults, isReviewMode, isResuming, usmleConfig, examPhase ]);
+    // The block clock keeps running past zero (overtime) and the expiry modal
+    // opens once: cancelling it must not reopen it on the next tick.
+    const blockExpiryHandledRef = i.useRef(!1);
+    i.useEffect(() => {
         if (!usmleConfig || "block" !== examPhase || isTimerPaused || showResults) return;
-        if (blockTimeRemaining <= 0) return void openEndBlockModal();
+        if (blockTimeRemaining > 0) blockExpiryHandledRef.current = !1;
         const e = setInterval(() => {
-            setBlockTimeRemaining(t => t <= 1 ? (clearInterval(e), 0) : t - 1);
+            setBlockTimeRemaining(t => t - 1);
         }, 1e3);
         return () => clearInterval(e);
+    }, [ usmleConfig, examPhase, isTimerPaused, showResults ]), i.useEffect(() => {
+        if (!usmleConfig || "block" !== examPhase || isTimerPaused || showResults || blockTimeRemaining > 0 || blockExpiryHandledRef.current) return;
+        blockExpiryHandledRef.current = !0, openEndBlockModal();
     }, [ usmleConfig, examPhase, isTimerPaused, showResults, blockTimeRemaining <= 0 ]), i.useEffect(() => {
         if (!usmleConfig || "break" !== examPhase) return;
         if (breakTimeRemaining <= 0) return;
@@ -11985,7 +11992,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         const e = () => {
             It.saveUSMLEExamState(activeSessionId, {
                 currentBlock: currentBlock,
-                blockTimeRemaining: blockTimeRemaining,
+                blockTimeRemaining: Math.max(0, blockTimeRemaining),
                 breakTimeRemaining: breakTimeRemaining,
                 phase: examPhase,
                 blockAnswers: blockAnswers
@@ -12200,7 +12207,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
     }, openEndBlockModal = () => setIsEndBlockModalOpen(!0), resumeNextBlock = () => {
         if (!usmleConfig || !usmleBlockSizes) return;
         const e = currentBlock + 1;
-        setCurrentBlock(e), setBlockTimeRemaining(60 * usmleConfig.blockTimeMinutes), setExamPhase("block"), setCurrentQuestionIndex(0), setSelectedAnswerByIndex({}), setAnsweredByIndex({}), setSubmittedInExam({}), setMarkedQuestionIndexes(new Set), 
+        blockExpiryHandledRef.current = !1, setCurrentBlock(e), setBlockTimeRemaining(60 * usmleConfig.blockTimeMinutes), setExamPhase("block"), setCurrentQuestionIndex(0), setSelectedAnswerByIndex({}), setAnsweredByIndex({}), setSubmittedInExam({}), setMarkedQuestionIndexes(new Set), 
         setTimeSpentByIndex({}), setEliminatedAnswers({}), setMediaViewedIndexes(new Set);
         const t = (partitionBlocksBySets(allQuestionsRef.current, usmleBlockSizes, qbankSetKey)[e] || [ allQuestionsRef.current.length, allQuestionsRef.current.length ]), r = allQuestionsRef.current.slice(t[0], t[1]), a = {};
         for (const n of r) a[n.id] = allAnswersRef.current[n.id];
@@ -12689,7 +12696,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                 }) ]
             }) ]
         }), s.jsx(BlockTimerDisplay, {
-            timeElapsed: es(usmleConfig ? blockTimeRemaining : elapsedTime),
+            timeElapsed: usmleConfig ? blockTimeRemaining < 0 ? `+${es(-blockTimeRemaining)}` : es(blockTimeRemaining) : es(elapsedTime),
             isPaused: isTimerPaused,
             showTimer: uiPreferences.showTimer,
             onPause: isReviewMode ? void 0 : () => setIsTimerPaused(!isTimerPaused),
@@ -12837,7 +12844,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                         omitted: r
                     } ];
                     if (setBlockAnswers(o), !(currentBlock >= totalBlocks - 1)) {
-                        const e = breakTimeRemaining + blockTimeRemaining;
+                        const e = breakTimeRemaining + Math.max(0, blockTimeRemaining);
                         return setBreakTimeRemaining(e), setExamPhase("break"), void (activeSessionId && It.saveUSMLEExamState(activeSessionId, {
                             currentBlock: currentBlock + 1,
                             blockTimeRemaining: 60 * usmleConfig.blockTimeMinutes,
