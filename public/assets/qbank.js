@@ -15407,35 +15407,12 @@ function QbankDashboard({platform: platform, questionBank: questionBank, onResum
     return isLoading ? s.jsx(yt, {
         text: "Loading sessions",
         size: "sm"
-    }) : 0 === sessions.length ? s.jsxs("div", {
-        className: "flex flex-col items-center justify-center py-16 gap-4",
-        children: [ s.jsx("div", {
-            className: "w-16 h-16 rounded-full flex items-center justify-center",
-            style: {
-                backgroundColor: "var(--bg-tertiary)"
-            },
-            children: s.jsx(W, {
-                className: "w-8 h-8",
-                style: {
-                    color: "var(--text-tertiary)"
-                }
-            })
-        }), s.jsxs("div", {
-            className: "text-center",
-            children: [ s.jsx("h3", {
-                className: "text-lg font-semibold mb-1",
-                style: {
-                    color: "var(--text-primary)"
-                },
-                children: "No Sessions Yet"
-            }), s.jsx("p", {
-                className: "text-sm max-w-xs",
-                style: {
-                    color: "var(--text-secondary)"
-                },
-                children: "Start a session from the Create Session tab. Your session history will appear here."
-            }) ]
-        }) ]
+    }) : 0 === sessions.length ? s.jsx(TabEmptyState, {
+        icon: s.jsx(W, {
+            className: "w-8 h-8"
+        }),
+        title: "No Sessions Yet",
+        message: "Start a session from the Create Session tab. Your session history will appear here."
     }) : s.jsxs("div", {
         className: "space-y-4",
         children: [ s.jsxs("div", {
