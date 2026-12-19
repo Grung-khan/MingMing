@@ -410,13 +410,13 @@ export function ResourceManagerScreen({ onBack }) {
                 icon: jsx(DatabaseIcon, { size: 20 }),
                 title: "Resources",
                 subtitle: "Installed content & storage",
-                actions: jsxs("div", { className: "flex items-center gap-2", children: [
+                actions: jsxs("div", { className: "mm-tab-header-search-group", children: [
+                    jsx("div", { className: "mm-tab-header-search", children: jsx(TabSearchBar, { placeholder: "Search resources...", value: query, onChange: e => setQuery(e.target.value) }) }),
                     jsxs("button", { type: "button", className: "mm-notes-btn", onClick: refresh, disabled: refreshing, children: [jsx(RefreshIcon, { size: 14, className: refreshing ? "mm-rm-spin" : undefined }), refreshing ? " Refreshing…" : " Refresh"] }),
                     jsxs("button", { type: "button", className: "mm-notes-btn is-primary", onClick: importZip, disabled: importing, children: [jsx(DownloadIcon, { size: 14 }), importing ? " Importing…" : " Import"] })
                 ] })
             }),
             jsx("div", { className: "flex-1 overflow-y-auto", children: jsxs("div", { className: "max-w-6xl mx-auto py-4 md:py-8 pb-8 px-4 sm:px-6 lg:px-8", children: [
-                jsx("div", { className: "mb-6", children: jsx(TabSearchBar, { placeholder: "Search resources...", value: query, onChange: e => setQuery(e.target.value) }) }),
                 jsxs("div", { className: "mm-rm-summary", children: [
                     jsxs("div", { className: "mm-rm-total", children: [
                         jsx(HardDriveIcon, { size: 18 }),
