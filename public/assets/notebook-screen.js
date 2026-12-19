@@ -49,8 +49,11 @@ export function NotebookScreen({ onBack }) {
     const [editor, setEditor] = React.useState({ open: false, noteId: null });
     const [reader, setReader] = React.useState(null);
     const [deleteId, setDeleteId] = React.useState(null);
+    const [collapsed, setCollapsed] = React.useState({});
+    const refreshSeq = React.useRef(0);
 
     const refresh = React.useCallback(async () => {
+        const token = ++refreshSeq.current;
         setLoading(true);
         setError("");
         try {
@@ -58,13 +61,15 @@ export function NotebookScreen({ onBack }) {
                 Notes.listNotes({ query, topicId: topicFilter ? topicFilter : null }),
                 Notes.listTopics()
             ]);
+            if (token !== refreshSeq.current) return;
             setNotes(rows);
             setTopics(topicRows);
         } catch (e) {
+            if (token !== refreshSeq.current) return;
             logger.error("Failed to load notes", e, "NotebookScreen");
             setError("Could not load notes.");
         } finally {
-            setLoading(false);
+            if (token === refreshSeq.current) setLoading(false);
         }
     }, [query, topicFilter]);
 
@@ -104,19 +109,33 @@ export function NotebookScreen({ onBack }) {
         }
     };
 
-    // topic -> subtopic -> notes
+    // topic -> subtopic -> notes, keyed by id (two topics may share a name)
+    const topicIndex = React.useMemo(() => {
+        const map = new Map();
+        for (const topic of topics) map.set(String(topic.id), topic);
+        return map;
+    }, [topics]);
+
     const groups = React.useMemo(() => {
         const map = new Map();
         for (const note of notes) {
-            const topic = note.topicName || "Uncategorised";
-            const sub = note.subtopicName || "";
-            if (!map.has(topic)) map.set(topic, new Map());
-            const subs = map.get(topic);
-            if (!subs.has(sub)) subs.set(sub, []);
-            subs.get(sub).push(note);
+            const topicId = note.topicId == null ? "" : String(note.topicId);
+            const topicName = (topicId && topicIndex.get(topicId)?.name) || note.topicName || "Uncategorised";
+            const subId = note.subtopicId == null ? "" : String(note.subtopicId);
+            const subName = subId ? (topicIndex.get(subId)?.name || note.subtopicName || "") : "";
+            if (!map.has(topicId)) map.set(topicId, { name: topicName, subs: new Map() });
+            const subs = map.get(topicId).subs;
+            if (!subs.has(subId)) subs.set(subId, { name: subName, notes: [] });
+            subs.get(subId).notes.push(note);
         }
-        return Array.from(map.entries()).map(([topic, subs]) => [topic, Array.from(subs.entries())]);
-    }, [notes]);
+        return Array.from(map.entries()).map(([topicId, group]) => [
+            topicId,
+            group.name,
+            Array.from(group.subs.entries()).map(([subId, sub]) => [subId, sub.name, sub.notes])
+        ]);
+    }, [notes, topicIndex]);
+
+    const toggleSubgroup = key => setCollapsed(prev => ({ ...prev, [key]: !prev[key] }));
 
     const readerNote = reader ? notes.find(n => String(n.id) === String(reader.docId)) : null;
 
@@ -176,31 +195,41 @@ export function NotebookScreen({ onBack }) {
                                 children: "Create a note"
                             })
                         }),
-                        groups.map(([topic, subs]) => jsx("section", { key: topic, className: "mm-nb-group", children: [
-                            jsx("h2", { className: "mm-nb-group-title", children: topic }),
-                            subs.map(([sub, rows]) => jsx("div", { key: sub || "_", className: "mm-nb-subgroup", children: [
-                                sub && jsx("h3", { className: "mm-nb-subgroup-title", children: [jsx(ChevronDownIcon, { size: 12 }), sub] }),
-                                rows.map(note => jsx("div", { key: String(note.id), className: "mm-nb-note", children: [
-                                    jsx("button", { type: "button", className: "mm-nb-note-main", onClick: () => openReader(note.id), children: [
-                                        jsx("span", { className: "mm-nb-note-title", children: note.title }),
-                                        jsx("span", { className: "mm-nb-note-excerpt", children: note.excerpt || "Empty note" }),
-                                        jsx("span", { className: "mm-nb-note-meta", children: [
-                                            formatDate(note.updatedAt),
-                                            note.tags.length > 0 ? note.tags.join(", ") : ""
-                                        ].filter(Boolean).join(" · ") })
-                                    ] }),
-                                    jsx("div", { className: "mm-nb-note-actions", children: [
-                                        jsx("button", { type: "button", className: "mm-icon-btn", title: "Open in reader", "aria-label": "Open in reader", onClick: () => openReader(note.id), children: jsx(ChevronRightIcon, { size: 16 }) }),
-                                        jsx("button", { type: "button", className: "mm-icon-btn", title: "Edit note", "aria-label": "Edit note", onClick: () => setEditor({ open: true, noteId: note.id }), children: jsx(PencilIcon, { size: 15 }) }),
-                                        deleteId === note.id
-                                            ? jsx(React.Fragment, { children: [
-                                                jsx("button", { type: "button", className: "mm-icon-btn", title: "Confirm delete", "aria-label": "Confirm delete", onClick: () => removeNote(note.id), children: jsx(CheckIcon, { size: 15 }) }),
-                                                jsx("button", { type: "button", className: "mm-icon-btn", title: "Cancel", "aria-label": "Cancel", onClick: () => setDeleteId(null), children: jsx(XIcon, { size: 15 }) })
-                                            ] })
-                                            : jsx("button", { type: "button", className: "mm-icon-btn", title: "Delete note", "aria-label": "Delete note", onClick: () => setDeleteId(note.id), children: jsx(TrashIcon, { size: 15 }) })
-                                    ] })
-                                ] }))
-                            ] }))
+                        groups.map(([topicId, topicName, subs]) => jsx("section", { key: topicId || "_", className: "mm-nb-group", children: [
+                            jsx("h2", { className: "mm-nb-group-title", children: topicName }),
+                            subs.map(([subId, subName, rows]) => {
+                                const key = `${topicId}|${subId}`;
+                                const isCollapsed = !!collapsed[key];
+                                return jsx("div", { key: subId || "_", className: "mm-nb-subgroup", children: [
+                                    subName && jsx("h3", { className: "mm-nb-subgroup-title", children: jsx("button", {
+                                        type: "button",
+                                        "aria-expanded": !isCollapsed,
+                                        onClick: () => toggleSubgroup(key),
+                                        style: { display: "flex", alignItems: "center", gap: 4, padding: 0, border: 0, background: "transparent", color: "inherit", font: "inherit", cursor: "pointer" },
+                                        children: [jsx(isCollapsed ? ChevronRightIcon : ChevronDownIcon, { size: 12 }), subName]
+                                    }) }),
+                                    !isCollapsed && rows.map(note => jsx("div", { key: String(note.id), className: "mm-nb-note", children: [
+                                        jsx("button", { type: "button", className: "mm-nb-note-main", onClick: () => openReader(note.id), children: [
+                                            jsx("span", { className: "mm-nb-note-title", children: note.title }),
+                                            jsx("span", { className: "mm-nb-note-excerpt", children: note.excerpt || "Empty note" }),
+                                            jsx("span", { className: "mm-nb-note-meta", children: [
+                                                formatDate(note.updatedAt),
+                                                note.tags.length > 0 ? note.tags.join(", ") : ""
+                                            ].filter(Boolean).join(" · ") })
+                                        ] }),
+                                        jsx("div", { className: "mm-nb-note-actions", children: [
+                                            jsx("button", { type: "button", className: "mm-icon-btn", title: "Open in reader", "aria-label": "Open in reader", onClick: () => openReader(note.id), children: jsx(ChevronRightIcon, { size: 16 }) }),
+                                            jsx("button", { type: "button", className: "mm-icon-btn", title: "Edit note", "aria-label": "Edit note", onClick: () => setEditor({ open: true, noteId: note.id }), children: jsx(PencilIcon, { size: 15 }) }),
+                                            deleteId === note.id
+                                                ? jsx(React.Fragment, { children: [
+                                                    jsx("button", { type: "button", className: "mm-icon-btn", title: "Confirm delete", "aria-label": "Confirm delete", onClick: () => removeNote(note.id), children: jsx(CheckIcon, { size: 15 }) }),
+                                                    jsx("button", { type: "button", className: "mm-icon-btn", title: "Cancel", "aria-label": "Cancel", onClick: () => setDeleteId(null), children: jsx(XIcon, { size: 15 }) })
+                                                ] })
+                                                : jsx("button", { type: "button", className: "mm-icon-btn", title: "Delete note", "aria-label": "Delete note", onClick: () => setDeleteId(note.id), children: jsx(TrashIcon, { size: 15 }) })
+                                        ] })
+                                    ] }))
+                                ] });
+                            })
                         ] }))
                     ]
                 })
