@@ -3,7 +3,7 @@
 // db_search, db_search_questions, db_toc_search)
 
 use crate::db_pool::DbPool;
-use crate::user_data::resolve_local_databases_dir;
+use crate::paths::local_databases_dir;
 use base64::Engine;
 use rusqlite::{params, params_from_iter, Connection, ToSql, types::ValueRef};
 use serde::{Deserialize, Serialize};
@@ -115,7 +115,7 @@ fn resolve_path(db_id: &str) -> std::path::PathBuf {
         return std::path::Path::new(db_id).to_path_buf();
     }
     let name = db_id.strip_prefix("local:").unwrap_or(db_id);
-    let base = resolve_local_databases_dir();
+    let base = local_databases_dir();
     let direct = base.join(name);
     let folder_name_lower = name.to_lowercase();
 
@@ -914,7 +914,7 @@ fn register_database(pool: &DbPool, req: &RegisterRequest) -> Result<String, Str
     let path = if raw.is_absolute() {
         raw.to_path_buf()
     } else {
-        resolve_local_databases_dir().join(&req.path)
+        local_databases_dir().join(&req.path)
     };
     if !path.is_file() {
         return Err(format!("database file not found: {}", path.display()));
@@ -1281,7 +1281,7 @@ mod resolve_tests {
     /// whatever it is named (folder name != file name in real libraries).
     #[test]
     fn resolves_folder_layouts() {
-        let base = crate::user_data::resolve_local_databases_dir();
+        let base = crate::paths::local_databases_dir();
         for (id, needle) in [
             ("local:uworld-step2-2025", "uworldSTEP2-2025.db"),
             ("local:lexi-drugs-2024", "1_patch_f.sqlite"),

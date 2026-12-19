@@ -4,6 +4,7 @@ pub mod commands;
 pub mod db_commands;
 pub mod db_pool;
 pub mod notes;
+pub mod paths;
 pub mod qbank;
 pub mod resource_manifest;
 pub mod user_data;
@@ -14,52 +15,6 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use tauri::Manager;
 use user_data::UserDataState;
-
-pub(crate) fn resolve_local_databases_dir() -> std::path::PathBuf {
-    // 1. Internal storage (Rust import_database_zip stores here)
-    let primary = dirs::data_dir()
-        .unwrap_or_else(|| std::path::PathBuf::from("."))
-        .join("MingMing")
-        .join("local-databases");
-    if primary.exists() {
-        return primary;
-    }
-    // 2. Also check data_local_dir (some Android versions differ)
-    if let Some(local) = dirs::data_local_dir() {
-        let local_path = local.join("MingMing").join("local-databases");
-        if local_path.exists() {
-            return local_path;
-        }
-    }
-    // 3. Android: prefer external files dir (user-visible, matches Kotlin bridge)
-    #[cfg(target_os = "android")]
-    {
-        let candidates = [
-            "/storage/emulated/0/Android/data/com.mingming.app/files/local-databases",
-            "/sdcard/Android/data/com.mingming.app/files/local-databases",
-        ];
-        for c in &candidates {
-            let p = std::path::PathBuf::from(c);
-            if p.exists() {
-                return p;
-            }
-        }
-        if let Some(home) = dirs::home_dir() {
-            let ext = home.join("Android/data/com.mingming.app/files/local-databases");
-            if ext.exists() {
-                return ext;
-            }
-        }
-        // Default: create external (dirs::data_dir() returns .local/share on Android — wrong)
-        let external = std::path::PathBuf::from(
-            "/storage/emulated/0/Android/data/com.mingming.app/files/local-databases",
-        );
-        let _ = std::fs::create_dir_all(&external);
-        return external;
-    }
-    #[cfg(not(target_os = "android"))]
-    primary
-}
 
 /// The paths a custom-scheme URI may refer to, relative to the
 /// local-databases root.
@@ -138,7 +93,7 @@ fn serve_local_file(
     let path = uri.path();
     let rel_candidates = local_uri_candidates(&host, path);
 
-    let base_dir = resolve_local_databases_dir();
+    let base_dir = crate::paths::local_databases_dir();
     let base_real = base_dir
         .canonicalize()
         .unwrap_or_else(|_| base_dir.clone());
