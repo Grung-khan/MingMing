@@ -41,7 +41,7 @@ import { globalOffsetOf, textNodeEntries } from "./highlight-anchor.js";
 import { NotesEditor } from "./notes-editor.js";
 import { resolveReaderProfile, applyReaderMarkup, clearReaderMarkup, defaultToggleState } from "./reader-profile.js";
 import { resolveReaderCapabilities, READER_CAPABILITY, dataOriginalDir } from "./reader-capabilities.js";
-import { prepareArticleHtml, collectExternalGraphics, isExternalGraphicMediaIdx, scrollToGraphicReference, externalRedirectTarget, isTableReferenceLink, resolveTableReference, GraphicThumb } from "./article-format-support.js";
+import { prepareArticleHtml, collectExternalGraphics, isExternalGraphicMediaIdx, scrollToGraphicReference, externalRedirectTarget, isTableReferenceLink, resolveTableReference, GraphicThumb, activationProps } from "./article-format-support.js";
 
 import { findNotesCategory as Xe, readNotebookCategories as Je, getSelectedDeckId as Ze, setSelectedDeckId as et, findCategoryById as tt, addNotebookCategory as rt, updateCategoryById as nt, addDeckCategory as ot, updateNotebookCategory as at, removeNotebookCategory as st, patchNotebookCategory as it, removeCategoryById as lt, readDeckCategories as ct, FlashcardViewer as dt } from "./FlashcardViewer.js";
 
@@ -4633,6 +4633,7 @@ function SmartImage({rawSrc: e, alt: t, className: o, onClick: a}) {
             backgroundColor: "var(--reader-bg-primary)",
             "--tw-ring-color": "var(--reader-link-color)"
         },
+        ...activationProps(a, t || "Open image"),
         onClick: a,
         children: n.jsx("img", {
             src: resolved,
@@ -4670,7 +4671,17 @@ function SmartImage({rawSrc: e, alt: t, className: o, onClick: a}) {
 
 
 
-function extractArticleMedia({articleContent: articleContent, databaseConfig: databaseConfig, onMediaClick: onMediaClick, width: panelWidth, onResizeStart: onResizeStart}) {
+function resizeKeyHandler(setter, min, max) {
+    return e => {
+        const delta = "ArrowLeft" === e.key ? -8 : "ArrowRight" === e.key ? 8 : 0;
+        if (!delta || !setter) return;
+        e.preventDefault();
+        const step = delta * (e.shiftKey ? 4 : 1);
+        setter(w => Math.min(max, Math.max(min, Math.round(w + step))));
+    };
+}
+
+function extractArticleMedia({articleContent: articleContent, databaseConfig: databaseConfig, onMediaClick: onMediaClick, width: panelWidth, onResizeStart: onResizeStart, onResize: onResize}) {
     const [mediaPaneOpen, setMediaPaneOpen] = r.useState(!0), {images: images, tables: tables, figures: figures} = r.useMemo(() => function(e, cfg) {
         if (!e || "undefined" == typeof window) return { images: [], tables: [], figures: [] };
         const t = (new DOMParser).parseFromString(e, "text/html"), r = [], n = [], o = [], a = new Set, u = [];
@@ -4716,8 +4727,11 @@ function extractArticleMedia({articleContent: articleContent, databaseConfig: da
         style: { width: (panelWidth || 256) + "px", backgroundColor: "var(--reader-bg-secondary)", borderColor: "var(--reader-border-color)", position: "relative" },
         children: [ n.jsx("div", {
             role: "separator", "aria-orientation": "vertical", "aria-label": "Resize media panel",
+            "aria-valuenow": panelWidth || 256, "aria-valuemin": 200, "aria-valuemax": 600,
+            tabIndex: 0,
             onPointerDown: onResizeStart,
-            className: "absolute left-0 top-0 bottom-0 cursor-col-resize hover:bg-[var(--reader-accent-primary)]/30 active:bg-[var(--reader-accent-primary)]/40 transition-colors",
+            onKeyDown: resizeKeyHandler(onResize, 200, 600),
+            className: "absolute left-0 top-0 bottom-0 cursor-col-resize hover:bg-[var(--reader-accent-primary)]/30 active:bg-[var(--reader-accent-primary)]/40 focus-visible:bg-[var(--reader-accent-primary)]/30 transition-colors",
             style: { width: "4px", marginLeft: "-2px", zIndex: 10, touchAction: "none", backgroundColor: "transparent" }
         }), n.jsxs("div", {
             className: "flex items-center justify-between px-3 py-2 border-b flex-shrink-0",
@@ -4737,11 +4751,13 @@ function extractArticleMedia({articleContent: articleContent, databaseConfig: da
                 children: n.jsx("div", { className: "space-y-1.5", children: figures.map(e => "external-graphic" === e.type ? n.jsxs("div", {
                     className: "flex gap-2 items-start cursor-pointer rounded p-1.5 hover:opacity-80 transition-opacity",
                     style: { backgroundColor: "var(--reader-bg-primary)" },
+                    ...activationProps(() => onMediaClick(e.mediaIdx), e.caption || e.label || "Figure"),
                     onClick: () => onMediaClick(e.mediaIdx),
-                    children: [ n.jsx(GraphicThumb, { graphicId: e.graphicId, databaseConfig: databaseConfig, label: e.label, subtype: e.subtype, className: "w-16 h-12 flex-shrink-0", onClick: () => onMediaClick(e.mediaIdx), compact: !0, loadGraphic: loadGraphic }), n.jsx("span", { className: "text-[11px] leading-tight line-clamp-2", style: { color: "var(--reader-text-secondary)" }, children: e.caption || e.label || "Figure" }) ]
+                    children: [ n.jsx(GraphicThumb, { graphicId: e.graphicId, databaseConfig: databaseConfig, label: e.label, subtype: e.subtype, className: "w-16 h-12 flex-shrink-0", compact: !0, loadGraphic: loadGraphic }), n.jsx("span", { className: "text-[11px] leading-tight line-clamp-2", style: { color: "var(--reader-text-secondary)" }, children: e.caption || e.label || "Figure" }) ]
                 }, e.mediaIdx) : n.jsxs("div", {
                     className: "flex gap-2 items-start cursor-pointer rounded p-1.5 hover:opacity-80 transition-opacity",
                     style: { backgroundColor: "var(--reader-bg-primary)" },
+                    ...activationProps(() => onMediaClick(e.mediaIdx), e.caption || "Figure"),
                     onClick: () => onMediaClick(e.mediaIdx),
                     children: [ n.jsx(SmartImage, { rawSrc: e.src || "", alt: e.caption || "Figure", className: "w-16 h-12 flex-shrink-0" }), e.caption && n.jsx("span", { className: "text-[11px] leading-tight line-clamp-2", style: { color: "var(--reader-text-secondary)" }, children: e.caption }) ]
                 }, e.mediaIdx)) })
@@ -4750,6 +4766,7 @@ function extractArticleMedia({articleContent: articleContent, databaseConfig: da
                 children: n.jsx("div", { className: "space-y-1.5", children: tables.map((e, r) => "external-graphic" === e.type ? n.jsx(GraphicThumb, { graphicId: e.graphicId, databaseConfig: databaseConfig, label: e.caption || e.label, subtype: e.subtype || "table", onClick: () => onMediaClick(e.mediaIdx), tableMode: !0, loadGraphic: loadGraphic }, e.mediaIdx) : n.jsxs("div", {
                     className: "cursor-pointer rounded p-2 hover:opacity-80 transition-opacity border",
                     style: { backgroundColor: "var(--reader-bg-primary)", borderColor: "var(--reader-border-color)" },
+                    ...activationProps(() => onMediaClick(e.mediaIdx), e.caption || `Table ${r + 1}`),
                     onClick: () => onMediaClick(e.mediaIdx),
                     children: [ n.jsxs("div", { className: "flex items-center gap-1.5", children: [ n.jsx(J, { className: "w-3.5 h-3.5 flex-shrink-0", style: { color: "var(--reader-link-color)" } }), n.jsx("span", { className: "text-xs font-medium", style: { color: "var(--reader-text-primary)" }, children: e.caption || `Table ${r + 1}` }) ] }), e.tableHeaders && e.tableHeaders.length > 0 && n.jsx("p", { className: "text-[10px] mt-1 truncate", style: { color: "var(--reader-text-secondary)" }, children: e.tableHeaders.join(" · ") }) ]
                 }, e.mediaIdx)) })
@@ -6283,8 +6300,13 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                     role: "separator",
                     "aria-orientation": "vertical",
                     "aria-label": "Resize table of contents",
+                    "aria-valuenow": tocWidth,
+                    "aria-valuemin": 220,
+                    "aria-valuemax": 600,
+                    tabIndex: 0,
                     onPointerDown: startTocResize,
-                    className: "shrink-0 cursor-col-resize hover:bg-[var(--reader-accent-primary)]/30 active:bg-[var(--reader-accent-primary)]/40 transition-colors",
+                    onKeyDown: resizeKeyHandler(setTocWidth, 220, 600),
+                    className: "shrink-0 cursor-col-resize hover:bg-[var(--reader-accent-primary)]/30 active:bg-[var(--reader-accent-primary)]/40 focus-visible:bg-[var(--reader-accent-primary)]/30 transition-colors",
                     style: {
                         width: "4px",
                         marginLeft: "-2px",
@@ -6360,7 +6382,8 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                     databaseConfig: databaseConfig,
                     onMediaClick: scrollToMedia,
                     width: mediaWidth,
-                    onResizeStart: startMediaResize
+                    onResizeStart: startMediaResize,
+                    onResize: setMediaWidth
                 }) ]
             }) ]
         }), n.jsx(ReaderSettingsModal, {
