@@ -1180,16 +1180,25 @@ function StudySessionSummaryModal({stats: e, onClose: t, deckName: s, scoringRes
         color: "#f97316",
         icon: j
     }, x = m.icon;
-    return a.jsx("div", {
-        className: "fixed inset-0 flex items-center justify-center z-50 p-4",
-        style: {
-            background: "rgba(0,0,0,0.8)"
+    // Rendered through the shared dialog primitives: role="dialog",
+    // aria-modal, Escape and the focus trap come from the dialog, so the
+    // viewer underneath is unmounted instead of competing for keys.
+    return a.jsx(A, {
+        open: !0,
+        onOpenChange: e => {
+            e || t();
         },
-        children: a.jsxs("div", {
-            className: "w-full max-w-md rounded-2xl p-6 animate-in fade-in zoom-in duration-300",
+        children: a.jsxs(M, {
+            className: "w-[calc(100vw-2rem)] max-w-md rounded-2xl p-6 animate-in fade-in zoom-in duration-300",
             style: {
                 background: "var(--bg-secondary)",
-                border: "1px solid var(--border-color)"
+                border: "1px solid var(--border-color)",
+                position: "fixed",
+                left: "50%",
+                top: "50%",
+                transform: "translate(-50%, -50%)",
+                margin: 0,
+                zIndex: 50
             },
             children: [ a.jsxs("div", {
                 className: "text-center mb-6",
@@ -1719,7 +1728,7 @@ function StudySetupScreen({selectedDatabase: selectedDatabase, selectedDeckType:
                         },
                         children: "Learning cards will reappear when their timer expires"
                     }) ]
-                }), currentCard && !waitingForDue && a.jsx(q, {
+                }), currentCard && !waitingForDue && !summaryVisible && a.jsx(q, {
                     cardId: currentCard,
                     onClose: endSession,
                     onCardChange: handleCardChange,

@@ -839,6 +839,9 @@ const FlashcardViewer = a.memo(({cardId: e, onClose: t, onCardChange: a, onEdit:
     }, [ S, D, F, e, T ]), r.useEffect(() => {
         if (!S) return;
         const e = e => {
+            // A dialog (e.g. the session summary) owns the keyboard while it
+            // is open: never flip the card or rate it behind it.
+            if (document.querySelector('[aria-modal="true"]')) return;
             if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
                 if ("Space" === e.code && !D) return e.preventDefault(), void _(!0);
                 if (D && !q) switch (e.key) {
