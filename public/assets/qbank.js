@@ -18472,7 +18472,7 @@ const SESSION_STATUS_LABELS = [ "Correct", "Incorrect", "Marked for Review", "No
                 if (!bankInfo?.id) return void setSearchResult(null);
                 const res = await ft.search(bankInfo.id, term, 100);
                 const ids = (res?.ids || []).slice(0, 100);
-                const rows = ids.length > 0 ? await ft.getQuestions(bankInfo.id, { questionIds: ids }) : [];
+                const rows = ids.length > 0 ? orderRowsByIds(await ft.getQuestions(bankInfo.id, { questionIds: ids }), ids) : [];
                 alive && setSearchResult({
                     term,
                     rows,
