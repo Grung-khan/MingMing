@@ -18,7 +18,8 @@
 // Used by: qbank.js
 // ----------------------------------------------------------------
 
-import { logger as logger, questionBankProgressService as questionBankProgressService, unifiedDatabaseService as databaseService } from "./index.js";
+import { questionBankProgressService as questionBankProgressService, unifiedDatabaseService as databaseService } from "./index.js";
+import { logger as logger } from "./logger.js";
 
 import { parseExamScope, getLatestEpc, saveSessionEpcImpact } from "./qbankSessionService.js";
 
