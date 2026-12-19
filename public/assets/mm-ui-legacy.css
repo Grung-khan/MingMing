@@ -639,7 +639,12 @@ body.mm-about-nav-hidden nav[aria-label="Main navigation"] {
 /* On narrow screens the header search collapses to its icon and expands on
    focus (or while it holds a query) instead of wrapping to a second line. */
 @media (max-width:720px) {
-  .mm-tab-header-search {
+  .mm-tab-header-actions {
+    min-width:0;
+    flex-shrink:1;
+  }
+  .mm-tab-header-search,
+  .mm-settings-header-search.mm-tab-header-search {
     width:38px;
     flex:0 0 auto;
     transition:width 0.2s ease;
@@ -659,8 +664,8 @@ body.mm-about-nav-hidden nav[aria-label="Main navigation"] {
   }
   .mm-tab-header-search:focus-within,
   .mm-tab-header-search:has(.mm-tab-search-input:not(:placeholder-shown)) {
-    width:100%;
-    flex:1 1 auto;
+    width:auto;
+    flex:1 1 0;
   }
   .mm-tab-header-search:focus-within .mm-tab-search-input,
   .mm-tab-header-search:has(.mm-tab-search-input:not(:placeholder-shown)) .mm-tab-search-input {
@@ -4882,18 +4887,6 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   height: 38px;
   font-size: 13px;
   border-radius: 10px;
-}
-@media (max-width: 720px) {
-  .mm-settings-header .mm-tab-header-row {
-    flex-wrap: wrap;
-  }
-  .mm-settings-header .mm-tab-header-actions {
-    flex: 1 1 100%;
-    margin-left: 0;
-  }
-  .mm-settings-header-search {
-    width: 100%;
-  }
 }
 .mm-settings-layout {
   display: flex;

@@ -2208,7 +2208,7 @@ const UserSettingsScreen = O.memo(({gameLogic: t, onLogout: a, username: s, curr
                 title: "Settings",
                 subtitle: "Appearance, study defaults and data",
                 actions: e.jsx("div", {
-                    className: "mm-settings-header-search",
+                    className: "mm-settings-header-search mm-tab-header-search",
                     children: e.jsx(TabSearchBar, {
                         placeholder: "Search settings",
                         value: query,
