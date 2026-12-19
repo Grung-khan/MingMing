@@ -570,6 +570,65 @@ fn import_legacy_value(conn: &Connection, raw: &str) -> Result<usize, String> {
     Ok(count)
 }
 
+/// `"note-{N}"` is the stable id an export writes; every other legacy id is
+/// opaque and keeps the insert-only path.
+fn stable_note_id(note: &Value) -> Option<i64> {
+    note.get("id")?
+        .as_str()?
+        .strip_prefix("note-")?
+        .parse::<i64>()
+        .ok()
+}
+
+fn note_text<'a>(note: &'a Value, key: &str) -> Option<&'a str> {
+    note.get(key).and_then(Value::as_str)
+}
+
+fn note_i64(note: &Value, key: &str) -> Option<i64> {
+    note.get(key).and_then(Value::as_i64)
+}
+
+/// A numeric topic id in the document is only usable when the local notebook
+/// already has that TOC row; ids from another install mean nothing here.
+fn toc_topic_exists(conn: &Connection, id: i64) -> Result<bool, String> {
+    let n: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM TOC WHERE id = ?1 AND docId IS NULL",
+            params![id],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(n > 0)
+}
+
+/// Resolves a document note into `(topic, parent)`:
+/// `topicName` (or the legacy `categoryId`) under `parent_topic`, then
+/// `subtopicName` under that topic. Numeric ids fall back to `parent_topic`
+/// when the local TOC has no such row. `parent` is what the note's TOC row
+/// points at (the subtopic when there is one).
+fn resolve_note_topics(
+    conn: &Connection,
+    note: &Value,
+    parent_topic: Option<i64>,
+) -> Result<(Option<i64>, Option<i64>), String> {
+    let topic = match note_text(note, "topicName").or_else(|| note_text(note, "categoryId")) {
+        Some(name) => Some(find_or_create_topic(conn, name, parent_topic)?),
+        None => match note_i64(note, "topicId") {
+            Some(id) if toc_topic_exists(conn, id)? => Some(id),
+            _ => parent_topic,
+        },
+    };
+    let parent = match note_text(note, "subtopicName") {
+        Some(name) => Some(find_or_create_topic(conn, name, topic)?),
+        None => match note_i64(note, "subtopicId") {
+            Some(id) if toc_topic_exists(conn, id)? => Some(id),
+            Some(_) => parent_topic,
+            None => topic,
+        },
+    };
+    Ok((topic, parent))
+}
+
 fn import_legacy_list(
     conn: &Connection,
     notes: &[Value],
@@ -584,11 +643,7 @@ fn import_legacy_list(
             .and_then(|v| v.as_array())
             .map(|a| a.iter().filter_map(|t| t.as_str().map(String::from)).collect())
             .unwrap_or_default();
-        let category = note.get("categoryId").and_then(|v| v.as_str());
-        let topic = match category {
-            Some(name) => Some(find_or_create_topic(conn, name, parent_topic)?),
-            None => parent_topic,
-        };
+        let (topic, parent) = resolve_note_topics(conn, note, parent_topic)?;
         let created = note
             .get("createdAt")
             .and_then(|v| v.as_str())
@@ -600,32 +655,84 @@ fn import_legacy_list(
             .map(String::from)
             .unwrap_or_else(|| created.clone());
         let tags_json = serde_json::to_string(&tags).unwrap_or_else(|_| "[]".into());
-        conn.execute(
-            "INSERT INTO Docs(title, doc, path, tags, contextType, contextId, contextTitle, createdAt, updatedAt)
-             VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![
-                title,
-                content,
-                tags_json,
-                note.get("contextType").and_then(|v| v.as_str()),
-                note.get("contextId").and_then(|v| v.as_str()),
-                note.get("contextTitle").and_then(|v| v.as_str()),
-                created,
-                updated
-            ],
-        )
-        .map_err(|e| e.to_string())?;
-        let id = conn.last_insert_rowid();
-        conn.execute("UPDATE Docs SET path = ?1 WHERE id = ?2", params![format!("note-{id}"), id])
+        let context_type = note.get("contextType").and_then(|v| v.as_str());
+        let context_id = note.get("contextId").and_then(|v| v.as_str());
+        let context_title = note.get("contextTitle").and_then(|v| v.as_str());
+
+        // A stable id updates the row it names only when the createdAt also
+        // agrees: a local note that merely shares `note-7` is left alone and
+        // the incoming note is inserted as a new row.
+        let existing_created: Option<String> = match stable_note_id(note) {
+            Some(id) => conn
+                .query_row("SELECT createdAt FROM Docs WHERE id = ?1", params![id], |r| r.get(0))
+                .optional()
+                .map_err(|e| e.to_string())?,
+            None => None,
+        };
+        let doc_id = match (stable_note_id(note), existing_created) {
+            (Some(id), Some(existing)) if existing == created => {
+                conn.execute(
+                    "UPDATE Docs SET title = ?1, doc = ?2, tags = ?3, contextType = ?4,
+                                      contextId = ?5, contextTitle = ?6, updatedAt = ?7
+                     WHERE id = ?8",
+                    params![title, content, tags_json, context_type, context_id, context_title, updated, id],
+                )
+                .map_err(|e| e.to_string())?;
+                id
+            }
+            (Some(id), None) => {
+                // First restore of this note: keep its stable id (and the
+                // document's createdAt) so the next restore matches it.
+                conn.execute(
+                    "INSERT INTO Docs(id, title, doc, path, tags, contextType, contextId, contextTitle, createdAt, updatedAt)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                    params![
+                        id,
+                        title,
+                        content,
+                        format!("note-{id}"),
+                        tags_json,
+                        context_type,
+                        context_id,
+                        context_title,
+                        created,
+                        updated
+                    ],
+                )
+                .map_err(|e| e.to_string())?;
+                id
+            }
+            _ => {
+                conn.execute(
+                    "INSERT INTO Docs(title, doc, path, tags, contextType, contextId, contextTitle, createdAt, updatedAt)
+                     VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    params![title, content, tags_json, context_type, context_id, context_title, created, updated],
+                )
+                .map_err(|e| e.to_string())?;
+                let id = conn.last_insert_rowid();
+                conn.execute("UPDATE Docs SET path = ?1 WHERE id = ?2", params![format!("note-{id}"), id])
+                    .map_err(|e| e.to_string())?;
+                id
+            }
+        };
+
+        let changed = conn
+            .execute(
+                "UPDATE TOC SET name = ?1, parentId = ?2 WHERE docId = ?3",
+                params![title, parent, doc_id],
+            )
             .map_err(|e| e.to_string())?;
-        conn.execute(
-            "INSERT INTO TOC(name, docId, parentId, leaf) VALUES (?1, ?2, ?3, 1)",
-            params![title, id, topic],
-        )
-        .map_err(|e| e.to_string())?;
-        sync_search(conn, id, title, content)?;
+        if changed == 0 {
+            conn.execute(
+                "INSERT INTO TOC(name, docId, parentId, leaf) VALUES (?1, ?2, ?3, 1)",
+                params![title, doc_id, parent],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        sync_search(conn, doc_id, title, content)?;
         *count += 1;
         if let Some(children) = note.get("children").and_then(|v| v.as_array()) {
+            // Children nest under the parent's topic, not its subtopic.
             import_legacy_list(conn, children, topic, count)?;
         }
     }
@@ -945,6 +1052,92 @@ mod tests {
         assert_eq!(exported["version"], 1);
         let topics = topic_rows(&conn).unwrap();
         assert!(topics.iter().any(|t| t.name == "Imported"));
+    }
+
+    #[test]
+    fn reimporting_a_document_by_stable_id_keeps_one_note_and_its_subtopic() {
+        let conn = db();
+        let doc = json!({
+            "notes": [{
+                "id": "note-1",
+                "title": "Heart failure",
+                "content": "<p>body</p>",
+                "tags": ["cardio"],
+                "createdAt": "2026-01-01T00:00:00Z",
+                "updatedAt": "2026-01-01T00:00:00Z",
+                "topicName": "Cardiology",
+                "subtopicName": "Heart failure"
+            }],
+            "version": 1
+        });
+        let raw = doc.to_string();
+        assert_eq!(import_legacy_value(&conn, &raw).unwrap(), 1);
+        assert_eq!(import_legacy_value(&conn, &raw).unwrap(), 1);
+
+        let docs: i64 = conn.query_row("SELECT COUNT(*) FROM Docs", [], |r| r.get(0)).unwrap();
+        assert_eq!(docs, 1, "the stable id must update, not append");
+        let search: i64 = conn.query_row("SELECT COUNT(*) FROM Search", [], |r| r.get(0)).unwrap();
+        assert_eq!(search, 1, "sync_search must replace the old row");
+        let toc: i64 = conn.query_row("SELECT COUNT(*) FROM TOC WHERE docId IS NOT NULL", [], |r| r.get(0)).unwrap();
+        assert_eq!(toc, 1);
+
+        let exported = export_notes_value(&conn).unwrap();
+        let note = &exported["notes"][0];
+        assert_eq!(note["topicName"], json!("Cardiology"));
+        assert_eq!(note["subtopicName"], json!("Heart failure"));
+    }
+
+    #[test]
+    fn a_stable_id_with_a_different_created_at_is_a_second_note() {
+        let conn = db();
+        let first = json!({"notes": [{
+            "id": "note-7", "title": "Old", "content": "<p>a</p>",
+            "createdAt": "2026-01-01T00:00:00Z"
+        }]});
+        let second = json!({"notes": [{
+            "id": "note-7", "title": "New", "content": "<p>b</p>",
+            "createdAt": "2026-02-02T00:00:00Z"
+        }]});
+        import_legacy_value(&conn, &first.to_string()).unwrap();
+        import_legacy_value(&conn, &second.to_string()).unwrap();
+
+        let docs: i64 = conn.query_row("SELECT COUNT(*) FROM Docs", [], |r| r.get(0)).unwrap();
+        assert_eq!(docs, 2, "a different createdAt must not clobber the local note");
+        let created: String = conn
+            .query_row("SELECT createdAt FROM Docs WHERE id = 7", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(created, "2026-01-01T00:00:00Z", "the existing createdAt is never overwritten");
+        let titles: Vec<String> = {
+            let mut stmt = conn.prepare("SELECT title FROM Docs ORDER BY id").unwrap();
+            let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+            rows.collect::<Result<_, _>>().unwrap()
+        };
+        assert_eq!(titles, vec!["Old".to_string(), "New".to_string()]);
+    }
+
+    #[test]
+    fn legacy_children_still_nest_under_the_parent_topic() {
+        let conn = db();
+        let doc = json!({
+            "notes": [{
+                "id": "a", "title": "Parent", "content": "<p>p</p>",
+                "categoryId": "Parent topic",
+                "children": [{ "id": "b", "title": "Child", "content": "<p>c</p>" }]
+            }]
+        });
+        import_legacy_value(&conn, &doc.to_string()).unwrap();
+
+        let topic: i64 = conn
+            .query_row("SELECT id FROM TOC WHERE docId IS NULL AND name = 'Parent topic'", [], |r| r.get(0))
+            .unwrap();
+        let parents: Vec<Option<i64>> = {
+            let mut stmt = conn
+                .prepare("SELECT n.parentId FROM TOC n JOIN Docs d ON d.id = n.docId ORDER BY d.title")
+                .unwrap();
+            let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+            rows.collect::<Result<_, _>>().unwrap()
+        };
+        assert_eq!(parents, vec![Some(topic), Some(topic)]);
     }
 
     #[test]
