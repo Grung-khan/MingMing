@@ -1275,21 +1275,33 @@ export class ArticleDatabaseAdapter extends LibraryAdapter {
         }
         if (oldestKey) this.articleCache.delete(oldestKey);
     }
-    cacheArticle(docId, article) {
-        if (this.articleCache.size >= this.maxArticleCache) this.evictOldestArticle();
-        this.articleCache.set(docId, { article, timestamp: Date.now() });
+    // The cache lives on the one adapter every library shares, so a doc id
+    // alone is not a key: two libraries both number their documents from 1,
+    // and the old key served library A's article inside library B for 30 min.
+    // Namespacing by config id keeps them apart; a caller without an id
+    // (older call sites) still gets the bare doc id key.
+    articleCacheKey(configId, docId) {
+        return configId ? `${configId}:${docId}` : `${docId}`;
     }
-    getCachedArticle(docId) {
-        const entry = this.articleCache.get(docId);
+    cacheArticle(configId, docId, article) {
+        if (this.articleCache.size >= this.maxArticleCache) this.evictOldestArticle();
+        this.articleCache.set(this.articleCacheKey(configId, docId), { article, timestamp: Date.now() });
+    }
+    getCachedArticle(configId, docId) {
+        const key = this.articleCacheKey(configId, docId), entry = this.articleCache.get(key);
         if (!entry) return null;
         if (Date.now() - entry.timestamp > this.articleCacheTTL) {
-            this.articleCache.delete(docId);
+            this.articleCache.delete(key);
             return null;
         }
         return entry.article;
     }
-    clearArticleCache() {
-        this.articleCache.clear();
+    // Drop only the entries of one library - callers pass config.id.
+    clearArticleCache(configId) {
+        if (configId) {
+            const prefix = `${configId}:`;
+            for (const key of [ ...this.articleCache.keys() ]) key.startsWith(prefix) && this.articleCache.delete(key);
+        } else this.articleCache.clear();
         this.currentDocId = null;
     }
     async getMetadata(e) {
@@ -1524,7 +1536,7 @@ export class ArticleDatabaseAdapter extends LibraryAdapter {
         }
     }
     async getDocument(e, t) {
-        const cached = this.getCachedArticle(t);
+        const cached = this.getCachedArticle(e?.id, t);
         if (cached) return cached;
         const r = await engineLoad(e.path), s = e.schema.tables.docs || "Docs", a = e.schema.columns.docs || {}, n = a.id || "id", o = a.title || "title", i = a.content || "doc", c = a.path, l = `\n      SELECT ${n}, ${o}, ${i}\n      ${c ? `, ${c}` : ""}\n      FROM ${s}\n      WHERE ${n} = ?\n      LIMIT 1\n    `, d = await engineQuery(r, l, [ t ]);
         let result = null;
@@ -1591,7 +1603,7 @@ export class ArticleDatabaseAdapter extends LibraryAdapter {
             }
         }
         if (!result) result = await this.getDocumentFromHtmlFile(e, t);
-        if (result) this.cacheArticle(t, result);
+        if (result) this.cacheArticle(e?.id, t, result);
         return result;
     }
     async getGraphic(e, t) {
