@@ -14,10 +14,6 @@
 
     <!-- CRITICAL: Force mobile viewport - must be inline to prevent override -->
 
-    <!-- Security headers for Google Sign-In -->
-    <meta http-equiv="Cross-Origin-Opener-Policy" content="same-origin-allow-popups" />
-    <meta http-equiv="Cross-Origin-Embedder-Policy" content="unsafe-none" />
-
     <meta http-equiv="Referrer-Policy" content="no-referrer-when-downgrade" />
 
     <!-- PWA Meta Tags -->
@@ -54,25 +50,19 @@
     </script>
 
     <!-- Note: React is bundled by Vite, no importmap needed -->
-    <!-- Medical Content Styles -->
-    <link rel="stylesheet" href="./assets/medical-content.css" />
-
     <!-- Homescreen redesign styles -->
     <link rel="stylesheet" href="./assets/homescreen.css" />
     <!-- Library adapter & reader styles (must load for themed article rendering) -->
     <link rel="stylesheet" href="./assets/ArticleMode.css" />
     <link rel="stylesheet" href="./assets/DatabaseReaderAdapter.css" />
     <!-- Runtime bridge + local data plumbing + SW bootstrap (extracted to asset) -->
-    <script src="./assets/bootstrap.js"></script>
+    <script defer src="./assets/bootstrap.js"></script>
 
-
-    <!-- Local settings menu for standalone/offline build -->
-    <script type="module" src="./assets/local-menu.js?v=20260510a"></script>
 
     <!-- Use patched JS files -->
     <script type="module" crossorigin src="./assets/index.js"></script>
     <!-- DOM-level image recovery: error handler, MutationObserver, periodic scanner -->
-    <script src="./assets/image-observers.js?v=20260722a"></script>
+    <script defer src="./assets/image-observers.js?v=20260722a"></script>
   <script type="module" src="./assets/update-checker.js"></script>
   <script type="module" src="./assets/pwa-update.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/vendor.js">

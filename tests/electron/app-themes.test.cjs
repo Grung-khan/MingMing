@@ -14,7 +14,6 @@ const read = rel => fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
 const registry = read(path.join('public', 'assets', 'app-themes.js'));
 const css = read(path.join('public', 'assets', 'mm-ui-legacy.css'));
 const settings = read(path.join('public', 'assets', 'UserSettings.js'));
-const localMenu = read(path.join('public', 'assets', 'local-menu.js'));
 const html = read(path.join('public', 'index.html'));
 const qbank = read(path.join('public', 'assets', 'qbank.js'));
 const qbankCss = read(path.join('public', 'assets', 'qbank.css'));
@@ -237,8 +236,6 @@ test('the Modern header reuses the greeting gradient, mirrored', () => {
 test('theme lists are derived from the registry, never re-typed', () => {
   assert.match(settings, /import \{ APP_THEMES, APP_THEME_FAMILIES \} from "\.\/app-themes\.js";/);
   assert.doesNotMatch(settings, /\["surgical-scrub", "Surgical Scrub"\]/);
-  assert.match(localMenu, /APP_THEMES\.map/);
-  assert.doesNotMatch(localMenu, /champion-gold/);
   assert.doesNotMatch(html, /themeColors/, 'the boot script must not keep a second colour map');
   assert.doesNotMatch(qbank, /darkThemeValues/);
 });

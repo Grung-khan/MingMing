@@ -15,7 +15,7 @@
 // Exports: APP_THEMES, APP_THEME_FAMILIES, DEFAULT_APP_THEME, getAppTheme,
 //          normalizeAppTheme, isDarkTheme, applyAppTheme
 // Imports: none (leaf module)
-// Used by: ui-components.js, UserSettings.js, local-menu.js, index.js
+// Used by: ui-components.js, UserSettings.js, index.js
 // ----------------------------------------------------------------
 
 const DEFAULT_APP_THEME = "light";

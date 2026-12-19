@@ -28,8 +28,8 @@ app theme is active.
 ```
 
 `isDark` is metadata, never inferred from the id. Do not add a second theme
-list anywhere: `UserSettings.js`, `local-menu.js`, `ui-components.js` and
-`index.html` all derive from the registry.
+list anywhere: `UserSettings.js`, `ui-components.js` and `index.html` all
+derive from the registry.
 
 ## Token contract
 
