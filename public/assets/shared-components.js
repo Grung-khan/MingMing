@@ -254,17 +254,63 @@ function TabCountLine({count: shownCount, singular: unitSingular, plural: unitPl
 // styling (mm-tab-search CSS block in mm-ui-legacy.css); filtering
 // logic stays in the calling page.
 function TabSearchBar({placeholder: searchPlaceholder, value: searchValue, onChange: onSearchChange}) {
+    const inputRef = React.useRef(null);
+    React.useEffect(() => {
+        // "/" or Ctrl/Cmd+K focuses the visible search field, the usual
+        // command-palette muscle memory. Ignored while typing somewhere else.
+        const onKey = event => {
+            const target = event.target;
+            const typing = target && ("INPUT" === target.tagName || "TEXTAREA" === target.tagName || target.isContentEditable);
+            const slash = "/" === event.key && !event.ctrlKey && !event.metaKey && !event.altKey;
+            const palette = "k" === String(event.key).toLowerCase() && (event.ctrlKey || event.metaKey);
+            if (typing || (!slash && !palette)) return;
+            const el = inputRef.current;
+            if (!el || null === el.offsetParent) return;
+            event.preventDefault();
+            el.focus();
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, []);
+    const clear = () => {
+        onSearchChange({ target: { value: "" } });
+        inputRef.current && inputRef.current.focus();
+    };
     return jsxRuntime.jsxs("div", {
         className: "mm-tab-search",
         children: [ jsxRuntime.jsx(SearchIcon, {
             className: "mm-tab-search-icon"
         }), jsxRuntime.jsx("input", {
+            ref: inputRef,
             type: "text",
             placeholder: searchPlaceholder,
             value: searchValue,
             onChange: onSearchChange,
+            onKeyDown: event => {
+                if ("Escape" === event.key && searchValue) {
+                    event.preventDefault();
+                    onSearchChange({ target: { value: "" } });
+                }
+            },
             className: "mm-tab-search-input"
-        }) ]
+        }), searchValue ? jsxRuntime.jsx("button", {
+            type: "button",
+            className: "mm-tab-search-clear",
+            "aria-label": "Clear search",
+            onClick: clear,
+            children: jsxRuntime.jsx("svg", {
+                viewBox: "0 0 24 24",
+                fill: "none",
+                stroke: "currentColor",
+                strokeWidth: 2,
+                strokeLinecap: "round",
+                strokeLinejoin: "round",
+                "aria-hidden": "true",
+                children: jsxRuntime.jsxs(jsxRuntime.Fragment, {
+                    children: [ jsxRuntime.jsx("path", { d: "M18 6 6 18" }), jsxRuntime.jsx("path", { d: "m6 6 12 12" }) ]
+                })
+            })
+        }) : null ]
     });
 }
 
