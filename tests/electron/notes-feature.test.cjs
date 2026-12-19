@@ -21,9 +21,9 @@ test('notes.db uses the library schema the article reader understands', () => {
   assert.match(rust, /CREATE TABLE IF NOT EXISTS Docs/);
   assert.match(rust, /CREATE TABLE IF NOT EXISTS TOC/);
   assert.match(rust, /CREATE TABLE IF NOT EXISTS Search/);
-  assert.match(rust, /"resourceId": "notebook"/);
-  assert.match(rust, /"primaryDb": "notes.db"/);
-  assert.match(rust, /"adapter": "article"/);
+  assert.match(rust, /resource_id: "notebook"/);
+  assert.match(rust, /primary_db: "notes.db"/);
+  assert.match(rust, /adapter: "article"/);
   assert.match(rust, /"docs": "Docs", "toc": "TOC", "search": "Search"/);
   assert.match(rust, /ON TOC\(docId\) WHERE docId IS NOT NULL/,
     'one TOC row per note keeps restore unambiguous');
