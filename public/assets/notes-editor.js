@@ -57,6 +57,7 @@ const plainToHtml = text => String(text || "")
 
 const isNative = () => Notes.isNotesNativeAvailable();
 const asId = value => (value == null || value === "" ? null : isNative() ? Number(value) : value);
+const sameId = (a, b) => a != null && b != null && String(a) === String(b);
 
 function emptyForm() {
     return { title: "", content: "", tags: [], topicId: null, subtopicId: null };
@@ -158,8 +159,26 @@ export function NotesEditor({
     const readFormatStateRef = React.useRef(null);
     const formRef = React.useRef(form);
     formRef.current = form;
+    // Guards async note loads: a slow getNote must not overwrite a later one.
+    const loadSeqRef = React.useRef(0);
+    const draftWarnedRef = React.useRef(false);
 
     const dirty = snapshot(form) !== baseline;
+
+    // A new note's draft belongs to the context it was written in. One shared
+    // "new" key used to leak a question's draft into another question.
+    const newDraftKey = `new:${contextType}:${contextId == null ? "" : String(contextId)}`;
+    const draftKeyFor = id => (id == null ? newDraftKey : String(id));
+
+    // Persist the form to the draft store; a quota failure is surfaced once.
+    const persistDraft = () => {
+        const ok = Notes.writeDraft(draftKeyFor(noteId), { ...formRef.current, noteId, contextType, contextId, contextTitle });
+        if (!ok && !draftWarnedRef.current) {
+            draftWarnedRef.current = true;
+            setStatus("Draft not saved: storage is full");
+        }
+        return ok;
+    };
 
     const refreshTopics = React.useCallback(async () => {
         try {
@@ -172,9 +191,10 @@ export function NotesEditor({
 
     // Load a note (or start a new one) into the editor.
     const loadNote = React.useCallback(async id => {
+        const token = ++loadSeqRef.current;
         if (id == null) {
             const next = emptyForm();
-            const draft = Notes.readDraft("new");
+            const draft = Notes.readDraft(newDraftKey);
             if (draft) {
                 next.title = draft.title || "";
                 next.content = draft.content || "";
@@ -191,7 +211,7 @@ export function NotesEditor({
         }
         try {
             const note = await Notes.getNote(id);
-            if (!note) return;
+            if (token !== loadSeqRef.current || !note) return;
             const next = {
                 title: note.title || "",
                 content: note.content || "",
@@ -204,7 +224,7 @@ export function NotesEditor({
             setBaseline(snapshot(next));
             setStatus("");
             if (editorRef.current) editorRef.current.innerHTML = sanitizeHtml(next.content);
-            const draft = Notes.readDraft(note.id);
+            const draft = Notes.readDraft(String(note.id));
             if (draft && (!draft.updatedAt || draft.updatedAt > Date.parse(note.updatedAt || 0))) {
                 const restored = {
                     title: draft.title ?? next.title,
@@ -218,9 +238,9 @@ export function NotesEditor({
                 if (editorRef.current) editorRef.current.innerHTML = sanitizeHtml(restored.content);
             }
         } catch (e) {
-            logger.error("Failed to load note", e, "NotesEditor");
+            if (token === loadSeqRef.current) logger.error("Failed to load note", e, "NotesEditor");
         }
-    }, []);
+    }, [newDraftKey]);
 
     React.useEffect(() => {
         if (!isOpen) return;
@@ -241,6 +261,7 @@ export function NotesEditor({
         if (!isOpen || !pendingContent) return;
         const rich = /<[a-z][\s\S]*>/i.test(String(pendingContent || ""));
         const next = { ...emptyForm(), content: rich ? sanitizeHtml(pendingContent) : plainToHtml(pendingContent), title: "" };
+        loadSeqRef.current += 1;
         setNoteId(null);
         setForm(next);
         setBaseline(snapshot(emptyForm()));
@@ -253,12 +274,14 @@ export function NotesEditor({
     // Draft autosave (debounced).
     React.useEffect(() => {
         if (!isOpen || !dirty) return;
-        const key = noteId == null ? "new" : String(noteId);
-        const timer = window.setTimeout(() => {
-            Notes.writeDraft(key, { ...formRef.current, noteId, contextType, contextId, contextTitle });
-        }, 400);
+        const timer = window.setTimeout(() => { persistDraft(); }, 400);
         return () => window.clearTimeout(timer);
     }, [isOpen, dirty, form, noteId, contextType, contextId, contextTitle]);
+
+    // A "Saved" badge must not survive the next edit.
+    React.useEffect(() => {
+        if (dirty && status === "Saved") setStatus("");
+    }, [dirty, status]);
 
     // Warn on a real window unload while there are unsaved edits.
     React.useEffect(() => {
@@ -375,7 +398,7 @@ export function NotesEditor({
                 ? await Notes.createNote(fields)
                 : await Notes.updateNote(noteId, fields);
             const id = saved?.id ?? noteId;
-            Notes.clearDraft(noteId == null ? "new" : String(noteId));
+            Notes.clearDraft(draftKeyFor(noteId));
             if (id != null) Notes.clearDraft(String(id));
             setNoteId(id ?? null);
             const next = { ...formRef.current, title: fields.title, content };
@@ -404,7 +427,7 @@ export function NotesEditor({
     };
 
     const discardAndRun = () => {
-        Notes.clearDraft(noteId == null ? "new" : String(noteId));
+        Notes.clearDraft(draftKeyFor(noteId));
         const run = confirmAction?.run;
         setConfirmAction(null);
         setBaseline(snapshot(formRef.current));
@@ -413,7 +436,12 @@ export function NotesEditor({
 
     const keepDraftAndRun = () => {
         // Persist synchronously: closing clears the pending autosave timer.
-        Notes.writeDraft(noteId == null ? "new" : String(noteId), { ...formRef.current, noteId, contextType, contextId, contextTitle });
+        // If the draft cannot be stored, keep the editor open instead of
+        // silently losing the edit.
+        if (!persistDraft()) {
+            setConfirmAction(null);
+            return;
+        }
         const run = confirmAction?.run;
         setConfirmAction(null);
         setBaseline(snapshot(formRef.current));
@@ -457,7 +485,7 @@ export function NotesEditor({
     const removeTag = tag => setForm(prev => ({ ...prev, tags: prev.tags.filter(t => t !== tag) }));
 
     const rootTopics = topics.filter(t => t.parentId == null);
-    const subTopics = topics.filter(t => t.parentId === form.topicId);
+    const subTopics = topics.filter(t => sameId(t.parentId, form.topicId));
 
     const createTopicInline = async parent => {
         const name = (topicDraft?.name || "").trim();
