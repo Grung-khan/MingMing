@@ -34,6 +34,7 @@ import { isTableReferenceLink, isTableTargetElement, resolveTableReference } fro
 export { isTableReferenceLink, isTableTargetElement, resolveTableReference };
 
 const GRAPHIC_MEDIA_PREFIX = "graphic-ref-";
+const flashTimers = new WeakMap();
 
 function decodeAttr(raw) {
     return String(raw || "")
@@ -144,7 +145,7 @@ export function collectExternalGraphics(doc, seen, tables, figures) {
  */
 export function scrollToGraphicReference(el) {
     if (!el) return false;
-    const target = el.closest("[data-app-action]") || (el.hasAttribute("data-app-action") ? el : null) || el;
+    const target = el.closest("[data-app-action]") || el;
     const container = target.closest(".overflow-y-auto");
     if (container) {
         const cr = container.getBoundingClientRect(), tr = target.getBoundingClientRect();
@@ -155,26 +156,31 @@ export function scrollToGraphicReference(el) {
     target.classList.remove("mm-graphic-target-flash");
     void target.offsetWidth; // reflow to restart animation
     target.classList.add("mm-graphic-target-flash");
-    setTimeout(() => target.classList.remove("mm-graphic-target-flash"), 3200);
+    const previous = flashTimers.get(target);
+    previous && clearTimeout(previous);
+    flashTimers.set(target, setTimeout(() => {
+        target.classList.remove("mm-graphic-target-flash");
+        flashTimers.delete(target);
+    }, 3200));
     return true;
 }
 
 /**
- * Unwrap a redirector URL: when the link carries the target in a query param,
- * navigate to the target instead of the redirector. Format-agnostic: the
- * wrapper is recognized by its parameter, never by its hostname.
+ * Unwrap a redirector URL: when the link carries the target in its documented
+ * query param, navigate to the target instead of the redirector. Format-agnostic:
+ * the wrapper is recognized by its parameter, never by its hostname. Generic
+ * `url` / `u` params are deliberately not followed - ordinary links carry them.
  */
 export function externalRedirectTarget(url) {
     if (!url) return url;
     try {
         const u = new URL(url, window.location.href);
-        for (const key of ["target_url", "targetUrl", "url", "u"]) {
-            const raw = u.searchParams.get(key);
-            if (!raw) continue;
-            let candidate = raw;
-            try { candidate = decodeURIComponent(candidate); } catch (_) {}
-            if (/^https?:\/\//i.test(candidate)) return candidate;
-        }
+        if (u.protocol !== "http:" && u.protocol !== "https:") return url;
+        const raw = u.searchParams.get("target_url");
+        if (!raw) return url;
+        let candidate = raw;
+        try { candidate = decodeURIComponent(candidate); } catch (_) {}
+        if (/^https?:\/\//i.test(candidate)) return candidate;
     } catch (_) {}
     return url;
 }
