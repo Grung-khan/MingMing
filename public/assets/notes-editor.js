@@ -48,6 +48,18 @@ const escapeHtml = text => String(text || "")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 
+// Only web and mail targets may become links. A bare host gets https://,
+// and script-capable schemes (javascript:, data:, vbscript:, …) are rejected.
+const normalizeLinkUrl = value => {
+    const raw = String(value || "").trim();
+    if (!raw) return null;
+    if (/^(javascript|data|vbscript):/i.test(raw)) return null;
+    if (/^https?:/i.test(raw) || /^mailto:/i.test(raw)) return raw;
+    if (/^\/\//.test(raw)) return `https:${raw}`;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) return null;
+    return `https://${raw}`;
+};
+
 const plainToHtml = text => String(text || "")
     .split(/\n+/)
     .map(line => line.trim())
@@ -370,6 +382,17 @@ export function NotesEditor({
         readFormatState();
     };
 
+    const insertLink = () => {
+        const url = normalizeLinkUrl(insertUrl);
+        if (!url) {
+            setStatus("Only http(s) and mailto links can be inserted");
+            return;
+        }
+        exec("createLink", url);
+        setInsertUrl("");
+        setShowInsert(null);
+    };
+
     const readImageFile = file => new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result || ""));
@@ -620,15 +643,11 @@ export function NotesEditor({
                             onKeyDown: e => {
                                 if (e.key === "Enter") {
                                     e.preventDefault();
-                                    if (insertUrl.trim()) exec("createLink", insertUrl.trim());
-                                    setShowInsert(null);
+                                    insertLink();
                                 }
                             }
                         }),
-                        jsx("button", { type: "button", className: "mm-btn mm-btn--primary", onClick: () => {
-                            if (insertUrl.trim()) exec("createLink", insertUrl.trim());
-                            setShowInsert(null);
-                        }, children: "Insert" }),
+                        jsx("button", { type: "button", className: "mm-btn mm-btn--primary", onClick: insertLink, children: "Insert" }),
                         jsx("button", { type: "button", className: "mm-btn", onClick: () => setShowInsert(null), children: "Close" })
                     ] }),
                     jsx("div", { className: "mm-notes-title-row", children: [
