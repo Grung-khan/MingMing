@@ -1746,17 +1746,6 @@ function useIndexedDBMigration() {
             try {
                 const t = Qr;
                 try {
-                    const {UnifiedProgressService: e} = await I(async () => {
-                        const {UnifiedProgressService: e} = await import("./progressService.js");
-                        return {
-                            UnifiedProgressService: e
-                        };
-                    }, __vite__mapDeps([ 14, 0 ]), import.meta.url);
-                    e.clearLocalStorageData();
-                } catch {
-                    Xe.warn("useGameLogic", "Failed to clear progress local storage");
-                }
-                try {
                     Hr.resetAllProgress();
                 } catch {
                     Xe.warn("useGameLogic", "Failed to clear QBanks local progress");
