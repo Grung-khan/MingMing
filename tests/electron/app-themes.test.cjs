@@ -17,6 +17,7 @@ const settings = read(path.join('public', 'assets', 'UserSettings.js'));
 const localMenu = read(path.join('public', 'assets', 'local-menu.js'));
 const html = read(path.join('public', 'index.html'));
 const qbank = read(path.join('public', 'assets', 'qbank.js'));
+const qbankCss = read(path.join('public', 'assets', 'qbank.css'));
 const homescreen = read(path.join('public', 'assets', 'homescreen.css'));
 
 // ---- registry parsing -----------------------------------------------------
@@ -240,4 +241,12 @@ test('theme lists are derived from the registry, never re-typed', () => {
   assert.doesNotMatch(localMenu, /champion-gold/);
   assert.doesNotMatch(html, /themeColors/, 'the boot script must not keep a second colour map');
   assert.doesNotMatch(qbank, /darkThemeValues/);
+});
+
+test('every theme id in qbank.css is a registered app theme', () => {
+  const registered = new Set(themeEntries.map(t => t.id));
+  const ids = [ ...qbankCss.matchAll(/\[data-theme=['"]?([a-z0-9-]+)['"]?\]/g) ].map(m => m[1]);
+  assert.ok(ids.length >= 2, 'expected the dark block and the generic session palette');
+  for (const id of new Set(ids)) assert.ok(registered.has(id), `qbank.css styles unregistered theme "${id}"`);
+  assert.match(qbankCss, /:root\[data-theme\]:not\(\[data-theme='dark'\]\):not\(\[data-theme='light'\]\) \.nbme-quiz/, 'one generic palette should cover every non-classic theme');
 });
