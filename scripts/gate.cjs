@@ -13,7 +13,7 @@
 //   4. mapdeps:   scripts/check-mapdeps.cjs     (catalog/index exist-check)
 //   5. taurilint: scripts/tauri-lint.cjs        (scheme/dev-route tripwires)
 //   6. reacttypes: scripts/check-react-types.cjs (jsx-type/tdz/unref guard)
-//   7. tests:     npm run test:electron         (18 source-grep tests)
+//   7. tests:     npm run test:electron         (node:test suite in tests/electron/)
 //
 // Exit 1 if any step fails. Does NOT build/stage — use
 // `node scripts/prepare-tauri-build.cjs` after for the full packaged path.
