@@ -31,7 +31,7 @@ import { safeLocalStorage as at, runStorageCanary, base64ToBytes, sanitizeSqlIde
 import { LS_KEYS as He } from "./constants.js";
 
 // Database adapter classes (article, uworld, amboss, nbme, access-medicine)
-import { ArticleDatabaseAdapter as Mn, AccessMedicineAdapter as Nn, QuestionBankAdapter as Pn } from "./session-services.js";
+import { ArticleDatabaseAdapter as Mn, AccessMedicineAdapter as Nn, QuestionBankAdapter as Pn, resolveDbId } from "./session-services.js";
 import { dbInvoke } from "./db-invoke.js";
 
 // Cluster-1 resource-model helpers (canonical home: unified-resource-manager.js).
@@ -168,13 +168,6 @@ const databaseRegistry = (() => {
     const adapters = new Map();
     const databaseConfigs = new Map();
     let engineInitialized = false;
-
-    function resolveDbId(path) {
-        if (!path) return null;
-        if (path.startsWith("local:")) return path;
-        const name = path.split("/").pop()?.replace(/\.[^.]+$/, "") || "db";
-        return `local:${name}`;
-    }
 
 // Precedence (order is load-bearing — see docs/ADAPTER_AND_SESSION_MODE_AUDIT.md):
     //   0. v0.15 (approved 2026-11-01): the manifest decides routing when it
@@ -656,13 +649,6 @@ const databaseRegistry = (() => {
         async closeAll() { /* no-op */ }
     };
 })();
-
-function resolveDbId(path) {
-    if (!path) return null;
-    if (path.startsWith("local:")) return path;
-    const name = path.split("/").pop()?.replace(/\.[^.]+$/, "") || "db";
-    return `local:${name}`;
-}
 
 // const zn = Object.freeze(Object.defineProperty({
 //     __proto__: null,
