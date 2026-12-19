@@ -1965,9 +1965,9 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         --destructive-foreground: 0 0% 100%;
       }
 
-      /* Modern Dark is a monochrome theme: the pastel icon tiles on Home
+      /* The Modern themes are monochrome: the pastel icon tiles on Home
          read as stray colour blobs, so they keep only the icon. */
-      [data-theme='modern-dark'] .home-card-grid > * .bg-gradient-to-br {
+      :is([data-theme='modern'], [data-theme='modern-dark']) .home-card-grid > * .bg-gradient-to-br {
         background-image: none !important;
       }
 
