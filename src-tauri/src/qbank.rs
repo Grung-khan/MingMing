@@ -406,14 +406,6 @@ fn question_columns(conn: &Connection) -> Result<Vec<String>, String> {
     Ok(cols)
 }
 
-fn get_conn(
-    pool: &DbPool,
-    db_id: &str,
-) -> Result<Arc<std::sync::Mutex<Connection>>, String> {
-    let conn_arc = pool.get_or_open(db_id, &resolve_path_with(pool, db_id))?;
-    Ok(conn_arc)
-}
-
 fn media_src_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r#"src=["']([^"']+)["']"#).unwrap())
@@ -632,76 +624,76 @@ fn row_map(names: &[String], row: &rusqlite::Row<'_>) -> rusqlite::Result<Map<St
 
 /// The blocking half of qbank_question_meta.
 fn meta_rows(pool: &DbPool, req: &QbankMetaRequest) -> Result<Vec<QbankQuestionMeta>, String> {
-    let conn_arc = get_conn(pool, &req.db_id)?;
-    let conn = conn_arc.lock().map_err(|_| "db lock poisoned".to_string())?;
-    let cols = question_columns(&conn)?;
-    if !has_col(&cols, "id") {
-        return Ok(vec![]);
-    }
-    // The meta read needs the id, the pass-rate pair and the two names. A bank
-    // without the pair defaults the same way Number(undefined) || 0 does
-    // (difficulty 3, answer_percent 0).
-    let has_sub = has_col(&cols, "subId");
-    let has_sys = has_col(&cols, "sysId");
-    let mut select = String::from("SELECT q.id");
-    let take_ppl = has_col(&cols, "pplTaken");
-    let take_corr = has_col(&cols, "corrTaken");
-    let take_title = has_col(&cols, "title");
-    if take_ppl {
-        select.push_str(", q.pplTaken");
-    }
-    if take_corr {
-        select.push_str(", q.corrTaken");
-    }
-    if take_title {
-        select.push_str(", q.title");
-    }
-    if has_sub {
-        select.push_str(", q.subId");
-    }
-    if has_sys {
-        select.push_str(", q.sysId");
-    }
-    select.push_str(" FROM Questions q");
+    pool.with_conn(&req.db_id, &resolve_path_with(pool, &req.db_id), |conn| {
+        let cols = question_columns(conn)?;
+        if !has_col(&cols, "id") {
+            return Ok(vec![]);
+        }
+        // The meta read needs the id, the pass-rate pair and the two names. A bank
+        // without the pair defaults the same way Number(undefined) || 0 does
+        // (difficulty 3, answer_percent 0).
+        let has_sub = has_col(&cols, "subId");
+        let has_sys = has_col(&cols, "sysId");
+        let mut select = String::from("SELECT q.id");
+        let take_ppl = has_col(&cols, "pplTaken");
+        let take_corr = has_col(&cols, "corrTaken");
+        let take_title = has_col(&cols, "title");
+        if take_ppl {
+            select.push_str(", q.pplTaken");
+        }
+        if take_corr {
+            select.push_str(", q.corrTaken");
+        }
+        if take_title {
+            select.push_str(", q.title");
+        }
+        if has_sub {
+            select.push_str(", q.subId");
+        }
+        if has_sys {
+            select.push_str(", q.sysId");
+        }
+        select.push_str(" FROM Questions q");
 
-    let (subjects, systems) = name_maps(&conn)?;
+        let (subjects, systems) = name_maps(conn)?;
 
-    let mut stmt = conn.prepare(&select).map_err(|e| e.to_string())?;
-    let names: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
-    let rows = stmt
-        .query_map([], |row| row_map(&names, row))
-        .map_err(|e| e.to_string())?;
+        let mut stmt = conn.prepare(&select).map_err(|e| e.to_string())?;
+        let names: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
+        let rows = stmt
+            .query_map([], |row| row_map(&names, row))
+            .map_err(|e| e.to_string())?;
 
-    let mut out = Vec::new();
-    for row in rows {
-        let map = row.map_err(|e| e.to_string())?;
-        let ppl = to_f64(map.get("pplTaken"), 0.0);
-        let corr = to_f64(map.get("corrTaken"), 0.0);
-        let question_id = match map.get("id") {
-            Some(Value::String(s)) => s.clone(),
-            Some(Value::Null) | None => String::from("null"),
-            Some(other) => other.to_string(),
-        };
-        let discipline = if has_sub {
-            resolve_name(&subjects, map.get("subId"))
-        } else {
-            None
-        };
-        let system = if has_sys {
-            resolve_name(&systems, map.get("sysId"))
-        } else {
-            None
-        };
-        out.push(QbankQuestionMeta {
-            question_id,
-            answer_percent: correct_percentage(corr, ppl),
-            difficulty: calculate_difficulty(corr, ppl),
-            discipline,
-            system,
-            topic: map.get("title").cloned(),
-        });
-    }
-    Ok(out)
+        let mut out = Vec::new();
+        for row in rows {
+            let map = row.map_err(|e| e.to_string())?;
+            let ppl = to_f64(map.get("pplTaken"), 0.0);
+            let corr = to_f64(map.get("corrTaken"), 0.0);
+            let question_id = match map.get("id") {
+                Some(Value::String(s)) => s.clone(),
+                Some(Value::Null) | None => String::from("null"),
+                Some(other) => other.to_string(),
+            };
+            let discipline = if has_sub {
+                resolve_name(&subjects, map.get("subId"))
+            } else {
+                None
+            };
+            let system = if has_sys {
+                resolve_name(&systems, map.get("sysId"))
+            } else {
+                None
+            };
+            out.push(QbankQuestionMeta {
+                question_id,
+                answer_percent: correct_percentage(corr, ppl),
+                difficulty: calculate_difficulty(corr, ppl),
+                discipline,
+                system,
+                topic: map.get("title").cloned(),
+            });
+        }
+        Ok(out)
+    })
 }
 
 // Test entry points — the commands need a Tauri State; the tests drive the
@@ -766,59 +758,59 @@ pub async fn qbank_question_meta(
 /// in the question HTML — never the id order (several banks number a set in
 /// reverse) and never the row order.
 fn set_rows(pool: &DbPool, req: &QbankSetsRequest) -> Result<Vec<QbankSetRow>, String> {
-    let conn_arc = get_conn(pool, &req.db_id)?;
-    let conn = conn_arc.lock().map_err(|_| "db lock poisoned".to_string())?;
-    let cols = question_columns(&conn)?;
-    if !has_col(&cols, "id") {
-        return Ok(vec![]);
-    }
-    let has_parent = has_col(&cols, "parentQId");
-    let has_type = has_col(&cols, "questionType");
-    let has_question = has_col(&cols, "question");
-    // questionType is a property of the set variant and is meaningless for a
-    // bare question, but it rides along anyway: a bank that stores type 6 on
-    // the vignette row only still marks the set as locked.
-    let mut select = String::from("SELECT q.id");
-    if has_parent {
-        select.push_str(", q.parentQId");
-    }
-    if has_type {
-        select.push_str(", q.questionType");
-    }
-    // Only a set member needs its marker parsed. Reading the question HTML of
-    // a whole 4k-question bank would move tens of MB across the lock for a
-    // field that is 0 everywhere else.
-    if has_parent && has_question {
-        select.push_str(", CASE WHEN q.parentQId > 0 THEN q.question ELSE NULL END AS setQuestion");
-    }
-    select.push_str(" FROM Questions q");
+    pool.with_conn(&req.db_id, &resolve_path_with(pool, &req.db_id), |conn| {
+        let cols = question_columns(conn)?;
+        if !has_col(&cols, "id") {
+            return Ok(vec![]);
+        }
+        let has_parent = has_col(&cols, "parentQId");
+        let has_type = has_col(&cols, "questionType");
+        let has_question = has_col(&cols, "question");
+        // questionType is a property of the set variant and is meaningless for a
+        // bare question, but it rides along anyway: a bank that stores type 6 on
+        // the vignette row only still marks the set as locked.
+        let mut select = String::from("SELECT q.id");
+        if has_parent {
+            select.push_str(", q.parentQId");
+        }
+        if has_type {
+            select.push_str(", q.questionType");
+        }
+        // Only a set member needs its marker parsed. Reading the question HTML of
+        // a whole 4k-question bank would move tens of MB across the lock for a
+        // field that is 0 everywhere else.
+        if has_parent && has_question {
+            select.push_str(", CASE WHEN q.parentQId > 0 THEN q.question ELSE NULL END AS setQuestion");
+        }
+        select.push_str(" FROM Questions q");
 
-    let mut stmt = conn.prepare(&select).map_err(|e| e.to_string())?;
-    let names: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
-    let rows = stmt
-        .query_map([], |row| row_map(&names, row))
-        .map_err(|e| e.to_string())?;
+        let mut stmt = conn.prepare(&select).map_err(|e| e.to_string())?;
+        let names: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
+        let rows = stmt
+            .query_map([], |row| row_map(&names, row))
+            .map_err(|e| e.to_string())?;
 
-    let mut out = Vec::new();
-    for row in rows {
-        let map = row.map_err(|e| e.to_string())?;
-        let id = match map.get("id") {
-            Some(Value::String(s)) => s.clone(),
-            Some(Value::Null) | None => String::from("0"),
-            Some(other) => other.to_string(),
-        };
-        let item_index = match map.get("setQuestion") {
-            Some(Value::String(html)) => parse_question_item_index(html),
-            _ => 0,
-        };
-        out.push(QbankSetRow {
-            id,
-            parent_q_id: js_integer(map.get("parentQId"), 0),
-            question_type: js_integer(map.get("questionType"), 0),
-            item_index,
-        });
-    }
-    Ok(out)
+        let mut out = Vec::new();
+        for row in rows {
+            let map = row.map_err(|e| e.to_string())?;
+            let id = match map.get("id") {
+                Some(Value::String(s)) => s.clone(),
+                Some(Value::Null) | None => String::from("0"),
+                Some(other) => other.to_string(),
+            };
+            let item_index = match map.get("setQuestion") {
+                Some(Value::String(html)) => parse_question_item_index(html),
+                _ => 0,
+            };
+            out.push(QbankSetRow {
+                id,
+                parent_q_id: js_integer(map.get("parentQId"), 0),
+                question_type: js_integer(map.get("questionType"), 0),
+                item_index,
+            });
+        }
+        Ok(out)
+    })
 }
 
 /// Test face for the linked-set index.
@@ -871,153 +863,153 @@ fn question_rows(
     pool: &DbPool,
     req: &QbankQuestionRequest,
 ) -> Result<Vec<QbankQuestion>, String> {
-    let conn_arc = get_conn(pool, &req.db_id)?;
-    let conn = conn_arc.lock().map_err(|_| "db lock poisoned".to_string())?;
-    let cols = question_columns(&conn)?;
-    if !has_col(&cols, "id") {
-        return Ok(vec![]);
-    }
-
-    let has_sub = has_col(&cols, "subId");
-    let has_sys = has_col(&cols, "sysId");
-
-    let wants_ids = !req.question_ids.is_empty();
-    let mut sql = format!(
-        "SELECT {} FROM Questions q WHERE ",
-        qb_select_list(&cols),
-    );
-    let mut params: Vec<Value> = Vec::new();
-
-    if wants_ids {
-        // The ids branch: `q.id IN (...)` with the ids cast numerically.
-        // Number("nope") is NaN and NaN never matches, so a null param is the
-        // same result. No filters, no limit — the reader's early return.
-        sql.push_str(&format!(
-            "q.id IN ({})",
-            req.question_ids
-                .iter()
-                .map(|_| "?")
-                .collect::<Vec<_>>()
-                .join(","),
-        ));
-        for id in &req.question_ids {
-            params.push(match to_i64(id) {
-                Some(i) => json!(i),
-                None => Value::Null,
-            });
+    pool.with_conn(&req.db_id, &resolve_path_with(pool, &req.db_id), |conn| {
+        let cols = question_columns(conn)?;
+        if !has_col(&cols, "id") {
+            return Ok(vec![]);
         }
-    } else {
-        sql.push_str("1=1");
-        // Where-fragment accumulators, reader order: disciplines, systems,
-        // topics, difficulty buckets, imagesOnly, content search.
-        if !req.disciplines.is_empty() {
-            let ids = resolve_filter_ids(&conn, "Subjects", &req.disciplines)?;
-            if ids.is_empty() {
-                return Ok(vec![]);
-            }
-            sql.push_str(" AND ");
-            sql.push_str(&csv_field_condition("q.subId", &ids));
-        }
-        if !req.systems.is_empty() {
-            let ids = resolve_filter_ids(&conn, "Systems", &req.systems)?;
-            if ids.is_empty() {
-                return Ok(vec![]);
-            }
-            sql.push_str(" AND ");
-            sql.push_str(&csv_field_condition("q.sysId", &ids));
-        }
-        if !req.topics.is_empty() {
+
+        let has_sub = has_col(&cols, "subId");
+        let has_sys = has_col(&cols, "sysId");
+
+        let wants_ids = !req.question_ids.is_empty();
+        let mut sql = format!(
+            "SELECT {} FROM Questions q WHERE ",
+            qb_select_list(&cols),
+        );
+        let mut params: Vec<Value> = Vec::new();
+
+        if wants_ids {
+            // The ids branch: `q.id IN (...)` with the ids cast numerically.
+            // Number("nope") is NaN and NaN never matches, so a null param is the
+            // same result. No filters, no limit — the reader's early return.
             sql.push_str(&format!(
-                " AND q.title IN ({})",
-                req.topics.iter().map(|_| "?").collect::<Vec<_>>().join(","),
+                "q.id IN ({})",
+                req.question_ids
+                    .iter()
+                    .map(|_| "?")
+                    .collect::<Vec<_>>()
+                    .join(","),
             ));
-            params.extend(req.topics.iter().map(|t| json!(t)));
-        }
-        // Difficulty buckets only make sense where the pass-rate pair exists.
-        // The JS switch ignores anything outside 1..5, and the fragment drops
-        // out when no bucket survived.
-        if has_col(&cols, "pplTaken")
-            && has_col(&cols, "corrTaken")
-            && !req.difficulty.is_empty()
-            && req.difficulty.len() < 5
-        {
-            let mut buckets: Vec<String> = Vec::new();
-            for d in &req.difficulty {
-                match d {
-                    1 => buckets.push("(q.pplTaken > 0 AND (CAST(q.corrTaken AS FLOAT) / q.pplTaken) >= 0.80)".to_string()),
-                    2 => buckets.push("(q.pplTaken > 0 AND (CAST(q.corrTaken AS FLOAT) / q.pplTaken) >= 0.60 AND (CAST(q.corrTaken AS FLOAT) / q.pplTaken) < 0.80)".to_string()),
-                    3 => buckets.push("(q.pplTaken > 0 AND (CAST(q.corrTaken AS FLOAT) / q.pplTaken) >= 0.40 AND (CAST(q.corrTaken AS FLOAT) / q.pplTaken) < 0.60)".to_string()),
-                    4 => buckets.push("(q.pplTaken > 0 AND (CAST(q.corrTaken AS FLOAT) / q.pplTaken) >= 0.25 AND (CAST(q.corrTaken AS FLOAT) / q.pplTaken) < 0.40)".to_string()),
-                    5 => buckets.push("(q.pplTaken > 0 AND (CAST(q.corrTaken AS FLOAT) / q.pplTaken) < 0.25)".to_string()),
-                    _ => {}
+            for id in &req.question_ids {
+                params.push(match to_i64(id) {
+                    Some(i) => json!(i),
+                    None => Value::Null,
+                });
+            }
+        } else {
+            sql.push_str("1=1");
+            // Where-fragment accumulators, reader order: disciplines, systems,
+            // topics, difficulty buckets, imagesOnly, content search.
+            if !req.disciplines.is_empty() {
+                let ids = resolve_filter_ids(conn, "Subjects", &req.disciplines)?;
+                if ids.is_empty() {
+                    return Ok(vec![]);
+                }
+                sql.push_str(" AND ");
+                sql.push_str(&csv_field_condition("q.subId", &ids));
+            }
+            if !req.systems.is_empty() {
+                let ids = resolve_filter_ids(conn, "Systems", &req.systems)?;
+                if ids.is_empty() {
+                    return Ok(vec![]);
+                }
+                sql.push_str(" AND ");
+                sql.push_str(&csv_field_condition("q.sysId", &ids));
+            }
+            if !req.topics.is_empty() {
+                sql.push_str(&format!(
+                    " AND q.title IN ({})",
+                    req.topics.iter().map(|_| "?").collect::<Vec<_>>().join(","),
+                ));
+                params.extend(req.topics.iter().map(|t| json!(t)));
+            }
+            // Difficulty buckets only make sense where the pass-rate pair exists.
+            // The JS switch ignores anything outside 1..5, and the fragment drops
+            // out when no bucket survived.
+            if has_col(&cols, "pplTaken")
+                && has_col(&cols, "corrTaken")
+                && !req.difficulty.is_empty()
+                && req.difficulty.len() < 5
+            {
+                let mut buckets: Vec<String> = Vec::new();
+                for d in &req.difficulty {
+                    match d {
+                        1 => buckets.push("(q.pplTaken > 0 AND (CAST(q.corrTaken AS FLOAT) / q.pplTaken) >= 0.80)".to_string()),
+                        2 => buckets.push("(q.pplTaken > 0 AND (CAST(q.corrTaken AS FLOAT) / q.pplTaken) >= 0.60 AND (CAST(q.corrTaken AS FLOAT) / q.pplTaken) < 0.80)".to_string()),
+                        3 => buckets.push("(q.pplTaken > 0 AND (CAST(q.corrTaken AS FLOAT) / q.pplTaken) >= 0.40 AND (CAST(q.corrTaken AS FLOAT) / q.pplTaken) < 0.60)".to_string()),
+                        4 => buckets.push("(q.pplTaken > 0 AND (CAST(q.corrTaken AS FLOAT) / q.pplTaken) >= 0.25 AND (CAST(q.corrTaken AS FLOAT) / q.pplTaken) < 0.40)".to_string()),
+                        5 => buckets.push("(q.pplTaken > 0 AND (CAST(q.corrTaken AS FLOAT) / q.pplTaken) < 0.25)".to_string()),
+                        _ => {}
+                    }
+                }
+                if !buckets.is_empty() {
+                    sql.push_str(&format!(
+                        " AND ({} OR q.pplTaken = 0)",
+                        buckets.join(" OR ")
+                    ));
                 }
             }
-            if !buckets.is_empty() {
-                sql.push_str(&format!(
-                    " AND ({} OR q.pplTaken = 0)",
-                    buckets.join(" OR ")
-                ));
+            if has_col(&cols, "mediaName") && has_col(&cols, "otherMedias") && req.images_only {
+                sql.push_str(" AND (\n        (q.mediaName IS NOT NULL AND TRIM(q.mediaName) != '')\n        OR (q.otherMedias IS NOT NULL AND TRIM(q.otherMedias) != '')\n        OR q.question LIKE '%<img %'\n      )");
             }
+            if let Some(term) = req.content_search.as_deref().filter(|t| !t.is_empty()) {
+                sql.push_str(" AND (q.question LIKE ? OR q.explanation LIKE ?)");
+                params.push(json!(format!("%{term}%")));
+                params.push(json!(format!("%{term}%")));
+            }
+            // JS: `LIMIT ${t?.limit ?? 5e3} OFFSET ${t?.offset || 0}` — always
+            // appended on the filter branch.
+            sql.push_str(&format!(
+                " LIMIT {} OFFSET {}",
+                req.limit.unwrap_or(5000),
+                req.offset
+            ));
         }
-        if has_col(&cols, "mediaName") && has_col(&cols, "otherMedias") && req.images_only {
-            sql.push_str(" AND (\n        (q.mediaName IS NOT NULL AND TRIM(q.mediaName) != '')\n        OR (q.otherMedias IS NOT NULL AND TRIM(q.otherMedias) != '')\n        OR q.question LIKE '%<img %'\n      )");
+
+        let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+        let names: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
+        let bound = json_params_to_rusqlite(params);
+        let rows = stmt
+            .query_map(params_from_iter(bound), |row| row_map(&names, row))
+            .map_err(|e| e.to_string())?;
+
+        // The media directory the adapt step rewrites with — mediaDirFor(),
+        // computed by the renderer, never guessed here. Local banks are passed
+        // through (None).
+        let dir = req.media_dir.as_deref();
+
+        // Names come from the two flat lookups, not from a join: the join predicate
+        // is a function of the question row, so SQLite rescanned every Systems row
+        // per question (see name_maps).
+        let (subjects, systems) = name_maps(conn)?;
+
+        let mut out = Vec::new();
+        for row in rows {
+            let map: Map<String, Value> = row.map_err(|e| e.to_string())?;
+            let subject = if has_sub {
+                resolve_name(&subjects, map.get("subId"))
+            } else {
+                None
+            };
+            let system = if has_sys {
+                resolve_name(&systems, map.get("sysId"))
+            } else {
+                None
+            };
+            let (discipline, sys) = if wants_ids {
+                // The ids branch has no filter fallback — the resolved name wins.
+                (subject, system)
+            } else {
+                (
+                    fallback_to_filter(subject, &req.disciplines),
+                    fallback_to_filter(system, &req.systems),
+                )
+            };
+            out.push(adapt_question(&map, req, discipline, sys, dir));
         }
-        if let Some(term) = req.content_search.as_deref().filter(|t| !t.is_empty()) {
-            sql.push_str(" AND (q.question LIKE ? OR q.explanation LIKE ?)");
-            params.push(json!(format!("%{term}%")));
-            params.push(json!(format!("%{term}%")));
-        }
-        // JS: `LIMIT ${t?.limit ?? 5e3} OFFSET ${t?.offset || 0}` — always
-        // appended on the filter branch.
-        sql.push_str(&format!(
-            " LIMIT {} OFFSET {}",
-            req.limit.unwrap_or(5000),
-            req.offset
-        ));
-    }
-
-    let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
-    let names: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
-    let bound = json_params_to_rusqlite(params);
-    let rows = stmt
-        .query_map(params_from_iter(bound), |row| row_map(&names, row))
-        .map_err(|e| e.to_string())?;
-
-    // The media directory the adapt step rewrites with — mediaDirFor(),
-    // computed by the renderer, never guessed here. Local banks are passed
-    // through (None).
-    let dir = req.media_dir.as_deref();
-
-    // Names come from the two flat lookups, not from a join: the join predicate
-    // is a function of the question row, so SQLite rescanned every Systems row
-    // per question (see name_maps).
-    let (subjects, systems) = name_maps(&conn)?;
-
-    let mut out = Vec::new();
-    for row in rows {
-        let map: Map<String, Value> = row.map_err(|e| e.to_string())?;
-        let subject = if has_sub {
-            resolve_name(&subjects, map.get("subId"))
-        } else {
-            None
-        };
-        let system = if has_sys {
-            resolve_name(&systems, map.get("sysId"))
-        } else {
-            None
-        };
-        let (discipline, sys) = if wants_ids {
-            // The ids branch has no filter fallback — the resolved name wins.
-            (subject, system)
-        } else {
-            (
-                fallback_to_filter(subject, &req.disciplines),
-                fallback_to_filter(system, &req.systems),
-            )
-        };
-        out.push(adapt_question(&map, req, discipline, sys, dir));
-    }
-    Ok(out)
+        Ok(out)
+    })
 }
 
 /// JS `g && e2 && !g.has(e2) && (e2 = t.disciplines[0])` — fall back to the
@@ -1167,73 +1159,73 @@ fn csv_first_component(v: Option<&Value>) -> String {
 /// getSystems: a subject name matching no Subject bails with an empty page,
 /// the name list keeps the Systems table's ORDER BY name.
 fn systems(pool: &DbPool, req: &QbankSystemsRequest) -> Result<Vec<String>, String> {
-    let conn_arc = get_conn(pool, &req.db_id)?;
-    let conn = conn_arc.lock().map_err(|_| "db lock poisoned".to_string())?;
+    pool.with_conn(&req.db_id, &resolve_path_with(pool, &req.db_id), |conn| {
 
-    let filtered = !req.subjects.is_empty();
-    let resolved: Vec<String> = if filtered {
-        let ids = resolve_filter_ids(&conn, "Subjects", &req.subjects)?;
-        if ids.is_empty() {
+        let filtered = !req.subjects.is_empty();
+        let resolved: Vec<String> = if filtered {
+            let ids = resolve_filter_ids(conn, "Subjects", &req.subjects)?;
+            if ids.is_empty() {
+                return Ok(vec![]);
+            }
+            ids.iter().map(|i| i.to_string()).collect()
+        } else {
+            Vec::new()
+        };
+
+        // DISTINCT over the raw CSV strings — the values may still be lists, and
+        // the first component is what the JS set collects, so the split stays
+        // here; the shipping of 4 089 raw rows does not.
+        let sql = if filtered {
+            "SELECT DISTINCT subId, sysId FROM Questions"
+        } else {
+            "SELECT DISTINCT sysId FROM Questions"
+        };
+        let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
+        let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
+        let mut active: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+            if filtered {
+                let v = value_ref_to_json(row.get_ref(0).map_err(|e| e.to_string())?);
+                let first_sub = csv_first_component(Some(&v));
+                if !resolved.iter().any(|id| id == &first_sub) {
+                    continue;
+                }
+            }
+            let col = if filtered { 1 } else { 0 };
+            let v = value_ref_to_json(row.get_ref(col).map_err(|e| e.to_string())?);
+            let first_sys = csv_first_component(Some(&v));
+            if !first_sys.is_empty() {
+                active.insert(first_sys);
+            }
+        }
+        if active.is_empty() {
             return Ok(vec![]);
         }
-        ids.iter().map(|i| i.to_string()).collect()
-    } else {
-        Vec::new()
-    };
 
-    // DISTINCT over the raw CSV strings — the values may still be lists, and
-    // the first component is what the JS set collects, so the split stays
-    // here; the shipping of 4 089 raw rows does not.
-    let sql = if filtered {
-        "SELECT DISTINCT subId, sysId FROM Questions"
-    } else {
-        "SELECT DISTINCT sysId FROM Questions"
-    };
-    let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
-    let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
-    let mut active: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-    while let Some(row) = rows.next().map_err(|e| e.to_string())? {
-        if filtered {
-            let v = value_ref_to_json(row.get_ref(0).map_err(|e| e.to_string())?);
-            let first_sub = csv_first_component(Some(&v));
-            if !resolved.iter().any(|id| id == &first_sub) {
-                continue;
+        let mut stmt = conn
+            .prepare("SELECT id, name FROM Systems ORDER BY name")
+            .map_err(|e| e.to_string())?;
+        let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
+        let mut names = Vec::new();
+        while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+            let id = value_ref_to_json(row.get_ref(0).map_err(|e| e.to_string())?);
+            if let Some(id_str) = match &id {
+                Value::String(s) => Some(s.clone()),
+                Value::Number(_) => Some(id.to_string()),
+                _ => None,
+            } {
+                if active.remove(&id_str) {
+                    names.push(
+                        value_ref_to_json(row.get_ref(1).map_err(|e| e.to_string())?)
+                            .as_str()
+                            .map(|s| s.to_string())
+                            .unwrap_or_default(),
+                    );
+                }
             }
         }
-        let col = if filtered { 1 } else { 0 };
-        let v = value_ref_to_json(row.get_ref(col).map_err(|e| e.to_string())?);
-        let first_sys = csv_first_component(Some(&v));
-        if !first_sys.is_empty() {
-            active.insert(first_sys);
-        }
-    }
-    if active.is_empty() {
-        return Ok(vec![]);
-    }
-
-    let mut stmt = conn
-        .prepare("SELECT id, name FROM Systems ORDER BY name")
-        .map_err(|e| e.to_string())?;
-    let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
-    let mut names = Vec::new();
-    while let Some(row) = rows.next().map_err(|e| e.to_string())? {
-        let id = value_ref_to_json(row.get_ref(0).map_err(|e| e.to_string())?);
-        if let Some(id_str) = match &id {
-            Value::String(s) => Some(s.clone()),
-            Value::Number(_) => Some(id.to_string()),
-            _ => None,
-        } {
-            if active.remove(&id_str) {
-                names.push(
-                    value_ref_to_json(row.get_ref(1).map_err(|e| e.to_string())?)
-                        .as_str()
-                        .map(|s| s.to_string())
-                        .unwrap_or_default(),
-                );
-            }
-        }
-    }
-    Ok(names)
+        Ok(names)
+    })
 }
 
 #[command]
@@ -1252,85 +1244,85 @@ pub async fn qbank_systems(
 /// nowhere, exactly like the JS loop's `if (name)` skip. The key order of the
 /// emitted JS objects follows first-seen order.
 fn category_counts(pool: &DbPool, db_id: &str) -> Result<Value, String> {
-    let conn_arc = get_conn(pool, db_id)?;
-    let conn = conn_arc.lock().map_err(|_| "db lock poisoned".to_string())?;
-    let mut by_subject: Map<String, Value> = Map::new();
-    let mut by_system: Map<String, Value> = Map::new();
+    pool.with_conn(db_id, &resolve_path_with(pool, db_id), |conn| {
+        let mut by_subject: Map<String, Value> = Map::new();
+        let mut by_system: Map<String, Value> = Map::new();
 
-    let mut stmt = conn
-        .prepare("SELECT id, name FROM Subjects")
-        .map_err(|e| e.to_string())?;
-    let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
-    let mut subj_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-    while let Some(row) = rows.next().map_err(|e| e.to_string())? {
-        let id = value_ref_to_json(row.get_ref(0).map_err(|e| e.to_string())?);
-        let name = value_ref_to_json(row.get_ref(1).map_err(|e| e.to_string())?);
-        if id.is_null() || name.is_null() {
-            continue;
+        let mut stmt = conn
+            .prepare("SELECT id, name FROM Subjects")
+            .map_err(|e| e.to_string())?;
+        let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
+        let mut subj_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+            let id = value_ref_to_json(row.get_ref(0).map_err(|e| e.to_string())?);
+            let name = value_ref_to_json(row.get_ref(1).map_err(|e| e.to_string())?);
+            if id.is_null() || name.is_null() {
+                continue;
+            }
+            let key = match (&id, &name) {
+                (Value::String(s), Value::String(n)) => (s.clone(), n.clone()),
+                _ => (id.to_string(), name.to_string()),
+            };
+            subj_map.insert(key.0, key.1);
         }
-        let key = match (&id, &name) {
-            (Value::String(s), Value::String(n)) => (s.clone(), n.clone()),
-            _ => (id.to_string(), name.to_string()),
-        };
-        subj_map.insert(key.0, key.1);
-    }
 
-    let mut stmt = conn
-        .prepare("SELECT id, name FROM Systems")
-        .map_err(|e| e.to_string())?;
-    let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
-    let mut sys_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-    while let Some(row) = rows.next().map_err(|e| e.to_string())? {
-        let id = value_ref_to_json(row.get_ref(0).map_err(|e| e.to_string())?);
-        let name = value_ref_to_json(row.get_ref(1).map_err(|e| e.to_string())?);
-        if id.is_null() || name.is_null() {
-            continue;
+        let mut stmt = conn
+            .prepare("SELECT id, name FROM Systems")
+            .map_err(|e| e.to_string())?;
+        let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
+        let mut sys_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+            let id = value_ref_to_json(row.get_ref(0).map_err(|e| e.to_string())?);
+            let name = value_ref_to_json(row.get_ref(1).map_err(|e| e.to_string())?);
+            if id.is_null() || name.is_null() {
+                continue;
+            }
+            let key = match (&id, &name) {
+                (Value::String(s), Value::String(n)) => (s.clone(), n.clone()),
+                _ => (id.to_string(), name.to_string()),
+            };
+            sys_map.insert(key.0, key.1);
         }
-        let key = match (&id, &name) {
-            (Value::String(s), Value::String(n)) => (s.clone(), n.clone()),
-            _ => (id.to_string(), name.to_string()),
-        };
-        sys_map.insert(key.0, key.1);
-    }
 
-    let mut stmt = conn
-        .prepare("SELECT subId, COUNT(*) FROM Questions GROUP BY subId ORDER BY MIN(rowid)")
-        .map_err(|e| e.to_string())?;
-    let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
-    while let Some(row) = rows.next().map_err(|e| e.to_string())? {
-        let sub = value_ref_to_json(row.get_ref(0).map_err(|e| e.to_string())?);
-        let count = row.get::<_, i64>(1).map_err(|e| e.to_string())?;
-        let first = csv_first_component(Some(&sub));
-        if first.is_empty() {
-            continue;
+        let mut stmt = conn
+            .prepare("SELECT subId, COUNT(*) FROM Questions GROUP BY subId ORDER BY MIN(rowid)")
+            .map_err(|e| e.to_string())?;
+        let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
+        while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+            let sub = value_ref_to_json(row.get_ref(0).map_err(|e| e.to_string())?);
+            let count = row.get::<_, i64>(1).map_err(|e| e.to_string())?;
+            let first = csv_first_component(Some(&sub));
+            if first.is_empty() {
+                continue;
+            }
+            if let Some(name) = subj_map.get(&first) {
+                let slot = by_subject.entry(name.clone()).or_insert(json!(0));
+                *slot = json!(slot.as_i64().unwrap_or(0) + count);
+            }
         }
-        if let Some(name) = subj_map.get(&first) {
-            let slot = by_subject.entry(name.clone()).or_insert(json!(0));
-            *slot = json!(slot.as_i64().unwrap_or(0) + count);
-        }
-    }
 
-    let mut stmt = conn
-        .prepare("SELECT sysId, COUNT(*) FROM Questions GROUP BY sysId ORDER BY MIN(rowid)")
-        .map_err(|e| e.to_string())?;
-    let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
-    while let Some(row) = rows.next().map_err(|e| e.to_string())? {
-        let sys = value_ref_to_json(row.get_ref(0).map_err(|e| e.to_string())?);
-        let count = row.get::<_, i64>(1).map_err(|e| e.to_string())?;
-        let first = csv_first_component(Some(&sys));
-        if first.is_empty() {
-            continue;
+        let mut stmt = conn
+            .prepare("SELECT sysId, COUNT(*) FROM Questions GROUP BY sysId ORDER BY MIN(rowid)")
+            .map_err(|e| e.to_string())?;
+        let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
+        while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+            let sys = value_ref_to_json(row.get_ref(0).map_err(|e| e.to_string())?);
+            let count = row.get::<_, i64>(1).map_err(|e| e.to_string())?;
+            let first = csv_first_component(Some(&sys));
+            if first.is_empty() {
+                continue;
+            }
+            if let Some(name) = sys_map.get(&first) {
+                let slot = by_system.entry(name.clone()).or_insert(json!(0));
+                *slot = json!(slot.as_i64().unwrap_or(0) + count);
+            }
         }
-        if let Some(name) = sys_map.get(&first) {
-            let slot = by_system.entry(name.clone()).or_insert(json!(0));
-            *slot = json!(slot.as_i64().unwrap_or(0) + count);
-        }
-    }
 
-    Ok(json!({
-        "bySubject": Value::Object(by_subject),
-        "bySystem": Value::Object(by_system),
-    }))
+        Ok(json!({
+            "bySubject": Value::Object(by_subject),
+            "bySystem": Value::Object(by_system),
+        }))
+    })
 }
 
 #[command]
@@ -1348,47 +1340,47 @@ pub async fn qbank_category_counts(
 /// { id, subject, system } per question, names resolved from the first CSV
 /// component through the same flat maps the question reader uses.
 fn category_map(pool: &DbPool, db_id: &str) -> Result<Vec<Value>, String> {
-    let conn_arc = get_conn(pool, db_id)?;
-    let conn = conn_arc.lock().map_err(|_| "db lock poisoned".to_string())?;
-    let cols = question_columns(&conn)?;
-    let mut select = String::from("SELECT id");
-    let has_sub = has_col(&cols, "subId");
-    let has_sys = has_col(&cols, "sysId");
-    if has_sub {
-        select.push_str(", subId");
-    }
-    if has_sys {
-        select.push_str(", sysId");
-    }
-    select.push_str(" FROM Questions");
+    pool.with_conn(db_id, &resolve_path_with(pool, db_id), |conn| {
+        let cols = question_columns(conn)?;
+        let mut select = String::from("SELECT id");
+        let has_sub = has_col(&cols, "subId");
+        let has_sys = has_col(&cols, "sysId");
+        if has_sub {
+            select.push_str(", subId");
+        }
+        if has_sys {
+            select.push_str(", sysId");
+        }
+        select.push_str(" FROM Questions");
 
-    let (subjects, systems) = name_maps(&conn)?;
+        let (subjects, systems) = name_maps(conn)?;
 
-    let mut stmt = conn.prepare(&select).map_err(|e| e.to_string())?;
-    let names: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
-    let rows = stmt
-        .query_map([], |row| row_map(&names, row))
-        .map_err(|e| e.to_string())?;
-    let mut out = Vec::new();
-    for row in rows {
-        let map: Map<String, Value> = row.map_err(|e| e.to_string())?;
-        let subject = if has_sub {
-            resolve_name(&subjects, map.get("subId"))
-        } else {
-            None
-        };
-        let system = if has_sys {
-            resolve_name(&systems, map.get("sysId"))
-        } else {
-            None
-        };
-        out.push(json!({
-            "id": map.get("id").cloned().unwrap_or(Value::Null),
-            "subject": subject.unwrap_or(Value::Null),
-            "system": system.unwrap_or(Value::Null),
-        }));
-    }
-    Ok(out)
+        let mut stmt = conn.prepare(&select).map_err(|e| e.to_string())?;
+        let names: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
+        let rows = stmt
+            .query_map([], |row| row_map(&names, row))
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for row in rows {
+            let map: Map<String, Value> = row.map_err(|e| e.to_string())?;
+            let subject = if has_sub {
+                resolve_name(&subjects, map.get("subId"))
+            } else {
+                None
+            };
+            let system = if has_sys {
+                resolve_name(&systems, map.get("sysId"))
+            } else {
+                None
+            };
+            out.push(json!({
+                "id": map.get("id").cloned().unwrap_or(Value::Null),
+                "subject": subject.unwrap_or(Value::Null),
+                "system": system.unwrap_or(Value::Null),
+            }));
+        }
+        Ok(out)
+    })
 }
 
 #[command]
@@ -1413,178 +1405,178 @@ fn answer_choices_rows(
     pool: &DbPool,
     req: &QbankAnswerChoicesRequest,
 ) -> Result<Vec<QbankAnswerChoice>, String> {
-    let conn_arc = get_conn(pool, &req.db_id)?;
-    let conn = conn_arc.lock().map_err(|_| "db lock poisoned".to_string())?;
+    pool.with_conn(&req.db_id, &resolve_path_with(pool, &req.db_id), |conn| {
 
-    if req.question_ids.is_empty() {
-        return Ok(vec![]);
-    }
-
-    // Build IN clause for question IDs
-    let placeholders = req.question_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
-    let mut id_params: Vec<Value> = Vec::new();
-    for id in &req.question_ids {
-        id_params.push(match to_i64(id) {
-            Some(i) => json!(i),
-            None => Value::Null,
-        });
-    }
-
-    // First, get question-level stats (corrAns, pplTaken, corrTaken) for all questions
-    let q_sql = format!(
-        "SELECT id, corrAns, pplTaken, corrTaken FROM Questions WHERE id IN ({})",
-        placeholders
-    );
-    let mut q_stmt = conn.prepare(&q_sql).map_err(|e| e.to_string())?;
-    let q_names: Vec<String> = q_stmt.column_names().iter().map(|s| s.to_string()).collect();
-    let q_bound = json_params_to_rusqlite(id_params.clone());
-    let q_rows = q_stmt
-        .query_map(params_from_iter(q_bound), |row| row_map(&q_names, row))
-        .map_err(|e| e.to_string())?;
-
-    let mut question_stats: HashMap<i64, (Option<i64>, f64, f64)> = HashMap::new();
-    for row in q_rows {
-        let map = row.map_err(|e| e.to_string())?;
-        let qid = match map.get("id") {
-            Some(Value::Number(n)) => n.as_i64().unwrap_or(0),
-            Some(Value::String(s)) => s.trim().parse::<i64>().unwrap_or(0),
-            _ => 0,
-        };
-        if qid == 0 {
-            continue;
+        if req.question_ids.is_empty() {
+            return Ok(vec![]);
         }
-        let corr_ans = map.get("corrAns").and_then(|v| to_i64(v));
-        let ppl = to_f64(map.get("pplTaken"), 0.0);
-        let corr = to_f64(map.get("corrTaken"), 0.0);
-        question_stats.insert(qid, (corr_ans, ppl, corr));
-    }
 
-    // Now fetch all answers for these questions
-    let a_sql = format!(
-        "SELECT id, qId, answerId, answerText, correctPercentage FROM Answers WHERE qId IN ({}) ORDER BY qId, answerId",
-        placeholders
-    );
-    let mut a_stmt = conn.prepare(&a_sql).map_err(|e| e.to_string())?;
-    let a_names: Vec<String> = a_stmt.column_names().iter().map(|s| s.to_string()).collect();
-    let a_bound = json_params_to_rusqlite(id_params);
-    let a_rows = a_stmt
-        .query_map(params_from_iter(a_bound), |row| row_map(&a_names, row))
-        .map_err(|e| e.to_string())?;
-
-    // Group answers by question_id
-    let mut answers_by_qid: HashMap<i64, Vec<Map<String, Value>>> = HashMap::new();
-    for row in a_rows {
-        let map = row.map_err(|e| e.to_string())?;
-        let qid = match map.get("qId") {
-            Some(Value::Number(n)) => n.as_i64().unwrap_or(0),
-            Some(Value::String(s)) => s.trim().parse::<i64>().unwrap_or(0),
-            _ => 0,
-        };
-        if qid == 0 {
-            continue;
-        }
-        answers_by_qid.entry(qid).or_default().push(map);
-    }
-
-    // Text treatment, JS getAnswerChoices exactly: a LOCAL bank decodes HTML
-    // entities and is never rewritten; a non-local one rewrites relative
-    // src= into mediaDirFor(config, false) || "media". The renderer always
-    // passes media_dir; "media" is only the generic fallback.
-    let media_dir = if req.is_local {
-        None
-    } else {
-        Some(req.media_dir.clone().unwrap_or_else(|| "media".to_string()))
-    };
-
-    // Build output
-    let mut out = Vec::new();
-    for (qid, answers) in answers_by_qid {
-        // JS bails with [] when the Questions read came back empty: an answer
-        // group without its question row is dropped, not emitted with zeros.
-        let (corr_ans, ppl_taken, corr_taken) = match question_stats.get(&qid) {
-            Some(stats) => *stats,
-            None => continue,
-        };
-
-        // Sum of answer-level correctPercentage
-        let sum_pct: f64 = answers.iter().filter_map(|a| {
-            match a.get("correctPercentage") {
-                Some(Value::Number(n)) => n.as_f64(),
-                Some(Value::String(s)) => s.trim().parse::<f64>().ok(),
-                _ => None,
-            }
-        }).sum();
-
-        for a in &answers {
-            let aid = match a.get("id") {
-                Some(Value::Number(n)) => n.as_i64().unwrap_or(0),
-                Some(Value::String(s)) => s.trim().parse::<i64>().unwrap_or(0),
-                _ => 0,
-            };
-            let answer_id = match a.get("answerId") {
-                Some(Value::Number(n)) => n.as_i64().unwrap_or(0),
-                Some(Value::String(s)) => s.trim().parse::<i64>().unwrap_or(0),
-                _ => 0,
-            };
-            let is_correct = corr_ans.map(|ca| ca == answer_id).unwrap_or(false);
-
-            // JS label: 1..26 → A..Z, else the number as string
-            let label = if answer_id >= 1 && answer_id <= 26 {
-                char::from_u32(64 + answer_id as u32).map(|c| c.to_string()).unwrap_or(answer_id.to_string())
-            } else {
-                answer_id.to_string()
-            };
-
-            let raw_text = a
-                .get("answerText")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            let text = match media_dir.as_deref() {
-                Some(dir) => rewrite_media_src(raw_text, dir),
-                None => decode_html_entities(raw_text),
-            };
-
-            let answer_percent = if sum_pct > 0.0 {
-                // Use answer-level correctPercentage
-                match a.get("correctPercentage") {
-                    Some(Value::Number(n)) => (n.as_f64().unwrap_or(0.0) / sum_pct) * 100.0,
-                    Some(Value::String(s)) => s.trim().parse::<f64>().unwrap_or(0.0) / sum_pct * 100.0,
-                    _ => 0.0,
-                }
-            } else if ppl_taken > 0.0 {
-                if is_correct {
-                    corr_taken / ppl_taken * 100.0
-                } else {
-                    let wrong_count = answers.iter().filter(|a2| {
-                        let a2_id = match a2.get("answerId") {
-                            Some(Value::Number(n)) => n.as_i64().unwrap_or(0),
-                            Some(Value::String(s)) => s.trim().parse::<i64>().unwrap_or(0),
-                            _ => 0,
-                        };
-                        !corr_ans.map(|ca| ca == a2_id).unwrap_or(false)
-                    }).count() as f64;
-                    if wrong_count > 0.0 {
-                        (ppl_taken - corr_taken) / ppl_taken * 100.0 / wrong_count
-                    } else {
-                        0.0
-                    }
-                }
-            } else {
-                0.0
-            };
-
-            out.push(QbankAnswerChoice {
-                id: aid,
-                question_id: qid,
-                label,
-                text,
-                is_correct,
-                answer_percent,
+        // Build IN clause for question IDs
+        let placeholders = req.question_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+        let mut id_params: Vec<Value> = Vec::new();
+        for id in &req.question_ids {
+            id_params.push(match to_i64(id) {
+                Some(i) => json!(i),
+                None => Value::Null,
             });
         }
-    }
 
-    Ok(out)
+        // First, get question-level stats (corrAns, pplTaken, corrTaken) for all questions
+        let q_sql = format!(
+            "SELECT id, corrAns, pplTaken, corrTaken FROM Questions WHERE id IN ({})",
+            placeholders
+        );
+        let mut q_stmt = conn.prepare(&q_sql).map_err(|e| e.to_string())?;
+        let q_names: Vec<String> = q_stmt.column_names().iter().map(|s| s.to_string()).collect();
+        let q_bound = json_params_to_rusqlite(id_params.clone());
+        let q_rows = q_stmt
+            .query_map(params_from_iter(q_bound), |row| row_map(&q_names, row))
+            .map_err(|e| e.to_string())?;
+
+        let mut question_stats: HashMap<i64, (Option<i64>, f64, f64)> = HashMap::new();
+        for row in q_rows {
+            let map = row.map_err(|e| e.to_string())?;
+            let qid = match map.get("id") {
+                Some(Value::Number(n)) => n.as_i64().unwrap_or(0),
+                Some(Value::String(s)) => s.trim().parse::<i64>().unwrap_or(0),
+                _ => 0,
+            };
+            if qid == 0 {
+                continue;
+            }
+            let corr_ans = map.get("corrAns").and_then(|v| to_i64(v));
+            let ppl = to_f64(map.get("pplTaken"), 0.0);
+            let corr = to_f64(map.get("corrTaken"), 0.0);
+            question_stats.insert(qid, (corr_ans, ppl, corr));
+        }
+
+        // Now fetch all answers for these questions
+        let a_sql = format!(
+            "SELECT id, qId, answerId, answerText, correctPercentage FROM Answers WHERE qId IN ({}) ORDER BY qId, answerId",
+            placeholders
+        );
+        let mut a_stmt = conn.prepare(&a_sql).map_err(|e| e.to_string())?;
+        let a_names: Vec<String> = a_stmt.column_names().iter().map(|s| s.to_string()).collect();
+        let a_bound = json_params_to_rusqlite(id_params);
+        let a_rows = a_stmt
+            .query_map(params_from_iter(a_bound), |row| row_map(&a_names, row))
+            .map_err(|e| e.to_string())?;
+
+        // Group answers by question_id
+        let mut answers_by_qid: HashMap<i64, Vec<Map<String, Value>>> = HashMap::new();
+        for row in a_rows {
+            let map = row.map_err(|e| e.to_string())?;
+            let qid = match map.get("qId") {
+                Some(Value::Number(n)) => n.as_i64().unwrap_or(0),
+                Some(Value::String(s)) => s.trim().parse::<i64>().unwrap_or(0),
+                _ => 0,
+            };
+            if qid == 0 {
+                continue;
+            }
+            answers_by_qid.entry(qid).or_default().push(map);
+        }
+
+        // Text treatment, JS getAnswerChoices exactly: a LOCAL bank decodes HTML
+        // entities and is never rewritten; a non-local one rewrites relative
+        // src= into mediaDirFor(config, false) || "media". The renderer always
+        // passes media_dir; "media" is only the generic fallback.
+        let media_dir = if req.is_local {
+            None
+        } else {
+            Some(req.media_dir.clone().unwrap_or_else(|| "media".to_string()))
+        };
+
+        // Build output
+        let mut out = Vec::new();
+        for (qid, answers) in answers_by_qid {
+            // JS bails with [] when the Questions read came back empty: an answer
+            // group without its question row is dropped, not emitted with zeros.
+            let (corr_ans, ppl_taken, corr_taken) = match question_stats.get(&qid) {
+                Some(stats) => *stats,
+                None => continue,
+            };
+
+            // Sum of answer-level correctPercentage
+            let sum_pct: f64 = answers.iter().filter_map(|a| {
+                match a.get("correctPercentage") {
+                    Some(Value::Number(n)) => n.as_f64(),
+                    Some(Value::String(s)) => s.trim().parse::<f64>().ok(),
+                    _ => None,
+                }
+            }).sum();
+
+            for a in &answers {
+                let aid = match a.get("id") {
+                    Some(Value::Number(n)) => n.as_i64().unwrap_or(0),
+                    Some(Value::String(s)) => s.trim().parse::<i64>().unwrap_or(0),
+                    _ => 0,
+                };
+                let answer_id = match a.get("answerId") {
+                    Some(Value::Number(n)) => n.as_i64().unwrap_or(0),
+                    Some(Value::String(s)) => s.trim().parse::<i64>().unwrap_or(0),
+                    _ => 0,
+                };
+                let is_correct = corr_ans.map(|ca| ca == answer_id).unwrap_or(false);
+
+                // JS label: 1..26 → A..Z, else the number as string
+                let label = if answer_id >= 1 && answer_id <= 26 {
+                    char::from_u32(64 + answer_id as u32).map(|c| c.to_string()).unwrap_or(answer_id.to_string())
+                } else {
+                    answer_id.to_string()
+                };
+
+                let raw_text = a
+                    .get("answerText")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let text = match media_dir.as_deref() {
+                    Some(dir) => rewrite_media_src(raw_text, dir),
+                    None => decode_html_entities(raw_text),
+                };
+
+                let answer_percent = if sum_pct > 0.0 {
+                    // Use answer-level correctPercentage
+                    match a.get("correctPercentage") {
+                        Some(Value::Number(n)) => (n.as_f64().unwrap_or(0.0) / sum_pct) * 100.0,
+                        Some(Value::String(s)) => s.trim().parse::<f64>().unwrap_or(0.0) / sum_pct * 100.0,
+                        _ => 0.0,
+                    }
+                } else if ppl_taken > 0.0 {
+                    if is_correct {
+                        corr_taken / ppl_taken * 100.0
+                    } else {
+                        let wrong_count = answers.iter().filter(|a2| {
+                            let a2_id = match a2.get("answerId") {
+                                Some(Value::Number(n)) => n.as_i64().unwrap_or(0),
+                                Some(Value::String(s)) => s.trim().parse::<i64>().unwrap_or(0),
+                                _ => 0,
+                            };
+                            !corr_ans.map(|ca| ca == a2_id).unwrap_or(false)
+                        }).count() as f64;
+                        if wrong_count > 0.0 {
+                            (ppl_taken - corr_taken) / ppl_taken * 100.0 / wrong_count
+                        } else {
+                            0.0
+                        }
+                    }
+                } else {
+                    0.0
+                };
+
+                out.push(QbankAnswerChoice {
+                    id: aid,
+                    question_id: qid,
+                    label,
+                    text,
+                    is_correct,
+                    answer_percent,
+                });
+            }
+        }
+
+        Ok(out)
+    })
 }
 
 /// Test face for the batched answer choices read.

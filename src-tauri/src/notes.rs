@@ -16,7 +16,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::State;
 
@@ -216,18 +216,12 @@ fn write_manifest_if_needed(dir: &PathBuf, db_path: &PathBuf) -> Result<(), Stri
     Ok(())
 }
 
-fn notes_conn(pool: &DbPool) -> Result<Arc<Mutex<Connection>>, String> {
-    let path = ensure_notebook_resource()?;
-    pool.get_or_open(NOTES_DB_ID, &path)
-}
-
 fn with_conn<T>(
     pool: &DbPool,
     f: impl FnOnce(&Connection) -> Result<T, String>,
 ) -> Result<T, String> {
-    let conn = notes_conn(pool)?;
-    let guard = conn.lock().map_err(|_| "notes db lock poisoned".to_string())?;
-    f(&guard)
+    let path = ensure_notebook_resource()?;
+    pool.with_conn(NOTES_DB_ID, &path, f)
 }
 
 // ---- Types ------------------------------------------------------

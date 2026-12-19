@@ -751,11 +751,9 @@ pub fn search_questions_database(
     query: &str,
     limit: u32,
 ) -> Result<QuestionSearchResult, String> {
-    let conn_arc = {
-        pool.get_or_open(db_id, &resolve_path_with(pool, db_id))?
-    };
-    let conn = conn_arc.lock().map_err(|_| "db lock poisoned")?;
-    search_questions(&conn, query, limit)
+    pool.with_conn(db_id, &resolve_path_with(pool, db_id), |conn| {
+        search_questions(conn, query, limit)
+    })
 }
 
 /// Search the questions of a question bank for text.
@@ -766,11 +764,9 @@ pub async fn db_search_questions(
 ) -> Result<QuestionSearchResult, String> {
     let pool = pool.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let conn_arc = {
-            pool.get_or_open(&req.db_id, &resolve_path_with(pool.as_ref(), &req.db_id))?
-        };
-        let conn = conn_arc.lock().map_err(|_| "db lock poisoned")?;
-        search_questions(&conn, &req.query, req.limit)
+        pool.with_conn(&req.db_id, &resolve_path_with(pool.as_ref(), &req.db_id), |conn| {
+            search_questions(conn, &req.query, req.limit)
+        })
     })
     .await
     .map_err(|e| format!("db_search_questions task failed: {e}"))?
@@ -813,28 +809,28 @@ pub(crate) fn json_params_to_rusqlite(params: Vec<serde_json::Value>) -> Vec<Box
 /// async runtime: a query that scans a 69 MB bank would otherwise stall
 /// every other command behind it.
 fn query_rows(pool: &DbPool, req: &QueryRequest) -> Result<Vec<serde_json::Value>, String> {
-    let conn_arc = pool.get_or_open(&req.db_id, &resolve_path_with(pool, &req.db_id))?;
-    let conn = conn_arc.lock().map_err(|_| "db lock poisoned")?;
-    let mut stmt = conn.prepare(&req.sql).map_err(|e| e.to_string())?;
+    pool.with_conn(&req.db_id, &resolve_path_with(pool, &req.db_id), |conn| {
+        let mut stmt = conn.prepare(&req.sql).map_err(|e| e.to_string())?;
 
-    let params = json_params_to_rusqlite(req.params.clone());
-    let cols: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
-    let rows = stmt
-        .query_map(params_from_iter(params), |row| {
-            let mut map = serde_json::Map::new();
-            for (i, name) in cols.iter().enumerate() {
-                let val_ref = row.get_ref(i)?;
-                map.insert(name.clone(), value_ref_to_json(val_ref));
-            }
-            Ok(serde_json::Value::Object(map))
-        })
-        .map_err(|e| e.to_string())?;
+        let params = json_params_to_rusqlite(req.params.clone());
+        let cols: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
+        let rows = stmt
+            .query_map(params_from_iter(params), |row| {
+                let mut map = serde_json::Map::new();
+                for (i, name) in cols.iter().enumerate() {
+                    let val_ref = row.get_ref(i)?;
+                    map.insert(name.clone(), value_ref_to_json(val_ref));
+                }
+                Ok(serde_json::Value::Object(map))
+            })
+            .map_err(|e| e.to_string())?;
 
-    let mut out = Vec::new();
-    for r in rows {
-        out.push(r.map_err(|e| e.to_string())?);
-    }
-    Ok(out)
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(|e| e.to_string())?);
+        }
+        Ok(out)
+    })
 }
 
 #[command]
@@ -849,15 +845,10 @@ pub async fn db_query(
 }
 
 fn exec_statement(pool: &DbPool, req: &ExecRequest) -> Result<u64, String> {
-    let conn_arc = {
-        pool.get_or_open(&req.db_id, &resolve_path_with(pool, &req.db_id))?
-    };
-    let n = conn_arc
-        .lock()
-        .map_err(|_| "db lock poisoned")?
-        .execute(&req.sql, [])
-        .map_err(|e| e.to_string())?;
-    Ok(n as u64)
+    pool.with_conn(&req.db_id, &resolve_path_with(pool, &req.db_id), |conn| {
+        let n = conn.execute(&req.sql, []).map_err(|e| e.to_string())?;
+        Ok(n as u64)
+    })
 }
 
 #[command]
@@ -985,11 +976,9 @@ pub fn search_database(
     query: &str,
     limit: u32,
 ) -> Result<Vec<serde_json::Value>, String> {
-    let conn_arc = {
-        pool.get_or_open(db_id, &resolve_path_with(pool, db_id))?
-    };
-    let conn = conn_arc.lock().map_err(|_| "db lock poisoned")?;
-    search_rows(&conn, query, limit)
+    pool.with_conn(db_id, &resolve_path_with(pool, db_id), |conn| {
+        search_rows(conn, query, limit)
+    })
 }
 
 fn search_content(pool: &DbPool, req: &SearchRequest) -> Result<Vec<serde_json::Value>, String> {
@@ -1090,11 +1079,9 @@ fn toc_search_rows(
 }
 
 pub fn toc_search(pool: &DbPool, req: &TocSearchRequest) -> Result<Vec<serde_json::Value>, String> {
-    let conn_arc = {
-        pool.get_or_open(&req.db_id, &resolve_path_with(pool, &req.db_id))?
-    };
-    let conn = conn_arc.lock().map_err(|_| "db lock poisoned")?;
-    toc_search_rows(&conn, &req.query, req.limit, req.offset)
+    pool.with_conn(&req.db_id, &resolve_path_with(pool, &req.db_id), |conn| {
+        toc_search_rows(conn, &req.query, req.limit, req.offset)
+    })
 }
 
 /// Search the table of contents of a content database. Returns
@@ -1192,62 +1179,61 @@ fn distinct_parent_ids(conn: &Connection, toc_columns: &[String], non_anchor_onl
 /// - `tocColumns` / `docsColumns`  the real columns, so the caller can select
 ///                    `section`, `audience`, … without guessing
 pub fn toc_index(pool: &DbPool, req: &TocIndexRequest) -> Result<serde_json::Value, String> {
-    let conn_arc = { pool.get_or_open(&req.db_id, &resolve_path_with(pool, &req.db_id))? };
-    let conn = conn_arc.lock().map_err(|_| "db lock poisoned")?;
+    pool.with_conn(&req.db_id, &resolve_path_with(pool, &req.db_id), |conn| {
+        let toc_columns = table_columns(conn, "TOC");
+        if toc_columns.is_empty() {
+            return Ok(serde_json::json!({
+                "dbId": req.db_id,
+                "tocColumns": [],
+                "docsColumns": [],
+                "parents": [],
+                "branchParents": [],
+                "docIds": [],
+                "titles": [],
+            }));
+        }
+        let docs_columns = table_columns(conn, "Docs");
 
-    let toc_columns = table_columns(&conn, "TOC");
-    if toc_columns.is_empty() {
-        return Ok(serde_json::json!({
+        let parents = distinct_parent_ids(conn, &toc_columns, false);
+        let branch_parents = distinct_parent_ids(conn, &toc_columns, true);
+
+        let (doc_ids, titles) = if docs_columns.is_empty() {
+            (Vec::new(), Vec::new())
+        } else {
+            let mut ids = Vec::new();
+            if let Ok(mut stmt) = conn.prepare("SELECT id FROM Docs") {
+                if let Ok(rows) = stmt.query_map([], |r| Ok(cell_text(&r.get_ref(0)?))) {
+                    ids = rows.filter_map(|r| r.ok()).flatten().collect();
+                }
+            }
+            let mut pairs: Vec<(String, String)> = Vec::new();
+            if let Ok(mut stmt) = conn.prepare(
+                "SELECT title, MIN(id) FROM Docs \
+                 WHERE title IS NOT NULL AND TRIM(CAST(title AS TEXT)) <> '' \
+                 GROUP BY title HAVING COUNT(*) = 1",
+            ) {
+                if let Ok(rows) = stmt.query_map([], |r| {
+                    Ok((cell_text(&r.get_ref(0)?), cell_text(&r.get_ref(1)?)))
+                }) {
+                    pairs = rows
+                        .filter_map(|r| r.ok())
+                        .filter_map(|(t, i)| Some((t?, i?)))
+                        .collect();
+                }
+            }
+            (ids, pairs)
+        };
+
+        Ok(serde_json::json!({
             "dbId": req.db_id,
-            "tocColumns": [],
-            "docsColumns": [],
-            "parents": [],
-            "branchParents": [],
-            "docIds": [],
-            "titles": [],
-        }));
-    }
-    let docs_columns = table_columns(&conn, "Docs");
-
-    let parents = distinct_parent_ids(&conn, &toc_columns, false);
-    let branch_parents = distinct_parent_ids(&conn, &toc_columns, true);
-
-    let (doc_ids, titles) = if docs_columns.is_empty() {
-        (Vec::new(), Vec::new())
-    } else {
-        let mut ids = Vec::new();
-        if let Ok(mut stmt) = conn.prepare("SELECT id FROM Docs") {
-            if let Ok(rows) = stmt.query_map([], |r| Ok(cell_text(&r.get_ref(0)?))) {
-                ids = rows.filter_map(|r| r.ok()).flatten().collect();
-            }
-        }
-        let mut pairs: Vec<(String, String)> = Vec::new();
-        if let Ok(mut stmt) = conn.prepare(
-            "SELECT title, MIN(id) FROM Docs \
-             WHERE title IS NOT NULL AND TRIM(CAST(title AS TEXT)) <> '' \
-             GROUP BY title HAVING COUNT(*) = 1",
-        ) {
-            if let Ok(rows) = stmt.query_map([], |r| {
-                Ok((cell_text(&r.get_ref(0)?), cell_text(&r.get_ref(1)?)))
-            }) {
-                pairs = rows
-                    .filter_map(|r| r.ok())
-                    .filter_map(|(t, i)| Some((t?, i?)))
-                    .collect();
-            }
-        }
-        (ids, pairs)
-    };
-
-    Ok(serde_json::json!({
-        "dbId": req.db_id,
-        "tocColumns": toc_columns,
-        "docsColumns": docs_columns,
-        "parents": parents,
-        "branchParents": branch_parents,
-        "docIds": doc_ids,
-        "titles": titles,
-    }))
+            "tocColumns": toc_columns,
+            "docsColumns": docs_columns,
+            "parents": parents,
+            "branchParents": branch_parents,
+            "docIds": doc_ids,
+            "titles": titles,
+        }))
+    })
 }
 
 #[command]
