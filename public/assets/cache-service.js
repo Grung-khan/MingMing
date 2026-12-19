@@ -10,36 +10,55 @@
 // Imports: logger from logger.js; safeLocalStorage from helpers.js
 // Used by: bundle, various cache consumers
 // ----------------------------------------------------------------
-var e = Object.defineProperty, t = (t, r, s) => ((t, r, s) => r in t ? e(t, r, {
-    enumerable: !0,
-    configurable: !0,
-    writable: !0,
-    value: s
-}) : t[r] = s)(t, "symbol" != typeof r ? r + "" : r, s);
 
-import { logger as Xe } from "./logger.js";
-import { safeLocalStorage as at } from "./helpers.js";
+import { logger } from "./logger.js";
+import { safeLocalStorage } from "./helpers.js";
+
+const DEFAULT_CONFIG = {
+    defaultTTL: 3e5,
+    version: "1.0.0",
+    maxCacheSize: 50,
+    keyPrefix: "mingming_cache_"
+};
 
 class CacheService {
-    constructor() {
-        t(this, "config", {
-            defaultTTL: 3e5,
-            version: "1.0.0",
-            maxCacheSize: 50,
-            keyPrefix: "mingming_cache_"
-        }), t(this, "TTL_CONFIG", {
-            user_profile: 9e5,
-            user_rank: 18e4,
-            subscription_info: 18e5,
-            reading_streak: 864e5,
-            user_analytics: 18e5,
-            session_history: 9e5,
-            user_preferences: 36e5
-        });
+    constructor(config) {
+        this.config = { ...DEFAULT_CONFIG, ...config };
     }
     generateKey(e, t) {
         const r = t ? `_${t}` : "";
         return `${this.config.keyPrefix}${e}${r}`;
+    }
+    // One enumerator for every raw cache key. Uses the Storage interface
+    // (length/key) so it works with localStorage, sessionStorage and fakes.
+    rawKeys() {
+        const keys = [];
+        try {
+            const prefix = this.config.keyPrefix;
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && key.startsWith(prefix)) keys.push(key);
+            }
+        } catch (e) {
+            logger.warn("Failed to enumerate cache keys", {
+                error: e
+            });
+        }
+        return keys;
+    }
+    // One getItem + one parse per entry; null when the entry is missing
+    // or not valid JSON.
+    readEntry(key) {
+        try {
+            const raw = safeLocalStorage.getItem(key);
+            if (null === raw) return null;
+            return {
+                raw,
+                entry: JSON.parse(raw)
+            };
+        } catch {
+            return null;
+        }
     }
     isValidCacheItem(e) {
         const t = Date.now() - e.timestamp < e.ttl, r = e.version === this.config.version;
@@ -47,16 +66,16 @@ class CacheService {
     }
     set(e, t, r, s) {
         try {
-            const a = s || this.TTL_CONFIG[e] || this.config.defaultTTL, n = this.generateKey(e, r), o = {
+            const a = s || this.config.defaultTTL, n = this.generateKey(e, r), o = {
                 data: t,
                 timestamp: Date.now(),
                 ttl: a,
                 version: this.config.version,
                 userId: r
             };
-            return at.setItem(n, JSON.stringify(o)), this.cleanupOldEntries(), !0;
+            return safeLocalStorage.setItem(n, JSON.stringify(o)), this.evictIfNeeded(), !0;
         } catch (a) {
-            return Xe.warn("Failed to set cache item", {
+            return logger.warn("Failed to set cache item", {
                 error: a,
                 key: e
             }), !1;
@@ -64,12 +83,11 @@ class CacheService {
     }
     get(e, t) {
         try {
-            const r = this.generateKey(e, t), s = at.getItem(r);
+            const r = this.generateKey(e, t), s = this.readEntry(r);
             if (!s) return null;
-            const a = JSON.parse(s);
-            return this.isValidCacheItem(a) ? a.data : (at.removeItem(r), null);
+            return this.isValidCacheItem(s.entry) ? s.entry.data : (safeLocalStorage.removeItem(r), null);
         } catch (r) {
-            return Xe.warn("Failed to get cache item", {
+            return logger.warn("Failed to get cache item", {
                 error: r,
                 key: e
             }), null;
@@ -81,9 +99,9 @@ class CacheService {
     remove(e, t) {
         try {
             const r = this.generateKey(e, t);
-            return at.removeItem(r), !0;
+            return safeLocalStorage.removeItem(r), !0;
         } catch (r) {
-            return Xe.warn("Failed to remove cache item", {
+            return logger.warn("Failed to remove cache item", {
                 error: r,
                 key: e
             }), !1;
@@ -91,9 +109,9 @@ class CacheService {
     }
     clearUserCache(e) {
         try {
-            Object.keys(localStorage).filter(t => t.startsWith(this.config.keyPrefix) && t.endsWith(`_${e}`)).forEach(e => at.removeItem(e));
+            this.rawKeys().filter(t => t.endsWith(`_${e}`)).forEach(e => safeLocalStorage.removeItem(e));
         } catch (t) {
-            Xe.warn("Failed to clear user cache", {
+            logger.warn("Failed to clear user cache", {
                 error: t,
                 userId: e
             });
@@ -101,36 +119,33 @@ class CacheService {
     }
     clearAll() {
         try {
-            Object.keys(localStorage).filter(e => e.startsWith(this.config.keyPrefix)).forEach(e => at.removeItem(e));
+            this.rawKeys().forEach(e => safeLocalStorage.removeItem(e));
         } catch (e) {
-            Xe.warn("Failed to clear all cache", {
+            logger.warn("Failed to clear all cache", {
                 error: e
             });
         }
     }
     getStats() {
         try {
-            const e = Object.keys(localStorage).filter(e => e.startsWith(this.config.keyPrefix));
+            const e = this.rawKeys();
             let t = 0, r = 0, s = 0;
-            return e.forEach(e => {
-                try {
-                    const a = at.getItem(e);
-                    if (a) {
-                        s += a.length;
-                        const e = JSON.parse(a);
-                        this.isValidCacheItem(e) ? t++ : r++;
-                    }
-                } catch {
+            for (const a of e) {
+                const n = this.readEntry(a);
+                if (!n) {
                     r++;
+                    continue;
                 }
-            }), {
+                s += n.raw.length, this.isValidCacheItem(n.entry) ? t++ : r++;
+            }
+            return {
                 totalEntries: e.length,
                 validEntries: t,
                 expiredEntries: r,
                 totalSize: s
             };
         } catch (e) {
-            return Xe.warn("Failed to get cache stats", {
+            return logger.warn("Failed to get cache stats", {
                 error: e
             }), {
                 totalEntries: 0,
@@ -140,42 +155,28 @@ class CacheService {
             };
         }
     }
-    cleanupOldEntries() {
+    // Only pays the scan when the cache is over its cap: one parse per
+    // entry, expired/corrupt entries removed, then the oldest trimmed.
+    evictIfNeeded() {
         try {
-            Object.keys(localStorage).filter(e => e.startsWith(this.config.keyPrefix)).forEach(e => {
-                try {
-                    const t = at.getItem(e);
-                    if (t) {
-                        const r = JSON.parse(t);
-                        this.isValidCacheItem(r) || at.removeItem(e);
-                    }
-                } catch {
-                    at.removeItem(e);
+            const e = this.rawKeys();
+            if (e.length <= this.config.maxCacheSize) return;
+            const t = [];
+            for (const r of e) {
+                const s = this.readEntry(r);
+                if (!s || !this.isValidCacheItem(s.entry)) {
+                    safeLocalStorage.removeItem(r);
+                    continue;
                 }
-            });
-            const e = Object.keys(localStorage).filter(e => e.startsWith(this.config.keyPrefix));
-            if (e.length > this.config.maxCacheSize) {
-                const t = [];
-                e.forEach(e => {
-                    try {
-                        const r = at.getItem(e);
-                        if (r) {
-                            const s = JSON.parse(r);
-                            t.push({
-                                key: e,
-                                timestamp: s.timestamp
-                            });
-                        }
-                    } catch {
-                        t.push({
-                            key: e,
-                            timestamp: 0
-                        });
-                    }
-                }), t.sort((e, t) => e.timestamp - t.timestamp), t.slice(0, t.length - this.config.maxCacheSize).forEach(({key: e}) => at.removeItem(e));
+                t.push({
+                    key: r,
+                    timestamp: s.entry.timestamp
+                });
             }
+            t.length > this.config.maxCacheSize && (t.sort((e, t) => e.timestamp - t.timestamp), 
+            t.slice(0, t.length - this.config.maxCacheSize).forEach(({key: e}) => safeLocalStorage.removeItem(e)));
         } catch (e) {
-            Xe.warn("Failed to cleanup old cache entries", {
+            logger.warn("Failed to cleanup old cache entries", {
                 error: e
             });
         }
@@ -188,9 +189,9 @@ class CacheService {
     }
     invalidatePattern(e) {
         try {
-            Object.keys(localStorage).filter(t => t.startsWith(this.config.keyPrefix) && t.includes(e)).forEach(e => at.removeItem(e));
+            this.rawKeys().filter(t => t.includes(e)).forEach(e => safeLocalStorage.removeItem(e));
         } catch (t) {
-            Xe.warn("Failed to invalidate cache pattern", {
+            logger.warn("Failed to invalidate cache pattern", {
                 error: t,
                 pattern: e
             });
