@@ -132,31 +132,127 @@ const QbankSessionService = class QbankSessionServiceImpl {
     getMigrationMarkerKey() {
         return `${this.SCOPED_MIGRATION_MARKER_BASE}_${this.getStorageScopeUserId()}`;
     }
+    // Legacy unscoped storage is MERGED into the scoped keys before it is
+    // removed: the scoped value wins per key, the legacy one only fills the
+    // gaps. Removing first (the old behaviour) lost every key the scoped
+    // blob did not carry. A legacy key is dropped only after its merged
+    // write succeeded, and the marker is only set when all of them did.
+    mergeObjectBlob(e, t) {
+        try {
+            const s = JSON.parse(e), r = JSON.parse(t);
+            if (!s || "object" != typeof s || Array.isArray(s) || !r || "object" != typeof r || Array.isArray(r)) return null;
+            return JSON.stringify({
+                ...r,
+                ...s
+            });
+        } catch {
+            return null;
+        }
+    }
+    mergeActiveSessions(e, t) {
+        try {
+            const s = JSON.parse(e), r = JSON.parse(t);
+            if (!Array.isArray(s) || !Array.isArray(r)) return null;
+            const o = new Map;
+            for (const e of r) e && e.id && o.set(e.id, e);
+            for (const e of s) e && e.id && o.set(e.id, e);
+            return JSON.stringify([ ...o.values() ]);
+        } catch {
+            return null;
+        }
+    }
+    mergeAnswersBlob(e, t) {
+        try {
+            const s = JSON.parse(e), r = JSON.parse(t);
+            if (!s || "object" != typeof s || Array.isArray(s) || !r || "object" != typeof r || Array.isArray(r)) return null;
+            const o = {
+                ...r,
+                ...s
+            };
+            for (const [e, t] of Object.entries(s)) {
+                const s = r[e];
+                if (!Array.isArray(t) || !Array.isArray(s)) continue;
+                const a = new Map;
+                for (const e of s) e && null != e.question_id && a.set(String(e.question_id), e);
+                for (const e of t) {
+                    if (!e || null == e.question_id) continue;
+                    const t = String(e.question_id), s = a.get(t);
+                    (!s || String(e.answered_at || "") >= String(s.answered_at || "")) && a.set(t, e);
+                }
+                o[e] = [ ...a.values() ];
+            }
+            return JSON.stringify(o);
+        } catch {
+            return null;
+        }
+    }
+    mergeSuffixValue(e, t, s) {
+        // e = scoped (destination), t = legacy, s = base key. Objects merge
+        // with the destination winning per top-level key; a non-object JSON
+        // value keeps the destination. An unparseable side returns null so
+        // the caller leaves the legacy key alone.
+        try {
+            const r = JSON.parse(e), o = JSON.parse(t);
+            if (r && "object" == typeof r && !Array.isArray(r) && o && "object" == typeof o && !Array.isArray(o)) {
+                const n = {
+                    ...o,
+                    ...r
+                };
+                if (s === this.PROGRESS_CACHE_KEY) {
+                    const a = o.questions && "object" == typeof o.questions ? o.questions : {}, c = r.questions && "object" == typeof r.questions ? r.questions : {};
+                    n.questions = {
+                        ...a,
+                        ...c
+                    };
+                }
+                return JSON.stringify(n);
+            }
+            return e;
+        } catch {
+            return null;
+        }
+    }
     migrateAndCleanupLegacyStorage() {
         try {
             const e = this.getMigrationMarkerKey();
             if ("1" === i.getItem(e)) return;
-            const t = [ this.SESSION_CACHE_KEY, this.ANSWERS_CACHE_KEY, this.ACTIVE_SESSIONS_KEY, this.PENDING_ANSWERS_KEY, this.PENDING_PROGRESS_KEY ];
-            for (const s of t) {
-                const e = this.scopedKey(s), t = i.getItem(e), r = i.getItem(s);
-                null === t && null !== r && i.setItem(e, r), null !== r && i.removeItem(s);
-            }
+            let ok = !0;
+            const mergeKey = (e, t) => {
+                const s = i.getItem(this.scopedKey(e)), r = i.getItem(e);
+                if (null === r) return;
+                const o = null === s ? r : t(s, r);
+                if (null === o) {
+                    ok = !1;
+                    return;
+                }
+                i.setItem(this.scopedKey(e), o) ? i.removeItem(e) : ok = !1;
+            };
+            mergeKey(this.SESSION_CACHE_KEY, (e, t) => this.mergeObjectBlob(e, t));
+            mergeKey(this.PENDING_ANSWERS_KEY, (e, t) => this.mergeObjectBlob(e, t));
+            mergeKey(this.PENDING_PROGRESS_KEY, (e, t) => this.mergeObjectBlob(e, t));
+            mergeKey(this.ACTIVE_SESSIONS_KEY, (e, t) => this.mergeActiveSessions(e, t));
+            mergeKey(this.ANSWERS_CACHE_KEY, (e, t) => this.mergeAnswersBlob(e, t));
             if ("undefined" != typeof localStorage) {
-                const e = [ this.PROGRESS_CACHE_KEY, this.STATS_CACHE_KEY, "qbank_session_time" ], t = Object.keys(localStorage);
-                for (const s of t) for (const t of e) {
-                    const e = `${t}_`;
-                    if (!s.startsWith(e)) continue;
-                    const r = `${this.scopedKey(t)}_`;
-                    if (s.startsWith(r)) continue;
-                    const o = s.slice(e.length);
-                    if (!o) continue;
-                    const n = i.getItem(s);
-                    if (null === n) continue;
-                    const a = `${r}${o}`;
-                    null === i.getItem(a) && i.setItem(a, n), i.removeItem(s);
+                const baseKeys = [ this.PROGRESS_CACHE_KEY, this.STATS_CACHE_KEY, "qbank_session_time" ], stored = Object.keys(localStorage);
+                for (const key of stored) for (const base of baseKeys) {
+                    const legacyPrefix = `${base}_`;
+                    if (!key.startsWith(legacyPrefix)) continue;
+                    const scopedPrefix = `${this.scopedKey(base)}_`;
+                    if (key.startsWith(scopedPrefix)) continue;
+                    const suffix = key.slice(legacyPrefix.length);
+                    if (!suffix) continue;
+                    const legacy = i.getItem(key);
+                    if (null === legacy) continue;
+                    const target = `${scopedPrefix}${suffix}`, scoped = i.getItem(target);
+                    const merged = null === scoped ? legacy : this.mergeSuffixValue(scoped, legacy, base);
+                    if (null === merged) {
+                        ok = !1;
+                        continue;
+                    }
+                    i.setItem(target, merged) ? i.removeItem(key) : ok = !1;
                 }
             }
-            i.setItem(e, "1");
+            ok && i.setItem(e, "1");
         } catch (e) {
             n.warn("Failed to migrate legacy session storage keys", e, "qbankSessionService");
         }
