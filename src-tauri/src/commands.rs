@@ -1,5 +1,5 @@
 use crate::db_pool::DbPool;
-use crate::paths::{app_files_dir, local_databases_dir};
+use crate::paths::{app_files_dir, local_databases_dir, tmp_imports_dir};
 use serde_json::{json, Value};
 use std::fs;
 use std::io::Read;
@@ -76,8 +76,8 @@ fn pick_primary_db(files: &[String]) -> Option<String> {
         .cloned()
 }
 
-fn extract_zip_safe(
-    archive: &mut zip::ZipArchive<std::io::Cursor<&Vec<u8>>>,
+fn extract_zip_safe<R: std::io::Read + std::io::Seek>(
+    archive: &mut zip::ZipArchive<R>,
     dest: &Path,
 ) -> Result<(), String> {
     for i in 0..archive.len() {
@@ -164,19 +164,33 @@ pub async fn read_local_db_file(rel_path: String) -> Result<tauri::ipc::Response
     Ok(tauri::ipc::Response::new(data))
 }
 
-#[tauri::command]
-pub async fn write_zip_chunk(data: String, filename: String) -> Result<(), String> {
+/// A chunk file name is a single plain file name: the renderer sends
+/// `<timestamp>.zip`. Anything that could name a path (separators, `..`,
+/// hidden names) is rejected, never silently re-rooted - a chunk upload must
+/// not be able to write outside the import temp root.
+fn sanitize_chunk_filename(filename: &str) -> Result<String, String> {
+    if filename.is_empty()
+        || filename.starts_with('.')
+        || filename.contains('/')
+        || filename.contains('\\')
+        || filename.contains('\0')
+    {
+        return Err(format!("TEMP_FILE_NAME_INVALID: {filename}"));
+    }
+    Ok(filename.to_string())
+}
+
+fn write_zip_chunk_at(data: &str, filename: &str, root: &Path) -> Result<(), String> {
     use base64::Engine;
     use std::io::Write;
 
+    let filename = sanitize_chunk_filename(filename)?;
     let decoded = base64::engine::general_purpose::STANDARD
-        .decode(&data)
+        .decode(data)
         .map_err(|e| format!("Base64 decode error: {}", e))?;
 
-    let app_data = local_databases_dir();
-    let tmp_dir = app_data.join("tmp-imports");
-    fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
-    let path = tmp_dir.join(&filename);
+    fs::create_dir_all(root).map_err(|e| e.to_string())?;
+    let path = root.join(&filename);
 
     let mut file = std::fs::OpenOptions::new()
         .create(true)
@@ -188,14 +202,39 @@ pub async fn write_zip_chunk(data: String, filename: String) -> Result<(), Strin
     Ok(())
 }
 
-#[tauri::command]
-pub async fn finalize_zip_chunks(filename: String) -> Result<String, String> {
-    let app_data = local_databases_dir();
-    let path = app_data.join("tmp-imports").join(&filename);
+fn finalize_zip_chunks_at(filename: &str, root: &Path) -> Result<String, String> {
+    let filename = sanitize_chunk_filename(filename)?;
+    let path = root.join(&filename);
     if !path.exists() {
         return Err("TEMP_FILE_NOT_FOUND".to_string());
     }
     Ok(path.to_string_lossy().to_string())
+}
+
+fn remove_zip_chunks_at(filename: &str, root: &Path) -> Result<(), String> {
+    let filename = sanitize_chunk_filename(filename)?;
+    let path = root.join(&filename);
+    if path.exists() {
+        fs::remove_file(&path).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn write_zip_chunk(data: String, filename: String) -> Result<(), String> {
+    write_zip_chunk_at(&data, &filename, &tmp_imports_dir())
+}
+
+#[tauri::command]
+pub async fn finalize_zip_chunks(filename: String) -> Result<String, String> {
+    finalize_zip_chunks_at(&filename, &tmp_imports_dir())
+}
+
+/// Drop the uploaded chunks of one import by name (the safe counterpart of
+/// `remove_temp_file`, which takes a raw path).
+#[tauri::command]
+pub async fn remove_zip_chunks(filename: String) -> Result<(), String> {
+    remove_zip_chunks_at(&filename, &tmp_imports_dir())
 }
 
 #[tauri::command]
@@ -203,6 +242,39 @@ pub async fn remove_temp_file(path: String) -> Result<(), String> {
     if std::path::Path::new(&path).exists() {
         fs::remove_file(&path).map_err(|e| e.to_string())?;
     }
+    Ok(())
+}
+
+/// Remove everything in the import temp root older than `max_age`: an
+/// abandoned chunk upload or a crashed import would otherwise stay forever.
+pub fn cleanup_tmp_imports(max_age: std::time::Duration) {
+    let root = tmp_imports_dir();
+    let Ok(entries) = fs::read_dir(&root) else {
+        return;
+    };
+    let now = std::time::SystemTime::now();
+    for entry in entries.flatten() {
+        let Ok(meta) = entry.metadata() else { continue };
+        let age = meta
+            .modified()
+            .ok()
+            .and_then(|m| now.duration_since(m).ok())
+            .unwrap_or_default();
+        if age < max_age {
+            continue;
+        }
+        let path = entry.path();
+        if meta.is_dir() {
+            let _ = fs::remove_dir_all(&path);
+        } else {
+            let _ = fs::remove_file(&path);
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn cleanup_import_temp(max_age_secs: u64) -> Result<(), String> {
+    cleanup_tmp_imports(std::time::Duration::from_secs(max_age_secs));
     Ok(())
 }
 
@@ -665,7 +737,6 @@ fn finalize_import(
         .collect();
 
     if entries.len() != 1 {
-        fs::remove_dir_all(temp_dir).ok();
         return Err("ZIP_STRUCTURE_INVALID: Expected exactly one top-level folder".to_string());
     }
 
@@ -712,20 +783,13 @@ fn finalize_import(
 
     let mut all_files = list_files_recursive(&extracted_dir);
 
-    let fallback_primary = pick_primary_db(&all_files).ok_or_else(|| {
-        fs::remove_dir_all(temp_dir).ok();
-        "NO_DATABASE_FILE_FOUND".to_string()
-    })?;
+    let fallback_primary = pick_primary_db(&all_files)
+        .ok_or_else(|| "NO_DATABASE_FILE_FOUND".to_string())?;
 
     // Re-validate primaryDb against the real file list, then let the
     // manifest decide type/primary instead of the name sniffs.
     if let Some(m) = &manifest {
-        crate::resource_manifest::validate_manifest_value(m, &top_name, &all_files).map_err(
-            |e| {
-                fs::remove_dir_all(temp_dir).ok();
-                e
-            },
-        )?;
+        crate::resource_manifest::validate_manifest_value(m, &top_name, &all_files)?;
     }
     let (resource_type, local_file, category) = match &manifest {
         Some(m) => {
@@ -760,12 +824,7 @@ fn finalize_import(
     }
 
     let final_root = db_base.join(&resource_id);
-    promote_extracted_dir(&extracted_dir, &final_root).map_err(|e| {
-        fs::remove_dir_all(temp_dir).ok();
-        e
-    })?;
-
-    fs::remove_dir_all(temp_dir).ok();
+    promote_extracted_dir(&extracted_dir, &final_root)?;
 
     if let Some(w) = window {
         let _ = w.emit(
@@ -792,77 +851,54 @@ fn finalize_import(
     Ok(resource)
 }
 
-#[tauri::command]
-pub async fn import_database_zip(zip_data: Vec<u8>) -> Result<Value, String> {
-    let db_base = local_databases_dir();
-    fs::create_dir_all(&db_base).map_err(|e| e.to_string())?;
-
-    let tmp_base = db_base.parent().unwrap_or(&db_base).join("tmp-imports");
-    fs::create_dir_all(&tmp_base).map_err(|e| e.to_string())?;
-    let temp_dir = tmp_base.join(format!(
-        "zip-{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis()
-    ));
-
-    fs::create_dir_all(&temp_dir).map_err(|e| e.to_string())?;
-    {
-        let cursor = std::io::Cursor::new(&zip_data);
-        let mut archive =
-            zip::ZipArchive::new(cursor).map_err(|e| format!("INVALID_ZIP: {}", e))?;
-
-        if archive.len() == 0 {
-            return Err("EMPTY_ZIP".to_string());
-        }
-
-        extract_zip_safe(&mut archive, &temp_dir)
-            .map_err(|e| format!("EXTRACTION_FAILED: {}", e))?;
-    }
-
-    let resource = finalize_import(&temp_dir, &db_base, None)?;
-    Ok(json!({ "resources": [resource], "count": 1 }))
+/// Owns an import temp directory: it is removed on drop, whether the import
+/// succeeded, failed, or returned early (invalid ZIP, empty ZIP, cancel).
+/// The old code deleted the directory by hand on each path it remembered -
+/// and leaked it on the ones it did not (INVALID_ZIP, EMPTY_ZIP, a
+/// `?` before the cleanup).
+struct TempDir {
+    path: PathBuf,
 }
 
-#[tauri::command]
-pub async fn import_database_zip_from_path(
-    zip_path: String,
-    window: tauri::Window,
-) -> Result<Value, String> {
-    // Mobile dialogs may hand back URIs: Android content:// URIs are
-    // resolved by the renderer's Kotlin bridge before this command runs,
-    // and a bare file:// URI (iOS-style responses) still maps to a plain
-    // path here.
-    let zip_path = zip_path
-        .strip_prefix("file://")
-        .map(str::to_string)
-        .unwrap_or(zip_path);
-    let path = PathBuf::from(&zip_path);
-    if !path.exists() {
-        return Err("ZIP_FILE_NOT_FOUND".to_string());
-    }
+static IMPORT_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-    let zip_data = fs::read(&path).map_err(|e| format!("READ_FAILED: {}", e))?;
-
-    let db_base = local_databases_dir();
-    fs::create_dir_all(&db_base).map_err(|e| e.to_string())?;
-
-    let tmp_base = db_base.parent().unwrap_or(&db_base).join("tmp-imports");
-    fs::create_dir_all(&tmp_base).map_err(|e| e.to_string())?;
-    let temp_dir = tmp_base.join(format!(
-        "zip-{}",
-        std::time::SystemTime::now()
+impl TempDir {
+    fn create_in(root: &Path) -> Result<Self, String> {
+        fs::create_dir_all(root).map_err(|e| e.to_string())?;
+        let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
-            .as_millis()
-    ));
+            .as_millis();
+        let seq = IMPORT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = root.join(format!("zip-{}-{}-{}", std::process::id(), stamp, seq));
+        fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+        Ok(Self { path })
+    }
 
-    fs::create_dir_all(&temp_dir).map_err(|e| e.to_string())?;
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
 
-    let total_entries;
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+/// Shared body of both ZIP import commands: extract into a guarded temp dir,
+/// then promote. The guard removes the temp dir however this returns.
+fn import_zip_into(
+    zip_data: &[u8],
+    db_base: &Path,
+    tmp_root: &Path,
+    window: Option<&tauri::Window>,
+) -> Result<Value, String> {
+    fs::create_dir_all(db_base).map_err(|e| e.to_string())?;
+    let temp = TempDir::create_in(tmp_root)?;
+
     {
-        let cursor = std::io::Cursor::new(&zip_data);
+        let cursor = std::io::Cursor::new(zip_data);
         let mut archive =
             zip::ZipArchive::new(cursor).map_err(|e| format!("INVALID_ZIP: {}", e))?;
 
@@ -870,27 +906,34 @@ pub async fn import_database_zip_from_path(
             return Err("EMPTY_ZIP".to_string());
         }
 
-        total_entries = archive.len() as u32;
+        let total_entries = archive.len() as u32;
+        if let Some(w) = window {
+            let _ = w.emit(
+                "import-progress",
+                json!({
+                    "phase": "extracting",
+                    "detail": "Extracting ZIP archive...",
+                    "done": 0,
+                    "total": total_entries
+                }),
+            );
+        }
 
-        let _ = window.emit(
-            "import-progress",
-            json!({
-                "phase": "extracting",
-                "detail": "Extracting ZIP archive...",
-                "done": 0,
-                "total": total_entries
-            }),
-        );
-
-        for i in 0..archive.len() {
+        if window.is_none() {
+            // The no-progress command keeps the plain extractor; the windowed
+            // one reports each entry as it lands.
+            extract_zip_safe(&mut archive, temp.path())
+                .map_err(|e| format!("EXTRACTION_FAILED: {}", e))?;
+        } else {
+            for i in 0..archive.len() {
             let mut entry = archive
                 .by_index(i)
                 .map_err(|e| format!("entry read: {}", e))?;
             let raw_path = entry.mangled_name();
             // Normalize Windows-style backslash separators so zips created on
-        // Windows (which use '\' as the path separator) extract into a proper
-        // nested tree on Linux instead of files whose names contain backslashes.
-        let path_str = raw_path.to_string_lossy().replace('\\', "/");
+            // Windows (which use '\' as the path separator) extract into a proper
+            // nested tree on Linux instead of files whose names contain backslashes.
+            let path_str = raw_path.to_string_lossy().replace('\\', "/");
 
             if path_str.is_empty() {
                 continue;
@@ -915,7 +958,7 @@ pub async fn import_database_zip_from_path(
                 continue;
             }
 
-            let out_path = temp_dir.join(cleaned);
+            let out_path = temp.path().join(cleaned);
 
             if entry.is_dir() {
                 fs::create_dir_all(&out_path)
@@ -932,28 +975,60 @@ pub async fn import_database_zip_from_path(
                 fs::write(&out_path, &buf).map_err(|e| format!("write {}: {}", cleaned, e))?;
             }
 
-            let _ = window.emit(
-                "import-progress",
-                json!({
-                    "phase": "extracting",
-                    "done": i + 1,
-                    "total": total_entries,
-                    "fileName": cleaned
-                }),
-            );
+            if let Some(w) = window {
+                let _ = w.emit(
+                    "import-progress",
+                    json!({
+                        "phase": "extracting",
+                        "done": i + 1,
+                        "total": total_entries,
+                        "fileName": cleaned
+                    }),
+                );
+            }
+        }
         }
     }
 
-    let _ = window.emit(
-        "import-progress",
-        json!({
-            "phase": "validating",
-            "detail": "Validating database structure..."
-        }),
-    );
+    if let Some(w) = window {
+        let _ = w.emit(
+            "import-progress",
+            json!({
+                "phase": "validating",
+                "detail": "Validating database structure..."
+            }),
+        );
+    }
 
-    let resource = finalize_import(&temp_dir, &db_base, Some(&window))?;
+    let resource = finalize_import(temp.path(), db_base, window)?;
     Ok(json!({ "resources": [resource], "count": 1 }))
+}
+
+#[tauri::command]
+pub async fn import_database_zip(zip_data: Vec<u8>) -> Result<Value, String> {
+    import_zip_into(&zip_data, &local_databases_dir(), &tmp_imports_dir(), None)
+}
+
+#[tauri::command]
+pub async fn import_database_zip_from_path(
+    zip_path: String,
+    window: tauri::Window,
+) -> Result<Value, String> {
+    // Mobile dialogs may hand back URIs: Android content:// URIs are
+    // resolved by the renderer's Kotlin bridge before this command runs,
+    // and a bare file:// URI (iOS-style responses) still maps to a plain
+    // path here.
+    let zip_path = zip_path
+        .strip_prefix("file://")
+        .map(str::to_string)
+        .unwrap_or(zip_path);
+    let path = PathBuf::from(&zip_path);
+    if !path.exists() {
+        return Err("ZIP_FILE_NOT_FOUND".to_string());
+    }
+
+    let zip_data = fs::read(&path).map_err(|e| format!("READ_FAILED: {}", e))?;
+    import_zip_into(&zip_data, &local_databases_dir(), &tmp_imports_dir(), Some(&window))
 }
 
 // ROADMAP §P2c item 10: pasted/inserted images used to cross as data URLs —
@@ -1263,5 +1338,104 @@ mod resource_tests {
         assert!(name.starts_with('.'), "{name}");
         assert!(name.contains("bank-a"), "{name}");
         assert_eq!(backup.parent().unwrap(), base.as_path());
+    }
+}
+
+#[cfg(test)]
+mod import_tests {
+    use super::*;
+    use std::io::Write;
+
+    fn scratch(tag: &str) -> (PathBuf, PathBuf) {
+        let base = std::env::temp_dir().join(format!("mm-import-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let db = base.join("local-databases");
+        let tmp = base.join("tmp-imports");
+        fs::create_dir_all(&db).unwrap();
+        fs::create_dir_all(&tmp).unwrap();
+        (db, tmp)
+    }
+
+    fn entries(dir: &Path) -> Vec<String> {
+        let mut out: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        out.sort();
+        out
+    }
+
+    fn make_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::FileOptions::default();
+        for (name, data) in files {
+            zip.start_file(*name, options).unwrap();
+            zip.write_all(data).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn invalid_zip_leaves_nothing_behind() {
+        let (db, tmp) = scratch("invalid");
+        let err = import_zip_into(b"definitely not a zip", &db, &tmp, None).unwrap_err();
+        assert!(err.starts_with("INVALID_ZIP"), "{err}");
+        assert!(entries(&tmp).is_empty(), "{:?}", entries(&tmp));
+        assert!(entries(&db).is_empty(), "{:?}", entries(&db));
+        let _ = fs::remove_dir_all(db.parent().unwrap());
+    }
+
+    #[test]
+    fn empty_zip_leaves_nothing_behind() {
+        let (db, tmp) = scratch("empty");
+        let empty = make_zip(&[]);
+        let err = import_zip_into(&empty, &db, &tmp, None).unwrap_err();
+        assert_eq!(err, "EMPTY_ZIP");
+        assert!(entries(&tmp).is_empty(), "{:?}", entries(&tmp));
+        let _ = fs::remove_dir_all(db.parent().unwrap());
+    }
+
+    /// Two whole imports: the temp root ends empty both times, and the second
+    /// import replaces the first without leaving a backup folder.
+    #[test]
+    fn two_imports_leave_nothing_behind() {
+        let (db, tmp) = scratch("twice");
+        let zip = make_zip(&[("bank-a/bank-a.db", b"not really sqlite")]);
+        import_zip_into(&zip, &db, &tmp, None).unwrap();
+        import_zip_into(&zip, &db, &tmp, None).unwrap();
+        assert!(entries(&tmp).is_empty(), "{:?}", entries(&tmp));
+        assert!(db.join("bank-a").join("bank-a.db").is_file());
+        assert!(
+            entries(&db).iter().all(|n| !n.contains("__backup__")),
+            "{:?}",
+            entries(&db)
+        );
+        let _ = fs::remove_dir_all(db.parent().unwrap());
+    }
+
+    #[test]
+    fn chunk_round_trip_appends_and_removes() {
+        let (_, tmp) = scratch("chunks");
+        let root = tmp.join("chunks");
+        // "hello" then " world", base64, appended into one file.
+        write_zip_chunk_at("aGVsbG8=", "upload.zip", &root).unwrap();
+        write_zip_chunk_at("IHdvcmxk", "upload.zip", &root).unwrap();
+        let path = finalize_zip_chunks_at("upload.zip", &root).unwrap();
+        assert_eq!(fs::read_to_string(path).unwrap(), "hello world");
+        remove_zip_chunks_at("upload.zip", &root).unwrap();
+        assert!(!root.join("upload.zip").exists());
+        let _ = fs::remove_dir_all(tmp.parent().unwrap());
+    }
+
+    #[test]
+    fn chunk_filename_cannot_escape_the_temp_root() {
+        let (_, tmp) = scratch("traversal");
+        let root = tmp.join("chunks");
+        assert!(write_zip_chunk_at("aGVsbG8=", "../../evil", &root).is_err());
+        assert!(finalize_zip_chunks_at("../evil", &root).is_err());
+        assert!(remove_zip_chunks_at("..\\evil", &root).is_err());
+        assert!(!tmp.parent().unwrap().join("evil").exists());
+        let _ = fs::remove_dir_all(tmp.parent().unwrap());
     }
 }

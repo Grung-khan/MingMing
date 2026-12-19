@@ -176,6 +176,8 @@ pub fn run() {
             commands::write_zip_chunk,
             commands::finalize_zip_chunks,
             commands::remove_temp_file,
+            commands::remove_zip_chunks,
+            commands::cleanup_import_temp,
             user_data::ud_get_all,
             user_data::ud_put_many,
             user_data::ud_delete_many,
