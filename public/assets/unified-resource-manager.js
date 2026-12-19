@@ -902,7 +902,6 @@ const UnifiedResourceManager = class e {
                 await window.__MM_CATALOG__.loadCatalogResources();
             }
         } catch (_) {}
-        window.dispatchEvent(new CustomEvent("mingming-local-databases-refresh"));
         return output;
     }
 };

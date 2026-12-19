@@ -274,7 +274,6 @@ export function ResourceManagerScreen({ onBack }) {
             try {
                 if (typeof unifiedResourceManager.refreshCatalog === "function") await unifiedResourceManager.refreshCatalog();
             } catch (e) { logger.warn("Catalog refresh failed", e, "ResourceManager"); }
-            window.dispatchEvent(new CustomEvent("mingming-local-databases-refresh"));
             await loadResources();
             setUsageVersion(v => v + 1);
         } catch (e) {
@@ -314,8 +313,7 @@ export function ResourceManagerScreen({ onBack }) {
             setImportProgress({ phase: "done", detail: count > 0 ? `Imported ${count} resource(s)` : "No resources imported" });
             setMessage(count > 0 ? `Imported ${count} resource(s).` : "No resources imported.");
             if (count > 0) {
-                window.dispatchEvent(new CustomEvent("mingming-local-databases-refresh"));
-                await loadResources();
+                    await loadResources();
                 setUsageVersion(v => v + 1);
             }
         } catch (e) {
@@ -371,7 +369,6 @@ export function ResourceManagerScreen({ onBack }) {
             logger.warn("Resource deleted, but its saved data could not be fully purged", e, "ResourceManager");
         }
         try { localStorage.removeItem("MM_resource_catalog_cache"); } catch (_) {}
-        window.dispatchEvent(new CustomEvent("mingming-local-databases-refresh"));
         setMessage(`Deleted ${name}. Its saved progress was removed too.`);
         setDeleteTarget(null);
         setDeleting(false);

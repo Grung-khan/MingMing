@@ -185,10 +185,6 @@ const drugCategoryList = e => [ "GIT Drugs", "CVS Drugs", "CNS Drugs", "Respirat
                     return e.call(this, t, r, s);
                 };
             }
-        })(), (() => {
-            const e = document.createElement("style");
-            e.textContent = '\n        /* Hardware acceleration for smooth animations */\n        .animate-fade-in,\n        .animate-pop-in,\n        .animate-pageTransition,\n        [class*="transition"],\n        [class*="animate"] {\n          -webkit-transform: translateZ(0);\n          transform: translateZ(0);\n          -webkit-backface-visiviPortallity: hidden;\n          backface-visiviPortallity: hidden;\n          will-change: transform, opacity;\n        }\n\n        /* Smooth scrolling */\n        html, body, .scrollable {\n          -webkit-overflow-scrolling: touch;\n          overscroll-behavior: contain;\n        }\n\n        /* Optimize images */\n        img {\n          -webkit-user-drag: none;\n          user-select: none;\n        }\n\n        /* Prevent text selection during interactions */\n        button, a {\n          -webkit-tap-highlight-color: transparent;\n          -webkit-touch-callout: none;\n        }\n\n        /* Smooth transitions */\n        * {\n          -webkit-font-smoothing: antialiased;\n          -moz-osx-font-smoothing: grayscale;\n        }\n      ', 
-            document.head.appendChild(e);
         })(), window.matchMedia("(prefers-reduced-motion: reduce)").matches && (document.documentElement.style.setProperty("--animation-duration", "0.01ms"), 
         document.documentElement.style.setProperty("--transition-duration", "0.01ms")), 
         (() => {
@@ -1230,7 +1226,6 @@ function useIndexedDBMigration() {
     // Was: dynamic-import of IndexedDBMigrationService.js (Electron-only
     // IndexedDB→disk migration) on mount. Electron and the download pipeline
     // are gone; the hook keeps its rendering duties only.
-    s.useEffect(() => {}, []);
     const i = (() => {
         const getInitialGameMode = () => {
             if (typeof window === "undefined") return SCREEN_INDEX_MAP.Home;
@@ -1380,7 +1375,7 @@ function useIndexedDBMigration() {
         };
     })(), c = (() => {
         const [e, t] = s.useState(!1);
-        return s.useEffect(() => {}, []), {
+        return {
             isVisible: e,
             toggle: () => t(e => !e),
             DevToolsComponent: no
@@ -1976,9 +1971,6 @@ function useIndexedDBMigration() {
             children: a.jsx(Ga, {
                 gameMode: i.gameMode,
                 setupMode: i.setupMode,
-                filterOptions: i.filterOptions,
-                sessionMode: i.sessionMode,
-                returningFromSession: i.returningFromSession,
                 gameLogic: C,
                 theme: S,
                 onStartSetup: i.handleStartSetup,
@@ -1986,12 +1978,10 @@ function useIndexedDBMigration() {
                 onSessionEnd: () => {
                     i.handleSessionEnd();
                 },
-                onReturnToSetup: i.handleReturnToSetup,
                 onLogout: N,
                 setGameMode: i.setGameMode,
                 setTheme: _,
                 onVideoPlayerStateChange: h,
-                onFooterVisiviPortallityChange: () => {},
                 profileInitialTab: v,
                 onChromeHiddenChange: setChromeHidden
             })
@@ -2000,9 +1990,7 @@ function useIndexedDBMigration() {
             setGameMode: i.setGameMode,
             isOpen: p,
             onClose: () => g(!1),
-            onLogout: N,
-            onProfileTabChange: b,
-            activeProfileTab: v
+            onLogout: N
         }), a.jsx(c.DevToolsComponent, {
             isVisible: c.isVisible,
             onToggle: c.toggle,
@@ -2565,7 +2553,7 @@ const Rb = Ta(() => I(() => import("./resource-manager-screen.js"), __vite__mapD
 const Va = () => null;
 
 // ---- Ga (AppContentRouter) ----
-const Ga = ({gameMode: e, setupMode: t, filterOptions: r, gameLogic: n, theme: o, onStartSetup: i, onStartSession: c, onSessionEnd: l, onReturnToSetup: d, onLogout: u, setGameMode: m, setTheme: h, onVideoPlayerStateChange: g, onFooterVisiviPortallityChange: f, profileInitialTab: y, onChromeHiddenChange: chromeHiddenCb}) => {
+const Ga = ({gameMode: e, setupMode: t, gameLogic: n, theme: o, onStartSetup: i, onStartSession: c, onSessionEnd: l, onLogout: u, setGameMode: m, setTheme: h, onVideoPlayerStateChange: g, profileInitialTab: y, onChromeHiddenChange: chromeHiddenCb}) => {
     const w = { username: "Dr. MingMing" };
     // Quick Resume handoff: Home picks a target, then the destination screen
     // consumes it once (session resume or last article).
@@ -2837,6 +2825,7 @@ export {
   // React hooks
   useTheme as useTheme,
   useNativePerformanceHook as useNativePerformance,
+  Pa as LoadingScreen,
 
   // Dialog components
   DialogRoot as Dialog,

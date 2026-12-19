@@ -636,7 +636,6 @@ const PwaStorageCard = () => {
             await deleteDatabaseFile(id);
             writeImportedResources(readImportedResources().filter((x) => String(x && (x.id || x.resourceId)) !== String(id)));
             if (window.__MM_CATALOG__ && window.__MM_CATALOG__.resetCatalogCache) window.__MM_CATALOG__.resetCatalogCache();
-            window.dispatchEvent(new CustomEvent("mingming-local-databases-refresh"));
             await refresh();
         } catch (e) { setErr("Failed to delete: " + String(e && e.message || e)); }
         finally { setBusy(""); }
