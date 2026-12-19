@@ -243,6 +243,7 @@ test("shouldWipeQbankKey wipes data families, preserves preferences", async () =
         "qbank_scoped_migration_done_",
         "qbank_session_epc_impact_cache_",
         "qbank_subject_stats_",
+        "qbank_quiz_sid_",
     ];
     for (const prefix of dataPrefixes) {
         assert.equal(shouldWipeQbankKey(`${prefix}anonymous_uworld-step2-2025`), true, prefix);

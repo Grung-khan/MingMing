@@ -34,6 +34,7 @@ const QBANK_DATA_FAMILIES = Object.freeze([
     "qbank_scoped_migration_done",
     "qbank_session_epc_impact_cache",
     "qbank_subject_stats",
+    "qbank_quiz_sid",
 ]);
 
 const DEFAULT_DIFFICULTIES = Object.freeze([ 1, 2, 3, 4, 5 ]);
@@ -234,6 +235,23 @@ export function shouldWipeQbankKey(key) {
         if (key === family || key.startsWith(`${family}_`)) return true;
     }
     return false;
+}
+
+// Reset Progress must not wipe qbank PREFERENCES (appearance/library maps,
+// quiz settings, filter presets, session limits) -- only the DATA families
+// shouldWipeQbankKey knows. The old broad "key contains qbank" loop took the
+// preferences with it; the explicit family list keeps them.
+export function wipeQbankDataKeys(storage) {
+    if (!storage || typeof storage.removeItem !== "function") return 0;
+    let removed = 0;
+    for (const key of Object.keys(storage)) {
+        if (!shouldWipeQbankKey(key)) continue;
+        try {
+            storage.removeItem(key);
+            removed += 1;
+        } catch {}
+    }
+    return removed;
 }
 
 // Group answer rows by session in one pass.

@@ -27,7 +27,7 @@ import { safeLocalStorage as i, logger as n, getUserId as c } from "./index.js";
 // retry-on-import helper — the vendor `_` builtin (defined in vendor-map.json).
 import { _ as retryImport } from "./vendor.js";
 import { userDataRepository as UdRepo } from "./user-data-repository.js";
-import { groupAnswerRows } from "./qbank-session-core.js";
+import { groupAnswerRows, wipeQbankDataKeys } from "./qbank-session-core.js";
 
 const l = "epcPersistenceService";
 
@@ -772,17 +772,13 @@ const QbankSessionService = class QbankSessionServiceImpl {
     async clearAllLocalData() {
         this.resetInProgress = !0, n.info("clearAllLocalData: wiping all local session and in-memory state", {}, "qbankSessionService"),
         this.activeSessionId = null, this.pendingAnswers.clear(), this.syncInProgress = !1;
-        const e = [ "qbank_session_cache", "qbank_answers_cache", "qbank_active_sessions", "qbank_progress_cache", "qbank_stats_cache", "qbank_pending_answers", "qbank_pending_progress", "qbank_session_qorder", "qbank_scoped_migration_done", "qbank_session_time", "qbank_subject_stats" ];
+        // Wipe DATA only. The old loop matched every key containing "qbank"
+        // or "question_bank", which also deleted the qbank preferences
+        // (appearance map, library map, quiz settings, filter presets,
+        // session max questions). shouldWipeQbankKey knows the data families.
         let t = 0;
-        const s = Object.keys(localStorage);
-        for (const r of s) {
-            const e = r.toLowerCase();
-            if (e.includes("qbank") || e.includes("question_bank")) try {
-                localStorage.removeItem(r), t++;
-            } catch {}
-        }
-        for (const r of e) try {
-            localStorage.removeItem(r);
+        try {
+            t = wipeQbankDataKeys(localStorage);
         } catch {}
         // ROADMAP — Reset Progress: awaited wipe (see clearGroupsForReset in
         // the repository). These three groups are also covered by the big
