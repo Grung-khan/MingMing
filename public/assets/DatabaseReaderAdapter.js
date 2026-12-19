@@ -2537,6 +2537,16 @@ const generateShortId = () => Math.random().toString(36).substring(2, 9), useNot
     }
 }));
 
+function openNotebookWithContent(content) {
+    const { setPendingContent, selectedNote, notes, setSelectedNote, setEditMode, openNotebook } = useNotebookStore.getState();
+    if (selectedNote) setEditMode(true);
+    else {
+        const latest = [ ...notes ].sort((e, t) => new Date(t.updatedAt).getTime() - new Date(e.updatedAt).getTime());
+        latest.length > 0 && (setSelectedNote(latest[0]), setEditMode(true));
+    }
+    setPendingContent(content), openNotebook();
+}
+
 function ReaderToolbar({onHomeClick: e, onNotebookClick: t, onFlashcardClick: o, onBookmarkClick: a, isBookmarked: s = !1, onNotesClick: i, onSummaryClick: l, homeLabel: c, homeIcon: d}) {
     const [m, u] = r.useState(null), h = (e, t) => {
         u(e), t && t(), setTimeout(() => u(null), 200);
@@ -6359,12 +6369,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                             })), notebookMinimized && setNotebookMinimized(!1);
                         },
                         onAddToNotebook: e => {
-                            const {setPendingContent: t, selectedNote: r, notes: n, setSelectedNote: o, setEditMode: a} = useNotebookStore.getState();
-                            if (r) a(!0); else {
-                                const e = [ ...n ].sort((e, t) => new Date(t.updatedAt).getTime() - new Date(e.updatedAt).getTime());
-                                e.length > 0 && (o(e[0]), a(!0));
-                            }
-                            t(e), openNotebook();
+                            openNotebookWithContent(e);
                         },
                         databaseConfig: databaseConfig,
                         onArticleSelect: selectArticle,
@@ -7064,7 +7069,7 @@ async function Sr(e, t, r = 0) {
     return Se.warn("findFirstDocument", "No document found in TOC entries"), null;
 }
 
-export { DatabaseReaderAdapter, NotebookSidebar, SelectionToolbar, ArticleReader, ReaderSettingsModal, readerService, GetItemDatabaseConfig, invalidateCatalogCache, useNotebookStore, HIGHLIGHT_COLOR_PRESETS, getCachedCatalogItems, articleHighlightsStore, IsDatabaseItem, buildCatalogItems, useDebouncedValue };
+export { DatabaseReaderAdapter, NotebookSidebar, SelectionToolbar, ArticleReader, ReaderSettingsModal, readerService, GetItemDatabaseConfig, invalidateCatalogCache, useNotebookStore, openNotebookWithContent, HIGHLIGHT_COLOR_PRESETS, getCachedCatalogItems, articleHighlightsStore, IsDatabaseItem, buildCatalogItems, useDebouncedValue };
 if (typeof document !== "undefined" && !document.querySelector('link[data-mm-serif-font]')) {
   const l = document.createElement("link");
   l.rel = "stylesheet";

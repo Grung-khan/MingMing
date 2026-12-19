@@ -27,7 +27,9 @@ var e = Object.defineProperty, t = (t, s, r) => ((t, s, r) => s in t ? e(t, s, {
 
 import { r as s, b as r, aX as a, b2 as o, X as n, aQ as l, C as i, b3 as c, b4 as d, an as u, b5 as x, b6 as m, _ as h, b7 as p, b8 as g, aR as f, z as y, b9 as b, ba as v, R as j, aC as w, a9 as N, y as k, aA as S, aZ as I, a_ as MmGearIcon } from "./vendor.js";
 
-import { readerService as D, getCachedCatalogItems as L, buildCatalogItems as E, IsDatabaseItem as T, GetItemDatabaseConfig as R, ArticleReader as M, invalidateCatalogCache as A, DatabaseReaderAdapter as F, ReaderSettingsModal as ReaderSettingsModal, SelectionToolbar as SelectionToolbar, articleHighlightsStore as articleHighlightsStore, HIGHLIGHT_COLOR_PRESETS as HIGHLIGHT_COLOR_PRESETS, useNotebookStore as mmNotebookStore } from "./DatabaseReaderAdapter.js";
+import { readerService as D, getCachedCatalogItems as L, buildCatalogItems as E, IsDatabaseItem as T, GetItemDatabaseConfig as R, ArticleReader as M, invalidateCatalogCache as A, DatabaseReaderAdapter as F, ReaderSettingsModal as ReaderSettingsModal, SelectionToolbar as SelectionToolbar, articleHighlightsStore as articleHighlightsStore, HIGHLIGHT_COLOR_PRESETS as HIGHLIGHT_COLOR_PRESETS, useNotebookStore as mmNotebookStore, NotebookSidebar as NotebookSidebar, openNotebookWithContent as openNotebookWithContent } from "./DatabaseReaderAdapter.js";
+
+import { NotesEditor } from "./notes-editor.js";
 
 import { resolveReaderCapabilities, READER_CAPABILITY } from "./reader-capabilities.js";
 
@@ -493,7 +495,8 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
             const raw = window.localStorage.getItem("MM_reader_settings");
             return { fontSize: 16, colorTheme: "app", defaultHighlighter: "#fff59d", multicolorHighlighting: !0, autoHighlight: !1, addToFlashcard: !0, addToNotebook: !0, aiChatbot: !1, showMediaSidebar: !0, ...(raw ? JSON.parse(raw) : {}) };
         } catch { return { fontSize: 16, colorTheme: "app", defaultHighlighter: "#fff59d", multicolorHighlighting: !0, autoHighlight: !1, addToFlashcard: !0, addToNotebook: !0, aiChatbot: !1, showMediaSidebar: !0 }; }
-    }), f = s.useRef(null), [mmSel, setMmSel] = s.useState(null), [mmApplied, setMmApplied] = s.useState([]), [mmHighlightTick, setMmHighlightTick] = s.useState(0), mmArticleId = "lexi:" + String((t && t.id) || "lexi") + ":" + String(e.documentId || "unknown"), y = s.useMemo(() => e.sections.filter(e => !te.has(e.divId)), [ e.sections ]);
+    }), f = s.useRef(null), [mmSel, setMmSel] = s.useState(null), [mmApplied, setMmApplied] = s.useState([]), [mmHighlightTick, setMmHighlightTick] = s.useState(0), [mmNotebookOpen, setMmNotebookOpen] = s.useState(!1), [mmNotebookMinimized, setMmNotebookMinimized] = s.useState(!1), [mmNotebookPrefill, setMmNotebookPrefill] = s.useState({ active: !1, side: "front", frontText: void 0, backText: void 0 }), mmArticleId = "lexi:" + String((t && t.id) || "lexi") + ":" + String(e.documentId || "unknown"), y = s.useMemo(() => e.sections.filter(e => !te.has(e.divId)), [ e.sections ]);
+    const {isOpen: mmNotebookPanelOpen, closeNotebook: mmCloseNotebook, pendingContent: mmNotebookPendingContent} = mmNotebookStore();
     s.useEffect(() => {
         x(new Set(ee)), h(!1), setMmSel(null), f.current?.scrollTo(0, 0);
     }, [ e.documentId ]);
@@ -808,11 +811,22 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
             selectedText: mmSel.text,
             onHighlight: mmHighlight,
             onAddToFlashcard: () => {
-                mmNotebookStore.getState().setPendingContent(mmSel.text);
+                mmSel && setMmNotebookPrefill(t => t.active ? {
+                    ...t,
+                    active: !0,
+                    frontText: mmSel.text,
+                    isNewAddition: !0
+                } : {
+                    active: !0,
+                    side: "front",
+                    frontText: mmSel.text,
+                    isNewAddition: !1
+                });
+                setMmNotebookOpen(!0), setMmNotebookMinimized(!1);
                 setMmSel(null);
             },
             onAddToNotebook: html => {
-                mmNotebookStore.getState().setPendingContent(html || mmSel.text);
+                openNotebookWithContent(html || mmSel.text);
                 setMmSel(null);
             },
             onClose: () => setMmSel(null),
@@ -838,6 +852,42 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
                     return merged;
                 });
             }
+        }), r.jsx(NotebookSidebar, {
+            isOpen: mmNotebookOpen && !mmNotebookMinimized,
+            onClose: () => {
+                setMmNotebookOpen(!1), setMmNotebookMinimized(!1), setMmNotebookPrefill({
+                    active: !1,
+                    side: "front",
+                    frontText: void 0,
+                    backText: void 0
+                });
+            },
+            onMinimize: () => setMmNotebookMinimized(!0),
+            onClearPrefilled: () => setMmNotebookPrefill({
+                active: !1,
+                side: "front",
+                frontText: void 0,
+                backText: void 0
+            }),
+            articleId: mmArticleId,
+            prefilledContent: mmNotebookPrefill.active ? {
+                front: mmNotebookPrefill.frontText,
+                back: mmNotebookPrefill.backText,
+                autoOpenCreator: !0,
+                activeSide: mmNotebookPrefill.side
+            } : void 0,
+            onSideChange: e => setMmNotebookPrefill(t => ({
+                ...t,
+                side: e
+            }))
+        }), r.jsx(NotesEditor, {
+            isOpen: mmNotebookPanelOpen,
+            onClose: mmCloseNotebook,
+            pendingContent: mmNotebookPendingContent,
+            onClearPending: () => mmNotebookStore.getState().setPendingContent(null),
+            contextType: "article",
+            contextId: mmArticleId,
+            contextTitle: e.title
         }) ]
     });
 }
