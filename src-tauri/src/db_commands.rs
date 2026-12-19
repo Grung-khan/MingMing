@@ -677,9 +677,12 @@ pub fn search_questions(
             .query_row(&count_sql, params![pattern], |r| r.get::<_, i64>(0))
             .unwrap_or(0) as u64;
         // Every matching id, so the caller can select the whole set. The
-        // order is the bank's own (the rowid order of the Search table).
+        // order is the bank's own first-match order (MIN(rowid)), so the
+        // same query always returns the same list - DISTINCT alone left the
+        // order up to the query planner.
         let ids_sql = format!(
-            "SELECT DISTINCT contentId FROM Search WHERE Search MATCH ?1{type_filter} LIMIT ?2"
+            "SELECT contentId FROM Search WHERE Search MATCH ?1{type_filter} \
+             GROUP BY contentId ORDER BY MIN(rowid) LIMIT ?2"
         );
         let mut stmt = conn.prepare(&ids_sql).map_err(|e| e.to_string())?;
         let rows = stmt
@@ -718,9 +721,11 @@ pub fn search_questions(
         )
         .unwrap_or(0) as u64;
     let mut stmt = conn
-        .prepare("SELECT DISTINCT contentId FROM Search
-                  WHERE text LIKE ?1 ESCAPE '\\' OR content LIKE ?1 ESCAPE '\\'
-                  LIMIT ?2")
+        .prepare(
+            "SELECT contentId FROM Search
+             WHERE text LIKE ?1 ESCAPE '\\' OR content LIKE ?1 ESCAPE '\\'
+             GROUP BY contentId ORDER BY MIN(rowid) LIMIT ?2",
+        )
         .map_err(|e| e.to_string())?;
     let rows = stmt
         .query_map(params![pattern, MAX_QUESTION_IDS], |row| row.get::<_, i64>(0))
@@ -1201,7 +1206,7 @@ pub fn toc_index(pool: &DbPool, req: &TocIndexRequest) -> Result<serde_json::Val
             (Vec::new(), Vec::new())
         } else {
             let mut ids = Vec::new();
-            if let Ok(mut stmt) = conn.prepare("SELECT id FROM Docs") {
+            if let Ok(mut stmt) = conn.prepare("SELECT id FROM Docs ORDER BY id") {
                 if let Ok(rows) = stmt.query_map([], |r| Ok(cell_text(&r.get_ref(0)?))) {
                     ids = rows.filter_map(|r| r.ok()).flatten().collect();
                 }
@@ -1412,4 +1417,44 @@ mod fts_query_tests {
 /// Test/FFI hook: the heuristic resolver used when a db_id was never registered.
 pub fn resolve_path_for_test(db_id: &str) -> std::path::PathBuf {
     resolve_path(db_id)
+}
+
+#[cfg(test)]
+mod search_order_tests {
+    use super::*;
+
+    // The ids come back in first-match order (MIN(rowid)), not in whatever
+    // order the planner happens to emit the distinct rows.
+    #[test]
+    fn fts_ids_are_ordered_by_first_match() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE VIRTUAL TABLE Search USING fts5(text, contentId, content);
+             INSERT INTO Search(rowid, text, contentId, content) VALUES (1, 'needle alpha', 30, 'a');
+             INSERT INTO Search(rowid, text, contentId, content) VALUES (2, 'needle beta', 10, 'b');
+             INSERT INTO Search(rowid, text, contentId, content) VALUES (3, 'needle gamma', 30, 'c');
+             INSERT INTO Search(rowid, text, contentId, content) VALUES (4, 'needle delta', 20, 'd');",
+        )
+        .unwrap();
+        let result = search_questions(&conn, "needle", 50).unwrap();
+        assert_eq!(result.total, 3);
+        assert_eq!(result.ids, vec![30, 10, 20]);
+        assert_eq!(result.questions.len(), 3);
+        assert_eq!(result.questions[0]["id"].to_string(), "30");
+    }
+
+    #[test]
+    fn plain_ids_are_ordered_by_first_match() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE Search (text TEXT, contentId INTEGER, content TEXT);
+             INSERT INTO Search(rowid, text, contentId, content) VALUES (1, 'needle', 30, 'a');
+             INSERT INTO Search(rowid, text, contentId, content) VALUES (2, 'needle', 10, 'b');
+             INSERT INTO Search(rowid, text, contentId, content) VALUES (3, 'needle', 30, 'c');",
+        )
+        .unwrap();
+        let result = search_questions(&conn, "needle", 50).unwrap();
+        assert_eq!(result.total, 2);
+        assert_eq!(result.ids, vec![30, 10]);
+    }
 }
