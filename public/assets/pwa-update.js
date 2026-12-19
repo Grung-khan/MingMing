@@ -9,29 +9,9 @@
 // Everything here is opt-in: a user clicks "Update now". No forced reload.
 
 import { LS_KEYS } from "./constants.js";
+import { isNewer } from "./version-utils.js";
 
 const VERSION_URL = "./version.json";
-
-function parseVersion(v) {
-    return String(v || "")
-        .replace(/^v/i, "")
-        .split("-")[0]
-        .split(".")
-        .map((x) => parseInt(x, 10) || 0);
-}
-
-function isNewer(latest, current) {
-    const a = parseVersion(latest);
-    const b = parseVersion(current);
-    const n = Math.max(a.length, b.length);
-    for (let i = 0; i < n; i++) {
-        const x = a[i] || 0;
-        const y = b[i] || 0;
-        if (x > y) return true;
-        if (x < y) return false;
-    }
-    return false;
-}
 
 export function currentPwaVersion() {
     return String(window.__APP_VERSION__ || "").trim().replace(/^v/i, "");

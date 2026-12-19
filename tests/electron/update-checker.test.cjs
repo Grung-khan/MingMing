@@ -27,7 +27,7 @@ test('update checker checks on every launch, not once per 24 hours', () => {
     'the Ask later deferral key must be read from LS_KEYS');
 
   const guard = checker.indexOf('if (!manual && deferredRecently()) return;');
-  const fetchAt = checker.indexOf('const latest = await fetchLatest();');
+  const fetchAt = checker.indexOf('const latest = await fetchLatestRelease();');
   assert.notEqual(guard, -1, 'auto checks must stop only when deferred recently');
   assert.notEqual(fetchAt, -1, 'checkForUpdates must still fetch the latest release');
   assert.ok(guard < fetchAt, 'the Ask-later guard must run before the network request');
