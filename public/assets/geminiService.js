@@ -91,6 +91,9 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
             apiKey: ""
         };
     }
+    // SEC-8 (remaining half): the API key is still stored as plaintext in
+    // MM_ai_settings. Moving it to the OS keychain/Keystore (Tauri) is the
+    // outstanding work; the getters below stay synchronous until then.
     saveSettings(e) {
         localStorage.setItem(n.AI_SETTINGS, JSON.stringify(e));
     }
