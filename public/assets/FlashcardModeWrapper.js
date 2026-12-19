@@ -38,6 +38,8 @@ import { flashcardProgressService as V } from "./flashcardProgressService.js";
 
 import { discoverFlashcardResources } from "./flashcard-resources.js";
 
+import { LS_KEYS } from "./constants.js";
+
 import { base64ToBytes } from "./helpers.js";
 
 import { Switch as G } from "./switch.js";
@@ -1466,7 +1468,7 @@ function StudySessionSummaryModal({stats: e, onClose: t, deckName: s, scoringRes
     });
 }
 
-const STUDY_CONFIG_KEY = "flashcard_study_config";
+const STUDY_CONFIG_KEY = LS_KEYS.FLASHCARD_STUDY_CONFIG;
 
 const DEFAULT_STUDY_CONFIG = {
     maxCards: 20,
@@ -2311,15 +2313,15 @@ function FlashcardsScreen({onBack: onBack, selectedDeckType: selectedDeckType, o
             _.error("Failed to initialize flashcard service", e, "FlashcardsMode");
         });
     }, []), s.useEffect(() => {
-        const e = F.getItem("flashcard_browse_config");
+        const e = F.getItem(LS_KEYS.FLASHCARD_BROWSE_CONFIG);
         if (e) try {
             const t = JSON.parse(e);
             "boolean" == typeof t.enabled && setAutoAdvanceEnabled(t.enabled), "number" == typeof t.seconds && setAutoAdvanceSeconds(t.seconds);
         } catch {
-            F.removeItem("flashcard_browse_config");
+            F.removeItem(LS_KEYS.FLASHCARD_BROWSE_CONFIG);
         }
     }, []), s.useEffect(() => {
-        F.setItem("flashcard_browse_config", JSON.stringify({
+        F.setItem(LS_KEYS.FLASHCARD_BROWSE_CONFIG, JSON.stringify({
             enabled: autoAdvanceEnabled,
             seconds: autoAdvanceSeconds
         }));

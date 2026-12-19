@@ -24,9 +24,20 @@ const LS_KEYS = {
     REALTIME_INSIGHTS_TS: "MM_realtime_insights_timestamp",
     GAME_STATE: "MM_game_state",
     INTERRUPTED_SESSIONS: "MM_interrupted_sessions",
+    // Legacy flashcard aliases: older builds wrote these MM_* keys. They are
+    // still read for migration, but the stored strings must never change.
     FLASHCARD_DECKS: "MM_flashcard_decks",
     FLASHCARDS: "MM_flashcards",
     FLASHCARD_DRAFT: "MM_flashcard_draft",
+    // Live flashcard storage keys (the strings the app actually writes).
+    FLASHCARD_DECKS_LIVE: "flashcardDecks",
+    FLASHCARDS_LIVE: "flashcards",
+    FLASHCARD_DRAFT_LIVE: "flashcard_draft",
+    SELECTED_DECK_ID: "selectedDeckId",
+    FLASHCARD_STUDY_CONFIG: "flashcard_study_config",
+    FLASHCARD_BROWSE_CONFIG: "flashcard_browse_config",
+    FLASHCARD_PROGRESS: "flashcard_progress",
+    FLASHCARD_PROGRESS_CARD: "flashcard_progress_card",
     FLASHCARD_LAST_TAG: "MM_flashcard_last_tag",
     DB_CARD_MARKS: "MM_db_card_marks",
     THEME: "MM_theme",
