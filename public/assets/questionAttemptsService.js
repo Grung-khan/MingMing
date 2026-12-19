@@ -12,7 +12,7 @@
 // without ever being re-uploaded - the attempts silently reset on restart.
 //
 // Exports: default (questionAttemptsService), questionAttemptsService
-// Imports: index.js (storage, logger), idUtils.js (hashToId)
+// Imports: helpers.js (safeLocalStorage), logger.js (logger), idUtils.js (hashToId)
 // Used by: SessionSetup.js
 // ----------------------------------------------------------------
 
@@ -23,11 +23,11 @@ var defineProperty = Object.defineProperty, defineHiddenProperty = (obj, prop, v
     value: value
 }) : obj[prop] = value)(obj, "symbol" != typeof prop ? prop + "" : prop, value);
 
-import { safeLocalStorage as storage, logger as logger } from "./index.js";
+import { safeLocalStorage as storage } from "./helpers.js";
+
+import { logger } from "./logger.js";
 
 import { hashToId } from "./idUtils.js";
-
-import "./vendor.js";
 
 const questionAttemptsService = new class {
     constructor() {
@@ -94,7 +94,7 @@ const questionAttemptsService = new class {
     }
     getNewQuestionIds(questionIds) {
         const attempts = this.getAttempts();
-        return questionIds.filter(id => !attempts[id]);
+        return questionIds.filter(id => !attempts[hashToId(id)]);
     }
     getStats() {
         const attempts = this.getAttempts(), values = Object.values(attempts);
