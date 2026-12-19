@@ -18,7 +18,7 @@ var e = Object.defineProperty, a = (a, t, c) => ((a, t, c) => t in a ? e(a, t, {
     value: c
 }) : a[t] = c)(a, "symbol" != typeof t ? t + "" : t, c);
 
-import { logger as t } from "./index.js";
+import { logger as t } from "./logger.js";
 
 import "./vendor.js";
 

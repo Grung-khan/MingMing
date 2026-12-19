@@ -10,7 +10,8 @@
 // Used by: SessionSetup.js, subject-based study modes
 // ----------------------------------------------------------------
 
-import { localResourceLoader as resourceManager, logger as logger } from "./index.js";
+import { localResourceLoader as resourceManager } from "./index.js";
+import { logger } from "./logger.js";
 
 function getSubjectResourceIds(subjectName, gameMode) {
     const resourceId = `${gameMode}-${{

@@ -16,7 +16,11 @@ const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = [ "./index.js
 
 import { b as e, ad as t, aI as a, _ as s, r, U as i, B as n, X as o, bd as l, aB as c, E as d, H as m, ba as x, aZ as u, be as p, a9 as h, bf as v, a2 as g, C as b, y, L as f, ap as j, bg as w, a7 as N, bh as k, fileDown as FileDownIcon, fileUp as FileUpIcon, bj as S, a6 as E, bk as I, aQ as P, aX as D, bl as _, az as T, a8 as M, af as F, ae as U, ak as L, bm as R, bn as z, aA as B, al as $, R as O } from "./vendor.js";
 
-import { assetUrl, safeLocalStorage as X, useHaptics as J, LoadingScreen as ee, LS_KEYS as ae, logger as ne, isElectron as ue, UPDATE_MESSAGES as pe, getElectronAPI as he, dataExportService as ve, cn as ge, offlineSession as be, initSoundSettings as je, DEFAULT_SOUND_SETTINGS as we, saveSoundSettings as Ne, unifiedResourceManager as unifiedResourceManager, Z_LAYER } from "./index.js";
+import { assetUrl, useHaptics as J, LoadingScreen as ee, UPDATE_MESSAGES as pe, dataExportService as ve, cn as ge, offlineSession as be, initSoundSettings as je, DEFAULT_SOUND_SETTINGS as we, saveSoundSettings as Ne, unifiedResourceManager as unifiedResourceManager } from "./index.js";
+import { safeLocalStorage as X } from "./helpers.js";
+import { LS_KEYS as ae, Z_LAYER } from "./constants.js";
+import { logger as ne } from "./logger.js";
+import { isElectron as ue, getElectronAPI as he } from "./platform.js";
 import { importContentFonts, deleteContentFont, setContentFontEnabled, currentContentFont, listContentFonts, selectContentFont, previewFontFamily, releaseFontPreviewFaces } from "./index.js";
 import { deleteDatabaseFile, storageBreakdown } from "./wasm-runtime.js";
 import { readImportedResources, writeImportedResources } from "./unified-resource-manager.js";

@@ -18,7 +18,8 @@ var defineProperty = Object.defineProperty, defineHiddenProperty = (obj, prop, v
     value: value
 }) : obj[prop] = value)(obj, "symbol" != typeof prop ? prop + "" : prop, value);
 
-import { safeLocalStorage as storage, logger as logger } from "./index.js";
+import { safeLocalStorage as storage } from "./helpers.js";
+import { logger } from "./logger.js";
 import { getProgressScopeId, getAllUserIds } from "./platform.js";
 import { migrateKey, planCardRowMigrations } from "./flashcardProgressMigration.js";
 import { userDataRepository as dataRepo } from "./user-data-repository.js";

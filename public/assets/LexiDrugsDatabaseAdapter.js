@@ -10,7 +10,8 @@
 // Used by: session-services.js, database reader pipeline
 // ----------------------------------------------------------------
 
-import { LibraryAdapter, logger as logger } from "./index.js";
+import { LibraryAdapter } from "./index.js";
+import { logger } from "./logger.js";
 import { engineLoad, engineQuery } from "./session-services.js";
 import { base64ToBytes } from "./helpers.js";
 import { DRUG_STRUCTURE_DEFAULTS, DRUG_SEARCH_PAGE_SIZE, imageFilenameSql, chapterLabel, buildSearchQuery, buildSearchCountQuery } from "./lexi-structure.js";

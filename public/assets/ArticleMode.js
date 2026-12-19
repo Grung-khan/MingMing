@@ -39,7 +39,9 @@ import { MINGMING_PAGE_THEMES, getPageThemeCssVars, normalizePageTheme, buildPag
 
 import { onOpenSettings as onOpenSettings } from "./app-shortcuts.js";
 
-import { unifiedResourceManager as z, logger as B, resolveErrorKind as O, toastApi as U, resourceEventEmitter as P, useDeviceViewport as _, LoadingScreen as V, platformDetector as H, unifiedDatabaseService as Me, LS_KEYS as LS_KEYS } from "./index.js";
+import { unifiedResourceManager as z, resolveErrorKind as O, toastApi as U, resourceEventEmitter as P, useDeviceViewport as _, LoadingScreen as V, platformDetector as H, unifiedDatabaseService as Me } from "./index.js";
+import { logger as B } from "./logger.js";
+import { LS_KEYS } from "./constants.js";
 
 import { LexiDrugsDatabaseAdapter as G } from "./LexiDrugsDatabaseAdapter.js";
 

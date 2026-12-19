@@ -32,11 +32,13 @@ import { I as he, C as pe, a as ge, B as xe, b as fe, c as be } from "./shared-c
 
 import { Button as ve } from "./button.js";
 
-import { offlineSession as we, useHaptics as ke, unifiedResourceManager as Ce, resourceEventEmitter as Ne, logger as Se, ARTICLE_DATABASES as Ae, toastApi as Ee, BOOKMARK_MESSAGES as Le, unifiedDatabaseService as Me, cn as $e, safeLocalStorage as De, LS_KEYS as ze, Dialog as Oe, DialogContent as Re, DialogHeader as He, DialogTitle as Be, DialogFooter as Fe, Sheet as _e, SheetContent as qe, SheetTitle as We, SheetDescription as Pe, useDeviceViewport as Ue, resolveErrorKind as Ge, useTheme as Ve, LoadingScreen as Ye } from "./index.js";
+import { offlineSession as we, useHaptics as ke, unifiedResourceManager as Ce, resourceEventEmitter as Ne, ARTICLE_DATABASES as Ae, toastApi as Ee, BOOKMARK_MESSAGES as Le, unifiedDatabaseService as Me, cn as $e, Dialog as Oe, DialogContent as Re, DialogHeader as He, DialogTitle as Be, DialogFooter as Fe, Sheet as _e, SheetContent as qe, SheetTitle as We, SheetDescription as Pe, useDeviceViewport as Ue, resolveErrorKind as Ge, useTheme as Ve, LoadingScreen as Ye } from "./index.js";
 
 import { geminiClient as Qe } from "./geminiService.js";
 import { userDataRepository as Ud } from "./user-data-repository.js";
-import { base64ToBytes } from "./helpers.js";
+import { base64ToBytes, safeLocalStorage as De } from "./helpers.js";
+import { logger as Se } from "./logger.js";
+import { LS_KEYS as ze } from "./constants.js";
 import { globalOffsetOf, textNodeEntries } from "./highlight-anchor.js";
 import { NotesEditor } from "./notes-editor.js";
 import { resolveReaderProfile, applyReaderMarkup, clearReaderMarkup, defaultToggleState } from "./reader-profile.js";
