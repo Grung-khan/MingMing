@@ -14521,6 +14521,10 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
         const next = typeof value === "string" ? value : "";
         setQidValidating(next.trim().length > 0), setQids(next);
     };
+    // Recomputes are async and can overlap (a fast filter change starts a new
+    // run while the previous query is still in flight). Only the newest run is
+    // allowed to write state, so the last run always wins.
+    const recomputeSeqRef = i.useRef(0);
     // Linked sets (parentQId / questionType). The index is the WHOLE bank, not
     // the filtered pool: a set is one indivisible unit, so a filter that drops
     // member 2 must still let the session carry it. Read once per bank.
@@ -14635,18 +14639,22 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
             }
         } else setAvailableTopics([]);
     }, recomputeFilteredQuestions = async () => {
+        const runId = ++recomputeSeqRef.current;
         if (dbPath) {
             if (qidFilterActive) {
                 const e = resolveDatabaseId();
                 if (e) {
                     setQidValidating(!0);
                     try {
-                        const t = await ft.getQuestionIds(e, {}), s = validQidList(parsedQids, t);
+                        const t = await ft.getQuestionIds(e, {});
+                        if (runId !== recomputeSeqRef.current) return;
+                        const s = validQidList(parsedQids, t);
                         setValidQids(s), setMatchedQuestionCount(s.length), setFilteredQuestionIds(s.map(e => String(e))), setQuestionCount(s.length);
                     } catch (t) {
+                        if (runId !== recomputeSeqRef.current) return;
                         at.warn("QID validation failed; no ids kept", t), setValidQids([]), setMatchedQuestionCount(0), setFilteredQuestionIds([]), setQuestionCount(0);
                     } finally {
-                        setQidValidating(!1);
+                        runId === recomputeSeqRef.current && setQidValidating(!1);
                     }
                 } else setValidQids([]), setMatchedQuestionCount(0), setFilteredQuestionIds([]), setQidValidating(!1);
                 return;
@@ -14660,6 +14668,7 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                 selectedDisciplines.length > 0 && (s.disciplines = selectedDisciplines), selectedSystems.length > 0 && (s.systems = selectedSystems), selectedTopics.length > 0 && (s.topics = selectedTopics), 
                 selectedDifficulties.length > 0 && selectedDifficulties.length < 5 && (s.difficulty = selectedDifficulties), imagesOnly && (s.imagesOnly = !0);
                 let a = await ft.getQuestionIds(e, s);
+                if (runId !== recomputeSeqRef.current) return;
                 if (markedOnly) {
                     const t = bankId ? bankId.toString() : e, s = ut.getProgress(t), n = new Set(Object.entries(s.questions).filter(([, e]) => e.marked).map(([e]) => e));
                     a = a.filter(e => n.has(String(e)));
