@@ -325,7 +325,6 @@ DialogOverlay.displayName = q.displayName;
 const DialogContent = s.forwardRef(({className: e, children: t, showCloseButton: r = !0, ...s}, n) => a.jsxs(DialogPortal, {
     children: [ a.jsx(DialogOverlay, {}), a.jsxs(B, {
         ref: n,
-        "aria-describedby": void 0,
         "data-slot": "dialog-content",
         className: cn("bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-2xl border p-6 shadow-lift duration-200 sm:max-w-lg", e),
         ...s,
@@ -2039,6 +2038,29 @@ import { unifiedResourceManager as bs } from "./unified-resource-manager.js";
 // ---- About modal ----
 // Identity + links + in-app docs. The changelog, notices and license are
 // fetched on demand from the code repo (nothing is bundled twice).
+// Local focus trap: moves focus into the dialog, wraps Tab/Shift+Tab and
+// closes on Escape. Used by About, the sidebar drawer and the import modal.
+function useFocusTrap(ref, onClose, active = true) {
+    s.useEffect(() => {
+        if (!active) return;
+        const root = ref.current;
+        const focusables = () => root ? Array.from(root.querySelectorAll("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")).filter(el => !el.disabled && el.offsetParent !== null) : [];
+        const first = focusables()[0];
+        if (first) first.focus();
+        const onKey = event => {
+            if (event.key === "Escape") { event.preventDefault(); onClose(); return; }
+            if (event.key !== "Tab") return;
+            const list = focusables();
+            if (!list.length) return;
+            const firstEl = list[0], lastEl = list[list.length - 1];
+            if (event.shiftKey && document.activeElement === firstEl) { event.preventDefault(); lastEl.focus(); }
+            else if (!event.shiftKey && document.activeElement === lastEl) { event.preventDefault(); firstEl.focus(); }
+        };
+        document.addEventListener("keydown", onKey, true);
+        return () => document.removeEventListener("keydown", onKey, true);
+    }, [ref, onClose, active]);
+}
+
 const AboutModal = ({onClose, openExternal}) => {
     const [view, setView] = s.useState("main");
     const [doc, setDoc] = s.useState({ kind: null, status: "idle", text: "", title: "", cachedAt: null, url: "" });
@@ -2226,23 +2248,7 @@ const AboutModal = ({onClose, openExternal}) => {
     ];
 
     // Focus trap + Esc, so the dialog behaves like a dialog.
-    s.useEffect(() => {
-        const root = modalRef.current;
-        const focusables = () => root ? Array.from(root.querySelectorAll("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")).filter(el => !el.disabled && el.offsetParent !== null) : [];
-        const first = focusables()[0];
-        if (first) first.focus();
-        const onKey = event => {
-            if (event.key === "Escape") { event.preventDefault(); onClose(); return; }
-            if (event.key !== "Tab") return;
-            const list = focusables();
-            if (!list.length) return;
-            const firstEl = list[0], lastEl = list[list.length - 1];
-            if (event.shiftKey && document.activeElement === firstEl) { event.preventDefault(); lastEl.focus(); }
-            else if (!event.shiftKey && document.activeElement === lastEl) { event.preventDefault(); firstEl.focus(); }
-        };
-        document.addEventListener("keydown", onKey, true);
-        return () => document.removeEventListener("keydown", onKey, true);
-    }, [onClose]);
+    useFocusTrap(modalRef, onClose);
 
     const backButton = a.jsx("button", {
         type: "button",
@@ -2448,13 +2454,15 @@ const AppSidebar = s.memo(({currentMode: e, setGameMode: t, isOpen: r, onClose: 
             return () => clearTimeout(t);
         }
     }, [ r, mounted ]);
+    useFocusTrap(sbRef, n, r);
     if (!mounted) return null;
     return a.jsxs(a.Fragment, { children: [
         a.jsx("div", { className: "fixed inset-0 z-[100] flex", children: [
             a.jsx("div", { className: "absolute inset-0 bg-black/50 mm-sidebar-backdrop", onClick: n, ref: bdRef, style: {opacity: 0} }),
-            a.jsxs("div", { className: "mm-app-sidebar", ref: sbRef, style: {transform: "translateX(-100%)"}, children: [
-                a.jsxs("div", { className: "p-5 pb-2", children: [
-                    a.jsxs("h2", { className: "text-xl font-black tracking-tighter text-center flex items-center justify-center", style: { color: "var(--text-primary)" }, children: [a.jsx("span", { style: { color: "var(--accent-primary)" }, children: "Ming" }), "Ming", a.jsx("span", { className: "text-xs font-medium ml-1", style: { color: "var(--text-secondary)", opacity: 0.7 }, children: "v" + (window.__APP_VERSION__ || "dev") }) ] })
+            a.jsxs("div", { className: "mm-app-sidebar", ref: sbRef, style: {transform: "translateX(-100%)"}, role: "dialog", "aria-modal": "true", "aria-labelledby": "mm-sidebar-title", children: [
+                a.jsxs("div", { className: "p-5 pb-2 flex items-start gap-2", children: [
+                    a.jsxs("h2", { id: "mm-sidebar-title", className: "text-xl font-black tracking-tighter text-center flex items-center justify-center flex-1", style: { color: "var(--text-primary)" }, children: [a.jsx("span", { style: { color: "var(--accent-primary)" }, children: "Ming" }), "Ming", a.jsx("span", { className: "text-xs font-medium ml-1", style: { color: "var(--text-secondary)", opacity: 0.7 }, children: "v" + (window.__APP_VERSION__ || "dev") }) ] }),
+                    a.jsx("button", { type: "button", onClick: n, "aria-label": "Close menu", className: "mm-nav-item w-9 h-9 rounded-xl flex items-center justify-center shrink-0", style: { color: "var(--text-secondary)" }, children: a.jsx("svg", { width: "18", height: "18", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", children: a.jsx("path", { d: "M18 6 6 18M6 6l12 12" }) }) })
                 ] }),
                 a.jsx("nav", { className: "flex-1 px-4 py-3", children: a.jsxs("div", { className: "flex h-full flex-col space-y-1.5", children: [
                     a.jsxs("div", { className: "mm-nav-group", children: [
@@ -2652,6 +2660,14 @@ if (!rootContainer) throw new Error("Could not find root element to mount to");
 
 
 const ImportProgressModal = ({ isOpen, phase, detail, done, total, currentFile, resourceName, onAbort, onClose }) => {
+    const dialogRef = s.useRef(null);
+    const canClose = phase === "done" || phase === "error";
+    const requestClose = s.useCallback(() => {
+        if (!canClose) return;
+        if (typeof onClose === "function") onClose();
+        else if (typeof onAbort === "function") onAbort();
+    }, [canClose, onClose, onAbort]);
+    useFocusTrap(dialogRef, requestClose, isOpen);
     if (!isOpen) return null;
     const pct = total > 0 ? Math.round((done / total) * 100) : 0;
     const fileName = currentFile ? currentFile.split("/").pop() : "";
@@ -2683,11 +2699,15 @@ const ImportProgressModal = ({ isOpen, phase, detail, done, total, currentFile, 
         // instead of the screen.
         return "undefined" != typeof document ? ie.createPortal(modal, document.body) : modal;
     })(a.jsxs(a.Fragment, { children: [
-        a.jsx("div", { className: "fixed inset-0 z-[9998]", style: { backgroundColor: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)", WebkitBackdropFilter: "blur(4px)" }, onClick: () => { if (typeof onClose === "function") onClose(); else if (typeof onAbort === "function") onAbort(); } }),
+        a.jsx("div", { className: "fixed inset-0 z-[9998]", style: { backgroundColor: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)", WebkitBackdropFilter: "blur(4px)" }, onClick: requestClose }),
         a.jsx("div", {
             className: "fixed z-[9999] max-w-md w-full p-4",
             style: { top: "50%", left: "50%", transform: "translate(-50%, -50%)" },
             children: a.jsx("div", {
+                ref: dialogRef,
+                role: "dialog",
+                "aria-modal": "true",
+                "aria-labelledby": "mm-import-progress-title",
                 className: "bg-[var(--bg-secondary)] rounded-2xl shadow-lift w-full border border-[var(--border-color)]/50",
                 onClick: (e) => e.stopPropagation(),
             children: a.jsxs("div", {
@@ -2701,11 +2721,12 @@ const ImportProgressModal = ({ isOpen, phase, detail, done, total, currentFile, 
                                 children: phase === "done" ? "\u2705" : phase === "error" ? "\u274C" : "\u23F3"
                             }),
                             a.jsx("h3", {
+                                id: "mm-import-progress-title",
                                 className: "text-lg font-bold text-[var(--text-primary)]",
                                 children: resourceName ? `Importing: ${resourceName}` : "Importing Database"
                             }),
                             (phase === "done" || phase === "error") && (onClose || onAbort) ? a.jsx("button", {
-                                onClick: () => { if (typeof onClose === "function") onClose(); else if (typeof onAbort === "function") onAbort(); },
+                                onClick: requestClose,
                                 className: "ml-auto w-8 h-8 flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors",
                                 "aria-label": "Close",
                                 children: "\u2715"
@@ -2714,6 +2735,7 @@ const ImportProgressModal = ({ isOpen, phase, detail, done, total, currentFile, 
                     }),
                     a.jsxs("div", {
                         className: "mb-4",
+                        "aria-live": "polite",
                         children: [
                             a.jsx("div", {
                                 className: "text-sm text-[var(--text-secondary)] mb-2",
@@ -2737,6 +2759,11 @@ const ImportProgressModal = ({ isOpen, phase, detail, done, total, currentFile, 
                     }),
                     total > 0 && isActive ? a.jsx("div", {
                         className: "w-full h-2 bg-[var(--bg-tertiary)] rounded-full overflow-hidden mb-4",
+                        role: "progressbar",
+                        "aria-label": "Import progress",
+                        "aria-valuemin": 0,
+                        "aria-valuemax": 100,
+                        "aria-valuenow": pct,
                         children: a.jsx("div", {
                             className: "h-full rounded-full transition-all duration-300",
                             style: {
@@ -2746,6 +2773,9 @@ const ImportProgressModal = ({ isOpen, phase, detail, done, total, currentFile, 
                         })
                     }) : isActive ? a.jsx("div", {
                         className: "w-full h-1.5 bg-[var(--bg-tertiary)] rounded-full overflow-hidden mb-4",
+                        role: "progressbar",
+                        "aria-label": "Import progress",
+                        "aria-valuetext": phaseLabel,
                         children: a.jsx("div", {
                             className: "h-full rounded-full animate-pulse",
                             style: { width: "100%", backgroundColor: "var(--accent-primary)", opacity: 0.45 }
