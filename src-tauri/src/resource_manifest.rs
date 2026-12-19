@@ -14,7 +14,7 @@
 //! - NO integrity/verification checks of any kind (sha256 etc. removed by
 //!   decision 2026-11-01: MingMing ships the app, never the resource).
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// Manifest vocabulary this build understands. New words require an adapter
 /// row + registry changes — see the plan §1 table.
@@ -557,6 +557,48 @@ fn normalize_id(value: &str) -> String {
 /// The exact file name inside the resource folder.
 pub const MANIFEST_FILE: &str = "manifest.json";
 
+/// The varying parts of a manifest the app generates for itself (the
+/// notebook) instead of receiving in a ZIP.
+pub struct SyntheticManifest<'a> {
+    pub resource_id: &'a str,
+    pub display_name: &'a str,
+    pub resource_type: &'a str,
+    pub adapter: &'a str,
+    pub version: &'a str,
+    pub packaged_at: &'a str,
+    pub size_bytes: u64,
+    pub tags: &'a [&'a str],
+    pub primary_db: &'a str,
+    pub description: &'a str,
+    pub icon: &'a str,
+}
+
+/// Build a manifest for a resource the app creates itself.
+///
+/// It fills every REQUIRED_FIELDS entry plus the display-only
+/// description/icon, so an app-made resource goes through the same
+/// `validate_manifest_value` gate as a shipped ZIP - the gate is never
+/// relaxed for it. The caller adds the optional blocks (reader schema, ...)
+/// it needs.
+pub fn synthetic_manifest(spec: &SyntheticManifest<'_>) -> Value {
+    json!({
+        "manifestVersion": 1,
+        "resourceId": spec.resource_id,
+        "displayName": spec.display_name,
+        "type": spec.resource_type,
+        // The one attribution field: the app made this resource.
+        "publisher": "MingMing",
+        "adapter": spec.adapter,
+        "version": spec.version,
+        "packagedAt": spec.packaged_at,
+        "sizeBytes": spec.size_bytes,
+        "tags": spec.tags,
+        "primaryDb": spec.primary_db,
+        "description": spec.description,
+        "icon": spec.icon,
+    })
+}
+
 /// Lenient folder lookup: the folder's optional manifest.json -> primaryDb
 /// file name, when the file actually exists in that folder. Discovery uses
 /// this (a broken/missing manifest means "no manifest"); register/resolve use
@@ -689,6 +731,30 @@ mod tests {
         let m = validate_manifest(raw.as_bytes(), "a", &["a.db".into()]).unwrap();
         assert_eq!(m["icon"].as_str().unwrap(), "icon.png");
         assert!(m.get("sha256").is_none());
+    }
+
+    #[test]
+    fn synthetic_manifest_fills_every_required_field() {
+        let m = synthetic_manifest(&SyntheticManifest {
+            resource_id: "notebook",
+            display_name: "My Notebook",
+            resource_type: "library",
+            adapter: "article",
+            version: "1",
+            packaged_at: "2026-01-01T00:00:00Z",
+            size_bytes: 7,
+            tags: &["notes"],
+            primary_db: "notes.db",
+            description: "notes",
+            icon: "icon.png",
+        });
+        for field in REQUIRED_FIELDS {
+            assert!(!m[field].is_null(), "missing {field}");
+        }
+        assert_eq!(m["manifestVersion"], json!(1));
+        assert_eq!(m["description"], json!("notes"));
+        assert_eq!(m["icon"], json!("icon.png"));
+        validate_manifest_value(&m, "notebook", &["notes.db".into()]).unwrap();
     }
 
     #[test]
