@@ -914,7 +914,7 @@ export class QuestionBankAdapter extends BaseSessionAdapter {
                 }
             }
         } catch (e) {
-            console.warn("Failed to get question counts by category:", e);
+            Xe.warn("Failed to get question counts by category", { error: e }, "SessionServices");
         }
         return result;
     }
@@ -975,7 +975,7 @@ export class QuestionBankAdapter extends BaseSessionAdapter {
                 }
             }
         } catch (e) {
-            console.warn("Failed to get question category map:", e);
+            Xe.warn("Failed to get question category map", { error: e }, "SessionServices");
         }
         return result;
     }}
@@ -1639,7 +1639,7 @@ export class ArticleDatabaseAdapter extends LibraryAdapter {
                 base64Image: o[3] ? String(o[3]) : null
             };
         } catch (r) {
-            return console.error("[ArticleDatabaseAdapter] getExternalGraphic error:", r), null;
+            return Xe.error("[ArticleDatabaseAdapter] getExternalGraphic error", { error: r, graphicId: t }, "SessionServices"), null;
         }
     }
     async getDocumentFromHtmlFile(e, t) {
