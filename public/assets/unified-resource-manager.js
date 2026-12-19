@@ -112,6 +112,51 @@ function writeImportedResources(resources) {
         localStorage.setItem(IMPORTED_RESOURCES_KEY, JSON.stringify(resources || []));
     } catch (_) {}
 }
+
+// Sources that come from a live filesystem/IPC scan of the resource folder.
+// A live entry wins over an index.json or imported copy of the same id.
+const LIVE_CATALOG_SOURCES = new Set([
+    "tauri-desktop-local-databases",
+    "tauri-android-local-databases",
+    "android-local-databases",
+    "electron-userdata",
+]);
+
+/**
+ * Pure merge/prune step for the local resource catalog.
+ *
+ * `liveScanOk` is true only when every attempted live scan resolved. When it
+ * is false (a scan threw, or one of several failed) nothing is pruned: a
+ * failed scan must never look like "the user deleted every resource".
+ * A resolved scan that returns zero resources IS authoritative and prunes.
+ */
+function reconcileCatalogSources(raw, { liveScanIds, liveScanOk, normId } = {}) {
+    const normalize = typeof normId === "function" ? normId : value => String(value || "");
+    const liveIds = liveScanIds instanceof Set ? liveScanIds : new Set(liveScanIds || []);
+    const byId = new Map;
+    for (const resource of Array.isArray(raw) ? raw : []) {
+        if (!resource || typeof resource !== "object") continue;
+        const id = normalize(resource.id || resource.resourceId);
+        if (!id) continue;
+        resource.id = id;
+        resource.resourceId = id;
+        const existing = byId.get(id) || {};
+        const existingIsLive = LIVE_CATALOG_SOURCES.has(existing.__source);
+        byId.set(id, existingIsLive ? existing : { ...existing, ...resource });
+    }
+    const resources = [];
+    const pruned = [];
+    for (const resource of byId.values()) {
+        const id = resource.id || resource.resourceId;
+        if (liveScanOk && !liveIds.has(id)) {
+            pruned.push(resource);
+            continue;
+        }
+        resources.push(resource);
+    }
+    const survivingImported = resources.filter(resource => resource.__source === "imported");
+    return { resources, survivingImported, pruned };
+}
 function addImportedResources(resources) {
     const next = Array.isArray(resources) ? resources : [];
     if (!next.length) return 0;
@@ -283,6 +328,7 @@ const importedResourceHelpers = {
     IMPORTED_RESOURCES_KEY,
     readImportedResources,
     writeImportedResources,
+    reconcileCatalogSources,
     addImportedResources,
     isAndroidCachedResource,
     syncAndroidImportedResources,
@@ -874,6 +920,7 @@ export {
   IMPORTED_RESOURCES_KEY,
   readImportedResources,
   writeImportedResources,
+  reconcileCatalogSources,
   addImportedResources,
   isAndroidCachedResource,
   syncAndroidImportedResources,
