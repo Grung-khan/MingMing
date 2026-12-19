@@ -4,7 +4,7 @@
 // (qbank.js): when the user picks part of a word, the highlight spans the
 // whole word instead of just the letters they touched.
 
-import { LS_KEYS } from "./constants.js";
+import { readQuizSettings, updateQuizSettings } from "./qbank-session-prefs.js";
 
 // One word definition for every consumer (highlight expansion, keyboard caret):
 // Unicode letters and numbers plus underscore. No `g` flag, so `.test` is
@@ -37,30 +37,13 @@ export function expandRangeToWord(text, start, end) {
 }
 
 // ---- Global "Highlight full words" preference (shared by article reader + quiz screens) ----
-const HIGHLIGHT_FULL_WORDS_STORE_KEY = LS_KEYS.QBANK_QUIZ_SETTINGS;
 
 export function readHighlightFullWords() {
-    try {
-        const raw = window.localStorage.getItem(HIGHLIGHT_FULL_WORDS_STORE_KEY);
-        if (!raw) return false;
-        const parsed = JSON.parse(raw);
-        return parsed && parsed.highlightFullWords === true;
-    } catch {
-        return false;
-    }
+    return readQuizSettings().highlightFullWords === true;
 }
 
 export function writeHighlightFullWords(value) {
-    try {
-        const store = {};
-        const raw = window.localStorage.getItem(HIGHLIGHT_FULL_WORDS_STORE_KEY);
-        if (raw) {
-            const parsed = JSON.parse(raw);
-            if (parsed) Object.assign(store, parsed);
-        }
-        store.highlightFullWords = !!value;
-        window.localStorage.setItem(HIGHLIGHT_FULL_WORDS_STORE_KEY, JSON.stringify(store));
-    } catch {}
+    updateQuizSettings({ highlightFullWords: !!value });
 }
 
 // ---- Global highlight toolbar layout preference (shared by readers + quiz screens) ----
@@ -72,16 +55,9 @@ export const HIGHLIGHT_TOOLBAR_LAYOUT = {
 };
 
 export function readHighlightToolbarLayout() {
-    try {
-        const raw = window.localStorage.getItem(HIGHLIGHT_FULL_WORDS_STORE_KEY);
-        if (!raw) return HIGHLIGHT_TOOLBAR_LAYOUT.SLIDE;
-        const parsed = JSON.parse(raw);
-        return parsed && parsed.highlightToolbarLayout === HIGHLIGHT_TOOLBAR_LAYOUT.WRAP
-            ? HIGHLIGHT_TOOLBAR_LAYOUT.WRAP
-            : HIGHLIGHT_TOOLBAR_LAYOUT.SLIDE;
-    } catch {
-        return HIGHLIGHT_TOOLBAR_LAYOUT.SLIDE;
-    }
+    return readQuizSettings().highlightToolbarLayout === HIGHLIGHT_TOOLBAR_LAYOUT.WRAP
+        ? HIGHLIGHT_TOOLBAR_LAYOUT.WRAP
+        : HIGHLIGHT_TOOLBAR_LAYOUT.SLIDE;
 }
 
 // ---- Toolbar colours (user picks up to five) ----
@@ -109,37 +85,19 @@ export function isHexColor(value) {
 }
 
 export function readHighlightToolbarColors() {
-    try {
-        const raw = window.localStorage.getItem(HIGHLIGHT_FULL_WORDS_STORE_KEY);
-        if (!raw) return DEFAULT_TOOLBAR_HIGHLIGHT_COLORS.slice();
-        const parsed = JSON.parse(raw);
-        const list = parsed && parsed.highlightToolbarColors;
-        const valid = Array.isArray(list)
-            ? list.filter(isHexColor).slice(0, MAX_TOOLBAR_HIGHLIGHT_COLORS)
-            : [];
-        return valid.length ? valid : DEFAULT_TOOLBAR_HIGHLIGHT_COLORS.slice();
-    } catch {
-        return DEFAULT_TOOLBAR_HIGHLIGHT_COLORS.slice();
-    }
+    const list = readQuizSettings().highlightToolbarColors;
+    const valid = Array.isArray(list)
+        ? list.filter(isHexColor).slice(0, MAX_TOOLBAR_HIGHLIGHT_COLORS)
+        : [];
+    return valid.length ? valid : DEFAULT_TOOLBAR_HIGHLIGHT_COLORS.slice();
 }
 
 export function writeHighlightToolbarColors(colors) {
-    try {
-        const store = {};
-        const raw = window.localStorage.getItem(HIGHLIGHT_FULL_WORDS_STORE_KEY);
-        if (raw) {
-            const parsed = JSON.parse(raw);
-            if (parsed && typeof parsed === "object") Object.assign(store, parsed);
-        }
-        const list = (Array.isArray(colors) ? colors : [])
-            .filter(isHexColor)
-            .slice(0, MAX_TOOLBAR_HIGHLIGHT_COLORS);
-        store.highlightToolbarColors = list;
-        window.localStorage.setItem(HIGHLIGHT_FULL_WORDS_STORE_KEY, JSON.stringify(store));
-        return list;
-    } catch {
-        return [];
-    }
+    const list = (Array.isArray(colors) ? colors : [])
+        .filter(isHexColor)
+        .slice(0, MAX_TOOLBAR_HIGHLIGHT_COLORS);
+    const stored = updateQuizSettings({ highlightToolbarColors: list });
+    return stored ? list : [];
 }
 
 // ---- Recently used highlight colours (shared by readers + quiz screens) ----
@@ -148,46 +106,24 @@ export function writeHighlightToolbarColors(colors) {
 export const MAX_RECENT_HIGHLIGHT_COLORS = 5;
 
 export function readHighlightRecentColors() {
-    try {
-        const raw = window.localStorage.getItem(HIGHLIGHT_FULL_WORDS_STORE_KEY);
-        if (!raw) return [];
-        const parsed = JSON.parse(raw);
-        const list = parsed && parsed.highlightRecentColors;
-        return Array.isArray(list) ? list.filter(c => typeof c === "string" && c) : [];
-    } catch {
-        return [];
-    }
+    const list = readQuizSettings().highlightRecentColors;
+    return Array.isArray(list) ? list.filter(c => typeof c === "string" && c) : [];
 }
 
 export function recordHighlightColor(color) {
     if (typeof color !== "string" || !color) return;
-    try {
-        const store = {};
-        const raw = window.localStorage.getItem(HIGHLIGHT_FULL_WORDS_STORE_KEY);
-        if (raw) {
-            const parsed = JSON.parse(raw);
-            if (parsed) Object.assign(store, parsed);
-        }
-        const key = color.toLowerCase();
-        const list = (Array.isArray(store.highlightRecentColors) ? store.highlightRecentColors : [])
-            .filter(c => typeof c === "string" && c.toLowerCase() !== key);
-        list.unshift(color);
-        store.highlightRecentColors = list.slice(0, MAX_RECENT_HIGHLIGHT_COLORS);
-        window.localStorage.setItem(HIGHLIGHT_FULL_WORDS_STORE_KEY, JSON.stringify(store));
-    } catch {}
+    const key = color.toLowerCase();
+    const stored = readQuizSettings().highlightRecentColors;
+    const list = (Array.isArray(stored) ? stored : [])
+        .filter(c => typeof c === "string" && c.toLowerCase() !== key);
+    list.unshift(color);
+    updateQuizSettings({ highlightRecentColors: list.slice(0, MAX_RECENT_HIGHLIGHT_COLORS) });
 }
 
 export function writeHighlightToolbarLayout(value) {
-    try {
-        const store = {};
-        const raw = window.localStorage.getItem(HIGHLIGHT_FULL_WORDS_STORE_KEY);
-        if (raw) {
-            const parsed = JSON.parse(raw);
-            if (parsed) Object.assign(store, parsed);
-        }
-        store.highlightToolbarLayout = value === HIGHLIGHT_TOOLBAR_LAYOUT.WRAP
+    updateQuizSettings({
+        highlightToolbarLayout: value === HIGHLIGHT_TOOLBAR_LAYOUT.WRAP
             ? HIGHLIGHT_TOOLBAR_LAYOUT.WRAP
-            : HIGHLIGHT_TOOLBAR_LAYOUT.SLIDE;
-        window.localStorage.setItem(HIGHLIGHT_FULL_WORDS_STORE_KEY, JSON.stringify(store));
-    } catch {}
+            : HIGHLIGHT_TOOLBAR_LAYOUT.SLIDE
+    });
 }

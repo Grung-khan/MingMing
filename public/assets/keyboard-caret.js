@@ -23,6 +23,7 @@
 
 import { LS_KEYS } from "./constants.js";
 import { isWordChar, readHighlightFullWords } from "./highlight-word.js";
+import { readQuizSettings, updateQuizSettings } from "./qbank-session-prefs.js";
 
 const PREF_STORE_KEY = LS_KEYS.QBANK_QUIZ_SETTINGS;
 
@@ -103,75 +104,27 @@ const CARET_COLORS = [
 // ---- Preference -------------------------------------------------
 
 export function readKeyboardCaretEnabled() {
-    try {
-        const raw = window.localStorage.getItem(PREF_STORE_KEY);
-        if (!raw) return false;
-        const parsed = JSON.parse(raw);
-        return !!(parsed && parsed.keyboardCaret === true);
-    } catch {
-        return false;
-    }
+    return readQuizSettings().keyboardCaret === true;
 }
 
 export function writeKeyboardCaretEnabled(value) {
-    try {
-        const store = {};
-        const raw = window.localStorage.getItem(PREF_STORE_KEY);
-        if (raw) {
-            const parsed = JSON.parse(raw);
-            if (parsed && typeof parsed === "object") Object.assign(store, parsed);
-        }
-        store.keyboardCaret = !!value;
-        window.localStorage.setItem(PREF_STORE_KEY, JSON.stringify(store));
-    } catch {}
+    updateQuizSettings({ keyboardCaret: !!value });
 }
 
 export function readSelectToHighlight() {
-    try {
-        const raw = window.localStorage.getItem(PREF_STORE_KEY);
-        if (!raw) return false;
-        const parsed = JSON.parse(raw);
-        return !!(parsed && parsed.selectToHighlight === true);
-    } catch {
-        return false;
-    }
+    return readQuizSettings().selectToHighlight === true;
 }
 
 export function writeSelectToHighlight(value) {
-    try {
-        const store = {};
-        const raw = window.localStorage.getItem(PREF_STORE_KEY);
-        if (raw) {
-            const parsed = JSON.parse(raw);
-            if (parsed && typeof parsed === "object") Object.assign(store, parsed);
-        }
-        store.selectToHighlight = !!value;
-        window.localStorage.setItem(PREF_STORE_KEY, JSON.stringify(store));
-    } catch {}
+    updateQuizSettings({ selectToHighlight: !!value });
 }
 
 export function readMulticolorCaret() {
-    try {
-        const raw = window.localStorage.getItem(PREF_STORE_KEY);
-        if (!raw) return false;
-        const parsed = JSON.parse(raw);
-        return !!(parsed && parsed.multicolorCaret === true);
-    } catch {
-        return false;
-    }
+    return readQuizSettings().multicolorCaret === true;
 }
 
 export function writeMulticolorCaret(value) {
-    try {
-        const store = {};
-        const raw = window.localStorage.getItem(PREF_STORE_KEY);
-        if (raw) {
-            const parsed = JSON.parse(raw);
-            if (parsed && typeof parsed === "object") Object.assign(store, parsed);
-        }
-        store.multicolorCaret = !!value;
-        window.localStorage.setItem(PREF_STORE_KEY, JSON.stringify(store));
-    } catch {}
+    updateQuizSettings({ multicolorCaret: !!value });
 }
 
 function isEnabled() {
@@ -928,8 +881,7 @@ function ensureCaretVisible() {
 
 function autoHighlightEnabled() {
     try {
-        const quiz = JSON.parse(window.localStorage.getItem(LS_KEYS.QBANK_QUIZ_SETTINGS) || "{}");
-        if (quiz && quiz.autoHighlight) return true;
+        if (readQuizSettings().autoHighlight) return true;
         const reader = JSON.parse(window.localStorage.getItem("MM_reader_settings") || "{}");
         return !!(reader && reader.autoHighlight);
     } catch {

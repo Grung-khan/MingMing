@@ -9,28 +9,47 @@
 
 import { LS_KEYS } from "./constants.js";
 
+// ---- MM_qbank_quiz_settings: the one read-modify-write path ----
+// Several modules keep a small preference in this shared JSON blob. A write
+// that replaces the blob drops every other module's key, so all reads and
+// writes go through these two helpers. Unknown keys survive; a corrupt blob
+// reads as empty instead of throwing.
+
+export function readQuizSettings() {
+    const store = {};
+    try {
+        const raw = localStorage.getItem(LS_KEYS.QBANK_QUIZ_SETTINGS);
+        if (!raw) return store;
+        const parsed = JSON.parse(raw);
+        if (parsed) Object.assign(store, parsed);
+    } catch (_) {
+        return {};
+    }
+    return store;
+}
+
+/** Merge `patch` into the stored settings. Returns the merged store, or null when the write failed. */
+export function updateQuizSettings(patch) {
+    const store = readQuizSettings();
+    if (patch && typeof patch === "object") Object.assign(store, patch);
+    try {
+        localStorage.setItem(LS_KEYS.QBANK_QUIZ_SETTINGS, JSON.stringify(store));
+    } catch (_) {
+        return null;
+    }
+    return store;
+}
+
 // Optional Topic filter in the session builder. On by default; when off the
 // Topic source is not rendered and no topic filter reaches the database query.
 const TOPIC_FILTER_KEY = "topicFilterEnabled";
 
 export function readTopicFilterEnabled() {
-    try {
-        const raw = localStorage.getItem(LS_KEYS.QBANK_QUIZ_SETTINGS);
-        if (!raw) return true;
-        const parsed = JSON.parse(raw);
-        return !parsed || parsed[TOPIC_FILTER_KEY] !== false;
-    } catch (_) {
-        return true;
-    }
+    return readQuizSettings()[TOPIC_FILTER_KEY] !== false;
 }
 
 export function writeTopicFilterEnabled(value) {
-    try {
-        const raw = localStorage.getItem(LS_KEYS.QBANK_QUIZ_SETTINGS);
-        const store = raw ? (JSON.parse(raw) || {}) : {};
-        store[TOPIC_FILTER_KEY] = !!value;
-        localStorage.setItem(LS_KEYS.QBANK_QUIZ_SETTINGS, JSON.stringify(store));
-    } catch (_) {}
+    updateQuizSettings({ [TOPIC_FILTER_KEY]: !!value });
 }
 
 export const DEFAULT_QBANK_SESSION_MAX_QUESTIONS = 100;
