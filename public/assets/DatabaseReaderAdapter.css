@@ -13,11 +13,34 @@
   --reader-tag-bg:var(--reader-bg-tertiary);
   --reader-code-bg:var(--reader-bg-tertiary);
   --reader-quote-bg:var(--reader-bg-secondary);
+  /* Semantic reader colours (roles, not a brand palette):
+     callout  informational callout surface and its text
+     positive success / high-yield state
+     mark     reader emphasis marker (search or emphasis, NOT a user highlight)
+     nav-target current scroll target in the navigation rail */
+  --reader-callout-border:#c7daf8;
+  --reader-callout-bg:linear-gradient(180deg,#eef5ff,#e4eefc);
+  --reader-callout-text:#325b93;
+  --reader-positive:#00897b;
+  --reader-positive-soft:color-mix(in srgb, var(--reader-positive) 6%, transparent);
+  --reader-positive-muted:color-mix(in srgb, var(--reader-positive) 12%, transparent);
+  --reader-positive-border:color-mix(in srgb, var(--reader-positive) 45%, transparent);
+  --reader-mark-bg:#fff59d;
+  --reader-mark-text:#000;
+  --reader-nav-target:var(--accent-success, #22c55e);
   --font-serif:"Merriweather", "Georgia", "Cambria", "Times New Roman", serif;
   --font-sans:"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", sans-serif;
   --font-mono:"SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
   background-color:var(--reader-bg-primary) !important;
   color:var(--reader-text-primary) !important;
+}
+/* The reader applies its colour theme to the content area itself. */
+.article-content-area.theme-dark {
+  --reader-callout-border:#60a5fa47;
+  --reader-callout-bg:linear-gradient(180deg,#1e40af2e,#1e293bb8);
+  --reader-callout-text:#dbeafe;
+  --reader-mark-bg:#fff59d4d;
+  --reader-mark-text:#fff;
 }
 .article-header {
   padding:24px 24px 8px;
@@ -451,10 +474,10 @@
   line-height:1.55;
 }
 
-.theme-dark .article-content-area .amboss-callout {
+.article-content-area.theme-dark .amboss-callout {
   box-shadow:none;
 }
-.theme-dark .article-content-area .amboss-callout:before {
+.article-content-area.theme-dark .amboss-callout:before {
   background-image:url("data:image/svg+xml,%3Csvg width='24' height='24' viewBox='0 0 24 24' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M9 18H15' stroke='%2393c5fd' stroke-width='1.8' stroke-linecap='round'/%3E%3Cpath d='M10 21H14' stroke='%2393c5fd' stroke-width='1.8' stroke-linecap='round'/%3E%3Cpath d='M8.8 14.8C7.68 13.96 7 12.64 7 11.2C7 8.33 9.46 6 12.5 6C15.54 6 18 8.33 18 11.2C18 12.62 17.34 13.92 16.26 14.76C15.53 15.33 15 16.11 15 17H10C10 16.13 9.5 15.34 8.8 14.8Z' stroke='%2393c5fd' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M12.5 3.5V2' stroke='%2393c5fd' stroke-width='1.8' stroke-linecap='round'/%3E%3Cpath d='M19.2 6.3L20.3 5.2' stroke='%2393c5fd' stroke-width='1.8' stroke-linecap='round'/%3E%3Cpath d='M5.8 6.3L4.7 5.2' stroke='%2393c5fd' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 .article-content-area .mm-inline-group-row {
@@ -636,12 +659,12 @@
   background:transparent;
 }
 .amboss-toggle-btn.high-yield-on {
-  color:#00897b;
-  border-color:#00897b;
-  background-color:#00897b0f;
+  color:var(--reader-positive);
+  border-color:var(--reader-positive);
+  background-color:var(--reader-positive-soft);
 }
 .amboss-toggle-btn.high-yield-on:hover {
-  background-color:#00897b1f;
+  background-color:var(--reader-positive-muted);
 }
 .amboss-toggle-btn.high-yield-off {
   color:var(--reader-text-secondary);
@@ -657,7 +680,7 @@
   background-color:var(--reader-bg-secondary, rgba(0, 0, 0, .04));
 }
 .amboss-toggle-btn.mm-sections-btn:hover {
-  border-color:#0f172a29;
+  border-color:color-mix(in srgb, var(--reader-text-primary) 16%, transparent);
   background-color:var(--reader-bg-tertiary);
 }
 .amboss-key-exam-wrapper {
@@ -675,12 +698,12 @@
   transition:border-color .2s ease,background-color .2s ease,color .2s ease;
 }
 .amboss-key-exam-wrapper:hover {
-  border-color:#00897b73;
+  border-color:var(--reader-positive-border);
 }
 .amboss-key-exam-wrapper.active {
-  color:#00897b;
-  border-color:#00897b;
-  background-color:#00897b0f;
+  color:var(--reader-positive);
+  border-color:var(--reader-positive);
+  background-color:var(--reader-positive-soft);
 }
 .amboss-key-exam-select {
   -moz-appearance:none;
@@ -990,16 +1013,12 @@
 }
 /* Reader markup roles (applied by reader-profile.js, only while active). */
 .article-content-area .mm-mark-emphasis {
-  background-color:#fff59d !important;
-  color:#000 !important;
+  background-color:var(--reader-mark-bg) !important;
+  color:var(--reader-mark-text) !important;
   padding:1px 0;
   border-radius:2px;
   box-decoration-break:clone;
   -webkit-box-decoration-break:clone;
-}
-.theme-dark .article-content-area .mm-mark-emphasis {
-  background-color:#fff59d4d !important;
-  color:#fff !important;
 }
 .article-content-area .mm-mark-suppress {
   display:none !important;
@@ -1013,15 +1032,9 @@
   gap:12px;
   padding:14px 16px;
   border-radius:12px;
-  border:1px solid #c7daf8;
-  background:linear-gradient(180deg,#eef5ff,#e4eefc);
-  color:#325b93;
-}
-.theme-dark .article-content-area .mm-callout,
-.theme-dark .article-content-area .amboss-callout {
-  border-color:#60a5fa47;
-  background:linear-gradient(180deg,#1e40af2e,#1e293bb8);
-  color:#dbeafe;
+  border:1px solid var(--reader-callout-border);
+  background:var(--reader-callout-bg);
+  color:var(--reader-callout-text);
 }
 @media (max-width:768px) {
   .amboss-toggle-bar {
@@ -1299,9 +1312,9 @@
 }
 .article-nav-rail__bar.is-target,
 .article-nav-rail__bar.is-target:hover {
-  background: #22c55e;
-  background: color-mix(in srgb, #22c55e 85%, white 15%);
-  box-shadow: 0 0 0 1px color-mix(in srgb, #22c55e 55%, transparent), 0 0 8px color-mix(in srgb, #22c55e 35%, transparent);
+  background: var(--reader-nav-target);
+  background: color-mix(in srgb, var(--reader-nav-target) 85%, white 15%);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--reader-nav-target) 55%, transparent), 0 0 8px color-mix(in srgb, var(--reader-nav-target) 35%, transparent);
 }
 .article-nav-rail__bar:focus-visible {
   outline: 2px solid var(--reader-accent-primary, #4f8cff);
