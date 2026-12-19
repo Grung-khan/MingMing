@@ -656,11 +656,7 @@ body.mm-about-nav-hidden nav[aria-label="Main navigation"] {
     box-sizing:border-box;
     padding-left:0;
     padding-right:0;
-    color:transparent;
-    caret-color:transparent;
-  }
-  .mm-tab-header-search .mm-tab-search-input::placeholder {
-    color:transparent;
+    opacity:0;
   }
   .mm-tab-header-search:focus-within,
   .mm-tab-header-search:has(.mm-tab-search-input:not(:placeholder-shown)) {
@@ -671,12 +667,9 @@ body.mm-about-nav-hidden nav[aria-label="Main navigation"] {
   .mm-tab-header-search:has(.mm-tab-search-input:not(:placeholder-shown)) .mm-tab-search-input {
     padding-left:40px;
     padding-right:38px;
+    opacity:1;
     color:var(--text-primary);
     caret-color:var(--text-primary);
-  }
-  .mm-tab-header-search:focus-within .mm-tab-search-input::placeholder,
-  .mm-tab-header-search:has(.mm-tab-search-input:not(:placeholder-shown)) .mm-tab-search-input::placeholder {
-    color:var(--text-secondary);
   }
 }
 /*---- Tab search bar + count line (shared TabSearchBar / TabCountLine) ----*/
@@ -689,12 +682,15 @@ body.mm-about-nav-hidden nav[aria-label="Main navigation"] {
   left:12px;
   top:50%;
   transform:translateY(-50%);
+  z-index:2;
   width:18px;
   height:18px;
   color:var(--text-secondary);
   pointer-events:none;
 }
 .mm-tab-search-input {
+  position:relative;
+  z-index:1;
   width:100%;
   padding-left:40px;
   padding-right:38px;
