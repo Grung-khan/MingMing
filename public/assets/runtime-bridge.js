@@ -7,6 +7,8 @@
 // Exports: initRuntime, getRuntime, isNativeRuntime, isTauri, isElectron
 // ----------------------------------------------------------------
 
+import { logger } from './logger.js';
+
 let _runtime = null;
 
 function isTauri() {
@@ -27,7 +29,7 @@ async function initRuntime() {
             const mod = await import('./runtime-tauri.js');
             _runtime = mod.createTauriRuntime();
         } catch (e) {
-            console.warn('[runtime-bridge] Tauri init failed:', e);
+            logger.warn('[runtime-bridge] Tauri init failed', e, 'RuntimeBridge');
         }
     }
     return _runtime;

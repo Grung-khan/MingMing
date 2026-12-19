@@ -263,7 +263,7 @@ const databaseRegistry = (() => {
                 try {
                     await initRuntime();
                 } catch (err) {
-                    console.warn("[databaseRegistry] initRuntime() failed", err);
+                    Xe.warn("[databaseRegistry] initRuntime() failed", err, "databaseRegistry");
                 }
             }
             const { ArticleDatabaseAdapter: Mn, AccessMedicineAdapter: Nn,
@@ -417,7 +417,7 @@ const databaseRegistry = (() => {
                     : `local-databases/${name}/${name}.db`;
                 await dbInvoke("db_register", { path: registerRel, schema: {} });
             } catch (e) {
-                console.warn("db_register failed, continuing with local id:", e);
+                Xe.warn("db_register failed, continuing with local id", e, "databaseRegistry");
             }
 
             databaseConfigs.set(config.id, config);
@@ -1864,10 +1864,10 @@ async function loadCatalogResources() {
                 const index = await response.json();
                 const discovered = Array.isArray(index.resources) ? index.resources : [];
                 raw.push(...discovered.map(resource => ({ ...resource, __source: "discovered" })));
-                console.log(CATALOG_LOG, "local index loaded", discovered.length);
+                Xe.info(`${CATALOG_LOG} local index loaded: ${discovered.length}`);
             }
         } catch (error) {
-            console.warn(CATALOG_LOG, "local index unavailable", error);
+            Xe.warn(`${CATALOG_LOG} local index unavailable`, error);
         }
         try {
             const cap = window.Capacitor;
@@ -1881,7 +1881,7 @@ async function loadCatalogResources() {
                         if (result) break;
                     } catch (e) {
                         if (attempt < 2) {
-                            console.warn(CATALOG_LOG, `android discovery attempt ${attempt + 1} failed, retrying...`);
+                            Xe.warn(`${CATALOG_LOG} android discovery attempt ${attempt + 1} failed, retrying...`);
                             await new Promise(r => setTimeout(r, 500));
                         } else {
                             throw e;
@@ -1893,11 +1893,11 @@ async function loadCatalogResources() {
                 syncAndroidImportedResources(discovered);
                 if (discovered.length) {
                     raw.push(...discovered.map(resource => ({ ...resource, __source: "android-local-databases" })));
-                    console.log(CATALOG_LOG, "android local-databases resources loaded", discovered.length);
+                    Xe.info(`${CATALOG_LOG} android local-databases resources loaded: ${discovered.length}`);
                 }
             }
         } catch (error) {
-            console.warn(CATALOG_LOG, "android local-databases discovery failed", error);
+            Xe.warn(`${CATALOG_LOG} android local-databases discovery failed`, error);
         }
         try {
             if (window.__TAURI__ && navigator.userAgent.includes('Android')) {
@@ -1911,12 +1911,12 @@ async function loadCatalogResources() {
                     syncAndroidImportedResources(discovered);
                     if (discovered.length) {
                         raw.push(...discovered.map(resource => ({ ...resource, __source: "tauri-android-local-databases" })));
-                        console.log(CATALOG_LOG, "tauri android local-databases resources loaded", discovered.length);
+                        Xe.info(`${CATALOG_LOG} tauri android local-databases resources loaded: ${discovered.length}`);
                     }
                 }
             }
         } catch (error) {
-            console.warn(CATALOG_LOG, "tauri android local-databases discovery failed", error);
+            Xe.warn(`${CATALOG_LOG} tauri android local-databases discovery failed`, error);
         }
         try {
             if (window.__TAURI__ && !navigator.userAgent.includes('Android')) {
@@ -1928,21 +1928,21 @@ async function loadCatalogResources() {
                     const discovered = Array.isArray(result && result.resources) ? result.resources : [];
                     if (discovered.length) {
                         raw.push(...discovered.map(resource => ({ ...resource, __source: "tauri-desktop-local-databases" })));
-                        console.log(CATALOG_LOG, "tauri desktop local-databases resources loaded", discovered.length);
+                        Xe.info(`${CATALOG_LOG} tauri desktop local-databases resources loaded: ${discovered.length}`);
                     }
                 }
             }
         } catch (error) {
-            console.warn(CATALOG_LOG, "tauri desktop local-databases discovery failed", error);
+            Xe.warn(`${CATALOG_LOG} tauri desktop local-databases discovery failed`, error);
         }
         try {
             const imported = readImportedResources();
             if (imported.length) {
                 raw.push(...imported.map(resource => ({ ...resource, __source: resource.__source || "imported" })));
-                console.log(CATALOG_LOG, "imported local resources loaded", imported.length);
+                Xe.info(`${CATALOG_LOG} imported local resources loaded: ${imported.length}`);
             }
         } catch (error) {
-            console.warn(CATALOG_LOG, "imported resources load failed", error);
+            Xe.warn(`${CATALOG_LOG} imported resources load failed`, error);
         }
         try {
             const _rt = getRuntime();
@@ -1953,11 +1953,11 @@ async function loadCatalogResources() {
                 const discovered = Array.isArray(result && result.resources) ? result.resources : [];
                 if (discovered.length) {
                     raw.push(...discovered.map(resource => ({ ...resource, __source: "electron-userdata" })));
-                    console.log(CATALOG_LOG, "electron userData resources loaded", discovered.length);
+                    Xe.info(`${CATALOG_LOG} electron userData resources loaded: ${discovered.length}`);
                 }
             }
         } catch (error) {
-            console.warn(CATALOG_LOG, "electron userData discovery failed", error);
+            Xe.warn(`${CATALOG_LOG} electron userData discovery failed`, error);
         }
         // Normalize IDs the same way buildImportedResource/sanitizeResourceId does
         // to prevent duplicates between raw filesystem scan IDs and sanitized localStorage IDs.
@@ -1988,7 +1988,7 @@ async function loadCatalogResources() {
             }
         }
         for (const resource of reconciled.pruned) {
-            console.log(CATALOG_LOG, `Filtered stale ${resource.__source || "unknown"} entry:`, resource.id || resource.resourceId);
+            Xe.info(`${CATALOG_LOG} Filtered stale ${resource.__source || "unknown"} entry: ${resource.id || resource.resourceId}`);
         }
         const resources = Array.from(byId.values()).filter(resource => resource.id || resource.resourceId).map(normalizeResource);
         for (const resource of resources) {
@@ -2036,7 +2036,7 @@ async function loadCatalogResources() {
             catalogScanFailureLogged = false;
         } else if (scanFailed && !catalogScanFailureLogged) {
             catalogScanFailureLogged = true;
-            console.warn(CATALOG_LOG, "live resource scan failed; keeping the persisted catalog", {
+            Xe.warn(`${CATALOG_LOG} live resource scan failed; keeping the persisted catalog`, {
                 attempted: liveAttempted,
                 resolved: liveResolved
             });
@@ -2044,7 +2044,7 @@ async function loadCatalogResources() {
         const mapped = resources.map(r => ({ ...r, isDownloaded: true, downloaded: true, status: "downloaded", downloadStatus: "downloaded", installed: true }));
         window.__LOCAL_RESOURCES__ = mapped;
         window.__LOCAL_CATALOG__ = { resources: mapped, generatedAt: (new Date).toISOString() };
-        console.log(CATALOG_LOG, "local resource index ready", resources.length);
+        Xe.info(`${CATALOG_LOG} local resource index ready: ${resources.length}`);
         window.dispatchEvent(new CustomEvent("local-resources-ready"));
         // A failed scan is retried on the next access instead of being
         // memoized forever. The current caller still gets the kept catalog.
@@ -2077,7 +2077,7 @@ function openMingMingResourcesDB() {
         };
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
-        request.onblocked = () => console.warn(CATALOG_LOG, "IndexedDB open is blocked by another app tab");
+        request.onblocked = () => Xe.warn(`${CATALOG_LOG} IndexedDB open is blocked by another app tab`);
     });
 }
 
@@ -2144,7 +2144,7 @@ async function populateMingMingResourcesDB() {
         }
         tx.oncomplete = () => {
             db.close();
-            console.log(CATALOG_LOG, "resource manifests and file placeholders populated", resources.length);
+            Xe.info(`${CATALOG_LOG} resource manifests and file placeholders populated: ${resources.length}`);
             resolve();
         };
         tx.onerror = () => {

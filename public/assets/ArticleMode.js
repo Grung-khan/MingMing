@@ -441,21 +441,21 @@ const AudioPlayerManager = new class {
         const s = `${t}.mp3`, r = `${e.id}:${s}`;
         if (this.isNative) {
             const t = this.getAudioContext();
-            if (this.stopCurrentSource(), !this.adapter) return void console.warn("[LexiAudio] No adapter set");
+            if (this.stopCurrentSource(), !this.adapter) return void B.warn("[LexiAudio] No adapter set", null, "LexiAudio");
             const r = await this.adapter.getMediaBlob(e, s);
-            if (!r) return void console.warn(`[LexiAudio] Audio not found: ${s}`);
+            if (!r) return void B.warn(`[LexiAudio] Audio not found: ${s}`, null, "LexiAudio");
             try {
                 const e = r.buffer.slice(r.byteOffset, r.byteOffset + r.byteLength), s = await t.decodeAudioData(e), a = t.createBufferSource();
                 a.buffer = s, a.connect(t.destination), a.start(0), this._currentSource = a;
             } catch (a) {
-                console.error("[LexiAudio] Web Audio playback failed:", a);
+                B.error("[LexiAudio] Web Audio playback failed", a, "LexiAudio");
             }
         } else {
             let t = this.audioUrlCache.get(r);
             if (!t) {
-                if (!this.adapter) return void console.warn("[LexiAudio] No adapter set");
+                if (!this.adapter) return void B.warn("[LexiAudio] No adapter set", null, "LexiAudio");
                 const a = await this.adapter.getMediaBlob(e, s);
-                if (!a) return void console.warn(`[LexiAudio] Audio not found: ${s}`);
+                if (!a) return void B.warn(`[LexiAudio] Audio not found: ${s}`, null, "LexiAudio");
                 const o = new Blob([ a ], {
                     type: "audio/mpeg"
                 });
@@ -466,7 +466,7 @@ const AudioPlayerManager = new class {
             try {
                 await this.audioElement.play();
             } catch (o) {
-                console.error("[LexiAudio] <audio> playback failed:", o);
+                B.error("[LexiAudio] <audio> playback failed", o, "LexiAudio");
             }
         }
     }
