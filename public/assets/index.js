@@ -198,6 +198,7 @@ function resolveErrorKind(e) {
 }
 
 import { cn } from "./class-names.js";
+import { NAV_MODES as xa } from "./screen-modes.js";
 import { toastApi, AppToaster } from "./toast.js";
 
 function Sheet({...e}) {
@@ -297,17 +298,7 @@ const useHaptics = () => s.useMemo(() => {
             e.gameError();
         }
     };
-}, []), xa = {
-    Home: 0,
-    ArticleReview: 3,
-    SessionSetup: 5,
-    Profile: 6,
-    Qbanks: 13,
-    Flashcards: 14,
-    Lectures: 15,
-    Notebook: 16,
-    ResourceManagement: 17
-};
+}, []);
 
 
 const Ha = /ipad|android(?!.*mobile)/i, Ka = () => "undefined" != typeof navigator && Ha.test(navigator.userAgent.toLowerCase()), Ya = () => {

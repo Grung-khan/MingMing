@@ -32,6 +32,7 @@ import { t as r, r as s, b as a, T as n, C as w, p as v, D as _, _ as I, v as k,
 import { assetUrl, iconUrl, iconPath } from "./utils.js";
 
 import { cn } from "./class-names.js";
+import { NAV_MODES } from "./screen-modes.js";
 import { AppToaster } from "./toast.js";
 
 import { LS_KEYS as He } from "./constants.js";
@@ -51,7 +52,7 @@ import { CARD_ROW_PREFIX } from "./flashcardProgressService.js";
 import { isElectron as Kr, getElectronAPI as Yr, isValidUserId as Wr } from "./platform.js";
 
 // ---- Utility stubs (used throughout Ui component) ----
-const AppTopBar = ({setGameMode: e, onToggleSidebar: t, gameMode: n}) => a.jsxs("header", { className: "safe-header fixed top-0 left-0 right-0 z-30 bg-[var(--bg-primary)] border-b border-[var(--border-color)]", style: { paddingTop: "env(safe-area-inset-top)" }, children: [ a.jsxs("div", { className: "flex items-center justify-between px-3 h-12", children: [ a.jsx("button", { onClick: t, className: "p-2 -ml-2 rounded-lg hover:bg-[var(--bg-tertiary)] transition-colors", "aria-label": "Menu", children: a.jsx("svg", { width: "22", height: "22", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", children: a.jsxs(a.Fragment, { children: [ a.jsx("line", { x1: "3", y1: "6", x2: "21", y2: "6" }), a.jsx("line", { x1: "3", y1: "12", x2: "21", y2: "12" }), a.jsx("line", { x1: "3", y1: "18", x2: "21", y2: "18" }) ] }) }) }), a.jsx("button", { onClick: () => e(0), className: "flex items-center gap-0.5 cursor-pointer bg-transparent border-none p-0", "aria-label": "Home", children: a.jsxs("span", { className: "text-3xl font-black tracking-tighter", style: { color: "var(--text-primary)" }, children: [ a.jsx("span", { style: { color: "var(--accent-primary)" }, children: "Ming" }), "Ming" ] }) }), a.jsx("button", { onClick: () => e(n === 6 ? 0 : 6), className: "p-2 rounded-lg hover:bg-[var(--bg-tertiary)] transition-colors", "aria-label": n === 6 ? "Home" : "Settings", title: n === 6 ? "Home" : "Settings", children: n === 6 ? a.jsx(X, { size: 22 }) : a.jsx(SettingsIcon, { size: 22 }) }) ] }) ] });
+const AppTopBar = ({setGameMode: e, onToggleSidebar: t, gameMode: n}) => a.jsxs("header", { className: "safe-header fixed top-0 left-0 right-0 z-30 bg-[var(--bg-primary)] border-b border-[var(--border-color)]", style: { paddingTop: "env(safe-area-inset-top)" }, children: [ a.jsxs("div", { className: "flex items-center justify-between px-3 h-12", children: [ a.jsx("button", { onClick: t, className: "p-2 -ml-2 rounded-lg hover:bg-[var(--bg-tertiary)] transition-colors", "aria-label": "Menu", children: a.jsx("svg", { width: "22", height: "22", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", children: a.jsxs(a.Fragment, { children: [ a.jsx("line", { x1: "3", y1: "6", x2: "21", y2: "6" }), a.jsx("line", { x1: "3", y1: "12", x2: "21", y2: "12" }), a.jsx("line", { x1: "3", y1: "18", x2: "21", y2: "18" }) ] }) }) }), a.jsx("button", { onClick: () => e(NAV_MODES.Home), className: "flex items-center gap-0.5 cursor-pointer bg-transparent border-none p-0", "aria-label": "Home", children: a.jsxs("span", { className: "text-3xl font-black tracking-tighter", style: { color: "var(--text-primary)" }, children: [ a.jsx("span", { style: { color: "var(--accent-primary)" }, children: "Ming" }), "Ming" ] }) }), a.jsx("button", { onClick: () => e(n === NAV_MODES.Profile ? NAV_MODES.Home : NAV_MODES.Profile), className: "p-2 rounded-lg hover:bg-[var(--bg-tertiary)] transition-colors", "aria-label": n === NAV_MODES.Profile ? "Home" : "Settings", title: n === NAV_MODES.Profile ? "Home" : "Settings", children: n === NAV_MODES.Profile ? a.jsx(X, { size: 22 }) : a.jsx(SettingsIcon, { size: 22 }) }) ] }) ] });
 let goalCompletionCallback = null, profileRefreshCallback = null;
 
 const SessionServiceClass = class e {
@@ -1228,16 +1229,16 @@ function useIndexedDBMigration() {
     // are gone; the hook keeps its rendering duties only.
     const i = (() => {
         const getInitialGameMode = () => {
-            if (typeof window === "undefined") return SCREEN_INDEX_MAP.Home;
+            if (typeof window === "undefined") return NAV_MODES.Home;
             const path = window.location.pathname;
-            if (path === "/qbanks" || path === "/qbanks/") return SCREEN_INDEX_MAP.Qbanks;
-            if (path === "/libraries" || path === "/libraries/") return SCREEN_INDEX_MAP.ArticleReview;
-            if (path === "/flashcards" || path === "/flashcards/") return SCREEN_INDEX_MAP.Flashcards;
-            if (path === "/notebook" || path === "/notebook/") return SCREEN_INDEX_MAP.Notebook;
-            if (path === "/resources" || path === "/resources/") return SCREEN_INDEX_MAP.ResourceManagement;
-            if (path === "/profile" || path === "/profile/") return SCREEN_INDEX_MAP.Profile;
-            if (path === "/session-setup" || path === "/session-setup/") return SCREEN_INDEX_MAP.SessionSetup;
-            return SCREEN_INDEX_MAP.Home;
+            if (path === "/qbanks" || path === "/qbanks/") return NAV_MODES.Qbanks;
+            if (path === "/libraries" || path === "/libraries/") return NAV_MODES.ArticleReview;
+            if (path === "/flashcards" || path === "/flashcards/") return NAV_MODES.Flashcards;
+            if (path === "/notebook" || path === "/notebook/") return NAV_MODES.Notebook;
+            if (path === "/resources" || path === "/resources/") return NAV_MODES.ResourceManagement;
+            if (path === "/profile" || path === "/profile/") return NAV_MODES.Profile;
+            if (path === "/session-setup" || path === "/session-setup/") return NAV_MODES.SessionSetup;
+            return NAV_MODES.Home;
         };
         const [e, t] = s.useState({
             gameMode: getInitialGameMode(),
@@ -1245,7 +1246,7 @@ function useIndexedDBMigration() {
             filterOptions: null,
             sessionMode: "random",
             returningFromSession: !1
-        }), {navigateTo: r, goBack: a, canGoBack: n, getPreviousMode: o, clearHistory: i} = ((e = SCREEN_INDEX_MAP.Home) => {
+        }), {navigateTo: r, goBack: a, canGoBack: n, getPreviousMode: o, clearHistory: i} = ((e = NAV_MODES.Home) => {
             const [t, r] = s.useState([ {
                 gameMode: e,
                 timestamp: Date.now()
@@ -1286,51 +1287,51 @@ function useIndexedDBMigration() {
                 }, [ e, n ]),
                 replace: i
             };
-        })(SCREEN_INDEX_MAP.Home), c = s.useCallback(e => {
+        })(NAV_MODES.Home), c = s.useCallback(e => {
             t(t => ({
                 ...t,
                 gameMode: e
             })), r(e);
         }, [ r ]), l = s.useCallback(e => {
-            e === SCREEN_INDEX_MAP.ArticleReview ? (t({
-                gameMode: SCREEN_INDEX_MAP.ArticleReview,
+            e === NAV_MODES.ArticleReview ? (t({
+                gameMode: NAV_MODES.ArticleReview,
                 setupMode: null,
                 filterOptions: null,
                 sessionMode: "random",
                 returningFromSession: !1
-            }), r(SCREEN_INDEX_MAP.ArticleReview)) : e === SCREEN_INDEX_MAP.Qbanks ? (t({
-                gameMode: SCREEN_INDEX_MAP.Qbanks,
+            }), r(NAV_MODES.ArticleReview)) : e === NAV_MODES.Qbanks ? (t({
+                gameMode: NAV_MODES.Qbanks,
                 setupMode: null,
                 filterOptions: null,
                 sessionMode: "random",
                 returningFromSession: !1
-            }), r(SCREEN_INDEX_MAP.Qbanks)) : e === SCREEN_INDEX_MAP.Flashcards ? (t({
-                gameMode: SCREEN_INDEX_MAP.Flashcards,
+            }), r(NAV_MODES.Qbanks)) : e === NAV_MODES.Flashcards ? (t({
+                gameMode: NAV_MODES.Flashcards,
                 setupMode: null,
                 filterOptions: null,
                 sessionMode: "random",
                 returningFromSession: !1
-            }), r(SCREEN_INDEX_MAP.Flashcards)) : e === SCREEN_INDEX_MAP.Notebook ? (t({
-                gameMode: SCREEN_INDEX_MAP.Notebook,
+            }), r(NAV_MODES.Flashcards)) : e === NAV_MODES.Notebook ? (t({
+                gameMode: NAV_MODES.Notebook,
                 setupMode: null,
                 filterOptions: null,
                 sessionMode: "random",
                 returningFromSession: !1
-            }), r(SCREEN_INDEX_MAP.Notebook)) : e === SCREEN_INDEX_MAP.ResourceManagement ? (t({
-                gameMode: SCREEN_INDEX_MAP.ResourceManagement,
+            }), r(NAV_MODES.Notebook)) : e === NAV_MODES.ResourceManagement ? (t({
+                gameMode: NAV_MODES.ResourceManagement,
                 setupMode: null,
                 filterOptions: null,
                 sessionMode: "random",
                 returningFromSession: !1
-            }), r(SCREEN_INDEX_MAP.ResourceManagement)) : (t({
-                gameMode: SCREEN_INDEX_MAP.SessionSetup,
+            }), r(NAV_MODES.ResourceManagement)) : (t({
+                gameMode: NAV_MODES.SessionSetup,
                 setupMode: e,
                 filterOptions: null,
                 sessionMode: "random",
                 returningFromSession: !1
-            }), r(SCREEN_INDEX_MAP.SessionSetup));
+            }), r(NAV_MODES.SessionSetup));
         }, [ r ]), d = s.useCallback((s, a = "random") => {
-            const n = SCREEN_INDEX_MAP.ArticleReview;
+            const n = NAV_MODES.ArticleReview;
             t(e => ({
                 ...e,
                 gameMode: n,
@@ -1339,18 +1340,18 @@ function useIndexedDBMigration() {
             })), r(n);
         }, [ e.setupMode, r ]), u = s.useCallback(() => {
             t({
-                gameMode: SCREEN_INDEX_MAP.Home,
+                gameMode: NAV_MODES.Home,
                 setupMode: null,
                 filterOptions: null,
                 sessionMode: "random",
                 returningFromSession: !1
-            }), i(), r(SCREEN_INDEX_MAP.Home);
+            }), i(), r(NAV_MODES.Home);
         }, [ i, r ]), m = s.useCallback(() => {
             t(e => ({
                 ...e,
-                gameMode: SCREEN_INDEX_MAP.SessionSetup,
+                gameMode: NAV_MODES.SessionSetup,
                 returningFromSession: !1
-            })), r(SCREEN_INDEX_MAP.SessionSetup);
+            })), r(NAV_MODES.SessionSetup);
         }, [ r ]), h = s.useCallback(() => {
             if (n()) {
                 const e = o();
@@ -1441,13 +1442,13 @@ function useIndexedDBMigration() {
     s.useEffect(() => {
         const openSettingsTab = event => {
             const tab = event && event.detail && event.detail.tab;
-            "string" == typeof tab && b(tab), i.setGameMode(SCREEN_INDEX_MAP.Profile);
+            "string" == typeof tab && b(tab), i.setGameMode(NAV_MODES.Profile);
         };
         window.addEventListener("mm-open-settings", openSettingsTab);
         return () => window.removeEventListener("mm-open-settings", openSettingsTab);
     }, [ i.setGameMode ]);
     s.useEffect(() => {
-        i.gameMode !== SCREEN_INDEX_MAP.Flashcards && h(!1);
+        i.gameMode !== NAV_MODES.Flashcards && h(!1);
     }, [ i.gameMode ]), s.useEffect(() => {
         g(!1);
     }, [ i.gameMode ]);
@@ -1460,7 +1461,7 @@ function useIndexedDBMigration() {
             if (s && a) return void n(!0);
             const o = t.get("payment_success"), i = t.get("payment_cancel");
             "true" !== o && "true" !== i || (window.history.replaceState({}, document.title, window.location.pathname), 
-            e(SCREEN_INDEX_MAP.Home));
+            e(NAV_MODES.Home));
         }, [ e ]), s.useEffect(() => {
             (async () => {
                 try {
@@ -2002,17 +2003,6 @@ function useIndexedDBMigration() {
 function passthroughProvider({children: e}) { return e; }
 
 // GameMode enum (mirrored from index.js)
-const SCREEN_INDEX_MAP = {
-    Home: 0,
-    ArticleReview: 3,
-    SessionSetup: 5,
-    Profile: 6,
-    Qbanks: 13,
-    Flashcards: 14,
-    Notebook: 16,
-    ResourceManagement: 17
-};
-
 // DevTools component (stub — full impl was ~150 lines, unused in offline mode)
 const no = ({isVisible: e, onToggle: t, gameLogic: r}) => null;
 
@@ -2455,7 +2445,7 @@ const AppSidebar = s.memo(({currentMode: e, setGameMode: t, isOpen: r, onClose: 
                 ] }),
                 a.jsx("nav", { className: "flex-1 px-4 py-3", children: a.jsxs("div", { className: "flex h-full flex-col space-y-1.5", children: [
                     a.jsxs("div", { className: "mm-nav-group", children: [
-                        [{mode: SCREEN_INDEX_MAP.Home, label: "Home"}, {mode: SCREEN_INDEX_MAP.ArticleReview, label: "Libraries"}, {mode: SCREEN_INDEX_MAP.Qbanks, label: "Qbanks"}, {mode: SCREEN_INDEX_MAP.Flashcards, label: "Flashcards"}, {mode: SCREEN_INDEX_MAP.Notebook, label: "Notebook"}, {mode: SCREEN_INDEX_MAP.ResourceManagement, label: "Resources"}, {mode: SCREEN_INDEX_MAP.Profile, label: "Settings"}].map(({mode: r, label: s}) => a.jsx("button", { onClick: () => { t(r); n(); }, className: "mm-nav-item w-full px-4 py-3 rounded-xl text-[15px] font-medium text-left " + (e === r ? "mm-nav-item-active" : ""), style: { color: e === r ? "var(--accent-primary)" : "var(--text-secondary)" }, children: s }, r))
+                        [{mode: NAV_MODES.Home, label: "Home"}, {mode: NAV_MODES.ArticleReview, label: "Libraries"}, {mode: NAV_MODES.Qbanks, label: "Qbanks"}, {mode: NAV_MODES.Flashcards, label: "Flashcards"}, {mode: NAV_MODES.Notebook, label: "Notebook"}, {mode: NAV_MODES.ResourceManagement, label: "Resources"}, {mode: NAV_MODES.Profile, label: "Settings"}].map(({mode: r, label: s}) => a.jsx("button", { onClick: () => { t(r); n(); }, className: "mm-nav-item w-full px-4 py-3 rounded-xl text-[15px] font-medium text-left " + (e === r ? "mm-nav-item-active" : ""), style: { color: e === r ? "var(--accent-primary)" : "var(--text-secondary)" }, children: s }, r))
                     ] })
                 ] }) }),
                 a.jsxs("div", { className: "mx-4 mb-2 mm-nav-group", children: [
@@ -2561,27 +2551,27 @@ const Ga = ({gameMode: e, setupMode: t, gameLogic: n, theme: o, onStartSetup: i,
     const openQuickResume = s.useCallback(target => {
         if (!target) return;
         setQuickResume(target);
-        m("article" === target.kind ? SCREEN_INDEX_MAP.ArticleReview : SCREEN_INDEX_MAP.Qbanks);
+        m("article" === target.kind ? NAV_MODES.ArticleReview : NAV_MODES.Qbanks);
     }, [ m ]);
     const consumeQuickResume = s.useCallback(() => setQuickResume(null), []);
     return a.jsx(s.Suspense, {
         fallback: null,
         children: (() => {
             switch (e) {
-              case SCREEN_INDEX_MAP.SessionSetup:
+              case NAV_MODES.SessionSetup:
                 return a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Session Setup...", fullScreen: !0 }), children: a.jsx(Oa, { onStart: (e, t) => { c(e, t || "random"); }, onBack: l, baseMode: t, onLogout: u, completedCaseIds: n.completedCaseIds || [] }) });
-              case SCREEN_INDEX_MAP.ArticleReview:
+              case NAV_MODES.ArticleReview:
                 return a.jsx(Hs, { modeName: "Study Articles", onReset: l, children: a.jsx(s.Suspense, { fallback: a.jsx("div", { className: "flex items-center justify-center h-screen", children: a.jsx(Pa, { text: "Loading Libraries", size: "md" }) }), children: a.jsx("div", { className: "h-full", children: a.jsx(Ua, { onBack: l, onChromeHiddenChange: chromeHiddenCb, initialLibraryId: quickResume && "article" === quickResume.kind ? quickResume.databaseId : null, onQuickResumeConsumed: consumeQuickResume }) }) }) });
-              case SCREEN_INDEX_MAP.Profile:
-                return a.jsx(Da, { featureName: "Profile", children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Profile...", fullScreen: !0 }), children: a.jsx(qa, { gameLogic: n, onLogout: u, username: w?.username || "User", currentTheme: o, setTheme: h, setGameMode: m, initialTab: y, onBack: () => m(SCREEN_INDEX_MAP.Home) }) }) });
-              case SCREEN_INDEX_MAP.Qbanks:
-                return a.jsx(Hs, { modeName: "QBanks", onReset: () => m(SCREEN_INDEX_MAP.Home), children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Qbanks...", fullScreen: !0 }), children: a.jsx(za, { onBack: () => m(SCREEN_INDEX_MAP.Home), onNavigateToArticleMode: () => m(SCREEN_INDEX_MAP.ArticleReview), recordQbankSession: n.recordQbankSession, onChromeHiddenChange: chromeHiddenCb, initialResume: quickResume && "session" === quickResume.kind ? quickResume : null, onQuickResumeConsumed: consumeQuickResume }) }) });
-              case SCREEN_INDEX_MAP.Flashcards:
-                return a.jsx(Da, { featureName: "Flashcards", children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Flashcards...", fullScreen: !0 }), children: a.jsx(Wa, { onBack: () => m(SCREEN_INDEX_MAP.Home), onViewStateChange: g, recordFlashcardSession: n.recordFlashcardSession }) }) });
-              case SCREEN_INDEX_MAP.Notebook:
-                return a.jsx(Da, { featureName: "Notebook", children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Notebook...", fullScreen: !0 }), children: a.jsx(Nb, { onBack: () => m(SCREEN_INDEX_MAP.Home) }) }) });
-              case SCREEN_INDEX_MAP.ResourceManagement:
-                return a.jsx(Da, { featureName: "Resources", children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Resources...", fullScreen: !0 }), children: a.jsx(Rb, { onBack: () => m(SCREEN_INDEX_MAP.Home) }) }) });
+              case NAV_MODES.Profile:
+                return a.jsx(Da, { featureName: "Profile", children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Profile...", fullScreen: !0 }), children: a.jsx(qa, { gameLogic: n, onLogout: u, username: w?.username || "User", currentTheme: o, setTheme: h, setGameMode: m, initialTab: y, onBack: () => m(NAV_MODES.Home) }) }) });
+              case NAV_MODES.Qbanks:
+                return a.jsx(Hs, { modeName: "QBanks", onReset: () => m(NAV_MODES.Home), children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Qbanks...", fullScreen: !0 }), children: a.jsx(za, { onBack: () => m(NAV_MODES.Home), onNavigateToArticleMode: () => m(NAV_MODES.ArticleReview), recordQbankSession: n.recordQbankSession, onChromeHiddenChange: chromeHiddenCb, initialResume: quickResume && "session" === quickResume.kind ? quickResume : null, onQuickResumeConsumed: consumeQuickResume }) }) });
+              case NAV_MODES.Flashcards:
+                return a.jsx(Da, { featureName: "Flashcards", children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Flashcards...", fullScreen: !0 }), children: a.jsx(Wa, { onBack: () => m(NAV_MODES.Home), onViewStateChange: g, recordFlashcardSession: n.recordFlashcardSession }) }) });
+              case NAV_MODES.Notebook:
+                return a.jsx(Da, { featureName: "Notebook", children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Notebook...", fullScreen: !0 }), children: a.jsx(Nb, { onBack: () => m(NAV_MODES.Home) }) }) });
+              case NAV_MODES.ResourceManagement:
+                return a.jsx(Da, { featureName: "Resources", children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Resources...", fullScreen: !0 }), children: a.jsx(Rb, { onBack: () => m(NAV_MODES.Home) }) }) });
               default:
                 return a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Home" }), children: a.jsx("div", { className: "w-full flex-1 flex flex-col", children: a.jsx(Ra, { onStartSetup: i, onQuickResume: openQuickResume }) }) });
             }

@@ -12,8 +12,7 @@ const index = read(path.join('public', 'assets', 'index.js'));
 const rust = read(path.join('src-tauri', 'src', 'commands.rs'));
 
 test('resource management is its own screen (mode 17, drawer, /resources)', () => {
-  assert.match(index, /ResourceManagement: 17/);
-  assert.match(ui, /ResourceManagement: 17/);
+  assert.match(read(path.join('public', 'assets', 'screen-modes.js')), /ResourceManagement: 17/);
   assert.match(ui, /label: "Resources"/);
   assert.match(ui, /path === "\/resources"/);
   assert.match(ui, /import\("\.\/resource-manager-screen\.js"\)/);

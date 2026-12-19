@@ -67,7 +67,7 @@ test('the sub-buttons stay side by side at every width', () => {
 
 test('Quick Resume hands the target to the right screen', () => {
   assert.match(ui, /const \[quickResume, setQuickResume\] = s\.useState\(null\)/);
-  assert.match(ui, /m\("article" === target\.kind \? SCREEN_INDEX_MAP\.ArticleReview : SCREEN_INDEX_MAP\.Qbanks\)/);
+  assert.match(ui, /m\("article" === target\.kind \? NAV_MODES\.ArticleReview : NAV_MODES\.Qbanks\)/);
   assert.match(ui, /initialResume: quickResume && "session" === quickResume\.kind/);
   assert.match(ui, /initialLibraryId: quickResume && "article" === quickResume\.kind/);
   assert.match(qbank, /if \(!initialResume \|\| quickResumeStarted\.current\) return;/);
