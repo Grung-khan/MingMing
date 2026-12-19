@@ -74,6 +74,6 @@ test('the Resources screen reuses the home library icon and shows refresh state'
   assert.match(screen, /label: "Libraries", icon: LibraryBookIcon/);
   assert.doesNotMatch(screen, /clearCache\(\)/, 'the native manager has no clearCache');
   assert.match(screen, /typeof unifiedResourceManager\.refreshCatalog === "function"/);
-  assert.match(screen, /refreshing \? " Refreshing…" : " Refresh"/);
+  assert.match(screen, /children: refreshing \? "Refreshing…" : "Refresh"/);
   assert.match(screen, /disabled: refreshing/);
 });
