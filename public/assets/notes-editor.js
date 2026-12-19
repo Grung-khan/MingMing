@@ -412,6 +412,8 @@ export function NotesEditor({
     };
 
     const keepDraftAndRun = () => {
+        // Persist synchronously: closing clears the pending autosave timer.
+        Notes.writeDraft(noteId == null ? "new" : String(noteId), { ...formRef.current, noteId, contextType, contextId, contextTitle });
         const run = confirmAction?.run;
         setConfirmAction(null);
         setBaseline(snapshot(formRef.current));
