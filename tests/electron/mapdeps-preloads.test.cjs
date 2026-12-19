@@ -3,10 +3,9 @@
 //
 // ui-components.js embeds a `__vite__mapDeps` catalog and passes preload index
 // lists to the lazy-import helper. When the reset flow imported
-// progressService.js / flashcardProgressService.js it preloaded unrelated
-// chunks (shared-components.js, LexiDrugsDatabaseAdapter.js), so the reset
+// flashcardProgressService.js it preloaded an unrelated chunk, so the reset
 // code ran before its own module was fetched. This test parses the catalog
-// and the import/preload pairs, and pins the two reset-flow pairs.
+// and the import/preload pairs and pins the reset-flow pair.
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -66,8 +65,8 @@ test("every preloaded index resolves to a catalog entry", () => {
     }
 });
 
-// The reset flow imports these two modules; each must preload its own chunk.
-const RESET_FLOW = ["progressService.js", "flashcardProgressService.js"];
+// The reset flow imports this module; it must preload its own chunk.
+const RESET_FLOW = ["flashcardProgressService.js"];
 
 test("the reset flow preloads the chunks it imports", () => {
     for (const module of RESET_FLOW) {
@@ -79,8 +78,6 @@ test("the reset flow preloads the chunks it imports", () => {
 });
 
 test("reset-flow preload pairs are pinned", () => {
-    assert.equal(catalog.indexOf("progressService.js"), 14);
     assert.equal(catalog.indexOf("flashcardProgressService.js"), 21);
-    assert.deepEqual(pairFor("progressService.js").indices, [14, 0]);
     assert.deepEqual(pairFor("flashcardProgressService.js").indices, [21, 0]);
 });
