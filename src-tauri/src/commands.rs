@@ -76,19 +76,58 @@ fn pick_primary_db(files: &[String]) -> Option<String> {
         .cloned()
 }
 
+/// Hard caps for one ZIP extraction. A content ZIP is a database plus media,
+/// so the byte caps are generous - they exist to stop a decompression bomb
+/// (a few KB of ZIP expanding to terabytes), not to police real imports.
+#[derive(Debug, Clone, Copy)]
+pub struct ExtractLimits {
+    pub max_entries: usize,
+    pub max_entry_bytes: u64,
+    pub max_total_bytes: u64,
+}
+
+impl Default for ExtractLimits {
+    fn default() -> Self {
+        Self {
+            max_entries: 100_000,
+            max_entry_bytes: 4 * 1024 * 1024 * 1024,
+            max_total_bytes: 8 * 1024 * 1024 * 1024,
+        }
+    }
+}
+
+/// The one ZIP extractor: both import commands and the tests go through it.
+///
+/// - every entry path is reduced by `sanitize_rel_path` (ParentDir, RootDir
+///   and Prefix are rejected, never silently re-rooted);
+/// - `__MACOSX` and dot entries are skipped (metadata, not content);
+/// - reads are capped by `limits` through `Read::take`, so a lying entry
+///   header cannot write more than the cap: an entry is read to at most
+///   cap+1 bytes and one byte over fails the extraction with ZIP_TOO_LARGE.
+///
+/// `on_entry` is called with the cleaned relative name after each entry.
 fn extract_zip_safe<R: std::io::Read + std::io::Seek>(
     archive: &mut zip::ZipArchive<R>,
     dest: &Path,
+    limits: ExtractLimits,
+    mut on_entry: impl FnMut(&str),
 ) -> Result<(), String> {
+    if archive.len() > limits.max_entries {
+        return Err(format!(
+            "ZIP_TOO_LARGE: {} entries (max {})",
+            archive.len(),
+            limits.max_entries
+        ));
+    }
+    let mut total: u64 = 0;
     for i in 0..archive.len() {
         let mut entry = archive
             .by_index(i)
             .map_err(|e| format!("entry read: {}", e))?;
-        let raw_path = entry.mangled_name();
-        // Normalize Windows-style backslash separators so zips created on
-        // Windows (which use '\' as the path separator) extract into a proper
-        // nested tree on Linux instead of files whose names contain backslashes.
-        let path_str = raw_path.to_string_lossy().replace('\\', "/");
+        // The raw name, not mangled_name(): the sanitizer below is the one
+        // place that decides what a path may contain, and mangled_name would
+        // already have silently dropped the `..` this wants to reject.
+        let path_str = entry.name().replace('\\', "/");
 
         if path_str.is_empty() {
             continue;
@@ -109,25 +148,55 @@ fn extract_zip_safe<R: std::io::Read + std::io::Seek>(
             .collect();
 
         let cleaned = clean.trim_start_matches('/');
-        if cleaned.is_empty() || cleaned.starts_with("__MACOSX") || cleaned.starts_with('.') {
+        if cleaned.is_empty() {
             continue;
         }
 
-        let out_path = dest.join(cleaned);
+        // Reject traversal before the metadata skips: `../evil` must be an
+        // error, not silently skipped as a dot entry.
+        let Some(rel) = crate::sanitize_rel_path(cleaned) else {
+            return Err(format!("ZIP_PATH_INVALID: {}", cleaned));
+        };
+
+        if cleaned.starts_with("__MACOSX") || cleaned.starts_with('.') {
+            continue;
+        }
+
+        let out_path = dest.join(&rel);
 
         if entry.is_dir() {
             fs::create_dir_all(&out_path).map_err(|e| format!("dir create {}: {}", cleaned, e))?;
         } else {
+            let cap = limits
+                .max_entry_bytes
+                .min(limits.max_total_bytes.saturating_sub(total));
+            if entry.size() > cap {
+                return Err(format!(
+                    "ZIP_TOO_LARGE: {} declares {} bytes (cap {})",
+                    cleaned,
+                    entry.size(),
+                    cap
+                ));
+            }
+            let mut buf = Vec::with_capacity(entry.size().min(1 << 20) as usize);
+            (&mut entry)
+                .take(cap + 1)
+                .read_to_end(&mut buf)
+                .map_err(|e| format!("read {}: {}", cleaned, e))?;
+            if buf.len() as u64 > cap {
+                return Err(format!(
+                    "ZIP_TOO_LARGE: {} exceeds the extraction cap ({} bytes)",
+                    cleaned, cap
+                ));
+            }
+            total += buf.len() as u64;
             if let Some(parent) = out_path.parent() {
                 fs::create_dir_all(parent)
                     .map_err(|e| format!("parent create {}: {}", cleaned, e))?;
             }
-            let mut buf = Vec::with_capacity(entry.size() as usize);
-            entry
-                .read_to_end(&mut buf)
-                .map_err(|e| format!("read {}: {}", cleaned, e))?;
             fs::write(&out_path, &buf).map_err(|e| format!("write {}: {}", cleaned, e))?;
         }
+        on_entry(cleaned);
     }
     Ok(())
 }
@@ -919,75 +988,23 @@ fn import_zip_into(
             );
         }
 
-        if window.is_none() {
-            // The no-progress command keeps the plain extractor; the windowed
-            // one reports each entry as it lands.
-            extract_zip_safe(&mut archive, temp.path())
-                .map_err(|e| format!("EXTRACTION_FAILED: {}", e))?;
-        } else {
-            for i in 0..archive.len() {
-            let mut entry = archive
-                .by_index(i)
-                .map_err(|e| format!("entry read: {}", e))?;
-            let raw_path = entry.mangled_name();
-            // Normalize Windows-style backslash separators so zips created on
-            // Windows (which use '\' as the path separator) extract into a proper
-            // nested tree on Linux instead of files whose names contain backslashes.
-            let path_str = raw_path.to_string_lossy().replace('\\', "/");
-
-            if path_str.is_empty() {
-                continue;
-            }
-
-            let clean: String = path_str
-                .chars()
-                .filter(|c| {
-                    *c != '\0'
-                        && *c != ':'
-                        && *c != '<'
-                        && *c != '>'
-                        && *c != '"'
-                        && *c != '|'
-                        && *c != '?'
-                        && *c != '*'
-                })
-                .collect();
-
-            let cleaned = clean.trim_start_matches('/');
-            if cleaned.is_empty() || cleaned.starts_with("__MACOSX") || cleaned.starts_with('.') {
-                continue;
-            }
-
-            let out_path = temp.path().join(cleaned);
-
-            if entry.is_dir() {
-                fs::create_dir_all(&out_path)
-                    .map_err(|e| format!("dir create {}: {}", cleaned, e))?;
-            } else {
-                if let Some(parent) = out_path.parent() {
-                    fs::create_dir_all(parent)
-                        .map_err(|e| format!("parent create {}: {}", cleaned, e))?;
-                }
-                let mut buf = Vec::with_capacity(entry.size() as usize);
-                entry
-                    .read_to_end(&mut buf)
-                    .map_err(|e| format!("read {}: {}", cleaned, e))?;
-                fs::write(&out_path, &buf).map_err(|e| format!("write {}: {}", cleaned, e))?;
-            }
-
+        let mut done: u32 = 0;
+        let mut on_entry = |cleaned: &str| {
+            done += 1;
             if let Some(w) = window {
                 let _ = w.emit(
                     "import-progress",
                     json!({
                         "phase": "extracting",
-                        "done": i + 1,
+                        "done": done,
                         "total": total_entries,
                         "fileName": cleaned
                     }),
                 );
             }
-        }
-        }
+        };
+        extract_zip_safe(&mut archive, temp.path(), ExtractLimits::default(), &mut on_entry)
+            .map_err(|e| format!("EXTRACTION_FAILED: {}", e))?;
     }
 
     if let Some(w) = window {
@@ -1437,5 +1454,67 @@ mod import_tests {
         assert!(remove_zip_chunks_at("..\\evil", &root).is_err());
         assert!(!tmp.parent().unwrap().join("evil").exists());
         let _ = fs::remove_dir_all(tmp.parent().unwrap());
+    }
+
+    fn extract_with(
+        limits: ExtractLimits,
+        zip: &[u8],
+        dest: &Path,
+    ) -> Result<Vec<String>, String> {
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip)).unwrap();
+        let mut seen = Vec::new();
+        extract_zip_safe(&mut archive, dest, limits, |name| seen.push(name.to_string()))?;
+        Ok(seen)
+    }
+
+    /// A 1 MB entry against a 512 KB cap fails with ZIP_TOO_LARGE and writes
+    /// nothing - the cap is checked while reading, not trusted from the file.
+    #[test]
+    fn oversized_entry_fails_and_leaves_no_tree() {
+        let (db, tmp) = scratch("oversized");
+        let dest = tmp.join("out");
+        fs::create_dir_all(&dest).unwrap();
+        let big = vec![0u8; 1024 * 1024];
+        let zip = make_zip(&[("bank/big.db", &big)]);
+        let limits = ExtractLimits {
+            max_entries: 100,
+            max_entry_bytes: 512 * 1024,
+            max_total_bytes: 8 * 1024 * 1024,
+        };
+        let err = extract_with(limits, &zip, &dest).unwrap_err();
+        assert!(err.starts_with("ZIP_TOO_LARGE"), "{err}");
+        assert!(entries(&dest).is_empty(), "{:?}", entries(&dest));
+        let _ = fs::remove_dir_all(db.parent().unwrap());
+    }
+
+    #[test]
+    fn traversal_entry_is_rejected() {
+        let (db, tmp) = scratch("traversal-zip");
+        let dest = tmp.join("out");
+        fs::create_dir_all(&dest).unwrap();
+        let zip = make_zip(&[("../evil.db", b"x")]);
+        let err = extract_with(ExtractLimits::default(), &zip, &dest).unwrap_err();
+        assert!(err.contains("ZIP_PATH_INVALID"), "{err}");
+        assert!(!db.parent().unwrap().join("evil.db").exists());
+        assert!(entries(&dest).is_empty(), "{:?}", entries(&dest));
+        let _ = fs::remove_dir_all(db.parent().unwrap());
+    }
+
+    #[test]
+    fn normal_zip_extracts_the_same_file_list() {
+        let (db, tmp) = scratch("normal");
+        let dest = tmp.join("out");
+        fs::create_dir_all(&dest).unwrap();
+        let zip = make_zip(&[
+            ("bank/a.db", b"a"),
+            ("bank/media/x.png", b"x"),
+            ("__MACOSX/._a.db", b"junk"),
+        ]);
+        let seen = extract_with(ExtractLimits::default(), &zip, &dest).unwrap();
+        assert_eq!(seen, vec!["bank/a.db", "bank/media/x.png"]);
+        assert_eq!(fs::read(dest.join("bank/a.db")).unwrap(), b"a");
+        assert_eq!(fs::read(dest.join("bank/media/x.png")).unwrap(), b"x");
+        assert!(!dest.join("__MACOSX").exists());
+        let _ = fs::remove_dir_all(db.parent().unwrap());
     }
 }

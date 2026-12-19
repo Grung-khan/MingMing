@@ -44,7 +44,7 @@ fn local_uri_candidates(host: &str, path: &str) -> Vec<String> {
 /// `..` segments would escape the root and a leading `/` would jump to the
 /// filesystem root. Only `Normal` components survive; `CurDir` is dropped and
 /// anything that could change the root is rejected outright.
-fn sanitize_rel_path(decoded: &str) -> Option<PathBuf> {
+pub(crate) fn sanitize_rel_path(decoded: &str) -> Option<PathBuf> {
     let mut out = PathBuf::new();
     for component in Path::new(decoded).components() {
         match component {
