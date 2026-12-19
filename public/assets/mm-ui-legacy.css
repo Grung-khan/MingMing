@@ -3163,17 +3163,29 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   background: var(--bg-tertiary);
   color: var(--text-primary);
 }
+.mm-icon-btn,
 .mm-notes-icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--mm-radius-control, 8px);
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.mm-icon-btn--sm {
+  width: 24px;
+  height: 24px;
+}
+.mm-icon-btn--lg {
+  width: 32px;
+  height: 32px;
 }
 .mm-notes-icon-btn:hover:not(:disabled) {
   background: var(--bg-tertiary);
@@ -3183,34 +3195,66 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   opacity: 0.4;
   cursor: default;
 }
+.mm-btn,
 .mm-notes-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  padding: 5px 12px;
+  min-height: 30px;
+  padding: 4px 12px;
   font-size: 12px;
   font-weight: 600;
-  border-radius: 7px;
+  line-height: 1;
+  border-radius: var(--mm-radius-control, 8px);
   border: 1px solid var(--border-color);
   background: var(--bg-primary);
   color: var(--text-primary);
   cursor: pointer;
   white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
 }
+.mm-btn:not(.mm-btn--primary):not(.is-primary):hover:not(:disabled),
 .mm-notes-btn:not(.is-primary):hover:not(:disabled) {
   background: var(--bg-tertiary);
 }
+.mm-btn:active:not(:disabled),
+.mm-notes-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.mm-btn--primary,
 .mm-notes-btn.is-primary {
   background: var(--accent-primary);
   border-color: transparent;
   color: var(--mm-accent-ink);
 }
+.mm-btn--primary:hover:not(:disabled),
 .mm-notes-btn.is-primary:hover:not(:disabled) {
   /* Keep the accent surface: the generic hover used to repaint it near-white
      while the label stayed white. */
   background: var(--accent-primary);
   opacity: 0.88;
 }
+.mm-btn--ghost {
+  background: transparent;
+  border-color: transparent;
+}
+.mm-btn--danger {
+  background: var(--incorrect, #ef4444);
+  border-color: transparent;
+  color: #fff;
+}
+.mm-btn--sm {
+  min-height: 26px;
+  padding: 3px 9px;
+  font-size: 11px;
+}
+.mm-btn--lg {
+  min-height: 36px;
+  padding: 7px 16px;
+  font-size: 13px;
+}
+.mm-btn:disabled,
 .mm-notes-btn:disabled {
   opacity: 0.5;
   cursor: default;
@@ -3939,14 +3983,27 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   font-size: 11px;
   color: var(--text-secondary);
 }
+.mm-chip,
 .mm-rm-sort-btn {
-  padding: 3px 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 2px 9px;
   border-radius: 999px;
   border: 1px solid var(--border-color);
   background: transparent;
   color: var(--text-secondary);
   font-size: 11px;
+  font-weight: 600;
   cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.mm-chip.is-active,
+.mm-chip--active {
+  background: var(--accent-primary);
+  border-color: transparent;
+  color: var(--mm-accent-ink);
 }
 .mm-rm-sort-btn.is-active {
   background: var(--accent-primary);
