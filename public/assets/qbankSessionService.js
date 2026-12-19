@@ -24,6 +24,7 @@ var e = Object.defineProperty, t = (t, s, r) => ((t, s, r) => s in t ? e(t, s, {
 }) : t[s] = r)(t, "symbol" != typeof s ? s + "" : s, r);
 
 import { safeLocalStorage as i, logger as n, getUserId as c } from "./index.js";
+import { getProgressScopeId } from "./platform.js";
 // retry-on-import helper — the vendor `_` builtin (defined in vendor-map.json).
 import { _ as retryImport } from "./vendor.js";
 import { userDataRepository as UdRepo } from "./user-data-repository.js";
@@ -136,7 +137,7 @@ const QbankSessionService = class QbankSessionServiceImpl {
         t(this, "resetInProgress", !1), this.migrateAndCleanupLegacyStorage(), this.loadPendingAnswers();
     }
     getStorageScopeUserId() {
-        return this.getLocalUserIdFallback() || i.getItem("MM_user_id") || i.getItem("mm_user_id") || "anonymous";
+        return getProgressScopeId();
     }
     getLocalUserIdFallback() {
         return c();

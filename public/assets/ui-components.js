@@ -49,7 +49,7 @@ import { getCachedNotesValue, restoreNotes } from "./notes-service.js";
 import { CARD_ROW_PREFIX } from "./flashcardProgressService.js";
 
 // ---- Platform imports ----
-import { isElectron as Kr, getElectronAPI as Yr, isValidUserId as Wr } from "./platform.js";
+import { isElectron as Kr, getElectronAPI as Yr, isValidUserId as Wr, getProgressScopeId } from "./platform.js";
 
 // ---- Utility stubs (used throughout Ui component) ----
 const AppTopBar = ({setGameMode: e, onToggleSidebar: t, gameMode: n}) => a.jsxs("header", { className: "safe-header fixed top-0 left-0 right-0 bg-[var(--bg-primary)] border-b border-[var(--border-color)]", style: { zIndex: Z_LAYER.header, paddingTop: "env(safe-area-inset-top)" }, children: [ a.jsxs("div", { className: "flex items-center justify-between px-3 h-12", children: [ a.jsx("button", { onClick: t, className: "p-2 -ml-2 rounded-lg hover:bg-[var(--bg-tertiary)] transition-colors", "aria-label": "Menu", children: a.jsx("svg", { width: "22", height: "22", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", children: a.jsxs(a.Fragment, { children: [ a.jsx("line", { x1: "3", y1: "6", x2: "21", y2: "6" }), a.jsx("line", { x1: "3", y1: "12", x2: "21", y2: "12" }), a.jsx("line", { x1: "3", y1: "18", x2: "21", y2: "18" }) ] }) }) }), a.jsx("button", { onClick: () => e(NAV_MODES.Home), className: "flex items-center gap-0.5 cursor-pointer bg-transparent border-none p-0", "aria-label": "Home", children: a.jsxs("span", { className: "text-3xl font-black tracking-tighter", style: { color: "var(--text-primary)" }, children: [ a.jsx("span", { style: { color: "var(--accent-primary)" }, children: "Ming" }), "Ming" ] }) }), a.jsx("button", { onClick: () => e(n === NAV_MODES.Profile ? NAV_MODES.Home : NAV_MODES.Profile), className: "p-2 rounded-lg hover:bg-[var(--bg-tertiary)] transition-colors", "aria-label": n === NAV_MODES.Profile ? "Home" : "Settings", title: n === NAV_MODES.Profile ? "Home" : "Settings", children: n === NAV_MODES.Profile ? a.jsx(X, { size: 22 }) : a.jsx(SettingsIcon, { size: 22 }) }) ] }) ] });
@@ -505,7 +505,7 @@ const BACKUP_CATEGORY_GROUPS = {
                 const text = await invoke("ud_backup_export", {
                     version: this.EXPORT_VERSION,
                     stamp,
-                    uid: this.getCurrentUserId() || at.getItem("MM_user_id"),
+                    uid: getProgressScopeId(),
                     ns: UdRepo.namespace(),
                     extras: this.exportExtras(),
                     groups: this.backupGroups()
@@ -816,8 +816,8 @@ const BACKUP_CATEGORY_GROUPS = {
             // §P2c item 8: the service keeps one row per card; post-lift the
             // rows hold everything the blob once did, so rows go first and
             // the blob read stays only for a card that never lifted.
-            const e = this.getCurrentUserId() || at.getItem("MM_user_id"), t = e ? `${this.STORAGE_KEYS.flashcardProgressPrefix}${e}` : null, r = (t ? at.getItem(t) : null) || at.getItem(this.STORAGE_KEYS.flashcardProgress);
-            const rows = e ? at.entriesWithPrefixParsed(`${CARD_ROW_PREFIX}_${e}_`) : null;
+            const e = getProgressScopeId(), t = `${this.STORAGE_KEYS.flashcardProgressPrefix}${e}`, r = at.getItem(t) || at.getItem(this.STORAGE_KEYS.flashcardProgress);
+            const rows = at.entriesWithPrefixParsed(`${CARD_ROW_PREFIX}_${e}_`);
             const cards = {};
             if (rows) {
                 for (const [cardId, row] of Object.entries(rows)) {

@@ -290,28 +290,28 @@ fn export_single(store: &Store, group: &str, keys: &[&str]) -> Value {
 
 /// `getFlashcardProgress`: per-card rows win over the legacy blob.
 fn export_flashcard_progress(store: &Store, uid: Option<&str>) -> Value {
+    // One scope everywhere: a caller that forgot the uid still exports the
+    // rows the renderer wrote under the anonymous scope.
+    let uid = uid.unwrap_or("anonymous");
     let mut cards = Map::new();
-    if let Some(uid) = uid {
-        let prefix = format!("flashcard_progress_card_{uid}_");
-        for (key, text) in rows(store, "flashcards") {
-            let Some(card_id) = key.strip_prefix(prefix.as_str()) else {
-                continue;
-            };
-            // The getter keeps `typeof row === "object"` only: objects and
-            // arrays pass, scalars and unparseable rows do not.
-            match parse_text(text) {
-                Some(value @ (Value::Object(_) | Value::Array(_))) => {
-                    cards.insert(card_id.to_string(), value);
-                }
-                _ => {}
+    let prefix = format!("flashcard_progress_card_{uid}_");
+    for (key, text) in rows(store, "flashcards") {
+        let Some(card_id) = key.strip_prefix(prefix.as_str()) else {
+            continue;
+        };
+        // The getter keeps `typeof row === "object"` only: objects and
+        // arrays pass, scalars and unparseable rows do not.
+        match parse_text(text) {
+            Some(value @ (Value::Object(_) | Value::Array(_))) => {
+                cards.insert(card_id.to_string(), value);
             }
+            _ => {}
         }
     }
     if !cards.is_empty() {
         return Value::Object(cards);
     }
-    let scoped = uid.map(|uid| format!("flashcard_progress_{uid}"));
-    for key in scoped.into_iter().chain(std::iter::once("flashcard_progress".to_string())) {
+    for key in [format!("flashcard_progress_{uid}"), "flashcard_progress".to_string()] {
         if let Some(text) = store.get("flashcards").and_then(|bucket| bucket.get(&key)) {
             if text.is_empty() {
                 continue;
