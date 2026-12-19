@@ -11,7 +11,7 @@ test('Rust resolver scans local-databases/{resourceId}/ folders', () => {
     'utf8'
   );
 
-  assert.match(src, /resolve_local_databases_dir\(\)/, 'resolver should use the shared local-databases root');
+  assert.match(src, /local_databases_dir\(\)/, 'resolver should use the shared local-databases root');
   assert.match(src, /base\.join\(name\)/, 'resolver should probe local-databases/{resourceId}/');
   assert.match(src, /\.db.*\.sqlite|\.db", "\.sqlite/s, 'resolver should accept .db and .sqlite files');
 });
