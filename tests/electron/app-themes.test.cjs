@@ -17,6 +17,7 @@ const settings = read(path.join('public', 'assets', 'UserSettings.js'));
 const localMenu = read(path.join('public', 'assets', 'local-menu.js'));
 const html = read(path.join('public', 'index.html'));
 const qbank = read(path.join('public', 'assets', 'qbank.js'));
+const homescreen = read(path.join('public', 'assets', 'homescreen.css'));
 
 // ---- registry parsing -----------------------------------------------------
 const themeEntries = [ ...registry.matchAll(/\{\s*id: "([^"]+)",\s*label: "([^"]+)",\s*isDark: (![01]),\s*family: "([^"]+)"[\s\S]*?swatch: \[ ([^\]]+) \]/g) ]
@@ -223,6 +224,13 @@ test('the atmosphere can be tuned or switched off', () => {
   assert.match(css, /opacity: calc\(0\.75 \* var\(--mm-atmosphere-opacity\)\)/);
   assert.match(css, /\[data-atmosphere="off"\]/);
   assert.match(css, /prefers-reduced-transparency/);
+});
+
+test('the Modern header reuses the greeting gradient', () => {
+  const gradient = /linear-gradient\(135deg, var\(--accent-primary\), #FFB74D\)/;
+  assert.match(homescreen, gradient, 'greeting gradient');
+  assert.match(css, gradient, 'header gradient');
+  assert.match(css, /header button\[aria-label='Home'\] > span > span \{\s*-webkit-text-fill-color: transparent;/);
 });
 
 test('theme lists are derived from the registry, never re-typed', () => {

@@ -2042,6 +2042,19 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         background-color: transparent !important;
       }
 
+      /* Both Modern themes reuse the greeting-name title gradient. */
+      :is([data-theme='modern'], [data-theme='modern-dark']) header button[aria-label='Home'] > span {
+        background: linear-gradient(135deg, var(--accent-primary), #FFB74D);
+        -webkit-background-clip: text;
+        background-clip: text;
+        -webkit-text-fill-color: transparent;
+        color: transparent;
+      }
+      :is([data-theme='modern'], [data-theme='modern-dark']) header button[aria-label='Home'] > span > span {
+        -webkit-text-fill-color: transparent;
+        color: transparent !important;
+      }
+
       /* ---- Theme atmosphere: tinted paper + drifting sparkle dots --------
          The tint stays a static background on the page surface; the dots live
          on a fixed pseudo-element so the drift is a compositor transform, not
