@@ -54,27 +54,42 @@ function _(e) {
     if (!t || 0 === e.length) return new Map;
     const s = m(t), r = new Map;
     for (const i of e) {
-        const e = s[i];
-        "number" == typeof e && Number.isFinite(e) && r.set(i, e);
+        const e = s[i], o = e && "object" == typeof e ? e.value : e;
+        "number" == typeof o && Number.isFinite(o) && r.set(i, o);
     }
     return r;
 }
 
+function epcScope(e, t) {
+    // getLatestEpc has been called as (examType, scope) and as (scope).
+    const s = [ t, e ].find(e => e && "object" == typeof e && !Array.isArray(e) && ("questionBank" in e || "platform" in e));
+    if (!s) return null;
+    const r = String(s.questionBank ?? "").trim();
+    return {
+        questionBank: r,
+        platform: String(s.platform ?? "").trim().toLowerCase()
+    };
+}
+
 async function getLatestEpc(e, t) {
-    // Local-only: read latest EPC from localStorage cache
+    // Local-only: the newest cached impact for this bank, never another one.
     const s = u();
     if (!s) return null;
+    const r = epcScope(e, t);
+    if (!r || !r.questionBank) return null;
+    const examType = "string" == typeof e ? e.trim() : "";
     try {
-        const r = i.getItem("qbank_session_epc_impact_cache_" + s);
-        if (!r) return null;
-        const n = JSON.parse(r);
-        const keys = Object.keys(n);
-        if (keys.length === 0) return null;
-        // Return the most recently cached impact as a pseudo-EPC record
-        const lastKey = keys[keys.length - 1];
-        const val = n[lastKey];
-        if ("number" == typeof val) return { epc_value: val, question_bank: lastKey };
-        return null;
+        let best = null;
+        for (const record of Object.values(m(s))) {
+            // Legacy entries are bare numbers: they carry no bank, so they
+            // can never be attributed to a scope.
+            if (!record || "object" != typeof record || Array.isArray(record)) continue;
+            if (String(record.bank ?? "") !== r.questionBank) continue;
+            if (r.platform && record.platform && String(record.platform).toLowerCase() !== r.platform) continue;
+            if (examType && record.examType && String(record.examType) !== examType) continue;
+            if (!best || Number(record.at) > Number(best.at)) best = record;
+        }
+        return best ? { epc_value: best.value, question_bank: best.bank } : null;
     } catch {
         return null;
     }
@@ -82,20 +97,22 @@ async function getLatestEpc(e, t) {
 
 async function saveSessionEpcImpact(e, t, s, r, a) {
     const c = u();
-    if (!c) return;
-    const d = Math.round(100 * (a - r)) / 100;
-    !function(e, t, s) {
-        const r = m(e);
-        r[t] = s, function(e, t) {
-            try {
-                i.setItem(S(e), JSON.stringify(t));
-            } catch {
-                n.warn("Failed to cache session EPC impact locally", {
-                    userId: e
-                }, l);
-            }
-        }(e, r);
-    }(c, e, d);
+    if (!c || !e) return;
+    const d = Math.round(100 * (a - r)) / 100, cache = m(c);
+    cache[e] = {
+        value: d,
+        bank: s && s.questionBank ? String(s.questionBank) : null,
+        platform: s && s.platform ? String(s.platform).toLowerCase() : null,
+        examType: t ? String(t) : null,
+        at: Date.now()
+    };
+    try {
+        i.setItem(S(c), JSON.stringify(cache));
+    } catch (t) {
+        n.warn("Failed to cache session EPC impact locally", {
+            userId: c
+        }, l);
+    }
 }
 
 function parseExamScope(e, t, s) {
