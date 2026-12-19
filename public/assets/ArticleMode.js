@@ -92,8 +92,6 @@ function LexiDrugSearchScreen({config: e, onBack: t, onDrugSelect: i}) {
             }
         }(), () => {
             t = !0;
-            try { Me.closeDatabase(e.id); } catch (_) {}
-            try { Me.clearArticleCache(e.id); } catch (_) {}
         };
     }, [ e ]);
     const k = s.useCallback(async (t, s) => {
@@ -922,8 +920,6 @@ function LexiDocumentReader({config: e, documentId: t, onBack: a}) {
         f(u);
     }, [ u, f ]),     s.useEffect(() => () => {
         AudioPlayerManager.dispose(), p();
-        try { Me.closeDatabase(e.id); } catch (_) {}
-        try { Me.clearArticleCache(e.id); } catch (_) {}
     }, [ p ]);
     const y = s.useCallback(e => {
         x(e);
@@ -1012,11 +1008,6 @@ function LexiDocumentReader({config: e, documentId: t, onBack: a}) {
 function LexiTopicListScreen({config: e, onBack: t, onTopicSelect: n}) {
     const [i, c] = s.useState(!0), [d, u] = s.useState(null), [x, m] = s.useState([]), [h, p] = s.useState([]), [g, f] = s.useState(""), [y, b] = s.useState(0), [j, w] = s.useState([]), [N, C] = s.useState(!1);
     s.useEffect(() => {
-        return () => {
-            try { Me.closeDatabase(e.id); } catch (_) {}
-            try { Me.clearArticleCache(e.id); } catch (_) {}
-        };
-    }, [ e ]), s.useEffect(() => {
         v();
     }, [ e ]);
     const v = async (t, s = !1) => {
@@ -1267,8 +1258,6 @@ function LexiTopicSearchScreen({config: e, onBack: t, onTopicSelect: i}) {
             }
         })(), () => {
             cancelled = !0;
-            try { Me.closeDatabase(e.id); } catch (_) {}
-            try { Me.clearArticleCache(e.id); } catch (_) {}
         };
     }, [ e, E ]);
     const T = s.useCallback(async e => {
@@ -1810,7 +1799,7 @@ const readerContentTypeLabel = e => {
         else y(item), h(!0);
     }, [ D, initialLibraryId ]);
     const fe = (e, t) => {
-        v(e), g(!1), h(!0);
+        v(e), h(!0);
     };
     // Full-screen reader portals (VisualDx, Lexi document/search/topics, article
     // reader) are `fixed inset-0 z-9999` over the app header. Do not render the
@@ -1822,6 +1811,24 @@ const readerContentTypeLabel = e => {
             onChromeHiddenChange && onChromeHiddenChange(!1);
         };
     }, [ readerOverlayActive, onChromeHiddenChange ]);
+    // One owner for the whole overlay group. The screens stay mounted while
+    // stacked, so only the group becoming inactive may release the database
+    // and clear the shared selection. The resource is kept in a ref because a
+    // back handler may clear the selection in the same render.
+    const overlayResourceRef = s.useRef(null);
+    s.useEffect(() => {
+        if (readerOverlayActive && f && T(f)) overlayResourceRef.current = f;
+    }, [ f, readerOverlayActive ]);
+    s.useEffect(() => {
+        if (readerOverlayActive) return;
+        const resource = overlayResourceRef.current;
+        overlayResourceRef.current = null;
+        if (resource) {
+            try { Me.closeDatabase(resource.id); } catch (_) {}
+            try { Me.clearArticleCache(resource.id); } catch (_) {}
+        }
+        te(null), K(false), g(false), h(false), v(null), y(null);
+    }, [ readerOverlayActive ]);
     if (s.useEffect(() => {
         if (m) return document.documentElement.style.overflow = "hidden", document.body.style.overflow = "hidden", 
         () => {
@@ -1859,154 +1866,89 @@ const readerContentTypeLabel = e => {
         });
         return N.createPortal(e, document.body);
     }
-    if (null !== ee && f && T(f)) {
-        const e = R(f);
-        if (e) {
-            const t = {
-                id: e.id,
-                name: e.name,
-                path: e.path,
-                type: e.type,
-                platform: e.platform || "lexi-drugs",
-                author: e.author,
-                description: e.description,
-                publishedDate: e.publishedDate,
-                schema: {
-                    tables: e.tables,
-                    columns: e.columns
-                }
-            }, s = r.jsx("div", {
-                className: "fixed inset-0",
-                style: {
-                    backgroundColor: "var(--bg-primary)",
-                    zIndex: 9999,
-                    position: "fixed",
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    width: "100%",
-                    height: "100%"
-                },
-                children: r.jsx(LexiDocumentReader, {
-                    config: t,
-                    documentId: ee,
-                    onBack: () => {
-                        te(null);
-                    }
-                })
-            });
-            return N.createPortal(s, document.body);
-        }
-    }
-    if (Q && f && T(f)) {
-        const e = R(f);
-        if (e) {
-            const t = {
-                id: e.id,
-                name: e.name,
-                path: e.path,
-                type: e.type,
-                platform: e.platform || "lexi-drugs",
-                author: e.author,
-                description: e.description,
-                publishedDate: e.publishedDate,
-                schema: {
-                    tables: e.tables,
-                    columns: e.columns
-                }
-            }, s = r.jsx("div", {
-                className: "fixed inset-0",
-                style: {
-                    backgroundColor: "var(--bg-primary)",
-                    zIndex: 9999,
-                    position: "fixed",
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    width: "100%",
-                    height: "100%"
-                },
-                children: r.jsx(LexiDrugSearchScreen, {
-                    config: t,
-                    onBack: () => {
-                        K(!1), y(null);
-                    },
-                    onDrugSelect: (e, t) => {
-                        te(e);
-                    }
-                })
-            });
-            return N.createPortal(s, document.body);
-        }
-    }
-    if (p && f && T(f)) {
-        const e = R(f);
-        if (e) {
-            // Topic drilldown is a reader capability (TOC_DRILLDOWN), never a
-            // publisher identity: a library that navigates by topic opens the
-            // topic-search screen instead of the flat list.
-            const isUpToDateLib = resolveReaderCapabilities(e).has(READER_CAPABILITY.TOC_DRILLDOWN);
-            const t = isUpToDateLib ? LexiTopicSearchScreen : LexiTopicListScreen, s = r.jsx("div", {
-                className: "fixed inset-0",
-                style: {
-                    backgroundColor: "var(--bg-primary)",
-                    zIndex: 9999,
-                    position: "fixed",
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    width: "100%",
-                    height: "100%"
-                },
-                children: r.jsx(t, {
-                    config: e,
-                    onBack: () => {
-                        g(!1), y(null);
-                    },
-                    onTopicSelect: fe
-                })
-            });
-            return N.createPortal(s, document.body);
-        }
-    }
-    if (m && f) {
-        if (T(f)) {
-            const e = R(f);
-            if (e) {
-                const t = r.jsx("div", {
-                    className: "fixed inset-0",
-                    style: {
-                        backgroundColor: "var(--bg-primary)",
-                        zIndex: 9999,
-                        overflowY: "auto",
-                        overflowX: "hidden",
-                        maxWidth: "100vw",
-                        WebkitOverflowScrolling: "touch",
-                        position: "fixed",
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        width: "100%",
-                        height: "100%"
-                    },
-                    children: r.jsx(F, {
-                        config: e,
-                        initialDocId: b || void 0,
-                        libraryName: f?.title || f?.name || "",
-                        onBack: () => {
-                            h(!1), resolveReaderCapabilities(e).has(READER_CAPABILITY.TOC_DRILLDOWN) ? g(!0) : (y(null), v(null));
-                        }
-                    })
-                });
-                return N.createPortal(t, document.body);
+    const overlayConfig = f && T(f) ? R(f) : null;
+    const overlayStyle = {
+        backgroundColor: "var(--bg-primary)",
+        zIndex: 9999,
+        position: "fixed",
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        width: "100%",
+        height: "100%"
+    };
+    const overlayLayers = [];
+    if (overlayConfig) {
+        const readerConfig = {
+            id: overlayConfig.id,
+            name: overlayConfig.name,
+            path: overlayConfig.path,
+            type: overlayConfig.type,
+            platform: overlayConfig.platform || "lexi-drugs",
+            author: overlayConfig.author,
+            description: overlayConfig.description,
+            publishedDate: overlayConfig.publishedDate,
+            schema: {
+                tables: overlayConfig.tables,
+                columns: overlayConfig.columns
             }
-        }
-        return h(!1), y(null), null;
+        };
+        // Topic drilldown is a reader capability (TOC_DRILLDOWN), never a
+        // publisher identity.
+        const drilldown = resolveReaderCapabilities(overlayConfig).has(READER_CAPABILITY.TOC_DRILLDOWN);
+        // Stacked, not exclusive: a screen opened from another keeps the one
+        // below it mounted, so Back preserves its list state and DB handle.
+        p && overlayLayers.push(r.jsx("div", {
+            className: "fixed inset-0",
+            style: overlayStyle,
+            children: r.jsx(drilldown ? LexiTopicSearchScreen : LexiTopicListScreen, {
+                config: overlayConfig,
+                onBack: () => {
+                    g(!1), y(null);
+                },
+                onTopicSelect: fe
+            })
+        }, "topics"));
+        Q && overlayLayers.push(r.jsx("div", {
+            className: "fixed inset-0",
+            style: overlayStyle,
+            children: r.jsx(LexiDrugSearchScreen, {
+                config: readerConfig,
+                onBack: () => {
+                    K(!1), y(null);
+                },
+                onDrugSelect: (e, t) => {
+                    te(e);
+                }
+            })
+        }, "search"));
+        null !== ee && overlayLayers.push(r.jsx("div", {
+            className: "fixed inset-0",
+            style: overlayStyle,
+            children: r.jsx(LexiDocumentReader, {
+                config: readerConfig,
+                documentId: ee,
+                onBack: () => {
+                    te(null);
+                }
+            })
+        }, "detail"));
+        m && overlayLayers.push(r.jsx("div", {
+            className: "fixed inset-0",
+            style: { ...overlayStyle, overflowY: "auto", overflowX: "hidden", maxWidth: "100vw", WebkitOverflowScrolling: "touch" },
+            children: r.jsx(F, {
+                config: overlayConfig,
+                initialDocId: b || void 0,
+                libraryName: f?.title || f?.name || "",
+                onBack: () => {
+                    h(!1), drilldown ? g(!0) : (y(null), v(null));
+                }
+            })
+        }, "reader"));
     }
+    if (overlayLayers.length) return N.createPortal(r.jsx(r.Fragment, { children: overlayLayers }), document.body);
+    if (m) return null;
     return r.jsxs("div", {
         className: "h-full flex flex-col overflow-hidden mm-tab-root",
         style: {
