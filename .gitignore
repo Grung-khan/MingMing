@@ -95,6 +95,8 @@ public/assets/*-[A-Z0-9]*.js
 !public/assets/qbank-session-core.js
 !public/assets/lexi-structure.js
 !public/assets/ui-hooks.js
+!public/assets/progress-keys.js
+!public/assets/flashcard-resources.js
 !public/assets/question-sets.js
 !public/assets/toc-classify.js
 !public/assets/reader-profile.js
