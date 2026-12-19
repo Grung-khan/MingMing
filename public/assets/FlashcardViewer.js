@@ -794,7 +794,7 @@ const FlashcardViewer = a.memo(({cardId: e, onClose: t, onCardChange: a, onEdit:
                         return {
                             interceptImagesInElement: e
                         };
-                    }, __vite__mapDeps([ 4, 1, 2, 3, 5 ]), import.meta.url), r = FlashcardBankManager.getResourceIdForBank(e.slice(0, e.lastIndexOf("_"))), n = document.querySelector(".flashcard-content-area");
+                    }, __vite__mapDeps([ 4, 1, 2, 3 ]), import.meta.url), r = FlashcardBankManager.getResourceIdForBank(e.slice(0, e.lastIndexOf("_"))), n = document.querySelector(".flashcard-content-area");
                     n && (await t(n, r), u.debug("Images intercepted for flashcard", {
                         cardId: e,
                         resourceId: r
