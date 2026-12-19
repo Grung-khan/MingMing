@@ -224,10 +224,16 @@ export async function updateNote(id, fields) {
         return saved;
     }
     const value = readLegacyValue();
+    const patch = legacyFields(fields);
     const walk = list => {
         for (const note of list || []) {
             if (String(note.id) === String(id)) {
-                Object.assign(note, legacyFields(fields), { updatedAt: new Date().toISOString() });
+                // Assign only real values: an undefined field used to wipe the
+                // note's topic when the editor sent an empty selection.
+                for (const [key, val] of Object.entries(patch)) {
+                    if (val !== undefined) note[key] = val;
+                }
+                note.updatedAt = new Date().toISOString();
                 return true;
             }
             if (walk(note.children)) return true;
@@ -246,7 +252,17 @@ export async function deleteNote(id) {
         return result;
     }
     const value = readLegacyValue();
-    const walk = list => (list || []).filter(note => String(note.id) !== String(id) && (walk(note.children), true));
+    // Keep the recursive result: the old filter walked children but threw the
+    // pruned subtrees away, so a nested note (or its descendants) survived.
+    const walk = list => {
+        const kept = [];
+        for (const note of list || []) {
+            if (String(note.id) === String(id)) continue;
+            note.children = walk(note.children);
+            kept.push(note);
+        }
+        return kept;
+    };
     value.notes = walk(value.notes);
     writeLegacyValue(value);
 }
