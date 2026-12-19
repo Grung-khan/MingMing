@@ -3,6 +3,7 @@
 // dbInvoke can fall back to it without touching renderer call sites.
 import sqlite3InitModule from "../wasm/sqlite3.mjs";
 import initCore, { ping, query, calculate_difficulty, correct_percentage, quote_fts_query } from "../wasm/mm_web_core.js";
+import { openIdb } from "./idb-connection.js";
 
 let sqlite3 = null;
 let pool = null;
@@ -29,15 +30,11 @@ function dbName(id) {
     return `/${String(id || "default").replace(/[^A-Za-z0-9_-]/g, "_")}.sqlite3`;
 }
 
+const PWA_DB = "MingMingPWADB";
+
 function idb() {
-    return new Promise((resolve, reject) => {
-        const req = indexedDB.open("MingMingPWADB", 1);
-        req.onupgradeneeded = () => {
-            const db = req.result;
-            if (!db.objectStoreNames.contains("databaseFiles")) db.createObjectStore("databaseFiles");
-        };
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
+    return openIdb(PWA_DB, 1, (db) => {
+        if (!db.objectStoreNames.contains("databaseFiles")) db.createObjectStore("databaseFiles");
     });
 }
 

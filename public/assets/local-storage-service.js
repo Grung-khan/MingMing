@@ -22,8 +22,9 @@ var e = Object.defineProperty, t = (t, r, s) => ((t, r, s) => r in t ? e(t, r, {
 
 import { logError as tt } from "./helpers.js";
 import { shuffleArray as Fr } from "./cache-service.js";
+import { openIdb, closeIdb } from "./idb-connection.js";
 
-const METADATA_STORE = "metadata", QUESTIONS_STORE = "questions", MEDIA_STORE = "media", PROGRESS_STORE = "progress", DOWNLOADS_STORE = "downloads";
+const METADATA_STORE = "metadata", QUESTIONS_STORE = "questions", MEDIA_STORE = "media", PROGRESS_STORE = "progress", DOWNLOADS_STORE = "downloads", DB_NAME = "mingming_databases";
 
 const LocalStorageService = class e {
     constructor() {
@@ -37,15 +38,8 @@ const LocalStorageService = class e {
         this.initPromise);
     }
     async openDatabase() {
-        return new Promise((e, t) => {
-            const r = indexedDB.open("mingming_databases", 1);
-            r.onerror = () => {
-                const e = new Error("Failed to open IndexedDB");
-                tt(e, "IndexedDB open error"), t(e);
-            }, r.onsuccess = () => {
-                this.db = r.result, e();
-            }, r.onupgradeneeded = e => {
-                const t = e.target.result;
+        try {
+            const db = await openIdb(DB_NAME, 1, (t) => {
                 if (!t.objectStoreNames.contains(METADATA_STORE)) {
                     const e = t.createObjectStore(METADATA_STORE, {
                         keyPath: "id"
@@ -92,8 +86,13 @@ const LocalStorageService = class e {
                 }).createIndex("status", "status", {
                     unique: !1
                 });
-            };
-        });
+            });
+            this.db = db;
+        } catch (e) {
+            const t = e instanceof Error ? e : new Error("Failed to open IndexedDB");
+            tt(t, "IndexedDB open error");
+            throw t;
+        }
     }
     async ensureInitialized() {
         this.db || await this.initialize();
@@ -188,7 +187,7 @@ const LocalStorageService = class e {
         });
     }
     close() {
-        this.db && (this.db.close(), this.db = null, this.initPromise = null);
+        this.db && (this.db = null, this.initPromise = null, closeIdb(DB_NAME, 1));
     }
 };
 
