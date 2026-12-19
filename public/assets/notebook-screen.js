@@ -138,7 +138,7 @@ export function NotebookScreen({ onBack }) {
                         }) }),
                         jsx("button", {
                             type: "button",
-                            className: "mm-notes-btn is-primary",
+                            className: "mm-btn mm-btn--primary",
                             onClick: () => setEditor({ open: true, noteId: null }),
                             children: [jsx(PlusIcon, { size: 14 }), " New Note"]
                         })
@@ -171,7 +171,7 @@ export function NotebookScreen({ onBack }) {
                                 : "Create your first note, or highlight something in a reader and send it here.",
                             action: !query && !topicFilter && jsx("button", {
                                 type: "button",
-                                className: "mm-notes-btn is-primary mt-2",
+                                className: "mm-btn mm-btn--primary mt-2",
                                 onClick: () => setEditor({ open: true, noteId: null }),
                                 children: "Create a note"
                             })
@@ -190,14 +190,14 @@ export function NotebookScreen({ onBack }) {
                                         ].filter(Boolean).join(" · ") })
                                     ] }),
                                     jsx("div", { className: "mm-nb-note-actions", children: [
-                                        jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "Open in reader", "aria-label": "Open in reader", onClick: () => openReader(note.id), children: jsx(ChevronRightIcon, { size: 16 }) }),
-                                        jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "Edit note", "aria-label": "Edit note", onClick: () => setEditor({ open: true, noteId: note.id }), children: jsx(PencilIcon, { size: 15 }) }),
+                                        jsx("button", { type: "button", className: "mm-icon-btn", title: "Open in reader", "aria-label": "Open in reader", onClick: () => openReader(note.id), children: jsx(ChevronRightIcon, { size: 16 }) }),
+                                        jsx("button", { type: "button", className: "mm-icon-btn", title: "Edit note", "aria-label": "Edit note", onClick: () => setEditor({ open: true, noteId: note.id }), children: jsx(PencilIcon, { size: 15 }) }),
                                         deleteId === note.id
                                             ? jsx(React.Fragment, { children: [
-                                                jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "Confirm delete", "aria-label": "Confirm delete", onClick: () => removeNote(note.id), children: jsx(CheckIcon, { size: 15 }) }),
-                                                jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "Cancel", "aria-label": "Cancel", onClick: () => setDeleteId(null), children: jsx(XIcon, { size: 15 }) })
+                                                jsx("button", { type: "button", className: "mm-icon-btn", title: "Confirm delete", "aria-label": "Confirm delete", onClick: () => removeNote(note.id), children: jsx(CheckIcon, { size: 15 }) }),
+                                                jsx("button", { type: "button", className: "mm-icon-btn", title: "Cancel", "aria-label": "Cancel", onClick: () => setDeleteId(null), children: jsx(XIcon, { size: 15 }) })
                                             ] })
-                                            : jsx("button", { type: "button", className: "mm-notes-icon-btn", title: "Delete note", "aria-label": "Delete note", onClick: () => setDeleteId(note.id), children: jsx(TrashIcon, { size: 15 }) })
+                                            : jsx("button", { type: "button", className: "mm-icon-btn", title: "Delete note", "aria-label": "Delete note", onClick: () => setDeleteId(note.id), children: jsx(TrashIcon, { size: 15 }) })
                                     ] })
                                 ] }))
                             ] }))
