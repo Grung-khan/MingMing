@@ -132,7 +132,54 @@ import "./switch.js";
 import "./ImageCacheService.js";
 import { userDataRepository as UdRepo } from "./user-data-repository.js";
 import { buildLinkedSetIndex, expandQuestionIdUnits, expandSessionPool, orderLinkedQuestionSets, extendSlicePastSet, partitionBlocksBySets, parseQuestionItemIndex } from "./question-sets.js";
-import { batchIds, normalizeFilterPreset, orderRowsByIds, orderingMissingKey, parseQidList, validQidList } from "./qbank-session-core.js";
+import { batchIds, normalizeFilterPreset, orderRowsByIds, orderingMissingKey, parseQidList, progressBankKey, validQidList } from "./qbank-session-core.js";
+
+// ---- Progress key: one bank, one key ----
+// Marks, answer status and recorded answers all belong to the same bank, so
+// they must share one key: the bank detail's resolved id (resolvedBankId). A
+// `local:` database id is never a progress key. Older builds stored progress
+// under the raw bank id, the database id or the platform-prefixed id, so READ
+// paths merge those aliases in memory. Nothing is migrated or deleted, and
+// every write goes to the canonical key.
+const progressKeyFor = (questionBankName, bankId) => {
+    const name = questionBankName === undefined || questionBankName === null ? "" : String(questionBankName);
+    return progressBankKey({
+        questionBankName: name.startsWith("local:") ? name.slice("local:".length) : name,
+        bankId: bankId
+    });
+};
+
+const progressAliasKeys = ({ progressKey, bankId, dbId, platform } = {}) => {
+    const keys = [];
+    const seen = new Set();
+    for (const raw of [ progressKey, bankId, dbId, platform && progressKey ? `${platform}_${progressKey}` : null ]) {
+        if (raw === undefined || raw === null) continue;
+        const key = String(raw);
+        if (!key || key.startsWith("local:") || seen.has(key)) continue;
+        seen.add(key);
+        keys.push(key);
+    }
+    return keys;
+};
+
+// Read-only alias merge: the canonical bank's entry wins per question.
+const readMergedProgressQuestions = aliases => {
+    let banks = {};
+    try {
+        banks = ut.exportProgressParsed()?.banks || {};
+    } catch (_) {
+        banks = {};
+    }
+    const questions = {};
+    for (const key of aliases) {
+        const bank = banks[key];
+        if (!bank || !bank.questions) continue;
+        for (const [id, entry] of Object.entries(bank.questions)) {
+            if (entry && !questions[id]) questions[id] = entry;
+        }
+    }
+    return questions;
+};
 
 
 // Qbank capabilities for a registered bank: the manifest declares them, the
@@ -3569,6 +3616,7 @@ async function fetchSessionQuestionBatch({ orderRef, source, offset, limit, setK
 
 const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionId, sessionTitle: sessionTitle, questionBankName: questionBankName, totalQuestions: totalQuestions, mode: mode, dbPath: dbPath, platform: platform, filters: filters, onHome: onHome, onNavigateToArticleMode: onNavigateToArticleMode, onSwitchAppearance: switchAppearance, currentAppearance: currentAppearance = "amboss", previewMode: previewMode = !1, previewQuestionId: previewQuestionId, resumeSessionId: resumeSessionId, recordQbankSession: recordQbankSession}) {
     const resolvedBankName = questionBankName || (bankId ? bankId.toString() : void 0);
+    const progressKey = progressKeyFor(resolvedBankName, bankId);
     bankId && platform && ut.registerBankPlatform(bankId.toString(), platform);
     const questionContentRef = i.useRef(null), explanationNodesRef = i.useRef({}), {isMobile: isMobile} = ht({
         listenForResize: !0,
@@ -4006,9 +4054,14 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                     });
                     requestedBatch && (h = orderRowsByIds(h, requestedBatch.batch));
                     if (x && !l) {
-                        const t = ut.getProgress(resolvedBankName || s);
+                        const t = readMergedProgressQuestions(progressAliasKeys({
+                            progressKey: progressKey,
+                            bankId: bankId,
+                            dbId: s,
+                            platform: platform
+                        }));
                         h = h.filter(e => {
-                            const s = String(e.id), r = t.questions[s];
+                            const s = String(e.id), r = t[s];
                             for (const t of filters.statuses) {
                                 if ("not-answered" === t && (!r || 0 === r.attempts)) return !0;
                                 if ("answered-correct" === t && !0 === r?.correct) return !0;
@@ -4170,7 +4223,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
             const r = questions[currentQuestionIndex], a = currentAnswerOptions.find(e => e.is_correct);
             if (r && a && bankId && !previewMode) {
                 const n = hintUsedIndexes.has(currentQuestionIndex), o = r.discipline || r.system || r.category, i = r.system || void 0;
-                if (ut.recordAnswer(resolvedBankName || bankId.toString(), r.id.toString(), t, a.id.toString(), s, o, !1, n, i), 
+                if (ut.recordAnswer(progressKey, r.id.toString(), t, a.id.toString(), s, o, !1, n, i), 
                 activeSessionId) {
                     const e = currentAnswerOptions.find(e => e.id === t), l = e?.answer_key || e?.label || t, c = a.answer_key || a.label;
                     It.recordAnswer(activeSessionId, r.id.toString(), l, c, s, !1, n, !1, o, i).catch(e => {
@@ -5156,7 +5209,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                                 }), s.jsxs("button", {
                                     onClick: () => {
                                         const t = questions[currentQuestionIndex];
-                                        t && bankId && ut.toggleMark(bankId.toString(), t.id.toString()), setMarkedQuestionIndexes(e => {
+                                        t && bankId && ut.toggleMark(progressKey, t.id.toString()), setMarkedQuestionIndexes(e => {
                                             const s = new Set(e), r = !s.has(currentQuestionIndex);
                                             return s.has(currentQuestionIndex) ? s.delete(currentQuestionIndex) : s.add(currentQuestionIndex), activeSessionId && t && It.toggleMark(activeSessionId, t.id.toString(), r).catch(e => {
                                                 at.error("Failed to toggle mark in the session service", {
@@ -5892,7 +5945,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                 if (!selectedAnswerByIndex[currentQuestionIndex] && questionTimeRef.current > 0 && (s[currentQuestionIndex] = questionTimeRef.current, setTimeSpentByIndex(s)), setFinalTotalTime(t), bankId && !previewMode && questions.forEach((t, r) => {
                     if (void 0 === selectedAnswerByIndex[r]) {
                         const a = (answersByQuestionId[t.id] || []).find(e => e.is_correct), n = t.discipline || t.system || t.category, o = t.system || void 0;
-                        if (ut.recordAnswer(resolvedBankName || bankId.toString(), t.id.toString(), "", a?.id.toString() || "", s[r] || 0, n, !0, !1, o), 
+                        if (ut.recordAnswer(progressKey, t.id.toString(), "", a?.id.toString() || "", s[r] || 0, n, !0, !1, o), 
                         activeSessionId) {
                             const e = a?.answer_key || a?.label || "";
                             It.recordAnswer(activeSessionId, t.id.toString(), "", e, s[r] || 0, !1, !1, !0, n, o).catch(e => {
@@ -5904,7 +5957,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                             });
                         }
                     }
-                }), bankId && !previewMode && ut.incrementTestCompleted(resolvedBankName || bankId.toString()), ut.forceSave(), activeSessionId && !previewMode) try {
+                }), bankId && !previewMode && ut.incrementTestCompleted(progressKey), ut.forceSave(), activeSessionId && !previewMode) try {
                     await It.completeSession(activeSessionId, t);
                 } catch (r) {
                     at.error("Failed to complete session", {
@@ -11063,7 +11116,7 @@ function UworldToolButton({icon: e, label: t, onClick: r}) {
 function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle: sessionTitle, questionBankName: questionBankName, totalQuestions: totalQuestions, mode: mode, dbPath: dbPath, platform: platform, filters: filters, onHome: onHome, previewMode: previewMode = !1, previewQuestionId: previewQuestionId, resumeSessionId: resumeSessionId, onSwitchAppearance: onSwitchAppearance, currentAppearance: currentAppearance = "nbme", recordQbankSession: recordQbankSession, questionsPerBlock: questionsPerBlock, usmlePattern: usmlePattern}) {
     const usmleConfig = usmlePattern ? function(e) {
         return e && totalQuestions < e.totalQuestions && totalQuestions >= MIN_USMLE_QUESTIONS ? { ...e, totalQuestions: totalQuestions, blocks: Math.max(1, Math.ceil(totalQuestions / e.questionsPerBlock)) } : e;
-    }(USMLE_EXAM_CONFIGS[usmlePattern]) : null, blockQuestionLimit = questionsPerBlock ?? 100, resolvedBankName = questionBankName || (bankId ? bankId.toString() : void 0), {isMobile: isMobile, isTablet: isTablet} = ht({
+    }(USMLE_EXAM_CONFIGS[usmlePattern]) : null, blockQuestionLimit = questionsPerBlock ?? 100, resolvedBankName = questionBankName || (bankId ? bankId.toString() : void 0), progressKey = progressKeyFor(resolvedBankName, bankId), {isMobile: isMobile, isTablet: isTablet} = ht({
         listenForResize: !0,
         componentName: "NBMEQuizInterface"
     });
@@ -11399,8 +11452,13 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     let l = null;
                     const c = totalQuestions - t, u = usmleConfig && 0 === t && !s ? totalQuestions : Math.min(blockQuestionLimit, c), x = resumeSessionId ? s ? resumeOrderRef.current : resumeOrderRef.current = await It.loadSessionQuestionOrderAsync(resumeSessionId) : null, h = !!(x && x.length > 0);
                     if (!h && filters.questionIds && filters.questionIds.length > 0) ; else if (filters.markedOnly && bankId) {
-                        const t = ut.getProgress(bankId.toString());
-                        if (l = new Set(Object.entries(t.questions).filter(([, e]) => e.marked).map(([e]) => e)), 
+                        const t = readMergedProgressQuestions(progressAliasKeys({
+                            progressKey: progressKey,
+                            bankId: bankId,
+                            dbId: i,
+                            platform: platform
+                        }));
+                        if (l = new Set(Object.entries(t).filter(([, e]) => e.marked).map(([e]) => e)), 
                         0 === l.size) return at.warn("No marked questions found"), setIsLoadingQuestions(!1), void setIsLoadingMore(!1);
                     }
                     const g = 4, f = !h && !filters.questionIds && filters.statuses && filters.statuses.length > 0 && filters.statuses.length < g, b = !(h || !l && !f), requestedIds = h ? x : filters.questionIds && filters.questionIds.length > 0 ? filters.questionIds : null;
@@ -11433,9 +11491,14 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     });
                     let v = y;
                     if (!h && l && l.size > 0 && (v = y.filter(e => l.has(String(e.id)))), f) {
-                        const e = ut.getProgress(resolvedBankName || i);
+                        const e = readMergedProgressQuestions(progressAliasKeys({
+                            progressKey: progressKey,
+                            bankId: bankId,
+                            dbId: i,
+                            platform: platform
+                        }));
                         v = v.filter(t => {
-                            const s = String(t.id), r = e.questions[s];
+                            const s = String(t.id), r = e[s];
                             for (const e of filters.statuses) {
                                 if ("not-answered" === e && (!r || 0 === r.attempts)) return !0;
                                 if ("answered-correct" === e && !0 === r?.correct) return !0;
@@ -11978,7 +12041,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             [currentQuestionIndex]: (e[currentQuestionIndex] || 0) + t
         })), currentQuestion && (resolvedBankName || bankId) && !previewMode) {
             const s = currentQuestion.discipline || currentQuestion.system, r = currentQuestion.system || void 0;
-            ut.recordAnswer(resolvedBankName || bankId.toString(), currentQuestion.question_id, selectedAnswer, currentQuestion.correct_answer, t, s, !1, !1, r), 
+            ut.recordAnswer(progressKey, currentQuestion.question_id, selectedAnswer, currentQuestion.correct_answer, t, s, !1, !1, r), 
             activeSessionId && It.recordAnswer(activeSessionId, currentQuestion.question_id, selectedAnswer, currentQuestion.correct_answer, t, !1, !1, !1, s, r).catch(e => {
                 at.error("Failed to record answer to the session service", {
                     questionId: currentQuestion.id,
@@ -12008,7 +12071,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             }
         } else currentQuestionIndex > 0 && setCurrentQuestionIndex(e => e - 1);
     }, [ currentQuestionIndex, isReviewMode, reviewPosition, reviewQueue ]), handleToggleMark = () => {
-        currentQuestion && bankId && ut.toggleMark(bankId.toString(), currentQuestion.question_id), setMarkedQuestionIndexes(e => {
+        currentQuestion && bankId && ut.toggleMark(progressKey, currentQuestion.question_id), setMarkedQuestionIndexes(e => {
             const t = new Set(e), s = !t.has(currentQuestionIndex);
             return t.has(currentQuestionIndex) ? t.delete(currentQuestionIndex) : t.add(currentQuestionIndex), activeSessionId && currentQuestion && It.toggleMark(activeSessionId, currentQuestion.question_id, s).catch(() => {}), 
             t;
@@ -12628,7 +12691,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                 setIsEndBlockModalOpen(!1), bankId && !previewMode && questions.forEach((t, s) => {
                     if (void 0 === selectedAnswerByIndex[s]) {
                         const r = t.discipline || t.system, a = t.system || void 0;
-                        ut.recordAnswer(resolvedBankName || bankId.toString(), t.question_id, "", t.correct_answer, timeSpentByIndex[s] || 0, r, !0, !1, a), 
+                        ut.recordAnswer(progressKey, t.question_id, "", t.correct_answer, timeSpentByIndex[s] || 0, r, !0, !1, a), 
                         activeSessionId && It.recordAnswer(activeSessionId, t.question_id, "", t.correct_answer, timeSpentByIndex[s] || 0, !1, !1, !0, r, a).catch(() => {});
                     }
                 });
@@ -12666,7 +12729,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                         }));
                     }
                     const i = elapsedTimeRef.current;
-                    if (setFinalTotalTime(i), bankId && ut.incrementTestCompleted(resolvedBankName || bankId.toString()), activeSessionId && !previewMode) try {
+                    if (setFinalTotalTime(i), bankId && ut.incrementTestCompleted(progressKey), activeSessionId && !previewMode) try {
                         await It.completeSession(activeSessionId, i);
                     } catch (n) {
                         at.error("Failed to complete session", {
@@ -12691,10 +12754,10 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                 if (setFinalTotalTime(a), bankId && !previewMode && questions.forEach((t, s) => {
                     if (void 0 === selectedAnswerByIndex[s]) {
                         const r = t.discipline || t.system, a = t.system || void 0;
-                        ut.recordAnswer(resolvedBankName || bankId.toString(), t.question_id, "", t.correct_answer, timeSpentByIndex[s] || 0, r, !0, !1, a), 
+                        ut.recordAnswer(progressKey, t.question_id, "", t.correct_answer, timeSpentByIndex[s] || 0, r, !0, !1, a), 
                         activeSessionId && It.recordAnswer(activeSessionId, t.question_id, "", t.correct_answer, timeSpentByIndex[s] || 0, !1, !1, !0, r, a).catch(() => {});
                     }
-                }), bankId && ut.incrementTestCompleted(resolvedBankName || bankId.toString()), ut.forceSave(), activeSessionId && !previewMode) try {
+                }), bankId && ut.incrementTestCompleted(progressKey), ut.forceSave(), activeSessionId && !previewMode) try {
                     await It.completeSession(activeSessionId, a);
                 } catch (n) {
                     at.error("Failed to complete session", {
@@ -14488,7 +14551,7 @@ const appearanceForBank = (platform, dbPath) => {
 };
 
 // ---- Session Builder ----
-function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId, bankName: bankName, onStart: onStart}) {
+function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId, bankName: bankName, progressKey: progressKey, onStart: onStart}) {
     const maxQuestionsPerSession = getQbankSessionMaxQuestions(), topicFilterEnabled = readTopicFilterEnabled();
     const isStep1BankDetected = isStep1Bank({
         bankId: bankId,
@@ -14676,23 +14739,30 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                 selectedDifficulties.length > 0 && selectedDifficulties.length < 5 && (s.difficulty = selectedDifficulties), imagesOnly && (s.imagesOnly = !0);
                 let a = await ft.getQuestionIds(e, s);
                 if (runId !== recomputeSeqRef.current) return;
-                if (markedOnly) {
-                    const t = bankId ? bankId.toString() : e, s = ut.getProgress(t), n = new Set(Object.entries(s.questions).filter(([, e]) => e.marked).map(([e]) => e));
-                    a = a.filter(e => n.has(String(e)));
-                }
                 const n = 4;
-                if (selectedStatuses.length > 0 && selectedStatuses.length < n) {
-                    const t = bankId ? bankId.toString() : e, s = ut.getProgress(t);
-                    a = a.filter(e => {
-                        const t = String(e), r = s.questions[t];
-                        for (const s of selectedStatuses) {
-                            if ("not-answered" === s && (!r || 0 === r.attempts)) return !0;
-                            if ("answered-correct" === s && !0 === r?.correct) return !0;
-                            if ("answered-incorrect" === s && !1 === r?.correct) return !0;
-                            if ("answered-hints" === s && !0 === r?.correct && !0 === r.usedHint) return !0;
-                        }
-                        return !1;
-                    });
+                if (markedOnly || selectedStatuses.length > 0 && selectedStatuses.length < n) {
+                    const progressQuestions = readMergedProgressQuestions(progressAliasKeys({
+                        progressKey: progressKeyFor(progressKey, bankId),
+                        bankId: bankId,
+                        dbId: e,
+                        platform: platform
+                    }));
+                    if (markedOnly) {
+                        const marked = new Set(Object.entries(progressQuestions).filter(([, entry]) => entry.marked).map(([id]) => id));
+                        a = a.filter(id => marked.has(String(id)));
+                    }
+                    if (selectedStatuses.length > 0 && selectedStatuses.length < n) {
+                        a = a.filter(id => {
+                            const t = String(id), r = progressQuestions[t];
+                            for (const s of selectedStatuses) {
+                                if ("not-answered" === s && (!r || 0 === r.attempts)) return !0;
+                                if ("answered-correct" === s && !0 === r?.correct) return !0;
+                                if ("answered-incorrect" === s && !1 === r?.correct) return !0;
+                                if ("answered-hints" === s && !0 === r?.correct && !0 === r.usedHint) return !0;
+                            }
+                            return !1;
+                        });
+                    }
                 }
                 // The session size is bounded by the EXPANDED pool: a set whose
                 // member the filter dropped still brings that member along, so
@@ -16489,6 +16559,7 @@ function ReviewBlockTimer({timeElapsed: timeElapsed, isPaused: isPaused, onPause
 
 function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle: sessionTitle, questionBankName: questionBankName, totalQuestions: totalQuestions, mode: mode, dbPath: dbPath, platform: platform, filters: filters, onHome: onHome, previewMode: previewMode = !1, previewQuestionId: previewQuestionId, resumeSessionId: resumeSessionId, onSwitchAppearance: onSwitchAppearance, currentAppearance: currentAppearance = "mingming", recordQbankSession: recordQbankSession}) {
     const resolvedBankName = questionBankName || (bankId ? bankId.toString() : void 0);
+    const progressKey = progressKeyFor(resolvedBankName, bankId);
     const bankManifestVersion = i.useMemo(() => {
         try {
             const id = String(bankId || "");
@@ -16937,8 +17008,13 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                     let l = null;
                     const c = totalQuestions - t, u = Math.min(100, c), x = resumeSessionId ? s ? resumeOrderRef.current : resumeOrderRef.current = await It.loadSessionQuestionOrderAsync(resumeSessionId) : null, h = !!(x && x.length > 0);
                     if (!h && filters.questionIds && filters.questionIds.length > 0) ; else if (filters.markedOnly && bankId) {
-                        const t = ut.getProgress(bankId.toString());
-                        if (l = new Set(Object.entries(t.questions).filter(([, e]) => e.marked).map(([e]) => e)), 
+                        const t = readMergedProgressQuestions(progressAliasKeys({
+                            progressKey: progressKey,
+                            bankId: bankId,
+                            dbId: i,
+                            platform: platform
+                        }));
+                        if (l = new Set(Object.entries(t).filter(([, e]) => e.marked).map(([e]) => e)), 
                         0 === l.size) return at.warn("No marked questions found"), setIsLoadingQuestions(!1), void setIsLoadingMore(!1);
                     }
                     const g = 4, f = !h && !filters.questionIds && filters.statuses && filters.statuses.length > 0 && filters.statuses.length < g, b = !(h || !l && !f), requestedIds = h ? x : filters.questionIds && filters.questionIds.length > 0 ? filters.questionIds : null;
@@ -16970,9 +17046,14 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                     });
                     let w = v;
                     if (!h && l && l.size > 0 && (w = v.filter(e => l.has(String(e.id)))), f) {
-                        const e = ut.getProgress(resolvedBankName || i);
+                        const e = readMergedProgressQuestions(progressAliasKeys({
+                            progressKey: progressKey,
+                            bankId: bankId,
+                            dbId: i,
+                            platform: platform
+                        }));
                         w = w.filter(t => {
-                            const s = String(t.id), r = e.questions[s];
+                            const s = String(t.id), r = e[s];
                             for (const e of filters.statuses) {
                                 if ("not-answered" === e && (!r || 0 === r.attempts)) return !0;
                                 if ("answered-correct" === e && !0 === r?.correct) return !0;
@@ -17174,7 +17255,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             const t = questions[currentQuestionIndex];
             if (t && resolvedBankName && !previewMode) {
                 const s = t.discipline || t.system, r = t.system || void 0;
-                ut.recordAnswer(resolvedBankName, t.question_id, selectedAnswer, t.correct_answer, e, s, !1, !1, r), activeSessionId && It.recordAnswer(activeSessionId, t.question_id, selectedAnswer, t.correct_answer, e, !1, !1, !1, s, r).catch(e => {
+                ut.recordAnswer(progressKey, t.question_id, selectedAnswer, t.correct_answer, e, s, !1, !1, r), activeSessionId && It.recordAnswer(activeSessionId, t.question_id, selectedAnswer, t.correct_answer, e, !1, !1, !1, s, r).catch(e => {
                     at.error("Failed to record answer to the session service", {
                         platform: "uworld",
                         questionId: t.id,
@@ -17196,7 +17277,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         currentQuestionIndex > 0 && setCurrentQuestionIndex(e => e - 1);
     }, [ currentQuestionIndex ]), handleToggleMark = () => {
         const t = questions[currentQuestionIndex];
-        t && bankId && ut.toggleMark(bankId.toString(), t.question_id), setMarkedQuestionIndexes(e => {
+        t && bankId && ut.toggleMark(progressKey, t.question_id), setMarkedQuestionIndexes(e => {
             const s = new Set(e), r = !s.has(currentQuestionIndex);
             return s.has(currentQuestionIndex) ? s.delete(currentQuestionIndex) : s.add(currentQuestionIndex), activeSessionId && t && It.toggleMark(activeSessionId, t.question_id, r).catch(e => {
                 at.error("Failed to toggle mark in the session service", {
@@ -18025,7 +18106,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                 if (setFinalTotalTime(t), bankId && !previewMode && questions.forEach((t, s) => {
                     if (void 0 === selectedAnswerByIndex[s]) {
                         const r = t.discipline || t.system, a = t.system || void 0;
-                        ut.recordAnswer(resolvedBankName || bankId.toString(), t.question_id, "", t.correct_answer, timeSpentByIndex[s] || 0, r, !0, !1, a), 
+                        ut.recordAnswer(progressKey, t.question_id, "", t.correct_answer, timeSpentByIndex[s] || 0, r, !0, !1, a), 
                         activeSessionId && It.recordAnswer(activeSessionId, t.question_id, "", t.correct_answer, timeSpentByIndex[s] || 0, !1, !1, !0, r, a).catch(e => {
                             at.error("Failed to record omitted answer to the session service", {
                                 platform: "uworld",
@@ -18034,7 +18115,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                             });
                         });
                     }
-                }), bankId && ut.incrementTestCompleted(resolvedBankName || bankId.toString()), ut.forceSave(), activeSessionId && !previewMode) try {
+                }), bankId && ut.incrementTestCompleted(progressKey), ut.forceSave(), activeSessionId && !previewMode) try {
                     await It.completeSession(activeSessionId, t);
                 } catch (s) {
                     at.error("Failed to complete session", {
@@ -18938,7 +19019,8 @@ const SESSION_STATUS_LABELS = [ "Correct", "Incorrect", "Marked for Review", "No
                             dbPath: dbPath,
                             platform: platform,
                             bankId: bankId,
-                            bankName: bankDisplayName
+                            bankName: bankDisplayName,
+                            progressKey: resolvedBankId
                         })
                     }), s.jsx(TabsContent, {
                         value: "filter-questions",
