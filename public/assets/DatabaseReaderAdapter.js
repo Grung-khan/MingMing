@@ -37,6 +37,7 @@ import { offlineSession as we, useHaptics as ke, unifiedResourceManager as Ce, r
 import { geminiClient as Qe } from "./geminiService.js";
 import { userDataRepository as Ud } from "./user-data-repository.js";
 import { base64ToBytes } from "./helpers.js";
+import { globalOffsetOf, textNodeEntries } from "./highlight-anchor.js";
 import { NotesEditor } from "./notes-editor.js";
 import { resolveReaderProfile, applyReaderMarkup, clearReaderMarkup, defaultToggleState } from "./reader-profile.js";
 import { resolveReaderCapabilities, READER_CAPABILITY, dataOriginalDir } from "./reader-capabilities.js";
@@ -3120,17 +3121,10 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
             if (!r) continue;
             const n = t.text;
             if (!n) continue;
-            const o = document.createTreeWalker(r, NodeFilter.SHOW_TEXT, null), a = [];
-            let s, i = 0;
-            for (;s = o.nextNode(); ) {
-                const e = s.parentElement;
-                if (e && ("MARK" === e.tagName || "SCRIPT" === e.tagName || "STYLE" === e.tagName)) continue;
-                const t = s.textContent?.length || 0;
-                t > 0 && (a.push({
-                    node: s,
-                    globalStart: i
-                }), i += t);
-            }
+            // Same walker as the save path: marks keep their text in offset
+            // space. Only wrapping skips them. Script/style stay excluded for
+            // the reader's sanitised content.
+            const a = textNodeEntries(r, { skipSelector: "script,style" });
             const l = e => {
                 const t = document.createElement("mark");
                 return t.style.backgroundColor = e.color, t.style.color = "#000000", t.style.fontWeight = "inherit", 
@@ -3152,6 +3146,10 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
             }, d = (e, t) => {
                 const r = l(t);
                 const blockOf = n => { const el = n.nodeType === 1 ? n : n.parentElement; return el?.closest?.("p,li,h1,h2,h3,h4,h5,h6,td,th,blockquote,dt,dd,pre") || null; };
+                const markOf = n => (n.nodeType === 1 ? n : n.parentElement)?.closest?.("mark") || null;
+                // Offset space includes marks, but a new highlight must never
+                // be nested inside an existing one.
+                if (markOf(e.startContainer) || markOf(e.endContainer)) return !1;
                 const crossBlock = blockOf(e.startContainer) !== blockOf(e.endContainer);
                 try {
                     return e.surroundContents(r), !0;
@@ -3168,8 +3166,10 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
                             if (e0 <= globalStart || s0 >= gEnd) continue;
                             hits.push({ node, start: Math.max(0, s0 - globalStart), end: Math.min(len, e0 - globalStart) });
                         }
+                        let wrapped = 0;
                         for (let k = hits.length - 1; k >= 0; k--) {
                             const h = hits[k];
+                            if (markOf(h.node)) continue;
                             let target = h.node;
                             if (h.start > 0) target = target.splitText(h.start);
                             const sliceLen = h.end - h.start;
@@ -3177,8 +3177,9 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
                             const mk = l(t);
                             target.parentNode.insertBefore(mk, target);
                             mk.appendChild(target);
+                            wrapped++;
                         }
-                        return hits.length > 0;
+                        return wrapped > 0;
                     } catch { return !1; }
                 }
             };
@@ -3938,16 +3939,7 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
                 const c = selectedRange.subsectionId ? document.getElementById(selectedRange.subsectionId) : document.getElementById(selectedRange.sectionId);
                 let d = -1;
                 if (c) {
-                    const e = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
-                    let t, n = 0;
-                    for (;t = e.nextNode(); ) {
-                        const e = t, r = e.textContent?.length || 0;
-                        if (e === selectedRange.startContainer) {
-                            d = n + selectedRange.startOffset;
-                            break;
-                        }
-                        n += r;
-                    }
+                    d = globalOffsetOf(c, selectedRange.startContainer, selectedRange.startOffset) ?? -1;
                     const o = c.textContent || "";
                     if (d >= 0) {
                         const e = [];
