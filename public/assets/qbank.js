@@ -14183,8 +14183,54 @@ function CoerceFilterValue(e, t) {
 }
 
 // ---- Filter Modals (Difficulty, Status, Custom) ----
+// Shared dialog behaviour for the filter modals: focus moves into the panel
+// when it opens and back to the opener when it closes, Tab wraps inside the
+// panel, and Escape calls onClose. The hook does nothing while closed, so the
+// components can keep returning null.
+const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function useDialogA11y(isOpen, onClose) {
+    const panelRef = i.useRef(null), closeRef = i.useRef(onClose);
+    closeRef.current = onClose;
+    i.useEffect(() => {
+        if (!isOpen) return;
+        const panel = panelRef.current, opener = document.activeElement;
+        const focusables = () => panel ? Array.from(panel.querySelectorAll(FOCUSABLE_SELECTOR)).filter(el => !el.hasAttribute("disabled") && el.getClientRects().length) : [];
+        const timer = setTimeout(() => {
+            const items = focusables();
+            (items[0] || panel)?.focus?.();
+        }, 0);
+        const onKey = ev => {
+            if ("Escape" === ev.key) {
+                ev.preventDefault(), closeRef.current && closeRef.current();
+                return;
+            }
+            if ("Tab" !== ev.key || !panel) return;
+            const items = focusables();
+            if (!items.length) {
+                ev.preventDefault(), panel.focus?.();
+                return;
+            }
+            const first = items[0], last = items[items.length - 1], active = document.activeElement;
+            if (!items.includes(active)) {
+                ev.preventDefault(), (ev.shiftKey ? last : first).focus();
+            } else if (ev.shiftKey && active === first) {
+                ev.preventDefault(), last.focus();
+            } else if (!ev.shiftKey && active === last) {
+                ev.preventDefault(), first.focus();
+            }
+        };
+        document.addEventListener("keydown", onKey);
+        return () => {
+            clearTimeout(timer), document.removeEventListener("keydown", onKey), opener && opener.focus && opener.focus();
+        };
+    }, [ isOpen ]);
+    return panelRef;
+}
+
 function DifficultyFilterModal({isOpen: isOpen, selectedDifficulties: selectedDifficulties, onClose: onClose, onApply: onApply}) {
     const [draftDifficulties, setDraftDifficulties] = j.useState(selectedDifficulties);
+    const titleId = i.useId(), panelRef = useDialogA11y(isOpen, onClose);
     if (j.useEffect(() => {
         setDraftDifficulties(selectedDifficulties);
     }, [ selectedDifficulties ]), !isOpen) return null;
@@ -14192,6 +14238,11 @@ function DifficultyFilterModal({isOpen: isOpen, selectedDifficulties: selectedDi
     return s.jsx("div", {
         className: "fixed inset-0 bg-black/20 flex items-center justify-center z-50 p-4",
         children: s.jsxs("div", {
+            ref: panelRef,
+            tabIndex: -1,
+            role: "dialog",
+            "aria-modal": "true",
+            "aria-labelledby": titleId,
             className: "bg-[var(--bg-secondary)] rounded-2xl shadow-lift w-full max-w-md border border-[var(--border-color)]/50 animate-modal-in",
             children: [ s.jsxs("div", {
                 className: "flex items-center justify-between px-4 py-3 border-b border-[var(--border-color)]/50",
@@ -14199,16 +14250,21 @@ function DifficultyFilterModal({isOpen: isOpen, selectedDifficulties: selectedDi
                     className: "flex items-center gap-2",
                     children: [ s.jsx("button", {
                         onClick: () => setDraftDifficulties(isAllSelected ? [] : [ 1, 2, 3, 4, 5 ]),
+                        role: "checkbox",
+                        "aria-checked": isAllSelected,
+                        "aria-label": "Select all difficulties",
                         className: "w-6 h-6 rounded border-2 flex items-center justify-center transition-colors " + (isAllSelected ? "bg-[var(--accent-primary)] border-[var(--accent-primary)]" : "border-[var(--text-secondary)]"),
                         children: isAllSelected && s.jsx(fe, {
                             className: "w-4 h-4 text-white"
                         })
                     }), s.jsx("h2", {
+                        id: titleId,
                         className: "text-lg font-bold text-[var(--text-primary)]",
                         children: "Difficulty"
                     }) ]
                 }), s.jsx("button", {
                     onClick: onClose,
+                    "aria-label": "Close",
                     className: "p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-all duration-200",
                     children: s.jsx("svg", {
                         className: "w-5 h-5",
@@ -14250,11 +14306,16 @@ function DifficultyFilterModal({isOpen: isOpen, selectedDifficulties: selectedDi
                     hammers: 5
                 } ].map(({level: e, label: t, hammers: r}) => {
                     const a = draftDifficulties.includes(e);
+                    const toggleDifficulty = () => setDraftDifficulties(t => t.includes(e) ? t.filter(t => t !== e) : [ ...t, e ]);
                     return s.jsx("div", {
                         className: "flex items-center justify-between py-2 cursor-pointer hover:bg-[var(--bg-tertiary)] px-2 rounded",
-                        onClick: () => (e => {
-                            setDraftDifficulties(t => t.includes(e) ? t.filter(t => t !== e) : [ ...t, e ]);
-                        })(e),
+                        role: "checkbox",
+                        "aria-checked": a,
+                        tabIndex: 0,
+                        onClick: toggleDifficulty,
+                        onKeyDown: ev => {
+                            "Enter" !== ev.key && " " !== ev.key || (ev.preventDefault(), toggleDifficulty());
+                        },
                         children: s.jsxs("div", {
                             className: "flex items-center gap-3",
                             children: [ s.jsx("div", {
@@ -14396,6 +14457,7 @@ function groupSystemNames(names) {
 
 function FilterListModal({isOpen: isOpen, onClose: onClose, title: title, items: items, selectedItems: selectedItems, onToggle: onToggle, onSelectAll: onSelectAll, onClearAll: onClearAll, orderingMode: orderingMode = !1, onMove: onMove, groups: groups, onToggleGroup: onToggleGroup}) {
     const [searchQuery, setSearchQuery] = i.useState(""), [expandedGroups, setExpandedGroups] = i.useState(() => new Set());
+    const titleId = i.useId(), panelRef = useDialogA11y(isOpen, onClose);
     if (!isOpen) return null;
     const query = searchQuery.toLowerCase();
     const sortedFilteredItems = items.filter(e => e.toLowerCase().includes(query)).sort((e, t) => {
@@ -14424,6 +14486,8 @@ function FilterListModal({isOpen: isOpen, onClose: onClose, title: title, items:
             children: [ s.jsxs("button", {
                 type: "button",
                 onClick: () => onToggle(name),
+                role: "checkbox",
+                "aria-checked": t,
                 className: "flex items-center gap-3 flex-1 min-w-0 text-left",
                 children: [ orderingMode ? s.jsx("div", {
                     className: "w-6 h-6 rounded flex items-center justify-center flex-shrink-0 text-xs font-semibold " + (t ? "bg-[var(--accent-primary)] text-white" : "border-2 border-[var(--text-secondary)] text-transparent"),
@@ -14473,6 +14537,8 @@ function FilterListModal({isOpen: isOpen, onClose: onClose, title: title, items:
                 }), s.jsxs("button", {
                     type: "button",
                     onClick: () => isLeaf ? onToggle(group.main) : onToggleGroup && onToggleGroup(group.items, !allSelected),
+                    role: "checkbox",
+                    "aria-checked": allSelected ? !0 : someSelected ? "mixed" : !1,
                     className: "flex items-center gap-3 flex-1 min-w-0 text-left",
                     children: [ s.jsx("div", {
                         className: "w-6 h-6 rounded border-2 flex items-center justify-center flex-shrink-0 " + (allSelected || someSelected ? "bg-[var(--accent-primary)] border-[var(--accent-primary)]" : "border-[var(--text-secondary)]"),
@@ -14500,6 +14566,11 @@ function FilterListModal({isOpen: isOpen, onClose: onClose, title: title, items:
         className: "fixed inset-0 bg-black/20 flex justify-center z-50 p-4 overflow-y-auto",
         style: { alignItems: "flex-start", paddingTop: "5rem" },
         children: s.jsxs("div", {
+            ref: panelRef,
+            tabIndex: -1,
+            role: "dialog",
+            "aria-modal": "true",
+            "aria-labelledby": titleId,
             className: "bg-[var(--bg-secondary)] rounded-2xl shadow-lift w-full max-w-md flex flex-col border border-[var(--border-color)]/50 animate-modal-in",
             style: { maxHeight: "calc(100vh - 6rem)" },
             children: [ s.jsxs("div", {
@@ -14508,16 +14579,21 @@ function FilterListModal({isOpen: isOpen, onClose: onClose, title: title, items:
                     className: "flex items-center gap-2",
                     children: [ s.jsx("button", {
                         onClick: () => isAllSelected ? onClearAll() : onSelectAll(),
+                        role: "checkbox",
+                        "aria-checked": isAllSelected,
+                        "aria-label": "Select all",
                         className: "w-6 h-6 rounded border-2 flex items-center justify-center " + (isAllSelected ? "bg-[var(--accent-primary)] border-[var(--accent-primary)]" : "border-[var(--text-secondary)]"),
                         children: isAllSelected && s.jsx(fe, {
                             className: "w-4 h-4 text-white"
                         })
                     }), s.jsx("h2", {
+                        id: titleId,
                         className: "text-lg font-semibold text-[var(--text-primary)]",
                         children: title
                     }) ]
                 }), s.jsx("button", {
                     onClick: onClose,
+                    "aria-label": "Close",
                     className: "text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors",
                     children: s.jsx(C, {
                         className: "w-5 h-5"
@@ -14531,6 +14607,7 @@ function FilterListModal({isOpen: isOpen, onClose: onClose, title: title, items:
                         className: "absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-[var(--text-tertiary)]"
                     }), s.jsx("input", {
                         type: "text",
+                        "aria-label": "Search " + title,
                         placeholder: "Search...",
                         value: searchQuery,
                         onChange: e => setSearchQuery(e.target.value),
@@ -14557,6 +14634,7 @@ function FilterListModal({isOpen: isOpen, onClose: onClose, title: title, items:
 
 function StatusFilterModal({isOpen: isOpen, selectedStatuses: selectedStatuses, platform: platform, onClose: onClose, onApply: onApply}) {
     const [draftStatuses, setDraftStatuses] = j.useState(selectedStatuses);
+    const titleId = i.useId(), panelRef = useDialogA11y(isOpen, onClose);
     if (j.useEffect(() => {
         setDraftStatuses(selectedStatuses);
     }, [ selectedStatuses ]), !isOpen) return null;
@@ -14580,6 +14658,11 @@ function StatusFilterModal({isOpen: isOpen, selectedStatuses: selectedStatuses, 
     return s.jsx("div", {
         className: "fixed inset-0 bg-black/20 flex items-center justify-center z-50 p-4",
         children: s.jsxs("div", {
+            ref: panelRef,
+            tabIndex: -1,
+            role: "dialog",
+            "aria-modal": "true",
+            "aria-labelledby": titleId,
             className: "bg-[var(--bg-secondary)] rounded-2xl shadow-lift w-full max-w-md border border-[var(--border-color)]/50 animate-modal-in",
             children: [ s.jsxs("div", {
                 className: "flex items-center justify-between px-4 py-3 border-b border-[var(--border-color)]/50",
@@ -14587,16 +14670,21 @@ function StatusFilterModal({isOpen: isOpen, selectedStatuses: selectedStatuses, 
                     className: "flex items-center gap-2",
                     children: [ s.jsx("button", {
                         onClick: () => setDraftStatuses(isAllSelected ? [] : statusOptions.map(e => e.id)),
+                        role: "checkbox",
+                        "aria-checked": isAllSelected,
+                        "aria-label": "Select all answer statuses",
                         className: "w-6 h-6 rounded border-2 flex items-center justify-center transition-colors " + (isAllSelected ? "bg-[var(--accent-primary)] border-[var(--accent-primary)]" : "border-[var(--text-secondary)]"),
                         children: isAllSelected && s.jsx(fe, {
                             className: "w-4 h-4 text-white"
                         })
                     }), s.jsx("h2", {
+                        id: titleId,
                         className: "text-lg font-bold text-[var(--text-primary)]",
                         children: "Answer Status"
                     }) ]
                 }), s.jsx("button", {
                     onClick: onClose,
+                    "aria-label": "Close",
                     className: "p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-all duration-200",
                     children: s.jsx("svg", {
                         className: "w-5 h-5",
@@ -14615,11 +14703,15 @@ function StatusFilterModal({isOpen: isOpen, selectedStatuses: selectedStatuses, 
                 className: "px-4 py-3 space-y-3",
                 children: statusOptions.map(({id: e, label: t, dotColor: r}) => {
                     const a = draftStatuses.includes(e);
+                    const toggleStatus = () => setDraftStatuses(list => list.includes(e) ? list.filter(x => x !== e) : [ ...list, e ]);
                     return s.jsxs("div", {
                         className: "flex items-center gap-3 py-2 cursor-pointer hover:bg-[var(--bg-tertiary)] px-2 rounded",
-                        onClick: () => {
-                            return t = e, void setDraftStatuses(e => e.includes(t) ? e.filter(e => e !== t) : [ ...e, t ]);
-                            var t;
+                        role: "checkbox",
+                        "aria-checked": a,
+                        tabIndex: 0,
+                        onClick: toggleStatus,
+                        onKeyDown: ev => {
+                            "Enter" !== ev.key && " " !== ev.key || (ev.preventDefault(), toggleStatus());
                         },
                         children: [ s.jsx("div", {
                             className: "w-6 h-6 rounded border-2 flex items-center justify-center " + (a ? "bg-[var(--accent-primary)] border-[var(--accent-primary)]" : "border-[var(--text-secondary)]"),
