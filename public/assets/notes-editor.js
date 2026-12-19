@@ -559,12 +559,14 @@ export function NotesEditor({
                 e.preventDefault();
                 e.stopPropagation();
                 setShowInsert(null);
+                titleRef.current?.focus();
                 return;
             }
             if (topicDraft) {
                 e.preventDefault();
                 e.stopPropagation();
                 setTopicDraft(null);
+                titleRef.current?.focus();
                 return;
             }
             if (confirmAction) {
