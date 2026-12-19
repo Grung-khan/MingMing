@@ -3773,17 +3773,6 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
         applyReaderMarkup(root, readerProfile, markupState);
         return () => { clearReaderMarkup(root); };
     }, [ article.id, readerProfile, markupState, onSectionProbe ]);
-    // Section-collapse capability: probed from rendered content when profile
-    // leaves it on "auto". Markup roles are applied only while active.
-    r.useEffect(() => {
-        const root = contentRootRef.current;
-        if (!root) return;
-        const collapsibleSetting = readerProfile?.sections?.collapsible ?? "auto";
-        const probed = "boolean" == typeof collapsibleSetting ? collapsibleSetting : probeCollapsibleSections(root.innerHTML);
-        onSectionProbe && onSectionProbe(Boolean(probed));
-        applyReaderMarkup(root, readerProfile, markupState);
-        return () => { clearReaderMarkup(root); };
-    }, [ article.id, readerProfile, markupState, onSectionProbe ]);
     const rewriteLocalImages = r.useCallback(e => {
         if (!databaseConfig?.path.startsWith("local:") || "undefined" == typeof document) return e;
         const t = document.createElement("div");
@@ -4117,8 +4106,9 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
     // Section bodies are immutable for the life of a loaded article - highlights
     // are applied to the DOM afterwards, never written back into `content` - so
     // one transform per distinct body is enough. The cache is rebuilt whenever
-    // `prepareSectionHtml` itself changes (it closes over the platform and the amboss mode).
-    const sectionHtmlCache = r.useMemo(() => new Map(), [ prepareSectionHtml ]);
+    // `prepareSectionHtml` itself changes (it closes over the platform and the amboss mode)
+    // and for every new article id.
+    const sectionHtmlCache = r.useMemo(() => new Map(), [ prepareSectionHtml, article.id ]);
     const htmlFor = r.useCallback(e => {
         if (!e) return e;
         const t = sectionHtmlCache.get(e);
@@ -4721,6 +4711,7 @@ function extractArticleMedia({articleContent: articleContent, databaseConfig: da
         if (resolveReaderCapabilities(cfg).has(READER_CAPABILITY.EXTERNAL_GRAPHICS)) collectExternalGraphics(t, a, n, o);
         return { images: r, tables: n, figures: o };
     }(articleContent, databaseConfig), [ articleContent, databaseConfig ]), totalMediaCount = images.length + tables.length + figures.length;
+    const loadGraphic = r.useCallback((cfg, id) => readerService.getExternalGraphic(cfg, id), []);
     return 0 === totalMediaCount ? null : mediaPaneOpen ? n.jsx("button", {
         onClick: () => setMediaPaneOpen(!1),
         className: "group flex items-center justify-center w-4 hover:w-6 border-l flex-shrink-0 transition-all duration-150",
@@ -4755,7 +4746,7 @@ function extractArticleMedia({articleContent: articleContent, databaseConfig: da
                     className: "flex gap-2 items-start cursor-pointer rounded p-1.5 hover:opacity-80 transition-opacity",
                     style: { backgroundColor: "var(--reader-bg-primary)" },
                     onClick: () => onMediaClick(e.mediaIdx),
-                    children: [ n.jsx(GraphicThumb, { graphicId: e.graphicId, databaseConfig: databaseConfig, label: e.label, subtype: e.subtype, className: "w-16 h-12 flex-shrink-0", onClick: () => onMediaClick(e.mediaIdx), compact: !0, loadGraphic: (cfg, id) => readerService.getExternalGraphic(cfg, id) }), n.jsx("span", { className: "text-[11px] leading-tight line-clamp-2", style: { color: "var(--reader-text-secondary)" }, children: e.caption || e.label || "Figure" }) ]
+                    children: [ n.jsx(GraphicThumb, { graphicId: e.graphicId, databaseConfig: databaseConfig, label: e.label, subtype: e.subtype, className: "w-16 h-12 flex-shrink-0", onClick: () => onMediaClick(e.mediaIdx), compact: !0, loadGraphic: loadGraphic }), n.jsx("span", { className: "text-[11px] leading-tight line-clamp-2", style: { color: "var(--reader-text-secondary)" }, children: e.caption || e.label || "Figure" }) ]
                 }, e.mediaIdx) : n.jsxs("div", {
                     className: "flex gap-2 items-start cursor-pointer rounded p-1.5 hover:opacity-80 transition-opacity",
                     style: { backgroundColor: "var(--reader-bg-primary)" },
@@ -4764,7 +4755,7 @@ function extractArticleMedia({articleContent: articleContent, databaseConfig: da
                 }, e.mediaIdx)) })
             }), tables.length > 0 && n.jsx(CollapsibleSection, {
                 title: "TABLES", count: tables.length, icon: n.jsx(J, { className: "w-3.5 h-3.5" }),
-                children: n.jsx("div", { className: "space-y-1.5", children: tables.map((e, r) => "external-graphic" === e.type ? n.jsx(GraphicThumb, { graphicId: e.graphicId, databaseConfig: databaseConfig, label: e.caption || e.label, subtype: e.subtype || "table", onClick: () => onMediaClick(e.mediaIdx), tableMode: !0, loadGraphic: (cfg, id) => readerService.getExternalGraphic(cfg, id) }, e.mediaIdx) : n.jsxs("div", {
+                children: n.jsx("div", { className: "space-y-1.5", children: tables.map((e, r) => "external-graphic" === e.type ? n.jsx(GraphicThumb, { graphicId: e.graphicId, databaseConfig: databaseConfig, label: e.caption || e.label, subtype: e.subtype || "table", onClick: () => onMediaClick(e.mediaIdx), tableMode: !0, loadGraphic: loadGraphic }, e.mediaIdx) : n.jsxs("div", {
                     className: "cursor-pointer rounded p-2 hover:opacity-80 transition-opacity border",
                     style: { backgroundColor: "var(--reader-bg-primary)", borderColor: "var(--reader-border-color)" },
                     onClick: () => onMediaClick(e.mediaIdx),

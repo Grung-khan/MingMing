@@ -19,7 +19,7 @@ test('the article body is transformed once per body, not once per render', () =>
   // `prepareSectionHtml` assigns to innerHTML and reads innerHTML back - a full parse and
   // serialisation. It must not be called from JSX.
   assert.doesNotMatch(reader, /html: prepareSectionHtml\(/, 'render must not call the DOM round-trip transform inline');
-  assert.match(reader, /const sectionHtmlCache = r\.useMemo\(\(\) => new Map\(\), \[ prepareSectionHtml \]\)/);
+  assert.match(reader, /const sectionHtmlCache = r\.useMemo\(\(\) => new Map\(\), \[ prepareSectionHtml, article\.id \]\)/, 'the cache is per article as well as per transform');
   assert.match(reader, /html: htmlFor\(e\.content\)/, 'both the plain and subsection body use the cached HTML');
   const uses = reader.match(/html: htmlFor\(e\.content\)/g) || [];
   assert.equal(uses.length, 2, 'section body and subsection body');
@@ -48,6 +48,14 @@ test('a style attribute is scrubbed once, not twice', () => {
   assert.doesNotMatch(reader, /r = r\.replace\(\/max-width\\s\*:/, 'the document-wide max-width pass must be gone');
   assert.doesNotMatch(reader, /r = r\.replace\(\/min-width\\s\*:/, 'the document-wide min-width pass must be gone');
   assert.match(reader, /replace\(\/max-width\\s\*:\\s\*\[\^;\]\+;\?\/gi, ""\)\.replace\(\/width/, 'the per-attribute scrub still strips them');
+});
+
+test('a re-created graphic loader does not refetch the graphic', () => {
+  // The loader is passed as an inline arrow at the call sites; reading it
+  // through a latest-ref keeps the fetch keyed on the request inputs only.
+  const fmt = read('article-format-support.js');
+  assert.match(fmt, /const loadGraphicRef = r\.useRef\(loadGraphic\)/);
+  assert.match(fmt, /\}, \[ databaseConfig, graphicId \]\);/);
 });
 
 test('the adapter skips its src and <img> passes for a document that has neither', () => {
