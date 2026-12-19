@@ -10238,13 +10238,13 @@ function AudioPlayerButton({audioFiles: audioFiles, resourceId: resourceId, labe
             }) ]
         })
     }) : audioBlobUrl ? s.jsxs("div", {
-        className: `audio-player-container bg-gray-100 dark:bg-gray-800 rounded-lg p-3 ${className}`,
+        className: `audio-player-container mm-audio-player rounded-lg p-3 ${className}`,
         children: [ label && s.jsxs("div", {
             className: "flex items-center gap-2 mb-2",
             children: [ s.jsx(ge, {
-                className: "w-4 h-4 text-gray-600 dark:text-gray-400"
+                className: "w-4 h-4 mm-tone-muted-text"
             }), s.jsxs("span", {
-                className: "text-sm font-medium text-gray-700 dark:text-gray-300",
+                className: "text-sm font-medium mm-tone-muted-strong",
                 children: [ label, validAudioFiles.length > 1 && s.jsxs("span", {
                     className: "ml-2 text-xs text-gray-500",
                     children: [ "(", currentAudioIndex + 1, " of ", validAudioFiles.length, ")" ]
@@ -10278,23 +10278,23 @@ function AudioPlayerButton({audioFiles: audioFiles, resourceId: resourceId, labe
                     currentAudioIndex > 0 && (setCurrentAudioIndex(currentAudioIndex - 1), setIsAudioPlaying(!1));
                 },
                 disabled: 0 === currentAudioIndex,
-                className: "px-3 py-1 text-xs bg-gray-200 dark:bg-gray-700 rounded disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors",
+                className: "px-3 py-1 text-xs mm-audio-control rounded disabled:opacity-50 disabled:cursor-not-allowed transition-colors",
                 children: "Previous"
             }), s.jsx("button", {
                 onClick: playNextAudio,
                 disabled: currentAudioIndex === validAudioFiles.length - 1,
-                className: "px-3 py-1 text-xs bg-gray-200 dark:bg-gray-700 rounded disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors",
+                className: "px-3 py-1 text-xs mm-audio-control rounded disabled:opacity-50 disabled:cursor-not-allowed transition-colors",
                 children: "Next"
             }) ]
         }), !1 ]
     }) : s.jsx("div", {
-        className: `audio-player-container bg-red-50 dark:bg-red-900/20 rounded-lg p-3 ${className}`,
+        className: `audio-player-container mm-tone-danger-surface rounded-lg p-3 ${className}`,
         children: s.jsxs("div", {
             className: "flex items-center gap-2",
             children: [ s.jsx(ge, {
-                className: "w-4 h-4 text-red-600 dark:text-red-400"
+                className: "w-4 h-4 mm-tone-danger-text"
             }), s.jsx("span", {
-                className: "text-sm text-red-600 dark:text-red-400",
+                className: "text-sm mm-tone-danger-text",
                 children: "Audio file not available"
             }) ]
         })
@@ -14965,7 +14965,7 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                     className: "text-xs sm:text-sm font-semibold text-[var(--text-secondary)] uppercase tracking-wide mb-4",
                     children: "Filters"
                 }), qidFilterActive && s.jsx("div", {
-                    className: "mb-3 px-3 py-2 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs dark:bg-blue-900/20 dark:border-blue-800 dark:text-blue-300",
+                    className: "mb-3 px-3 py-2 rounded-lg border mm-tone-info text-xs",
                     children: "QID filter active \u2014 other filters are ignored"
                 }), s.jsxs("div", {
                     className: "grid grid-cols-1 sm:grid-cols-2 gap-4",
@@ -15117,7 +15117,7 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                                     className: "text-xs text-[var(--text-tertiary)]",
                                     children: "comma-separated IDs (overrides other filters)"
                                 }), qidFilterActive && s.jsx("span", {
-                                    className: "text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300",
+                                    className: "text-xs px-2 py-0.5 rounded-full mm-tone-info-badge",
                                     children: qidValidating ? "Checking QIDs\u2026" : `${validQids.length} QID${1 !== validQids.length ? "s" : ""}${validQids.length < parsedQids.length ? ` (${parsedQids.length - validQids.length} not in bank)` : ""}`
                                 }) ]
                             }), s.jsx("input", {
@@ -15929,7 +15929,7 @@ const NBME_THEME_STYLES = {
 function ReviewAnswerOption({answerKey: answerKey, answerText: answerText, answerPercent: answerPercent, isSelected: isSelected, isCorrect: isCorrect, showResult: showResult, onSelect: onSelect, textColor: textColor = "hsl(222.2, 84%, 4.9%)", isEliminated: isEliminated = !1, onEliminate: onEliminate}) {
     const showCorrectIcon = showResult && isCorrect, showIncorrectIcon = showResult && isSelected && !isCorrect, showAnswerPercent = showResult && "number" == typeof answerPercent && answerPercent > 0;
     return s.jsxs("div", {
-        className: "relative flex items-start p-2 rounded-md transition-colors group " + (isEliminated ? "bg-gray-50/50 dark:bg-gray-800/20" : "hover:bg-gray-50 dark:hover:bg-gray-800/50"),
+        className: "relative flex items-start p-2 rounded-md transition-colors group mm-answer-row" + (isEliminated ? " is-eliminated" : ""),
         style: {
             userSelect: "text"
         },
@@ -16209,7 +16209,7 @@ function ReviewItemStatusBar({currentItem: currentItem, totalItems: totalItems, 
                 }), s.jsxs("div", {
                     className: "absolute left-1/2 -translate-x-1/2 flex items-center gap-0.5 sm:gap-1",
                     children: [ s.jsxs("button", {
-                        className: (showIconLabels ? "h-auto py-0.5 px-1.5 sm:px-2 gap-0.5 w-auto flex-col" : "h-6 w-6 sm:h-7 sm:w-7") + " hover:bg-black/10 dark:hover:bg-white/20 rounded flex items-center justify-center",
+                        className: (showIconLabels ? "h-auto py-0.5 px-1.5 sm:px-2 gap-0.5 w-auto flex-col" : "h-6 w-6 sm:h-7 sm:w-7") + " mm-icon-hover rounded flex items-center justify-center",
                         style: {
                             color: headerTextColor
                         },
@@ -16224,7 +16224,7 @@ function ReviewItemStatusBar({currentItem: currentItem, totalItems: totalItems, 
                             children: "Previous"
                         }) ]
                     }), s.jsxs("button", {
-                        className: (showIconLabels ? "h-auto py-0.5 px-1.5 sm:px-2 gap-0.5 w-auto flex-col" : "h-6 w-6 sm:h-7 sm:w-7") + " hover:bg-black/10 dark:hover:bg-white/20 rounded flex items-center justify-center",
+                        className: (showIconLabels ? "h-auto py-0.5 px-1.5 sm:px-2 gap-0.5 w-auto flex-col" : "h-6 w-6 sm:h-7 sm:w-7") + " mm-icon-hover rounded flex items-center justify-center",
                         style: {
                             color: headerTextColor
                         },
@@ -16242,7 +16242,7 @@ function ReviewItemStatusBar({currentItem: currentItem, totalItems: totalItems, 
                 }), s.jsxs("div", {
                     className: "flex items-center gap-0.5 sm:gap-1 flex-shrink-0 ml-auto",
                     children: [ isReviewMode && onBackToResults && s.jsxs("button", {
-                        className: (showIconLabels ? "h-auto py-0.5 px-1.5 sm:px-2 gap-0.5 w-auto flex-col" : "h-6 w-6 sm:h-7 sm:w-7") + " hover:bg-black/10 dark:hover:bg-white/20 rounded flex items-center justify-center",
+                        className: (showIconLabels ? "h-auto py-0.5 px-1.5 sm:px-2 gap-0.5 w-auto flex-col" : "h-6 w-6 sm:h-7 sm:w-7") + " mm-icon-hover rounded flex items-center justify-center",
                         style: {
                             color: headerTextColor
                         },
@@ -16257,7 +16257,7 @@ function ReviewItemStatusBar({currentItem: currentItem, totalItems: totalItems, 
                         }) ]
                     }), hasImages && s.jsxs(s.Fragment, {
                         children: [ s.jsxs("button", {
-                            className: (showIconLabels ? "h-auto py-0.5 px-1.5 sm:px-2 gap-0.5 w-auto flex-col" : "h-6 w-6 sm:h-7 sm:w-7") + " hover:bg-black/10 dark:hover:bg-white/20 rounded flex items-center justify-center",
+                            className: (showIconLabels ? "h-auto py-0.5 px-1.5 sm:px-2 gap-0.5 w-auto flex-col" : "h-6 w-6 sm:h-7 sm:w-7") + " mm-icon-hover rounded flex items-center justify-center",
                             style: {
                                 color: !hasSeenImages ? "#ef4444" : headerTextColor
                             },
@@ -16277,7 +16277,7 @@ function ReviewItemStatusBar({currentItem: currentItem, totalItems: totalItems, 
                             className: "w-px h-6 sm:h-7 mx-0.5 bg-[var(--border-color)] opacity-60"
                         }) ]
                     }), s.jsxs("button", {
-                        className: (showIconLabels ? "hidden md:flex h-auto py-0.5 px-2 gap-0.5 w-auto flex-col" : "hidden md:flex h-7 w-7") + " hover:bg-black/10 dark:hover:bg-white/20 rounded items-center justify-center",
+                        className: (showIconLabels ? "hidden md:flex h-auto py-0.5 px-2 gap-0.5 w-auto flex-col" : "hidden md:flex h-7 w-7") + " mm-icon-hover rounded items-center justify-center",
                         style: {
                             color: headerTextColor
                         },
@@ -16293,7 +16293,7 @@ function ReviewItemStatusBar({currentItem: currentItem, totalItems: totalItems, 
                             children: "Full Screen"
                         }) ]
                     }), s.jsxs("button", {
-                        className: (showIconLabels ? "h-auto py-0.5 px-1.5 sm:px-2 gap-0.5 w-auto flex-col" : "h-6 w-6 sm:h-7 sm:w-7") + " hover:bg-black/10 dark:hover:bg-white/20 rounded flex items-center justify-center",
+                        className: (showIconLabels ? "h-auto py-0.5 px-1.5 sm:px-2 gap-0.5 w-auto flex-col" : "h-6 w-6 sm:h-7 sm:w-7") + " mm-icon-hover rounded flex items-center justify-center",
                         style: {
                             color: headerTextColor
                         },
@@ -16307,7 +16307,7 @@ function ReviewItemStatusBar({currentItem: currentItem, totalItems: totalItems, 
                             children: "Labs"
                         }) ]
                     }), s.jsxs("button", {
-                        className: (showIconLabels ? "h-auto py-0.5 px-1.5 sm:px-2 gap-0.5 w-auto flex-col" : "h-6 w-6 sm:h-7 sm:w-7") + " hover:bg-black/10 dark:hover:bg-white/20 rounded flex items-center justify-center",
+                        className: (showIconLabels ? "h-auto py-0.5 px-1.5 sm:px-2 gap-0.5 w-auto flex-col" : "h-6 w-6 sm:h-7 sm:w-7") + " mm-icon-hover rounded flex items-center justify-center",
                         style: {
                             color: headerTextColor
                         },
@@ -16321,7 +16321,7 @@ function ReviewItemStatusBar({currentItem: currentItem, totalItems: totalItems, 
                             children: "Calculator"
                         }) ]
                     }), s.jsxs("button", {
-                        className: (showIconLabels ? "h-auto py-0.5 px-1.5 sm:px-2 gap-0.5 w-auto flex-col" : "h-6 w-6 sm:h-7 sm:w-7") + " hover:bg-black/10 dark:hover:bg-white/20 rounded flex items-center justify-center",
+                        className: (showIconLabels ? "h-auto py-0.5 px-1.5 sm:px-2 gap-0.5 w-auto flex-col" : "h-6 w-6 sm:h-7 sm:w-7") + " mm-icon-hover rounded flex items-center justify-center",
                         style: {
                             color: headerTextColor
                         },

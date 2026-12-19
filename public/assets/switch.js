@@ -17,7 +17,7 @@ import { cn as cn } from "./index.js";
 function Switch({className: rootClassName, ...props}) {
     return React.jsx(SwitchRoot, {
         "data-slot": "switch",
-        className: cn("peer data-[state=checked]:bg-blue-600 data-[state=unchecked]:bg-gray-300 focus-visible:border-ring focus-visible:ring-ring/50 dark:data-[state=unchecked]:bg-input/80 inline-flex h-8 w-14 shrink-0 items-center rounded-full border border-transparent shadow-sm transition-all outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50", rootClassName),
+        className: cn("peer mm-switch data-[state=checked]:bg-blue-600 data-[state=unchecked]:bg-gray-300 focus-visible:border-ring focus-visible:ring-ring/50 inline-flex h-8 w-14 shrink-0 items-center rounded-full border border-transparent shadow-sm transition-all outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50", rootClassName),
         ...props,
         children: React.jsx(SwitchThumb, {
             "data-slot": "switch-thumb",

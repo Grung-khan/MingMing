@@ -1439,6 +1439,10 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         --incorrect: #f85149;
         --content-link: #79b8ff;
         --content-link-hover: #a8cfff;
+        --correct-answer-bg: #1A3320;
+        --wrong-answer-bg: #3A1A1A;
+        --hammer-filter: invert(1);
+        --answer-choice-text: var(--text-primary);
       }
       :root[data-theme='light'] {
         color-scheme: light;
@@ -1456,6 +1460,10 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         --accent-primary-hover: #D35400;
         --correct: #1f883d;
         --incorrect: #cf222e;
+        --correct-answer-bg: #E8F3EC;
+        --wrong-answer-bg: #F8E9E6;
+        --hammer-filter: none;
+        --answer-choice-text: var(--text-primary);
       }
       :root[data-theme='surgical-scrub'] {
         color-scheme: dark;
@@ -5281,4 +5289,60 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 .mm-settings-subpage-body,
 .mm-settings-bare {
   min-width: 0;
+}
+
+/* === Semantic tone helpers =================================================
+   Replaces `dark:` Tailwind pairs in the app JSX. A `dark:` utility follows
+   the OS colour scheme, not the selected theme, so these read the theme
+   tokens instead and every theme gets the right result. */
+.mm-tone-danger-surface {
+  background: color-mix(in srgb, var(--incorrect) 14%, transparent);
+}
+.mm-tone-danger-text {
+  color: var(--incorrect);
+}
+.mm-tone-warning {
+  color: var(--text-accent);
+  background: color-mix(in srgb, var(--text-accent) 10%, transparent);
+  border-color: color-mix(in srgb, var(--text-accent) 30%, transparent);
+}
+.mm-tone-info {
+  color: var(--accent-primary);
+  background: color-mix(in srgb, var(--accent-primary) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent-primary) 28%, transparent);
+}
+.mm-tone-info-badge {
+  color: var(--accent-primary);
+  background: color-mix(in srgb, var(--accent-primary) 16%, transparent);
+}
+.mm-tone-muted-surface {
+  background: var(--bg-tertiary);
+}
+.mm-tone-muted-text {
+  color: var(--text-secondary);
+}
+.mm-tone-muted-strong {
+  color: var(--text-primary);
+}
+.mm-audio-player {
+  background: var(--bg-tertiary);
+}
+.mm-audio-control {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+}
+.mm-audio-control:hover:not(:disabled) {
+  background: var(--bg-primary);
+}
+.mm-icon-hover:hover {
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent);
+}
+.mm-answer-row:hover {
+  background: var(--bg-tertiary);
+}
+.mm-answer-row.is-eliminated {
+  background: color-mix(in srgb, var(--bg-tertiary) 50%, transparent);
+}
+.mm-switch[data-state='unchecked'] {
+  background: var(--bg-tertiary);
 }
