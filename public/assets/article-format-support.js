@@ -185,15 +185,20 @@ export function externalRedirectTarget(url) {
  */
 export function GraphicThumb({ graphicId, databaseConfig, label, subtype, className, onClick, compact = false, tableMode = false, loadGraphic }) {
     const [data, setData] = r.useState(null), [loading, setLoading] = r.useState(true);
+    // Latest-ref: the loader is often an inline arrow, and a new identity must
+    // not refetch the graphic. The effect only depends on the request inputs.
+    const loadGraphicRef = r.useRef(loadGraphic);
+    loadGraphicRef.current = loadGraphic;
     r.useEffect(() => {
         let alive = true;
-        if (!databaseConfig || !graphicId || !loadGraphic) { setLoading(false); return () => { alive = false; }; }
+        const load = loadGraphicRef.current;
+        if (!databaseConfig || !graphicId || !load) { setLoading(false); return () => { alive = false; }; }
         setLoading(true);
-        Promise.resolve(loadGraphic(databaseConfig, graphicId)).then(res => {
+        Promise.resolve(load(databaseConfig, graphicId)).then(res => {
             if (alive) setData(res || null);
         }).catch(() => { if (alive) setData(null); }).finally(() => { if (alive) setLoading(false); });
         return () => { alive = false; };
-    }, [ databaseConfig, graphicId, loadGraphic ]);
+    }, [ databaseConfig, graphicId ]);
     const hasImage = !!(data && data.base64Image);
     const title = (data && data.title) || label || (subtype || "Graphic");
     if (compact) {
