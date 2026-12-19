@@ -1130,6 +1130,16 @@ class DeckQueueManager {
     }
 }
 
+// Fisher-Yates: every permutation is equally likely, unlike a
+// `sort(() => Math.random() - .5)` comparator.
+function shuffleInPlace(list) {
+    for (let i = list.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [ list[i], list[j] ] = [ list[j], list[i] ];
+    }
+    return list;
+}
+
 // One study queue from a deck's card ids.
 //   * markedOnly / dueOnly are filters, maxCards caps the whole queue;
 //   * a card that is new but beyond the new-card limit is DROPPED - it is
@@ -1151,7 +1161,7 @@ function buildStudyQueue(cardIds, { markedOnly = !1, dueOnly = !1, shuffle = !1,
         }
     }
     if (shuffle) {
-        learning.sort(() => Math.random() - .5), review.sort(() => Math.random() - .5), newCards.sort(() => Math.random() - .5);
+        shuffleInPlace(learning), shuffleInPlace(review), shuffleInPlace(newCards);
     }
     const capacity = Math.max(0, maxCards - learning.length), cappedReview = review.slice(0, capacity), cappedNew = newCards.slice(0, Math.max(0, capacity - cappedReview.length));
     return {
