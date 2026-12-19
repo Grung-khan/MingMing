@@ -5,7 +5,7 @@
 - **Prefer Rust (`src-tauri`) for new features, rewrites, and CPU/IO-heavy operations** when feasible. Renderer JS stays for UI glue; heavy lifting, storage, file work, parsing, crypto → Rust commands via `invoke`.
 - **Never invent behaviour.** If a legacy mechanism is unclear, reproduce it, don't redesign it.
 - **One concern per commit.** Commit author is always `GulRungKhan <gulrungkhan@mingming.app>` — never your real name.
-- `npm run gate` must pass before a commit lands. `graphify update .` after code changes.
+- `npm run gate` must pass before a commit lands. Update the graphify map only when needed, not on every commit.
 
 ## Start Here (read in this order)
 - **`ROADMAP.md`** = what's next / what's broken / **what must NOT be "fixed"** (it has a *Known Non-Issues* table of settled judgement calls). Check it before any non-trivial task so decisions don't get re-litigated.
@@ -203,8 +203,8 @@ Knowledge graph lives at `graphify-out/` (god nodes, communities, cross-file edg
 
 Rules:
 - **Use graphify FIRST for codebase questions** — before grep. `graphify query "<question>"`; `graphify path "<A>" "<B>"` for relationships; `graphify explain "<concept>"` for focused lookups. A scoped subgraph beats raw grep.
-- **`graphify update .` after every code change** keeps the map fresh (AST-only, free). Don't skip the update pass at the end of an edit session.
-- Dirty `graphify-out/` files are expected (hooks/incremental updates) — not a reason to skip graphify. The directory is gitignored.
+- **Update the map only when needed**, not after every commit: `graphify update .` is resource intensive and repeating it on each small commit is wasteful. Run it once before a graphify query on fresh code, or after a large structural change, and let it go stale between sessions otherwise.
+- Dirty `graphify-out/` files are expected (hooks/incremental updates) — not a reason to force an update. The directory is gitignored.
 - God nodes with single-letter names (`o r t e n i`) = minified vendor.js internals — symbol soup, not real abstractions. Trust community grouping and file-level edges instead.
 - The "N file(s) had syntax errors" warning from `graphify update` is expected — they are Kotlin files in the vendored `src-tauri/vendor/wry/` crate, not your code.
 - Read `GRAPH_REPORT.md` only for broad reviews.
