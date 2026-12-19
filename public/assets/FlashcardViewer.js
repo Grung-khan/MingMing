@@ -144,7 +144,11 @@ function patchNotebookCategory(e, t) {
 
 function filterDeckCategoriesByTags(e) {
     const t = readDeckCategories();
-    return e && 0 !== e.length ? t.filter(t => e.some(e => t.tags.includes(e))) : t;
+    // Legacy cards may have no tags field at all.
+    return e && 0 !== e.length ? t.filter(t => {
+        const tags = Array.isArray(t.tags) ? t.tags : [];
+        return e.some(e => tags.includes(e));
+    }) : t;
 }
 
 const DB_FLASHCARD_MARKS_KEY = "dbFlashcardMarks", DB_CARD_MARKS_KEY = "dbCardMarks";

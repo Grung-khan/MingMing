@@ -291,7 +291,8 @@ async function le(e, t) {
 }
 
 async function oe(e) {
-    const t = $().filter(t => t.tags.includes(e));
+    // Legacy cards may have no tags field at all.
+    const t = $().filter(t => (Array.isArray(t.tags) ? t.tags : []).includes(e));
     if (0 === t.length) throw new Error(`No cards found with tag "${e}"`);
     return le(await ne({
         deckName: `MingMing - ${e}`,
