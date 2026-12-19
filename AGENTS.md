@@ -91,7 +91,7 @@
 - A legacy single-blob row is still read and migrated into the row layout; the blob wins for the bank it covers (it is a full snapshot) but the rows keep what the blob does not have.
 - `settings-config.js` `questionBankProgressService` owns the layout. `helpers.safeLocalStorage.entriesWithPrefix()` is how the rows are enumerated.
 
-- **App is offline/free except two live network paths: Gemini AI** (user-provided API key, `geminiService.js` + `secure-key-manager.js`) **and the startup update check** (`public/assets/update-checker.js` → `Grung-khan/MingMing-releases/releases/latest`; see `docs/UPDATE_CHECKER.md`). Every user is owner. No server sync, auth, analytics, avatar, Supabase/Firebase/Sentry calls — all dead. Do NOT delete the Gemini AI path.
+- **App is offline/free except two live network paths: Gemini AI** (user-provided API key, `geminiService.js`) **and the startup update check** (`public/assets/update-checker.js` → `Grung-khan/MingMing-releases/releases/latest`; see `docs/UPDATE_CHECKER.md`). Every user is owner. No server sync, auth, analytics, avatar, Supabase/Firebase/Sentry calls — all dead. Do NOT delete the Gemini AI path.
 
 - **`_` is Device (Capacitor), `s` is React** — vendor aliases; true even though Capacitor is removed.
 - **`at` = `safeLocalStorage` from `helpers.js`** — NOT from `local-storage-service.js`.
