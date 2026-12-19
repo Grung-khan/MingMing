@@ -402,8 +402,11 @@ const FlashcardBankManager = new class {
         return e;
     }
     getConfig(e) {
-        const k = this._resolveConfigKey(e);
-        return this.isDemoMode ? this.configs[k].demo : this.configs[k].premium;
+        const k = this._resolveConfigKey(e), config = this.configs[k];
+        // An unknown bank id is not a bank: callers must handle null instead
+        // of throwing a TypeError from a missing config.
+        if (!config) return null;
+        return this.isDemoMode ? config.demo : config.premium;
     }
     setDemoMode(e) {
         this.isDemoMode !== e && (this.isDemoMode = e, this.resolvedResourceIds = {}, this.fallbackWarningsShown.clear(), 
@@ -461,6 +464,7 @@ const FlashcardBankManager = new class {
                 continue;
             }
             const a = await this.resolveRuntimeConfig(s);
+            if (!a) continue;
             u.info(`[FlashcardService] Loading decks from ${s}`);
             try {
                 const t = await this.getAdapter().getSubjects(a);
@@ -486,14 +490,14 @@ const FlashcardBankManager = new class {
         this.getUserFlashcardsByDeck(e, t);
         u.debug("Loading database deck", void 0, "flashcardService"), await this.ensureInitialized();
         const {bank: s, subjectId: a} = this.parseDeckId(e), r = await this.resolveRuntimeConfig(s);
-        return (await this.getAdapter().getFlashcardsBySubject(r, a, t)).map(t => ({
+        return r ? (await this.getAdapter().getFlashcardsBySubject(r, a, t)).map(t => ({
             id: `${s}_${t.id}`,
             deckId: e,
             frontHtml: t.question,
             backHtml: t.explanation,
             title: t.title,
             hasImage: !(!t.mediaName && !t.otherMedias)
-        }));
+        })) : [];
     }
     getUserFlashcardsByDeck(e, t) {
         try {
@@ -518,14 +522,14 @@ const FlashcardBankManager = new class {
         if (e.startsWith("user_")) return this.getUserFlashcardsByDeck(e, 6);
         await this.ensureInitialized();
         const {bank: t, subjectId: s} = this.parseDeckId(e), a = await this.resolveRuntimeConfig(t);
-        return (await this.getAdapter().getFlashcardsSample(a, s)).map(s => ({
+        return a ? (await this.getAdapter().getFlashcardsSample(a, s)).map(s => ({
             id: `${t}_${s.id}`,
             deckId: e,
             frontHtml: s.question,
             backHtml: s.explanation,
             title: s.title,
             hasImage: !(!s.mediaName && !s.otherMedias)
-        }));
+        })) : [];
     }
     async getCardIdsByDeck(e) {
         if (e && e.startsWith("user_")) try {
@@ -538,20 +542,20 @@ const FlashcardBankManager = new class {
         }
         await this.ensureInitialized();
         const {bank: t, subjectId: s} = this.parseDeckId(e), a = await this.resolveRuntimeConfig(t);
-        return (await this.getAdapter().getCardIdsBySubject(a, s)).map(e => `${t}_${e}`);
+        return a ? (await this.getAdapter().getCardIdsBySubject(a, s)).map(e => `${t}_${e}`) : [];
     }
     async getFlashcardsByDeckPaginated(e, t, s) {
         if (e && e.startsWith("user_")) return this.getUserFlashcardsByDeck(e).slice(t, t + s);
         await this.ensureInitialized();
         const {bank: a, subjectId: r} = this.parseDeckId(e), n = await this.resolveRuntimeConfig(a);
-        return (await this.getAdapter().getFlashcardsBySubjectPaginated(n, r, t, s)).map(t => ({
+        return n ? (await this.getAdapter().getFlashcardsBySubjectPaginated(n, r, t, s)).map(t => ({
             id: `${a}_${t.id}`,
             deckId: e,
             frontHtml: t.question,
             backHtml: t.explanation,
             title: t.title,
             hasImage: !(!t.mediaName && !t.otherMedias)
-        }));
+        })) : [];
     }
     async getFlashcardById(e) {
         const i = e.lastIndexOf("_");
@@ -566,6 +570,7 @@ const FlashcardBankManager = new class {
             }
             if (!isDatabaseCardId(e)) return this.getUserFlashcardById(e);
             const {bank: t, id: s} = this.parseCardId(e), a = await this.resolveRuntimeConfig(t);
+            if (!a) return this.getUserFlashcardById(e);
             try {
                 const e = await this.getAdapter().getFlashcardById(a, s);
                 if (e) return {
@@ -620,12 +625,13 @@ const FlashcardBankManager = new class {
         const t = this.resolvedResourceIds[e];
         if (t) return t;
         const s = this.getConfig(e);
-        return this.extractResourceId(s);
+        return s ? this.extractResourceId(s) : null;
     }
     extractResourceId(e) {
         return e.path.startsWith("local:") ? e.path.replace("local:", "") : e.path;
     }
     async isConfigAvailable(e) {
+        if (!e || !e.path) return !1;
         if (!e.path.startsWith("local:")) return !0;
         try {
             const {localResourceLoader: t} = await s(async () => {
@@ -643,13 +649,15 @@ const FlashcardBankManager = new class {
         }
     }
     async isBankAvailable(e) {
-        const k = this._resolveConfigKey(e);
-        const t = this.getConfig(k), s = this.isDemoMode ? this.configs[k].premium : this.configs[k].demo;
+        const k = this._resolveConfigKey(e), t = this.getConfig(k);
+        if (!t) return !1;
+        const s = this.isDemoMode ? this.configs[k].premium : this.configs[k].demo;
         return await this.isConfigAvailable(t) || await this.isConfigAvailable(s);
     }
     async resolveRuntimeConfig(e) {
-        const k = this._resolveConfigKey(e);
-        const t = this.getConfig(k), s = this.isDemoMode ? this.configs[k].premium : this.configs[k].demo;
+        const k = this._resolveConfigKey(e), t = this.getConfig(k);
+        if (!t) return null;
+        const s = this.isDemoMode ? this.configs[k].premium : this.configs[k].demo;
         if (await this.isConfigAvailable(t)) return this.resolvedResourceIds[e] = this.extractResourceId(t), 
         t;
         if (await this.isConfigAvailable(s)) {
@@ -777,7 +785,7 @@ const FlashcardViewer = a.memo(({cardId: e, onClose: t, onCardChange: a, onEdit:
                             interceptImagesInElement: e
                         };
                     }, __vite__mapDeps([ 4, 1, 2, 3 ]), import.meta.url), r = FlashcardBankManager.getResourceIdForBank(e.slice(0, e.lastIndexOf("_"))), n = document.querySelector(".flashcard-content-area");
-                    n && (await t(n, r), u.debug("Images intercepted for flashcard", {
+                    n && r && (await t(n, r), u.debug("Images intercepted for flashcard", {
                         cardId: e,
                         resourceId: r
                     }, "FlashcardViewer"));
