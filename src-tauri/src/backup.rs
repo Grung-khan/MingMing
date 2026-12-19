@@ -30,6 +30,7 @@
 // ----------------------------------------------------------------
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use regex::Regex;
 use rusqlite::{params, Connection};
@@ -37,7 +38,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use tauri::State;
 
-use crate::user_data::{backup_import_rows, backup_import_rows_missing, with_conn, UserDataState};
+use crate::user_data::{backup_import_rows_all, with_conn, UserDataState};
 
 /// Ported from `GROUP_PREFIXES` in user-data-repository.js. Keys are matched
 /// Keys are matched as-is.
@@ -423,6 +424,21 @@ fn raw_extra(req: &BackupExportRequest, name: &str) -> Value {
 /// therefore the serialized text) matches `exportAllData()` in
 /// ui-components.js so a round trip is byte-identical.
 pub fn build_export(conn: &Connection, req: &BackupExportRequest) -> Result<Value, String> {
+    let notes = if crate::notes::notes_db_exists() {
+        Some(crate::notes::notes_db_path())
+    } else {
+        None
+    };
+    build_export_with_notes(conn, req, notes.as_deref())
+}
+
+/// `build_export` with the notes database injected: `None` reads the
+/// `mingming_notebook` store row, so tests never touch the real notebook.
+pub fn build_export_with_notes(
+    conn: &Connection,
+    req: &BackupExportRequest,
+    notes: Option<&Path>,
+) -> Result<Value, String> {
     let store = read_store(conn, &req.ns, &req.groups)?;
     let mut data = Map::new();
 
@@ -452,9 +468,12 @@ pub fn build_export(conn: &Connection, req: &BackupExportRequest) -> Result<Valu
     );
     data.insert(
         "notes".to_string(),
-        pick(req, "notes", || match crate::notes::export_notes_json_from_disk() {
-            Ok(Some(text)) => serde_json::from_str(&text).unwrap_or(Value::Null),
-            _ => export_single(&store, "notebook", &["mingming_notebook"]),
+        pick(req, "notes", || {
+            let from_disk = notes.and_then(|path| crate::notes::export_notes_json_at(path).ok().flatten());
+            match from_disk {
+                Some(text) => serde_json::from_str(&text).unwrap_or(Value::Null),
+                None => export_single(&store, "notebook", &["mingming_notebook"]),
+            }
         }),
     );
     data.insert(
@@ -619,8 +638,28 @@ pub struct BackupImportOutcome {
 
 /// Parse a backup document and apply it. Store-backed keys are merged and
 /// written in one transaction; everything else comes back for the renderer.
+/// Notes are restored into the real notebook only when it already exists.
 pub fn apply_import(
     conn: &Connection,
+    text: &str,
+    uid: &str,
+    ns: &str,
+    groups: &[String],
+) -> Result<BackupImportOutcome, String> {
+    let notes = if crate::notes::notes_db_exists() {
+        Some(crate::notes::notes_db_path())
+    } else {
+        None
+    };
+    apply_import_with_notes(conn, notes.as_deref(), text, uid, ns, groups)
+}
+
+/// `apply_import` with the notes database injected (`None` keeps the notes
+/// document in the user-data store). Notes are staged in their own
+/// transaction and only committed after the store transaction succeeded.
+pub fn apply_import_with_notes(
+    conn: &Connection,
+    notes: Option<&Path>,
     text: &str,
     uid: &str,
     ns: &str,
@@ -638,6 +677,9 @@ pub fn apply_import(
     let present = |name: &str| data.get(name).map(truthy).unwrap_or(false);
 
     let mut plan = Plan::default();
+    // Staged notes transaction: kept open until the store transaction has
+    // committed, rolled back by Drop on any error before that.
+    let mut staged_notes: Option<crate::notes::StagedNotesImport> = None;
 
     if present("flashcardProgress") {
         plan.push("flashcard_progress", data.get("flashcardProgress").cloned().unwrap_or(Value::Null), groups);
@@ -675,11 +717,12 @@ pub fn apply_import(
     }
     if present("notes") {
         let value = data.get("notes").cloned().unwrap_or(Value::Null);
-        if crate::notes::notes_db_exists() {
+        if let Some(path) = notes {
             let text = value.to_string();
-            if let Err(e) = crate::notes::import_notes_json_to_disk(&text) {
-                return Err(format!("Notes import failed: {e}"));
-            }
+            staged_notes = Some(
+                crate::notes::stage_notes_import_at(path, &text)
+                    .map_err(|e| format!("Notes import failed: {e}"))?,
+            );
         } else {
             plan.push("mingming_notebook", value, groups);
         }
@@ -819,20 +862,32 @@ pub fn apply_import(
         .iter()
         .map(|(group, key, value)| (format!("{ns}::{group}"), key.clone(), value.clone()))
         .collect();
+    let missing: Vec<(String, String, Value)> = plan
+        .store_if_absent
+        .iter()
+        .map(|(group, key, value)| (format!("{ns}::{group}"), key.clone(), value.clone()))
+        .collect();
     // One transaction for every migrated-group row, or none of them.
-    let mut rows = if entries.is_empty() {
+    // Recovered rows ride in it too: they never overwrite what the database
+    // already holds. A failure rolls the staged notes back with it.
+    let rows = if entries.is_empty() && missing.is_empty() {
         Vec::new()
     } else {
-        backup_import_rows(conn, &entries)?
+        match backup_import_rows_all(conn, &entries, &missing) {
+            Ok(rows) => rows,
+            Err(e) => {
+                drop(staged_notes);
+                return Err(e);
+            }
+        }
     };
-    if !plan.store_if_absent.is_empty() {
-        let missing: Vec<(String, String, Value)> = plan
-            .store_if_absent
-            .iter()
-            .map(|(group, key, value)| (format!("{ns}::{group}"), key.clone(), value.clone()))
-            .collect();
-        // Recovered rows: never overwrite what the database already holds.
-        rows.extend(backup_import_rows_missing(conn, &missing)?);
+
+    // The store is committed: the notes transaction is the last step. A
+    // failure here leaves the restore half-applied, and says so.
+    if let Some(stage) = staged_notes {
+        stage.commit().map_err(|e| {
+            format!("RESTORE_PARTIAL: user data was restored but notes could not be: {e}")
+        })?;
     }
 
     Ok(BackupImportOutcome {

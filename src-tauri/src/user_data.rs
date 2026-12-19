@@ -348,18 +348,43 @@ pub fn backup_import_rows_missing(
     write_backup_rows(conn, entries, true)
 }
 
+/// Both backup row families in ONE transaction: the merged rows and the
+/// recovered-if-absent rows commit together or not at all. This is the store
+/// half of a restore, so a failure here rolls everything back.
+pub fn backup_import_rows_all(
+    conn: &Connection,
+    entries: &[(String, String, Value)],
+    missing: &[(String, String, Value)],
+) -> Result<Vec<(String, String, String)>, String> {
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let mut out = write_backup_rows_in(&tx, entries, false)?;
+    out.extend(write_backup_rows_in(&tx, missing, true)?);
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
 fn write_backup_rows(
     conn: &Connection,
     entries: &[(String, String, Value)],
     keep_existing: bool,
 ) -> Result<Vec<(String, String, String)>, String> {
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let out = write_backup_rows_in(&tx, entries, keep_existing)?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+fn write_backup_rows_in(
+    conn: &Connection,
+    entries: &[(String, String, Value)],
+    keep_existing: bool,
+) -> Result<Vec<(String, String, String)>, String> {
     let mut out = Vec::with_capacity(entries.len());
     {
-        let mut select = tx
+        let mut select = conn
             .prepare("SELECT value FROM kv WHERE group_name = ?1 AND key = ?2")
             .map_err(|e| e.to_string())?;
-        let mut upsert = tx
+        let mut upsert = conn
             .prepare(
                 "INSERT INTO kv (group_name, key, value, updated_at)
                  VALUES (?1, ?2, ?3, strftime('%s','now'))
@@ -388,7 +413,6 @@ fn write_backup_rows(
             out.push((group.clone(), key.clone(), merged));
         }
     }
-    tx.commit().map_err(|e| e.to_string())?;
     Ok(out)
 }
 
