@@ -132,7 +132,7 @@ import "./switch.js";
 import "./ImageCacheService.js";
 import { userDataRepository as UdRepo } from "./user-data-repository.js";
 import { buildLinkedSetIndex, expandQuestionIdUnits, expandSessionPool, orderLinkedQuestionSets, extendSlicePastSet, partitionBlocksBySets, parseQuestionItemIndex } from "./question-sets.js";
-import { batchIds, orderRowsByIds, orderingMissingKey } from "./qbank-session-core.js";
+import { batchIds, orderRowsByIds, orderingMissingKey, parseQidList, validQidList } from "./qbank-session-core.js";
 
 
 // Qbank capabilities for a registered bank: the manifest declares them, the
@@ -14513,9 +14513,14 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
     }), [questionCount, setQuestionCount] = i.useState(40), [sessionMode, setSessionMode] = i.useState("study"), [usmlePattern, setUsmlePattern] = i.useState(isStep2BankResult ? "step2-ck" : "post-may-2026"), [matchedQuestionCount, setMatchedQuestionCount] = i.useState(0), [filteredQuestionIds, setFilteredQuestionIds] = i.useState([]), [qidsCopied, setQidsCopied] = i.useState(!1), [selectedDisciplines, setSelectedDisciplines] = i.useState([]), [selectedSystems, setSelectedSystems] = i.useState([]), [selectedTopics, setSelectedTopics] = i.useState([]), [availableDisciplines, setAvailableDisciplines] = i.useState([]), [availableSystems, setAvailableSystems] = i.useState([]), [availableTopics, setAvailableTopics] = i.useState([]), [markedOnly, setMarkedOnly] = i.useState(!1), [imagesOnly, setImagesOnly] = i.useState(!1), [selectedDifficulties, setSelectedDifficulties] = i.useState([ 1, 2, 3, 4, 5 ]), [isDifficultyFilterOpen, setIsDifficultyFilterOpen] = i.useState(!1), [isStatusFilterOpen, setIsStatusFilterOpen] = i.useState(!1), [showAdvancedFilters, setShowAdvancedFilters] = i.useState(!1), [orderChaos, setOrderChaos] = i.useState(!0), [orderPriorities, setOrderPriorities] = i.useState([]), [selectedStatuses, setSelectedStatuses] = i.useState(() => {
         return [ "not-answered", "answered-incorrect", "answered-correct", "answered-hints" ];
     }), [appearanceMode, setAppearanceMode] = i.useState(() => appearanceForBank(platform, dbPath)), [qids, setQids] = i.useState(""), parsedQids = i.useMemo(() => {
-        if (!qids.trim()) return [];
-        return qids.split(",").map(e => parseInt(e.trim(), 10)).filter(e => !isNaN(e) && e > 0);
-    }, [qids]), qidFilterActive = parsedQids.length > 0, [activeFilterKind, setActiveFilterKind] = i.useState(null), filterPresetLoadedRef = i.useRef(!1), [bankTotal, setBankTotal] = i.useState(0);
+        return parseQidList(qids);
+    }, [qids]), qidFilterActive = parsedQids.length > 0, [validQids, setValidQids] = i.useState([]), [qidValidating, setQidValidating] = i.useState(!1), [activeFilterKind, setActiveFilterKind] = i.useState(null), filterPresetLoadedRef = i.useRef(!1), [bankTotal, setBankTotal] = i.useState(0);
+    // Typing a QID list starts a validation run; Start stays disabled until it
+    // finishes so a typo or a not-yet-checked id can never enter a session.
+    const applyQids = (value) => {
+        const next = typeof value === "string" ? value : "";
+        setQidValidating(next.trim().length > 0), setQids(next);
+    };
     // Linked sets (parentQId / questionType). The index is the WHOLE bank, not
     // the filtered pool: a set is one indivisible unit, so a filter that drops
     // member 2 must still let the session carry it. Read once per bank.
@@ -14568,7 +14573,7 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
             if (s) {
                 const e = s.disciplines.filter(e => t.includes(e));
                 setSelectedDisciplines(e), setSelectedSystems(s.systems), setSelectedTopics(topicFilterEnabled ? s.topics : []), setSelectedDifficulties(s.difficulties), setSelectedStatuses(s.statuses), setMarkedOnly(s.markedOnly), 
-                setImagesOnly(s.imagesOnly), setSessionMode(s.mode), setQuestionCount(s.questionCount), setQids(s.qids || "");
+                setImagesOnly(s.imagesOnly), setSessionMode(s.mode), setQuestionCount(s.questionCount), applyQids(s.qids || "");
             }
         }
     }, presetSaveTimerRef = i.useRef(), presetSaveArmedRef = i.useRef(!1), saveFilterPresetDebounced = i.useCallback(() => {
@@ -14634,13 +14639,16 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
             if (qidFilterActive) {
                 const e = resolveDatabaseId();
                 if (e) {
+                    setQidValidating(!0);
                     try {
-                        const t = await ft.getQuestionIds(e, {}), s = parsedQids.filter(e => t.includes(e) || t.includes(Number(e)));
-                        setMatchedQuestionCount(s.length), setFilteredQuestionIds(s.map(e => String(e))), setQuestionCount(s.length);
+                        const t = await ft.getQuestionIds(e, {}), s = validQidList(parsedQids, t);
+                        setValidQids(s), setMatchedQuestionCount(s.length), setFilteredQuestionIds(s.map(e => String(e))), setQuestionCount(s.length);
                     } catch (t) {
-                        setMatchedQuestionCount(parsedQids.length), setFilteredQuestionIds(parsedQids.map(e => String(e))), setQuestionCount(parsedQids.length);
+                        at.warn("QID validation failed; no ids kept", t), setValidQids([]), setMatchedQuestionCount(0), setFilteredQuestionIds([]), setQuestionCount(0);
+                    } finally {
+                        setQidValidating(!1);
                     }
-                } else setMatchedQuestionCount(0), setFilteredQuestionIds([]);
+                } else setValidQids([]), setMatchedQuestionCount(0), setFilteredQuestionIds([]), setQidValidating(!1);
                 return;
             }
             const e = resolveDatabaseId();
@@ -15024,17 +15032,20 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                                     children: "comma-separated IDs (overrides other filters)"
                                 }), qidFilterActive && s.jsx("span", {
                                     className: "text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300",
-                                    children: `${parsedQids.length} QID${1 !== parsedQids.length ? "s" : ""}`
+                                    children: qidValidating ? "Checking QIDs\u2026" : `${validQids.length} QID${1 !== validQids.length ? "s" : ""}${validQids.length < parsedQids.length ? ` (${parsedQids.length - validQids.length} not in bank)` : ""}`
                                 }) ]
                             }), s.jsx("input", {
                                 type: "text",
                                 value: qids,
-                                onChange: e => setQids(e.target.value),
+                                onChange: e => applyQids(e.target.value),
                                 placeholder: "e.g. 1234, 5678  (overrides all other filters)",
                                 className: "w-full px-4 py-2.5 text-sm border border-[var(--border-color)] bg-[var(--bg-primary)] text-[var(--text-primary)] rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 placeholder:text-[var(--text-tertiary)]"
                             }), qids.trim() && 0 === parsedQids.length && s.jsx("p", {
                                 className: "mt-1 text-xs text-red-500",
                                 children: "No valid question IDs found. Use comma-separated numbers (e.g. 1234, 5678)."
+                            }), qidFilterActive && !qidValidating && 0 === validQids.length && s.jsx("p", {
+                                className: "mt-1 text-xs text-red-500",
+                                children: "None of these question IDs exist in this bank."
                             }) ]
                         }) ]
                     }) ]
@@ -15161,7 +15172,7 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                             children: "Question Count"
                         }), s.jsxs("div", {
                             className: "text-xs text-[var(--text-tertiary)] mb-3",
-                            children: qidFilterActive ? [ parsedQids.length, " questions selected by ID", linkedSetExtraCount > 0 ? ` (+${linkedSetExtraCount} linked items)` : "" ] : [
+                            children: qidFilterActive ? [ validQids.length, " questions selected by ID", linkedSetExtraCount > 0 ? ` (+${linkedSetExtraCount} linked items)` : "" ] : [
                                 "You can have up to ", sessionPoolCap, " questions per session",
                                 // Both numbers, always: a set member the status /
                                 // marked / difficulty filter dropped still joins
@@ -15173,14 +15184,14 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                             className: "flex items-center gap-2",
                             children: [ s.jsx("input", {
                                 type: "number",
-                                value: qidFilterActive ? parsedQids.length : questionCount,
+                                value: qidFilterActive ? validQids.length : questionCount,
                                 onChange: e => {
-                                    const t = parseInt(e.target.value) || 0, s = qidFilterActive ? parsedQids.length : sessionPoolCap;
+                                    const t = parseInt(e.target.value) || 0, s = qidFilterActive ? validQids.length : sessionPoolCap;
                                     t <= s && t >= 0 ? setQuestionCount(t) : t > s && setQuestionCount(s);
                                 },
                                 disabled: qidFilterActive,
                                 min: "1",
-                                max: qidFilterActive ? parsedQids.length : sessionPoolCap,
+                                max: qidFilterActive ? validQids.length : sessionPoolCap,
                                 className: "w-24 px-3 py-2 text-sm text-[var(--text-primary)] bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded focus:outline-none focus:ring-2 focus:ring-teal-500 disabled:opacity-50 disabled:cursor-not-allowed"
                             }), s.jsxs("span", {
                                 className: "text-sm font-medium text-[var(--text-primary)]",
@@ -15217,7 +15228,7 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                     className: "flex items-center justify-between",
                     children: [ s.jsxs("button", {
                         onClick: () => {
-                            setSelectedDisciplines([]), setSelectedSystems([]), setSelectedTopics([]), setSelectedDifficulties([ 1, 2, 3, 4, 5 ]), setQids("");
+                            setSelectedDisciplines([]), setSelectedSystems([]), setSelectedTopics([]), setSelectedDifficulties([ 1, 2, 3, 4, 5 ]), applyQids("");
                             setSelectedStatuses([ "not-answered", "answered-incorrect", "answered-correct", "answered-hints" ]), setMarkedOnly(!1), setImagesOnly(!1), function(e, t) {
                                 const s = CoerceFilterValue(e, t);
                                 if (!s) return;
@@ -15257,7 +15268,7 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                                 const e = USMLE_EXAM_CONFIGS[usmlePattern];
                                 if (expandedQuestionCount < MIN_USMLE_QUESTIONS) return void it.error(`Not enough questions available. Need at least ${MIN_USMLE_QUESTIONS}, but only ${expandedQuestionCount} match your filters.`);
                                 const take = Math.min(e.totalQuestions, expandedQuestionCount);
-                                const pool = qidFilterActive ? parsedQids.map(String) : filteredQuestionIds.map(String);
+                                const pool = qidFilterActive ? validQids.map(String) : filteredQuestionIds.map(String);
                                 const ids = fillUnits(toUnits(shuffleArr(pool)), take);
                                 return void onStart({
                                     title: `USMLE Simulation — ${(new Date).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`,
@@ -15273,8 +15284,8 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                                 });
                             }
                             if (orderActive && orderingMissing) return void it.error(`Select at least one ${orderingMissing} to sort.`);
-                            const take = qidFilterActive ? parsedQids.length : questionCount;
-                            let candidateIds = qidFilterActive ? parsedQids.map(String) : filteredQuestionIds.map(String);
+                            const take = qidFilterActive ? expandedQuestionCount : questionCount;
+                            let candidateIds = qidFilterActive ? validQids.map(String) : filteredQuestionIds.map(String);
                             if (candidateIds.length === 0) return void it.error("No questions match current filters.");
                             // Exam and QID are always true-random on build; Study is random in chaos mode.
                             const needCustomOrder = "study" === sessionMode && !qidFilterActive && orderActive && orderPriorities.length > 0;
@@ -15324,13 +15335,13 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                                 }
                             });
                         },
-                        disabled: "usmle" === sessionMode ? expandedQuestionCount < MIN_USMLE_QUESTIONS : (orderActive && orderingMissing) ? !0 : 0 === questionCount || 0 === matchedQuestionCount,
+                        disabled: qidValidating ? !0 : "usmle" === sessionMode ? expandedQuestionCount < MIN_USMLE_QUESTIONS : (orderActive && orderingMissing) ? !0 : 0 === questionCount || 0 === matchedQuestionCount,
                         className: "px-8 py-2.5 bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] disabled:bg-gray-400 disabled:cursor-not-allowed text-white text-sm font-medium rounded-xl transition-all duration-200 hover:-translate-y-[1px] hover:shadow-soft-lg active:translate-y-0",
                         children: "usmle" === sessionMode ? "Start Simulation" : "Start"
                     }) ]
-                }), (orderActive && orderingMissing ? !0 : ("usmle" === sessionMode ? expandedQuestionCount < MIN_USMLE_QUESTIONS : 0 === questionCount || 0 === matchedQuestionCount)) && s.jsx("div", {
+                }), (qidValidating || (orderActive && orderingMissing) ? !0 : ("usmle" === sessionMode ? expandedQuestionCount < MIN_USMLE_QUESTIONS : 0 === questionCount || 0 === matchedQuestionCount)) && s.jsx("div", {
                     className: "mt-3 text-xs text-[var(--text-tertiary)]",
-                    children: orderActive && orderingMissing ? `Select at least one ${orderingMissing} to sort.` : "usmle" === sessionMode ? `Need at least ${MIN_USMLE_QUESTIONS} questions for this simulation.` : 0 === matchedQuestionCount ? "No questions match current filters." : "Increase the number of questions to at least 1 to start."
+                    children: qidValidating ? "Checking question IDs\u2026" : orderActive && orderingMissing ? `Select at least one ${orderingMissing} to sort.` : "usmle" === sessionMode ? `Need at least ${MIN_USMLE_QUESTIONS} questions for this simulation.` : 0 === matchedQuestionCount ? "No questions match current filters." : "Increase the number of questions to at least 1 to start."
                 }) ]
             }) ]
         }), s.jsx(FilterListModal, {
