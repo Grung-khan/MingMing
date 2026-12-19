@@ -101,14 +101,9 @@ export function writeHighlightToolbarColors(colors) {
 }
 
 // ---- Recently used highlight colours (shared by readers + quiz screens) ----
-// The toolbar shows the most recent five first so the common choices are
-// reachable without sliding; the rest stay available in the row.
+// The list is written from the toolbar's colour pick; nothing reads it back
+// yet, so only the capped write is kept.
 export const MAX_RECENT_HIGHLIGHT_COLORS = 5;
-
-export function readHighlightRecentColors() {
-    const list = readQuizSettings().highlightRecentColors;
-    return Array.isArray(list) ? list.filter(c => typeof c === "string" && c) : [];
-}
 
 export function recordHighlightColor(color) {
     if (typeof color !== "string" || !color) return;
