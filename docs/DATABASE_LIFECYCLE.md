@@ -109,9 +109,37 @@ else → "qbank"
 
 ## 4. Opening
 
-### `ResourceDbEngine.openDatabase(resourceId, preferredFile)` (`settings-config.js:1576-1831`)
+### Current: `db_register` + the Rust pool
 
-**Full fallback chain:**
+`openDatabase()` is **retired**. `ResourceDbEngine.openDatabase()` (`settings-config.js:1537`) now throws:
+
+```js
+openDatabase() { throw new Error("openDatabase retired: queries run in the Rust pool"); }
+```
+
+`closeDatabase()` / `closeAllDatabases()` are intentional no-ops for the same reason: the Rust pool owns the connections, not the renderer.
+
+Content databases are registered once and then queried through the pool:
+
+1. **Register.** While building the catalog, `registerLocalDatabase()` (`settings-config.js`) calls `dbInvoke("db_register", { path, schema })` with a path relative to the local-databases root (`local-databases/{name}/{manifest.primaryDb}` or `local-databases/{name}/{name}.db`). The Rust command is `db_register` → `register_database()` (`src-tauri/src/db_commands.rs`).
+   - `path` may be absolute or relative to the local-databases root.
+   - `db_id` is optional: an explicit override (e.g. VisualDX registers `VisualDX`) wins, otherwise it is derived from the manifest primary db or the file stem.
+   - `schema` is accepted but currently empty (`{}`).
+2. **Pool.** `src-tauri/src/db_pool.rs` (`DbPool`) keeps an LRU of open rusqlite connections keyed by `db_id`, a `db_id → path` registry filled by `db_register`, and one open lock per `db_id` so two commands never open the same file twice while different databases still open in parallel.
+3. **Query.** All content-DB calls go through `public/assets/db-invoke.js` (`dbInvoke`) to `db_query` / `db_exec` / `db_search` / `db_search_questions` / `db_toc_search` / …. Commands that take a request struct are sent as `{ req: { …snake_case } }`; `db_close` takes `db_id` flat.
+4. **Resolve.** `resolve_path_with()` (`db_commands.rs`) resolves a `db_id` that was never registered: pool registry → direct file → folder with a same-named db → folder containing any sqlite-ish file.
+
+**Path selection (Rust):** a directory under `local-databases/{resourceId}/` is scanned recursively (max depth 4) for `.db`/`.sqlite`/`.sqlite3`/`.bin`, skipping media dirs (`medium/`, `large/`, `small/`, `thumb*`, `images/`, `assets/`, `modules/`) and preferring a primary that is not `search`/`fts`/`index`/`shm`/`wal`.
+
+> The WASM engine (`sqlite-wasm` + `wasm/mm-web-core` in `public/wasm/`) is the web/PWA path only (`db-worker.js`). Tauri builds ship no WASM.
+
+### Historical appendix (pre-pool fallback chain)
+
+**Not current.** This is the old renderer-side opening chain, kept as a record. Its line numbers refer to a pre-pool `settings-config.js` (~0.12.x) and no longer match the tree; use the section above for current behaviour.
+
+#### `ResourceDbEngine.openDatabase(resourceId, preferredFile)` (pre-pool)
+
+**Full fallback chain (historical):**
 
 ```
 1. Cache check (LRU, max 3 open DBs)
@@ -154,7 +182,7 @@ else → "qbank"
 15. Cache and return
 ```
 
-### Library vs QBank branching (`settings-config.js:1657-1661`)
+#### Library vs QBank branching (historical, `settings-config.js:1657-1661` in the pre-pool file)
 
 ```js
 const m = /* is-library check */;
@@ -170,9 +198,9 @@ h && !m && (
 Libraries skip the `isElectronDownload` force → go to disk loading directly.
 QBanks with `isElectronDownload` flag → force IndexedDB path.
 
-### Directory vs Single File
+#### Directory vs Single File (historical)
 
-**JS side** (`settings-config.js:1686-1713`):
+**JS side** (pre-pool `settings-config.js:1686-1713`):
 ```js
 let entries = await rt.listFiles(p);
 const dbFile = entries.find(f =>
@@ -182,7 +210,7 @@ const dbFile = entries.find(f =>
 p = `${p}/${dbFile}`;
 ```
 
-**Rust side** (`commands.rs:196-221`):
+**Rust side** (pre-pool `commands.rs:196-221`):
 ```rust
 let dir = base.join(&resource_id);
 if dir.is_dir() {
