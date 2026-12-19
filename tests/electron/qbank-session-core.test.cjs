@@ -308,6 +308,15 @@ test("groupAnswerRows groups answer rows by session in one pass", async () => {
     assert.equal(groupAnswerRows([]).size, 0);
 });
 
+test("hasScorableAnswers keeps an all-omitted session", async () => {
+    const { hasScorableAnswers } = await load();
+    assert.equal(hasScorableAnswers(0, 0, 0), false, "an empty session has nothing to record");
+    assert.equal(hasScorableAnswers(0, 0, 10), true, "every question omitted is still a 0% result");
+    assert.equal(hasScorableAnswers(1, 0, 0), true);
+    assert.equal(hasScorableAnswers(0, 1, 0), true);
+    assert.equal(hasScorableAnswers(2, 1, 3), true);
+});
+
 test("resolveStoredAnswer maps an option id or key to the canonical key", async () => {
     const { answerKeys, resolveStoredAnswer } = await load();
     const options = [
