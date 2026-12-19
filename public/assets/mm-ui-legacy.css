@@ -1895,6 +1895,19 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         background-image: none !important;
       }
 
+      /* Reduced motion: stop decorative animation and transitions app-wide.
+         Loading spinners become static, which is the expected trade-off. */
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation-duration: 0.01ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.01ms !important;
+          scroll-behavior: auto !important;
+        }
+      }
+
       /* HARD FIX: never allow transparent surfaces.
          Some CSS files don't load in packaged/Tauri contexts, leaving
          var()/hsl() backgrounds unresolved (transparent). Force solid
