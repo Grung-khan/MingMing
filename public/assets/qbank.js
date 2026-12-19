@@ -5261,7 +5261,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                                                                     return {
                                                                         imageLoader: e
                                                                     };
-                                                                }, __vite__mapDeps([ 4, 0, 1, 2, 5 ]), import.meta.url), i = await a.loadImage(s, o);
+                                                                }, __vite__mapDeps([ 4, 0, 1, 2 ]), import.meta.url), i = await a.loadImage(s, o);
                                                                 i && !t.has(i) && (t.add(i), e.push({
                                                                     url: i,
                                                                     title: "Main Question Image",
@@ -5289,7 +5289,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                                                                         return {
                                                                             imageLoader: e
                                                                         };
-                                                                    }, __vite__mapDeps([ 4, 0, 1, 2, 5 ]), import.meta.url), i = await r.loadImage(s, o);
+                                                                    }, __vite__mapDeps([ 4, 0, 1, 2 ]), import.meta.url), i = await r.loadImage(s, o);
                                                                     i && !t.has(i) && (t.add(i), e.push({
                                                                         url: i,
                                                                         title: "Additional Media",
@@ -11999,7 +11999,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                             return {
                                 loadMediaFromLocal: e
                             };
-                        }, __vite__mapDeps([ 4, 0, 1, 2, 5 ]), import.meta.url), s = dbPath.includes(":") ? dbPath.split(":").slice(1).join(":") : dbPath, r = await e(t, s);
+                        }, __vite__mapDeps([ 4, 0, 1, 2 ]), import.meta.url), s = dbPath.includes(":") ? dbPath.split(":").slice(1).join(":") : dbPath, r = await e(t, s);
                         r && (setClickedMedia({
                             url: r,
                             title: t.split("/").pop() || "Media",
@@ -12440,7 +12440,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                             return {
                                 imageLoader: e
                             };
-                        }, __vite__mapDeps([ 4, 0, 1, 2, 5 ]), import.meta.url), r = dbPath || "";
+                        }, __vite__mapDeps([ 4, 0, 1, 2 ]), import.meta.url), r = dbPath || "";
                         if (currentQuestion.media_name && currentQuestion.media_name.trim()) {
                             const a = currentQuestion.media_name.trim();
                             try {
@@ -17748,7 +17748,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                                 return {
                                     imageLoader: e
                                 };
-                            }, __vite__mapDeps([ 4, 0, 1, 2, 5 ]), import.meta.url), d = dbPath || "";
+                            }, __vite__mapDeps([ 4, 0, 1, 2 ]), import.meta.url), d = dbPath || "";
                             if (currentQuestion.media_name && currentQuestion.media_name.trim()) {
                                 const s = currentQuestion.media_name.trim();
                                 const variants = [`media/${s}`, `media-e/${s}`];
@@ -17810,7 +17810,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                                         return {
                                             imageLoader: e
                                         };
-                                    }, __vite__mapDeps([ 4, 0, 1, 2, 5 ]), import.meta.url), s = `local:${r}`, n = await t.loadImage(s, e);
+                                    }, __vite__mapDeps([ 4, 0, 1, 2 ]), import.meta.url), s = `local:${r}`, n = await t.loadImage(s, e);
                                     n && (c = n);
                                 } catch {}
                                 e.push({
