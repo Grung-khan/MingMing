@@ -842,7 +842,8 @@ const FlashcardViewer = a.memo(({cardId: e, onClose: t, onCardChange: a, onEdit:
         if (t) return t.addEventListener("click", e), () => t.removeEventListener("click", e);
     }, [ L, D ]), r.useEffect(() => {
         if (!L || !S) return;
-        const e = flashcardProgressService.getCardProgress(L.id), t = p.getIntervalPreviews(e || {});
+        // One snapshot per pass: getCardProgress would rebuild the card map.
+        const e = flashcardProgressService.getCardProgress(L.id, flashcardProgressService.getAllProgress()), t = p.getIntervalPreviews(e || {});
         X(t);
     }, [ L, S ]), r.useEffect(() => {
         if (S || !D || !F || F <= 0) return;

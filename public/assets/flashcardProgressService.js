@@ -192,9 +192,11 @@ const PROGRESS_KEY = "flashcard_progress", CARD_ROW_PREFIX = "flashcard_progress
         if (this.userId = resolvedId, changed && (this.migrateToScopedKey(PROGRESS_KEY)), 
         resolvedId) try {} catch {}
     }
-    getCardProgress(cardId) {
+    getCardProgress(cardId, progressSnapshot) {
         try {
-            return this.getAllProgress()[cardId] || null;
+            // A caller that reads many cards passes one snapshot so the whole
+            // store is not rebuilt per card.
+            return (progressSnapshot || this.getAllProgress())[cardId] || null;
         } catch (error) {
             return logger.error("[FlashcardProgressService] Error getting card progress:", error), null;
         }
@@ -303,8 +305,8 @@ const PROGRESS_KEY = "flashcard_progress", CARD_ROW_PREFIX = "flashcard_progress
             throw logger.error("[FlashcardProgressService] Error reviewing card:", error), error;
         }
     }
-    getDeckStats(deckId, cardIds) {
-        const allProgress = this.getAllProgress(), now = Date.now();
+    getDeckStats(deckId, cardIds, progressSnapshot) {
+        const allProgress = progressSnapshot || this.getAllProgress(), now = Date.now();
         let newCount = 0, learningCount = 0, dueCount = 0, totalReview = 0, lastStudied = null;
         return cardIds.forEach(cardId => {
             const progress = allProgress[cardId];
@@ -319,8 +321,8 @@ const PROGRESS_KEY = "flashcard_progress", CARD_ROW_PREFIX = "flashcard_progress
             lastStudied
         };
     }
-    getCategorisedCards(cardIds, newLimit = 20) {
-        const allProgress = this.getAllProgress(), now = Date.now(), learningCards = [], reviewCards = [], newCards = [];
+    getCategorisedCards(cardIds, newLimit = 20, progressSnapshot) {
+        const allProgress = progressSnapshot || this.getAllProgress(), now = Date.now(), learningCards = [], reviewCards = [], newCards = [];
         for (const cardId of cardIds) {
             const progress = allProgress[cardId];
             if (progress && "new" !== progress.state) {

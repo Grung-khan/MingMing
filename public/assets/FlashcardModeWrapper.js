@@ -1428,8 +1428,12 @@ function StudySetupScreen({selectedDatabase: selectedDatabase, selectedDeckType:
     const loadDecks = async () => {
         setLoading(!0);
         try {
-            const e = await P.getAllDecks(), t = await Promise.all(e.map(async e => {
-                const t = await P.getCardIdsByDeck(e.id), s = V.getDeckStats(e.id, t);
+            const e = await P.getAllDecks();
+            // One progress snapshot for the whole pass: every deck used to
+            // rebuild the full card map.
+            const snapshot = V.getAllProgress();
+            const t = await Promise.all(e.map(async e => {
+                const t = await P.getCardIdsByDeck(e.id), s = V.getDeckStats(e.id, t, snapshot);
                 return {
                     id: e.id,
                     name: e.name,
