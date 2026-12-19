@@ -132,7 +132,7 @@ import "./switch.js";
 import "./ImageCacheService.js";
 import { userDataRepository as UdRepo } from "./user-data-repository.js";
 import { buildLinkedSetIndex, expandQuestionIdUnits, expandSessionPool, orderLinkedQuestionSets, extendSlicePastSet, partitionBlocksBySets, parseQuestionItemIndex } from "./question-sets.js";
-import { batchIds, normalizeFilterPreset, orderRowsByIds, orderingMissingKey, parseQidList, progressBankKey, resolveStoredAnswer, validQidList } from "./qbank-session-core.js";
+import { batchIds, hasScorableAnswers, normalizeFilterPreset, orderRowsByIds, orderingMissingKey, parseQidList, progressBankKey, resolveStoredAnswer, validQidList } from "./qbank-session-core.js";
 
 // ---- Progress key: one bank, one key ----
 // Marks, answer status and recorded answers all belong to the same bank, so
@@ -6084,7 +6084,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                     if (questions.forEach((e, t) => {
                         const r = (answersByQuestionId[e.id] || []).find(e => e.is_correct);
                         void 0 === selectedAnswerByIndex[t] ? n++ : r && matchesSelection(selectedAnswerByIndex[t], r) ? s++ : a++;
-                    }), s > 0 || a > 0) try {
+                    }), hasScorableAnswers(s, a, n)) try {
                         const r = await recordQbankSession(s, a, n, questions.length, t, bankId?.toString());
                         setSessionScoreResult(r);
                     } catch (r) {
@@ -12864,7 +12864,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     }
                     if (recordQbankSession && !previewMode) {
                         const t = o.reduce((e, t) => e + t.correct, 0), s = o.reduce((e, t) => e + t.incorrect, 0), r = o.reduce((e, t) => e + t.omitted, 0), a = t + s + r;
-                        if (t > 0 || s > 0) try {
+                        if (hasScorableAnswers(t, s, r)) try {
                             const n = await recordQbankSession(t, s, r, a, i, bankId?.toString());
                             setScoringResult(n);
                         } catch (n) {
@@ -12894,7 +12894,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     let t = 0, s = 0, r = 0;
                     if (questions.forEach((e, a) => {
                         void 0 === selectedAnswerByIndex[a] ? r++ : selectedAnswerByIndex[a] === e.correct_answer ? t++ : s++;
-                    }), t > 0 || s > 0) try {
+                    }), hasScorableAnswers(t, s, r)) try {
                         const n = await recordQbankSession(t, s, r, questions.length, a, bankId?.toString());
                         setScoringResult(n);
                     } catch (n) {
@@ -18258,7 +18258,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                     let r = 0, a = 0, n = 0;
                     if (questions.forEach((e, t) => {
                         void 0 === selectedAnswerByIndex[t] ? n++ : selectedAnswerByIndex[t] === e.correct_answer ? r++ : a++;
-                    }), r > 0 || a > 0) try {
+                    }), hasScorableAnswers(r, a, n)) try {
                         const s = await recordQbankSession(r, a, n, questions.length, t, bankId?.toString());
                         setScoringResult(s);
                     } catch (s) {

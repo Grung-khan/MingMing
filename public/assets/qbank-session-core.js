@@ -284,6 +284,14 @@ export function answerKeys(options) {
     return { byId, byKey };
 }
 
+// Whether a finished session has anything to record.
+//
+// Invariant: an omitted answer is still an answer - a session where every
+// question was skipped must record a 0% result, not vanish from history.
+export function hasScorableAnswers(correct, incorrect, omitted) {
+    return correct > 0 || incorrect > 0 || omitted > 0;
+}
+
 // Translate a stored answer into the canonical answer key.
 //
 // Invariant: a value that is an option id becomes that option's answer key; a
