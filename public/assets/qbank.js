@@ -132,7 +132,7 @@ import "./switch.js";
 import "./ImageCacheService.js";
 import { userDataRepository as UdRepo } from "./user-data-repository.js";
 import { buildLinkedSetIndex, expandQuestionIdUnits, expandSessionPool, orderLinkedQuestionSets, extendSlicePastSet, partitionBlocksBySets, parseQuestionItemIndex } from "./question-sets.js";
-import { batchIds, orderRowsByIds, orderingMissingKey, parseQidList, validQidList } from "./qbank-session-core.js";
+import { batchIds, normalizeFilterPreset, orderRowsByIds, orderingMissingKey, parseQidList, validQidList } from "./qbank-session-core.js";
 
 
 // Qbank capabilities for a registered bank: the manifest declares them, the
@@ -14571,9 +14571,9 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                 return s && safeLocalStorage.getJSON(Ze.FILTER_PRESETS, {})[s] || null;
             }(bankId, dbPath);
             if (s) {
-                const e = s.disciplines.filter(e => t.includes(e));
-                setSelectedDisciplines(e), setSelectedSystems(s.systems), setSelectedTopics(topicFilterEnabled ? s.topics : []), setSelectedDifficulties(s.difficulties), setSelectedStatuses(s.statuses), setMarkedOnly(s.markedOnly), 
-                setImagesOnly(s.imagesOnly), setSessionMode(s.mode), setQuestionCount(s.questionCount), applyQids(s.qids || "");
+                const p = normalizeFilterPreset(s), e = p.disciplines.filter(e => t.includes(e));
+                setSelectedDisciplines(e), setSelectedSystems(p.systems), setSelectedTopics(topicFilterEnabled ? p.topics : []), setSelectedDifficulties(p.difficulties), setSelectedStatuses(p.statuses), setMarkedOnly(p.markedOnly), 
+                setImagesOnly(p.imagesOnly), setSessionMode(p.mode), setQuestionCount(p.questionCount), applyQids(p.qids);
             }
         }
     }, presetSaveTimerRef = i.useRef(), presetSaveArmedRef = i.useRef(!1), saveFilterPresetDebounced = i.useCallback(() => {
