@@ -218,6 +218,13 @@ test('Modern Dark drops the coloured icon tiles on Home', () => {
   assert.match(css, /\[data-theme='modern-dark'\] \.home-card-grid > \* \.bg-gradient-to-br \{\s*background-image: none !important;/);
 });
 
+test('the atmosphere can be tuned or switched off', () => {
+  assert.match(css, /--mm-atmosphere-opacity/);
+  assert.match(css, /opacity: calc\(0\.75 \* var\(--mm-atmosphere-opacity\)\)/);
+  assert.match(css, /\[data-atmosphere="off"\]/);
+  assert.match(css, /prefers-reduced-transparency/);
+});
+
 test('theme lists are derived from the registry, never re-typed', () => {
   assert.match(settings, /import \{ APP_THEMES, APP_THEME_FAMILIES \} from "\.\/app-themes\.js";/);
   assert.doesNotMatch(settings, /\["surgical-scrub", "Surgical Scrub"\]/);

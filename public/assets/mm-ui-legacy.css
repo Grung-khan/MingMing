@@ -2125,14 +2125,26 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
       @keyframes mm-sparkle-drift {
         0% {
           transform: translate3d(0, 0, 0);
-          opacity: 0.75;
+          opacity: calc(0.75 * var(--mm-atmosphere-opacity));
         }
         50% {
-          opacity: 1;
+          opacity: var(--mm-atmosphere-opacity);
         }
         100% {
           transform: translate3d(-156px, -156px, 0);
-          opacity: 0.75;
+          opacity: calc(0.75 * var(--mm-atmosphere-opacity));
+        }
+      }
+      /* Escape hatch for low-power devices or a plain background. */
+      [data-atmosphere="off"] .app-root-container > main {
+        background-image: none !important;
+      }
+      [data-atmosphere="off"] .app-root-container > main::before {
+        display: none !important;
+      }
+      @media (prefers-reduced-transparency: reduce) {
+        .app-root-container > main::before {
+          display: none !important;
         }
       }
       @media (prefers-reduced-motion: reduce) {
@@ -2158,6 +2170,7 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         --mm-tilt: 0deg;
         --mm-perspective: 850px;
         --mm-accent-ink: #FFFFFF;
+        --mm-atmosphere-opacity: 1;
         --mm-duration-fast: 120ms;
         --mm-duration-base: 180ms;
         --mm-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
