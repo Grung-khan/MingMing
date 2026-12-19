@@ -474,12 +474,15 @@ body.mm-about-nav-hidden nav[aria-label="Main navigation"] {
   gap:10px;
   min-width:0;
 }
-.mm-tab-header-back {
+.mm-tab-header-back,
+.mm-back-btn {
   display:inline-flex;
   align-items:center;
+  justify-content:center;
   gap:6px;
-  padding:5px 8px;
-  border-radius:8px;
+  min-height:30px;
+  padding:4px 8px;
+  border-radius:var(--mm-radius-control, 8px);
   background:var(--bg-secondary);
   border:1px solid var(--border-color);
   color:var(--text-primary);
@@ -487,12 +490,12 @@ body.mm-about-nav-hidden nav[aria-label="Main navigation"] {
   font-weight:500;
   cursor:pointer;
   flex-shrink:0;
-  transition:transform .2s ease,box-shadow .2s ease,opacity .2s ease;
+  transition:background .15s ease,color .15s ease,box-shadow .2s ease;
 }
-.mm-tab-header-back:hover {
-  transform:translateY(-1px);
-  box-shadow:0 2px 16px -2px rgba(0,0,0,0.08),0 1px 4px -1px rgba(0,0,0,0.05);
-  opacity:0.85;
+.mm-tab-header-back:hover,
+.mm-back-btn:hover {
+  background:var(--bg-tertiary);
+  box-shadow:0 2px 12px -2px rgba(0,0,0,0.08);
 }
 .mm-tab-header-back:active {
   transform:translateY(0);
@@ -5037,12 +5040,12 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 }
 .mm-settings-back {
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 8px;
+  border-radius: var(--mm-radius-control, 8px);
   border: 1px solid var(--border-color);
   background: var(--bg-secondary);
   color: var(--text-secondary);
