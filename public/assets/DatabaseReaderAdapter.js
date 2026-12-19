@@ -214,7 +214,7 @@ const ArticleReader = ({categoryFilter: categoryFilter = "all", showPlatformTabs
     }) : n.jsxs("div", {
         className: "px-4 sm:px-6 lg:px-8 py-6 pb-24",
         children: [ showingStaleCatalog && n.jsxs("div", {
-            className: "mb-4 flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm text-amber-700 dark:text-amber-400",
+            className: "mb-4 flex items-center gap-2 rounded-xl border mm-tone-warning px-4 py-2 text-sm",
             children: [ n.jsx(o, {
                 className: "w-4 h-4 flex-shrink-0"
             }), n.jsx("span", {

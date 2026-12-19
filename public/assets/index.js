@@ -223,9 +223,9 @@ class ErrorBoundary extends s.Component {
             children: a.jsxs("div", {
                 className: "max-w-md w-full bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg p-6 shadow-lg",
                 children: [ a.jsx("div", {
-                    className: "flex items-center justify-center w-12 h-12 mx-auto mb-4 bg-red-100 dark:bg-red-900/20 rounded-full",
+                    className: "flex items-center justify-center w-12 h-12 mx-auto mb-4 mm-tone-danger-surface rounded-full",
                     children: a.jsx("svg", {
-                        className: "w-6 h-6 text-red-600 dark:text-red-400",
+                        className: "w-6 h-6 mm-tone-danger-text",
                         fill: "none",
                         stroke: "currentColor",
                         viewBox: "0 0 24 24",
@@ -276,9 +276,9 @@ class ErrorBoundary extends s.Component {
             children: a.jsxs("div", {
                 className: "max-w-lg w-full bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg p-8 shadow-lg text-center",
                 children: [ a.jsx("div", {
-                    className: "flex items-center justify-center w-16 h-16 mx-auto mb-6 bg-red-100 dark:bg-red-900/20 rounded-full",
+                    className: "flex items-center justify-center w-16 h-16 mx-auto mb-6 mm-tone-danger-surface rounded-full",
                     children: a.jsx("svg", {
-                        className: "w-8 h-8 text-red-600 dark:text-red-400",
+                        className: "w-8 h-8 mm-tone-danger-text",
                         fill: "none",
                         stroke: "currentColor",
                         viewBox: "0 0 24 24",
