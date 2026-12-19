@@ -1765,7 +1765,7 @@ function useIndexedDBMigration() {
                         return {
                             UnifiedProgressService: e
                         };
-                    }, __vite__mapDeps([ 17, 0 ]), import.meta.url);
+                    }, __vite__mapDeps([ 14, 0 ]), import.meta.url);
                     e.clearLocalStorageData();
                 } catch {
                     Xe.warn("useGameLogic", "Failed to clear progress local storage");
@@ -1787,7 +1787,7 @@ function useIndexedDBMigration() {
                         return {
                             flashcardProgressService: e
                         };
-                    }, __vite__mapDeps([ 25, 0 ]), import.meta.url);
+                    }, __vite__mapDeps([ 21, 0 ]), import.meta.url);
                     await e.clearAllProgress();
                 } catch {
                     Xe.warn("useGameLogic", "Failed to clear flashcard progress");
