@@ -426,15 +426,21 @@ export function NotesEditor({
         else if (id != null) onClose?.();
     };
 
-    const deleteCurrent = async () => {
-        if (noteId == null) return;
-        guard(async () => {
-            try {
-                await Notes.deleteNote(noteId);
-                Notes.clearDraft(String(noteId));
-                await loadNote(null);
-            } catch (e) {
-                logger.error("Failed to delete note", e, "NotesEditor");
+    // Deleting is destructive and has no undo, so it always asks first,
+    // even when the form is clean.
+    const requestDelete = () => {
+        if (noteId == null || saving) return;
+        const id = noteId;
+        setConfirmAction({
+            kind: "delete",
+            run: async () => {
+                try {
+                    await Notes.deleteNote(id);
+                    Notes.clearDraft(String(id));
+                    await loadNote(null);
+                } catch (e) {
+                    logger.error("Failed to delete note", e, "NotesEditor");
+                }
             }
         });
     };
@@ -525,7 +531,7 @@ export function NotesEditor({
                             onChange: e => setField("title", e.target.value)
                         }),
                         status && jsx("span", { className: "mm-notes-status", children: status }),
-                        noteId != null && jsx("button", { type: "button", className: "mm-icon-btn", title: "Delete note", "aria-label": "Delete note", onClick: deleteCurrent, children: jsx(TrashIcon, { size: 16 }) })
+                        noteId != null && jsx("button", { type: "button", className: "mm-icon-btn", title: "Delete note", "aria-label": "Delete note", onClick: requestDelete, children: jsx(TrashIcon, { size: 16 }) })
                     ] }),
                     jsx("div", { className: "mm-notes-meta-row", children: [
                         jsx("span", { className: "mm-notes-select-wrap", children: [
@@ -616,14 +622,21 @@ export function NotesEditor({
                     ] })
                 ] }),
                 confirmAction && jsx("div", { className: "mm-notes-confirm", children: jsx("div", { className: "mm-notes-confirm-card", children: [
-                    jsx("h3", { children: "Unsaved changes" }),
-                    jsx("p", { children: "This note has edits that are not saved. What do you want to do?" }),
-                    jsx("div", { className: "mm-notes-confirm-actions", children: [
-                        jsx("button", { type: "button", className: "mm-btn", onClick: () => setConfirmAction(null), children: "Keep editing" }),
-                        jsx("button", { type: "button", className: "mm-btn", onClick: discardAndRun, children: "Discard" }),
-                        jsx("button", { type: "button", className: "mm-btn", onClick: keepDraftAndRun, children: "Keep draft" }),
-                        jsx("button", { type: "button", className: "mm-btn mm-btn--primary", onClick: saveAndRun, children: "Save" })
-                    ] })
+                    jsx("h3", { children: confirmAction.kind === "delete" ? "Delete note" : "Unsaved changes" }),
+                    jsx("p", { children: confirmAction.kind === "delete"
+                        ? "Delete this note? This cannot be undone."
+                        : "This note has edits that are not saved. What do you want to do?" }),
+                    jsx("div", { className: "mm-notes-confirm-actions", children: confirmAction.kind === "delete"
+                        ? [
+                            jsx("button", { type: "button", className: "mm-btn", onClick: () => setConfirmAction(null), children: "Cancel" }),
+                            jsx("button", { type: "button", className: "mm-btn mm-btn--primary", onClick: () => { const run = confirmAction.run; setConfirmAction(null); if (run) run(); }, children: "Delete" })
+                        ]
+                        : [
+                            jsx("button", { type: "button", className: "mm-btn", onClick: () => setConfirmAction(null), children: "Keep editing" }),
+                            jsx("button", { type: "button", className: "mm-btn", onClick: discardAndRun, children: "Discard" }),
+                            jsx("button", { type: "button", className: "mm-btn", onClick: keepDraftAndRun, children: "Keep draft" }),
+                            jsx("button", { type: "button", className: "mm-btn mm-btn--primary", onClick: saveAndRun, children: "Save" })
+                        ] })
                 ] }) })
             ]
         })
