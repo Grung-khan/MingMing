@@ -261,6 +261,75 @@ fn validate_assets(assets: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Table and column names from a manifest are interpolated into SQL (they
+/// cannot be bound as parameters), so only plain identifiers are accepted.
+fn valid_sql_identifier(value: &str) -> bool {
+    let mut chars = value.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphabetic() || c == '_' => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn schema_identifier(value: &Value, ctx: &str) -> Result<(), String> {
+    let s = value
+        .as_str()
+        .ok_or_else(|| reader_invalid(&format!("{} must be a string", ctx)))?;
+    if !valid_sql_identifier(s) {
+        return Err(reader_invalid(&format!(
+            "{} \"{}\" is not a valid SQL identifier",
+            ctx, s
+        )));
+    }
+    Ok(())
+}
+
+fn validate_schema(schema: &Value) -> Result<(), String> {
+    let tables = schema
+        .get("tables")
+        .and_then(|t| t.as_object())
+        .ok_or_else(|| reader_invalid("schema.tables must be an object"))?;
+    for (key, value) in tables {
+        schema_identifier(value, &format!("schema.tables.{}", key))?;
+    }
+    if let Some(columns) = schema.get("columns") {
+        let columns = columns
+            .as_object()
+            .ok_or_else(|| reader_invalid("schema.columns must be an object"))?;
+        for (table, table_columns) in columns {
+            let table_columns = table_columns.as_object().ok_or_else(|| {
+                reader_invalid(&format!("schema.columns.{} must be an object", table))
+            })?;
+            for (key, value) in table_columns {
+                schema_identifier(
+                    value,
+                    &format!("schema.columns.{}.{}", table, key),
+                )?;
+            }
+        }
+    }
+    if let Some(field_types) = schema.get("fieldTypes") {
+        let field_types = field_types
+            .as_object()
+            .ok_or_else(|| reader_invalid("schema.fieldTypes must be an object"))?;
+        for (key, value) in field_types {
+            let integral = value.is_number()
+                && value
+                    .as_f64()
+                    .map(|n| n.is_finite() && n.fract() == 0.0)
+                    .unwrap_or(false);
+            if !integral {
+                return Err(reader_invalid(&format!(
+                    "schema.fieldTypes.{} must be an integer",
+                    key
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn validate_reader_block(reader: &Value) -> Result<(), String> {
     if !reader.is_object() {
         return Err(reader_invalid("must be an object"));
@@ -283,6 +352,7 @@ fn validate_reader_block(reader: &Value) -> Result<(), String> {
         if !schema.get("tables").map(|t| t.is_object()).unwrap_or(false) {
             return Err(reader_invalid("schema.tables must be an object"));
         }
+        validate_schema(schema)?;
     }
 
     if let Some(markup) = reader.get("markup") {
@@ -751,6 +821,48 @@ mod tests {
         let raw = base_with_reader(r#"{"capabilities":["publisher-magic"]}"#);
         let e = validate_manifest(raw.as_bytes(), "a", &["a.db".into()]).unwrap_err();
         assert!(e.contains("not a known capability"), "{e}");
+    }
+
+    #[test]
+    fn reader_schema_accepts_plain_identifiers() {
+        let raw = base_with_reader(
+            r#"{"schema":{"tables":{"toc":"TOC","docs":"Docs"},"columns":{"docs":{"id":"id","content":"doc"}},"fieldTypes":{"mainContent":885}}}"#,
+        );
+        validate_manifest(raw.as_bytes(), "a", &["a.db".into()]).unwrap();
+    }
+
+    #[test]
+    fn reader_schema_table_injection_rejected() {
+        let raw =
+            base_with_reader(r#"{"schema":{"tables":{"toc":"TOC; DROP TABLE Docs"}}}"#);
+        let e = validate_manifest(raw.as_bytes(), "a", &["a.db".into()]).unwrap_err();
+        assert!(e.contains("not a valid SQL identifier"), "{e}");
+        assert!(e.contains("schema.tables.toc"), "{e}");
+    }
+
+    #[test]
+    fn reader_schema_column_injection_rejected() {
+        let raw = base_with_reader(
+            r#"{"schema":{"tables":{"docs":"Docs"},"columns":{"docs":{"content":"doc) UNION SELECT 1 --"}}}}"#,
+        );
+        let e = validate_manifest(raw.as_bytes(), "a", &["a.db".into()]).unwrap_err();
+        assert!(e.contains("not a valid SQL identifier"), "{e}");
+        assert!(e.contains("schema.columns.docs.content"), "{e}");
+    }
+
+    #[test]
+    fn reader_schema_non_integer_field_type_rejected() {
+        let raw = base_with_reader(
+            r#"{"schema":{"tables":{"docs":"Docs"},"fieldTypes":{"mainContent":885.5}}}"#,
+        );
+        let e = validate_manifest(raw.as_bytes(), "a", &["a.db".into()]).unwrap_err();
+        assert!(e.contains("schema.fieldTypes.mainContent"), "{e}");
+        assert!(e.contains("integer"), "{e}");
+        let stringy = base_with_reader(
+            r#"{"schema":{"tables":{"docs":"Docs"},"fieldTypes":{"mainContent":"885"}}}"#,
+        );
+        let e = validate_manifest(stringy.as_bytes(), "a", &["a.db".into()]).unwrap_err();
+        assert!(e.contains("integer"), "{e}");
     }
 }
 
