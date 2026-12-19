@@ -948,7 +948,7 @@ function ensureCaretVisible() {
 function autoHighlightEnabled() {
     try {
         if (readQuizSettings().autoHighlight) return true;
-        const reader = JSON.parse(window.localStorage.getItem("MM_reader_settings") || "{}");
+        const reader = JSON.parse(window.localStorage.getItem(LS_KEYS.READER_SETTINGS) || "{}");
         return !!(reader && reader.autoHighlight);
     } catch {
         return false;

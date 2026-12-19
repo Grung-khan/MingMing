@@ -12,23 +12,21 @@
 const LS_KEYS = {
     USERNAME: "MM_username",
     USER_ID: "MM_user_id",
+    // Pre-v0.14 id key (lowercase). It is a DIFFERENT stored string from
+    // USER_ID and must never be collapsed into it: old installs still have
+    // their id here and the migration reads it.
+    USER_ID_LEGACY: "mm_user_id",
     USER_DATA: "MM_user_data",
     USER_PROGRESS: "MM_user_progress",
+    // Rust (backup.rs) reads this key by its literal value; Rust cannot
+    // import a JS constant, so the stored string must never change.
     USER_PROGRESS_DATA: "MM_user_progress_data",
-    ANALYTICS_CACHE: "MM_analytics_cache",
-    ANALYTICS_CACHE_TS: "MM_analytics_cache_timestamp",
-    ANALYTICS_QUEUE: "MM_analytics_queue",
-    ANALYTICS_DATA: "MM_analytics_data",
-    OVERALL_ANALYTICS: "MM_overall_analytics",
-    REALTIME_INSIGHTS_CACHE: "MM_realtime_insights_cache",
-    REALTIME_INSIGHTS_TS: "MM_realtime_insights_timestamp",
     GAME_STATE: "MM_game_state",
     INTERRUPTED_SESSIONS: "MM_interrupted_sessions",
     // Legacy flashcard aliases: older builds wrote these MM_* keys. They are
     // still read for migration, but the stored strings must never change.
     FLASHCARD_DECKS: "MM_flashcard_decks",
     FLASHCARDS: "MM_flashcards",
-    FLASHCARD_DRAFT: "MM_flashcard_draft",
     // Live flashcard storage keys (the strings the app actually writes).
     FLASHCARD_DECKS_LIVE: "flashcardDecks",
     FLASHCARDS_LIVE: "flashcards",
@@ -46,7 +44,6 @@ const LS_KEYS = {
     UPDATE_AUTO_CHECK: "mm_update_auto_check",
     UPDATE_LAST_PROMPT_DATE: "mm_update_last_prompt_date",
     PWA_UPDATE_DISMISSED: "mm_pwa_update_dismissed",
-    PWA_INSTALL_DISMISSED: "mm_pwa_install_dismissed",
     CONTENT_FONT: "mm_content_font",
     HIGHLIGHT_COLOR_INDEX: "MM_highlight_color_index",
     AI_SETTINGS: "MM_ai_settings",
@@ -54,7 +51,6 @@ const LS_KEYS = {
     AI_CHAT_HISTORY: "MM_ai_chat_history",
     FIRST_LAUNCH: "MM_first_launch",
     MIGRATION_COMPLETE: "MM_migration_complete",
-    OFFLINE_QUEUE: "MM_offline_queue",
     FILTER_PRESETS: "MM_qbank_filter_presets",
     QBANK_LIBRARY_MAP: "MM_qbank_library_map",
     QBANK_APPEARANCE_MAP: "MM_qbank_appearance_map",
@@ -69,9 +65,10 @@ const LS_KEYS = {
     ARTICLE_BOOKMARKS: "mm_article_bookmarks",
     USER_PROGRESS_LOCAL: "MM_user_progress_local",
     RESET_EPOCH: "MM_reset_epoch",
+    RESOURCE_CATALOG_CACHE: "MM_resource_catalog_cache",
     cache: (e, t) => `MM_cache_${e}_${t}`,
     partialDownload: e => `MM_partial_download_${e}`,
-    resourceManifest: e => `MM_resource_manifest_${e}`,
+    resourceManifest: e => `resource_manifest_${e}`,
     tempKey: e => `MM_temp_key_${e}`,
     NOTES_MIGRATED: "mm_notes_migrated",
     NOTE_DRAFT: e => `mm_note_draft_${e}`,

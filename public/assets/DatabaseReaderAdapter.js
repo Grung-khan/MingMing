@@ -109,7 +109,7 @@ async function resolveImageInsertSrc(file) {
     });
 }
 
-const RESOURCE_CATALOG_CACHE_KEY = "MM_resource_catalog_cache";
+const RESOURCE_CATALOG_CACHE_KEY = ze.RESOURCE_CATALOG_CACHE;
 
 // ----------------------------------------------------------------
 // ArticleReader — article display & category filtering
