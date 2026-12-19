@@ -39,7 +39,7 @@ import { MINGMING_PAGE_THEMES, getPageThemeCssVars, normalizePageTheme, buildPag
 
 import { onOpenSettings as onOpenSettings } from "./app-shortcuts.js";
 
-import { unifiedResourceManager as z, logger as B, resolveErrorKind as O, toastApi as U, resourceEventEmitter as P, useDeviceViewport as _, LoadingScreen as V, platformDetector as H, unifiedDatabaseService as Me } from "./index.js";
+import { unifiedResourceManager as z, logger as B, resolveErrorKind as O, toastApi as U, resourceEventEmitter as P, useDeviceViewport as _, LoadingScreen as V, platformDetector as H, unifiedDatabaseService as Me, LS_KEYS as LS_KEYS } from "./index.js";
 
 import { LexiDrugsDatabaseAdapter as G } from "./LexiDrugsDatabaseAdapter.js";
 
@@ -549,7 +549,7 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
         componentName: "LexiDrugsViewer"
     }), [i, x] = s.useState(new Set(ee)), [m, h] = s.useState(!1), [p, g] = s.useState(!1), [settingsOpen, setSettingsOpen] = s.useState(!1), [lexiPageTheme, setLexiPageTheme] = s.useState(() => readPageTheme()), [lexiSettings, setLexiSettings] = s.useState(() => {
         try {
-            const raw = window.localStorage.getItem("MM_reader_settings");
+            const raw = window.localStorage.getItem(LS_KEYS.READER_SETTINGS);
             return { fontSize: 16, colorTheme: "app", defaultHighlighter: "#fff59d", multicolorHighlighting: !0, autoHighlight: !1, addToFlashcard: !0, addToNotebook: !0, aiChatbot: !1, showMediaSidebar: !0, ...(raw ? JSON.parse(raw) : {}) };
         } catch { return { fontSize: 16, colorTheme: "app", defaultHighlighter: "#fff59d", multicolorHighlighting: !0, autoHighlight: !1, addToFlashcard: !0, addToNotebook: !0, aiChatbot: !1, showMediaSidebar: !0 }; }
     }), f = s.useRef(null), [mmSel, setMmSel] = s.useState(null), [mmApplied, setMmApplied] = s.useState([]), [mmHighlightTick, setMmHighlightTick] = s.useState(0), [mmNotebookOpen, setMmNotebookOpen] = s.useState(!1), [mmNotebookMinimized, setMmNotebookMinimized] = s.useState(!1), [mmNotebookPrefill, setMmNotebookPrefill] = s.useState({ active: !1, side: "front", frontText: void 0, backText: void 0 }), mmArticleId = "lexi:" + String((t && t.id) || "lexi") + ":" + String(e.documentId || "unknown"), y = s.useMemo(() => e.sections.filter(e => !te.has(e.divId)), [ e.sections ]);
@@ -895,7 +895,7 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
             onSettingsChange: e => {
                 const next = { ...lexiSettings, ...e };
                 setLexiSettings(next);
-                try { window.localStorage.setItem("MM_reader_settings", JSON.stringify(next)); } catch (_) {}
+                try { window.localStorage.setItem(LS_KEYS.READER_SETTINGS, JSON.stringify(next)); } catch (_) {}
             },
             pageThemeOption: true,
             pageTheme: lexiPageTheme,
@@ -905,7 +905,7 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
                 setLexiPageTheme(next);
                 setLexiSettings(prev => {
                     const merged = { ...prev, pageTheme: next };
-                    try { window.localStorage.setItem("MM_reader_settings", JSON.stringify(merged)); } catch (_) {}
+                    try { window.localStorage.setItem(LS_KEYS.READER_SETTINGS, JSON.stringify(merged)); } catch (_) {}
                     return merged;
                 });
             }

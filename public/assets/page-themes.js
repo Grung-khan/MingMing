@@ -211,19 +211,10 @@ const MINGMING_PAGE_THEME_LABELS = {
     "dark-sage": "Dark sage"
 };
 
-const MINGMING_PAGE_THEME_SWATCHES = {
-    theme: ["var(--bg-primary)", "var(--accent-primary)"],
-    paper: ["#f6f1e7", "#ddd3c2"],
-    "soft-gray": ["#eef0f3", "#d5dae1"],
-    dark: ["#17191d", "#343841"],
-    sepia: ["#f4ecd8", "#d9ccb0"],
-    sage: ["#e7ede4", "#c7d1c2"],
-    "warm-cream": ["#faf7f0", "#e6dfd0"],
-    solarized: ["#fdf6e3", "#eee8d5"],
-    "oled-black": ["#000000", "#2a2a2a"],
-    "dark-sepia": ["#241e17", "#3d3428"],
-    "dark-sage": ["#1a211c", "#2f3a31"]
-};
+const MINGMING_PAGE_THEME_SWATCHES = Object.fromEntries(Object.entries(MINGMING_PAGE_THEMES).map(([id, palette]) => [
+    id,
+    palette ? [ palette.colors.bg, palette.colors.border ] : [ "var(--bg-primary)", "var(--accent-primary)" ]
+]));
 
 function normalizePageTheme(id) {
     return id && Object.prototype.hasOwnProperty.call(MINGMING_PAGE_THEMES, id) ? id : DEFAULT_PAGE_THEME;
@@ -354,7 +345,7 @@ function readPageTheme() {
         }
     } catch {}
     try {
-        const r = localStorage.getItem("MM_reader_settings");
+        const r = localStorage.getItem(LS_KEYS.READER_SETTINGS);
         if (r) {
             const parsed = JSON.parse(r);
             if (parsed && parsed.pageTheme) return normalizePageTheme(parsed.pageTheme);
@@ -377,7 +368,7 @@ function writePageTheme(id) {
         }
     } catch {}
     try {
-        const key = "MM_reader_settings";
+        const key = LS_KEYS.READER_SETTINGS;
         const raw = localStorage.getItem(key);
         const obj = raw ? JSON.parse(raw) : {};
         if (obj && typeof obj === "object") {

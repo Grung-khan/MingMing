@@ -5973,7 +5973,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
     }, [ isMobile ]);
     const [highlightsVisible, setHighlightsVisible] = r.useState(!0), [sectionsCollapsed, setSectionsCollapsed] = r.useState(!1), [markupState, setMarkupState] = r.useState(() => defaultToggleState(readerProfile)), [readerSettingsOpen, setReaderSettingsOpen] = r.useState(!1), settingsOpenRef = r.useRef(readerSettingsOpen), [readerSettings, setReaderSettings] = r.useState(() => {
         try {
-            const e = De.getItem("MM_reader_settings");
+            const e = De.getItem(ze.READER_SETTINGS);
             const base = e ? {
                 ...DEFAULT_READER_SETTINGS,
                 ...JSON.parse(e)
@@ -6356,7 +6356,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                         ...t,
                         ...e
                     };
-                    return De.setItem("MM_reader_settings", JSON.stringify(r)), r;
+                    return De.setItem(ze.READER_SETTINGS, JSON.stringify(r)), r;
                 });
             },
             pageThemeOption: true,
@@ -6369,7 +6369,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                         ...t,
                         pageTheme: next
                     };
-                    De.setItem("MM_reader_settings", JSON.stringify(r));
+                    De.setItem(ze.READER_SETTINGS, JSON.stringify(r));
                     return r;
                 });
             }
