@@ -19684,7 +19684,7 @@ const SESSION_STATUS_LABELS = [ "Correct", "Incorrect", "Marked for Review", "No
                                 onResumeSession: async e => {
                                     const t = await It.resumeSession(e);
                                     if (t) {
-                                        const {session: s} = t, r = It.loadUSMLEExamState(e), a = "usmle" === s.mode || !!r?.examPattern || s.title.toLowerCase().includes("usmle simulation");
+                                        const {session: s} = t, r = It.loadUSMLEExamState(e), a = "usmle" === s.mode || !!r?.examPattern || (s.title || "").toLowerCase().includes("usmle simulation");
                                         let n;
                                         a && (n = r?.examPattern || "post-may-2026"), onStartQuiz({
                                             title: s.title,
