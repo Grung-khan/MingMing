@@ -361,14 +361,9 @@ function DeckBrowseScreen({onDeckClick: onDeckClick, onCardClick: onCardClick, s
                 _.debug("Loaded decks", {
                     count: t.length
                 }, "BrowseTab"), setDecks(t);
-                const s = {};
-                for (const r of t) {
-                    if (e) return;
-                    const t = await P.getFlashcardsSample(r.id);
-                    s[r.id] = t;
-                }
+                const pairs = await Promise.all(t.map(async e => [ e.id, await P.getFlashcardsSample(e.id) ]));
                 if (e) return;
-                setDeckSamples(s);
+                setDeckSamples(Object.fromEntries(pairs));
                 const a = W([]), n = {};
                 if (a.forEach(e => {
                     e.tags && 0 !== e.tags.length ? e.tags.forEach(t => {
@@ -845,35 +840,59 @@ function DeckBrowseScreen({onDeckClick: onDeckClick, onCardClick: onCardClick, s
 }
 
 function DeckStudyScreen({deckId: deckId, onBack: onBack, onCardClick: onCardClick, manifestDisplayName: manifestDisplayName}) {
-    const [deck, setDeck] = s.useState(null), [cards, setCards] = s.useState([]), [cardCount, setCardCount] = s.useState(0), [loading, setLoading] = s.useState(!0), [searchText, setSearchText] = s.useState(""), [showMarkedOnly, setShowMarkedOnly] = s.useState(!1), [visibleCount, setVisibleCount] = s.useState(50), loadMoreRef = s.useRef(null);
+    // The deck is paged: the first page renders immediately and the scroll
+    // sentinel asks for the next one. A filter (search/marked) needs the whole
+    // deck, so it drains the remaining pages once.
+    const PAGE_SIZE = 50, [deck, setDeck] = s.useState(null), [cards, setCards] = s.useState([]), [cardCount, setCardCount] = s.useState(0), [hasMore, setHasMore] = s.useState(!1), [allLoaded, setAllLoaded] = s.useState(!0), [loading, setLoading] = s.useState(!0), [searchText, setSearchText] = s.useState(""), [showMarkedOnly, setShowMarkedOnly] = s.useState(!1), loadMoreRef = s.useRef(null), deckRef = s.useRef(null), offsetRef = s.useRef(0), chainRef = s.useRef(Promise.resolve());
+    const toCard = e => ({
+        id: e.id,
+        text: (e.frontHtml || "").replace(/<[^>]*>/g, "").substring(0, 200),
+        frontHtml: e.frontHtml || ""
+    });
     s.useEffect(() => {
         loadDeck();
     }, [ deckId ]);
     const loadDeck = async () => {
-        setLoading(!0);
+        setLoading(!0), setAllLoaded(!1), offsetRef.current = 0;
         try {
             const t = await P.getAllDecks();
             let s = deckId;
             s && s.startsWith("deck_") && !s.startsWith("user_") && (s = `user_${s}`);
             const r = t.find(e => e.id === s);
-            setDeck(r || null);
-            const a = await P.getFlashcardsByDeck(s);
-            setCardCount(a.length);
-            const n = a.map(e => {
-                return {
-                    id: e.id,
-                    text: (t = e.frontHtml, t.replace(/<[^>]*>/g, "")).substring(0, 200),
-                    frontHtml: e.frontHtml
-                };
-                var t;
-            });
-            setCards(n), setVisibleCount(50);
+            setDeck(r || null), deckRef.current = s;
+            const a = await P.getFlashcardsByDeckPaginated(s, 0, PAGE_SIZE);
+            offsetRef.current = a.length, setCards(a.map(toCard)), setHasMore(a.length === PAGE_SIZE), setCardCount(r?.count ?? a.length);
         } catch (t) {
             _.error("Error loading deck", t, "DeckView");
         } finally {
             setLoading(!1);
         }
-    }, cardTagsById = s.useMemo(() => {
+    };
+    // Serialised page loader: the scroll sentinel and the filter drain can
+    // both ask for pages, and the offset must never be used twice.
+    const loadNextPage = () => chainRef.current = chainRef.current.then(async () => {
+        try {
+            const page = await P.getFlashcardsByDeckPaginated(deckRef.current, offsetRef.current, PAGE_SIZE);
+            return page.length > 0 && (offsetRef.current += page.length, setCards(prev => [ ...prev, ...page.map(toCard) ])), page.length < PAGE_SIZE && setHasMore(!1), page.length;
+        } catch (e) {
+            return _.error("Error loading more cards", e, "DeckView"), 0;
+        }
+    });
+    s.useEffect(() => {
+        if (!deck || allLoaded || !searchText.trim() && !showMarkedOnly) return;
+        let cancelled = !1;
+        (async () => {
+            for (;;) {
+                const count = await loadNextPage();
+                if (cancelled || count < PAGE_SIZE) break;
+            }
+            cancelled || setAllLoaded(!0);
+        })();
+        return () => {
+            cancelled = !0;
+        };
+    }, [ deck, searchText, showMarkedOnly, allLoaded ]);
+    const cardTagsById = s.useMemo(() => {
         // The stored card list is parsed once per deck pass, not once per
         // card per keystroke.
         const map = {};
@@ -893,18 +912,16 @@ function DeckStudyScreen({deckId: deckId, onBack: onBack, onCardClick: onCardCli
             }
             return !0;
         });
-    }, [ cards, searchText, showMarkedOnly, getCardTags ]), visibleCards = s.useMemo(() => filteredCards.slice(0, visibleCount), [ filteredCards, visibleCount ]), hasMoreCards = visibleCount < filteredCards.length;
+    }, [ cards, searchText, showMarkedOnly, getCardTags ]);
     return s.useEffect(() => {
-        setVisibleCount(50);
-    }, [ searchText, showMarkedOnly ]), s.useEffect(() => {
-        if (!loadMoreRef.current || !hasMoreCards) return;
-        const e = new IntersectionObserver(e => {
-            e[0].isIntersecting && setVisibleCount(e => Math.min(e + 50, filteredCards.length));
+        if (!loadMoreRef.current || !hasMore || allLoaded) return;
+        const e = new IntersectionObserver(entries => {
+            entries[0].isIntersecting && loadNextPage();
         }, {
             rootMargin: "400px"
         });
         return e.observe(loadMoreRef.current), () => e.disconnect();
-    }, [ hasMoreCards, filteredCards.length ]), loading ? a.jsx("div", {
+    }, [ hasMore, allLoaded, cards.length ]), loading ? a.jsx("div", {
         className: "py-6",
         children: a.jsx(Skeleton, {
             lines: 4
@@ -982,7 +999,7 @@ function DeckStudyScreen({deckId: deckId, onBack: onBack, onCardClick: onCardCli
                 style: {
                     color: "var(--text-secondary)"
                 },
-                children: [ "Showing ", Math.min(visibleCount, filteredCards.length), " of ", filteredCards.length, " cards", searchText && ` matching "${searchText}"`, showMarkedOnly && " (marked only)" ]
+                children: [ "Showing ", filteredCards.length, " of ", cardCount, " cards", searchText && ` matching "${searchText}"`, showMarkedOnly && " (marked only)" ]
             }) ]
         }), 0 === filteredCards.length ? a.jsxs("div", {
             className: "text-center py-16 px-4 rounded-xl border border-dashed",
@@ -1024,7 +1041,7 @@ function DeckStudyScreen({deckId: deckId, onBack: onBack, onCardClick: onCardCli
         }) : a.jsxs(a.Fragment, {
             children: [ a.jsx("div", {
                 className: "grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-7 gap-3 sm:gap-4",
-                children: visibleCards.map(t => a.jsx("div", {
+                children: filteredCards.map(t => a.jsx("div", {
                     onClick: () => onCardClick(t.id),
                     className: "cursor-pointer",
                     children: a.jsx(LockedDeckScreen, {
@@ -1039,7 +1056,7 @@ function DeckStudyScreen({deckId: deckId, onBack: onBack, onCardClick: onCardCli
                         }
                     })
                 }, t.id))
-            }), hasMoreCards && a.jsx("div", {
+            }), hasMore && a.jsx("div", {
                 ref: loadMoreRef,
                 className: "flex justify-center py-6",
                 children: a.jsx("div", {
