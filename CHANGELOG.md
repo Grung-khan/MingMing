@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **Accent controls in Modern Dark.** Selected buttons, chips and switch thumbs use the theme's accent foreground instead of hardcoded white, so a light accent no longer renders white-on-white. Quick Resume and the tab search fields also follow the theme radius.
 
 ### Changed
+- **Slimmer tab headers.** The shared header band lost its oversized padding, icon chip and title scale. On phones the header action labels (Refresh, Import) and the per-category storage chip names collapse to their icons instead of wrapping the row.
 - **Search moved into the tab header.** Libraries, Qbanks, Flashcards and Notebook now put their search field in the page header band, matching Settings, instead of a row below it. On narrow screens the header row wraps and the field takes the full width.
 
 ## [0.15.0] - 2026-12-17
