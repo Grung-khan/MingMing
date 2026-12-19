@@ -11,7 +11,8 @@
 
 import { R as e, r, b as t, B as s, a_ as a, a9 as i, X as o } from "./vendor.js";
 
-import { useHaptics as l, Z_LAYER } from "./index.js";
+import { useHaptics as l } from "./index.js";
+import { Z_LAYER } from "./constants.js";
 
 import "./idUtils.js";
 
