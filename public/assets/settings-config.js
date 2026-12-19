@@ -39,6 +39,8 @@ import { dbInvoke } from "./db-invoke.js";
 // import settings-config).
 import {
   readImportedResources,
+  writeImportedResources,
+  reconcileCatalogSources,
   syncAndroidImportedResources,
   parseLocalDirFromPath,
   titleFromId,
@@ -1770,7 +1772,20 @@ const CATALOG_BASE = getCatalogBaseUrl();
 const LOCAL_INDEX_URL = `${CATALOG_BASE}/local-databases/index.json`;
 const CATALOG_LOG = "[settings-config/cluster2]";
 let localCatalogPromise = null;
+// One warning per failure streak, not one per catalog access.
+let catalogScanFailureLogged = false;
+// Identifies the in-flight catalog build so a finishing failed run only
+// clears its own memo, never a newer run started after resetCatalogCache().
+let catalogRunToken = null;
 const MM_CATALOG_RESOURCE_DIR = new Map;
+// Sources produced by a live scan of the resource folder (the same set
+// unified-resource-manager.js reconciles against).
+const LIVE_CATALOG_SOURCES = new Set([
+    "tauri-desktop-local-databases",
+    "tauri-android-local-databases",
+    "android-local-databases",
+    "electron-userdata",
+]);
 
 function basename(path) {
     return String(path || "").split(/[\\/]/).filter(Boolean).pop() || "";
@@ -1845,8 +1860,14 @@ function normalizeResource(resource) {
 
 async function loadCatalogResources() {
     if (localCatalogPromise) return localCatalogPromise;
+    const runToken = Symbol("catalog-run");
+    catalogRunToken = runToken;
     localCatalogPromise = (async () => {
         let raw = [];
+        // Live scans are counted so a failure is never mistaken for "the user
+        // has no resources". A resolved call counts even when it returns zero.
+        let liveAttempted = 0;
+        let liveResolved = 0;
         // Static PWA/web: no bundled local-databases; resources come from BYO
         // browser-storage imports. Dev/Tauri still discover local-databases.
         const canDiscoverLocalIndex = !!window.__TAURI__ || !!(import.meta && import.meta.env && import.meta.env.DEV);
@@ -1865,6 +1886,7 @@ async function loadCatalogResources() {
             const cap = window.Capacitor;
             const plugin = cap && cap.Plugins && (cap.Plugins.MingMingZipImporter || cap.Plugins.DatabaseZipImporter || cap.Plugins.ZipImporter);
             if (plugin && typeof plugin.listLocalDatabases === "function") {
+                liveAttempted += 1;
                 let result = null;
                 for (let attempt = 0; attempt < 3; attempt++) {
                     try {
@@ -1879,6 +1901,7 @@ async function loadCatalogResources() {
                         }
                     }
                 }
+                liveResolved += 1;
                 const discovered = Array.isArray(result && result.resources) ? result.resources : [];
                 syncAndroidImportedResources(discovered);
                 if (discovered.length) {
@@ -1893,8 +1916,10 @@ async function loadCatalogResources() {
             if (window.__TAURI__ && navigator.userAgent.includes('Android')) {
                 const bridge = window.MingMingFileSystem;
                 if (bridge && typeof bridge.listDatabases === 'function') {
+                    liveAttempted += 1;
                     const resultJson = bridge.listDatabases();
                     const parsed = JSON.parse(resultJson);
+                    liveResolved += 1;
                     const discovered = Array.isArray(parsed && parsed.resources) ? parsed.resources : [];
                     syncAndroidImportedResources(discovered);
                     if (discovered.length) {
@@ -1910,7 +1935,9 @@ async function loadCatalogResources() {
             if (window.__TAURI__ && !navigator.userAgent.includes('Android')) {
                 const invoke = window.__TAURI__.core?.invoke || window.__TAURI__.invoke;
                 if (invoke) {
+                    liveAttempted += 1;
                     const result = await invoke('list_local_databases');
+                    liveResolved += 1;
                     const discovered = Array.isArray(result && result.resources) ? result.resources : [];
                     if (discovered.length) {
                         raw.push(...discovered.map(resource => ({ ...resource, __source: "tauri-desktop-local-databases" })));
@@ -1933,7 +1960,9 @@ async function loadCatalogResources() {
         try {
             const _rt = getRuntime();
             if (_rt && typeof _rt.listLocalDatabases === "function") {
+                liveAttempted += 1;
                 const result = await _rt.listLocalDatabases();
+                liveResolved += 1;
                 const discovered = Array.isArray(result && result.resources) ? result.resources : [];
                 if (discovered.length) {
                     raw.push(...discovered.map(resource => ({ ...resource, __source: "electron-userdata" })));
@@ -1943,38 +1972,26 @@ async function loadCatalogResources() {
         } catch (error) {
             console.warn(CATALOG_LOG, "electron userData discovery failed", error);
         }
-        const byId = new Map;
         // Normalize IDs the same way buildImportedResource/sanitizeResourceId does
         // to prevent duplicates between raw filesystem scan IDs and sanitized localStorage IDs.
         const normId = v => String(v || "").toLowerCase().trim().replace(/\.(zip|db|sqlite|sqlite3|bin)$/i, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-        for (const resource of raw) {
-            const id = normId(resource.id || resource.resourceId);
-            if (!id) continue;
-            resource.id = id;
-            resource.resourceId = id;
-            const parsedDir = parseLocalDirFromPath(resource.storage_path || resource.remoteUrl || "");
-            if (parsedDir) MM_CATALOG_RESOURCE_DIR.set(id, parsedDir);
-            const existing = byId.get(id) || {};
-            const liveSources = new Set(["tauri-desktop-local-databases", "tauri-android-local-databases", "electron-userdata"]);
-            const existingIsLive = liveSources.has(existing.__source);
-            byId.set(id, existingIsLive ? existing : { ...existing, ...resource });
-        }
-        // On Electron, the static index.json may be stale. Use IPC results as the
-        // authoritative live set to filter out deleted resources.
+        // A live scan is authoritative only when every attempted source
+        // resolved. The static index.json may be stale, so it is filtered
+        // against the live ids - but only after a fully successful scan.
         const liveScanIds = new Set();
-        let hasElectronIpc = false;
-        // Detect if we're on a platform that does live filesystem scans — even when the
-        // scan returns zero results we still need to prune stale localStorage/index.json entries.
-        try {
-            if (window.__TAURI__) hasElectronIpc = true;
-            else if (window.require || window.process) hasElectronIpc = true;  // Electron
-        } catch (_) {}
         for (const _r of raw) {
-            if (_r.__source === "electron-userdata" || _r.__source === "tauri-desktop-local-databases" || _r.__source === "tauri-android-local-databases") {
-                hasElectronIpc = true;
+            if (LIVE_CATALOG_SOURCES.has(_r.__source)) {
                 const _id = normId(_r.id || _r.resourceId);
                 if (_id) liveScanIds.add(_id);
             }
+        }
+        const liveScanOk = liveAttempted > 0 && liveResolved === liveAttempted;
+        const scanFailed = liveAttempted > 0 && !liveScanOk;
+        const reconciled = reconcileCatalogSources(raw, { liveScanIds, liveScanOk, normId });
+        const byId = new Map(reconciled.resources.map(resource => [ resource.id || resource.resourceId, resource ]));
+        for (const resource of reconciled.resources) {
+            const parsedDir = parseLocalDirFromPath(resource.storage_path || resource.remoteUrl || "");
+            if (parsedDir) MM_CATALOG_RESOURCE_DIR.set(resource.id || resource.resourceId, parsedDir);
         }
         // Compatibility aliases for legacy ids (only when the real target exists)
         const aliasMap = { "step1-flashcards": "step1-flashcards-demo", "step2-flashcards": "step2-flashcards-demo" };
@@ -1983,17 +2000,10 @@ async function loadCatalogResources() {
                 byId.set(alias, { ...byId.get(target), id: alias, resourceId: alias });
             }
         }
-        const resources = Array.from(byId.values()).filter(resource => resource.id || resource.resourceId).map(normalizeResource).filter(r => {
-            // Filter stale entries from any non-live source when a live FS scan exists.
-            if (hasElectronIpc) {
-                const rid = r.id || r.resourceId;
-                if (!liveScanIds.has(rid)) {
-                    console.log(CATALOG_LOG, `Filtered stale ${r.__source || "unknown"} entry:`, rid);
-                    return false;
-                }
-            }
-            return true;
-        });
+        for (const resource of reconciled.pruned) {
+            console.log(CATALOG_LOG, `Filtered stale ${resource.__source || "unknown"} entry:`, resource.id || resource.resourceId);
+        }
+        const resources = Array.from(byId.values()).filter(resource => resource.id || resource.resourceId).map(normalizeResource);
         for (const resource of resources) {
             if (resource.id && resource.localDir) {
                 MM_CATALOG_RESOURCE_DIR.set(resource.id, resource.localDir);
@@ -2011,32 +2021,52 @@ async function loadCatalogResources() {
             };
         }
         window.DB_FILE_MAP = fileMap;
-        // Sweep stale resource_manifest_* keys and write fresh manifests
+        // Sweep stale resource_manifest_* keys and write fresh manifests.
+        // The sweep is a prune: only run it on a fully resolved live scan.
         const survivingIds = new Set(resources.map(r => r.id).filter(Boolean));
-        for (const key of Object.keys(localStorage)) {
-            if (key.startsWith("resource_manifest_")) {
-                const rid = key.slice("resource_manifest_".length);
-                if (!survivingIds.has(rid)) localStorage.removeItem(key);
+        if (liveScanOk) {
+            for (const key of Object.keys(localStorage)) {
+                if (key.startsWith("resource_manifest_")) {
+                    const rid = key.slice("resource_manifest_".length);
+                    if (!survivingIds.has(rid)) localStorage.removeItem(key);
+                }
             }
         }
         for (const resource of resources) {
             const key = "resource_manifest_" + resource.id;
             localStorage.setItem(key, JSON.stringify(buildSyntheticManifest(resource)));
         }
-        // Flush stale imported resources back to localStorage
-        const survivingImported = resources.filter(r => r.__source === "imported")
-            // v0.15: the manifest is part of the persisted record — without it
-            // the next boot loses the routing data the import validated.
-            // Keep name/size too: the web storage card reads them back.
-            .map(r => ({ id: r.id, resourceId: r.resourceId, name: r.name, display_name: r.display_name, type: r.type, platform: r.platform, size: r.size, size_bytes: r.size_bytes, storage_path: r.storage_path, localDir: r.localDir, localFile: r.localFile, files: r.files, manifest: r.manifest, __source: "imported" }));
-        try { localStorage.setItem("MM_imported_resources_catalog", JSON.stringify(survivingImported)); } catch (_) {}
+        // Flush stale imported resources back to localStorage. A failed scan
+        // leaves the persisted catalog exactly as it was.
+        if (liveScanOk) {
+            const survivingImportedIds = new Set(reconciled.survivingImported.map(r => r.id || r.resourceId));
+            const survivingImported = resources.filter(r => r.__source === "imported" && survivingImportedIds.has(r.id))
+                // v0.15: the manifest is part of the persisted record — without it
+                // the next boot loses the routing data the import validated.
+                // Keep name/size too: the web storage card reads them back.
+                .map(r => ({ id: r.id, resourceId: r.resourceId, name: r.name, display_name: r.display_name, type: r.type, platform: r.platform, size: r.size, size_bytes: r.size_bytes, storage_path: r.storage_path, localDir: r.localDir, localFile: r.localFile, files: r.files, manifest: r.manifest, __source: "imported" }));
+            writeImportedResources(survivingImported);
+            catalogScanFailureLogged = false;
+        } else if (scanFailed && !catalogScanFailureLogged) {
+            catalogScanFailureLogged = true;
+            console.warn(CATALOG_LOG, "live resource scan failed; keeping the persisted catalog", {
+                attempted: liveAttempted,
+                resolved: liveResolved
+            });
+        }
         const mapped = resources.map(r => ({ ...r, isDownloaded: true, downloaded: true, status: "downloaded", downloadStatus: "downloaded", installed: true }));
         window.__LOCAL_RESOURCES__ = mapped;
         window.__LOCAL_CATALOG__ = { resources: mapped, generatedAt: (new Date).toISOString() };
         console.log(CATALOG_LOG, "local resource index ready", resources.length);
         window.dispatchEvent(new CustomEvent("local-resources-ready"));
+        // A failed scan is retried on the next access instead of being
+        // memoized forever. The current caller still gets the kept catalog.
+        if (scanFailed && catalogRunToken === runToken) localCatalogPromise = null;
         return mapped;
-    })();
+    })().catch(error => {
+        if (catalogRunToken === runToken) localCatalogPromise = null;
+        throw error;
+    });
     return localCatalogPromise;
 }
 

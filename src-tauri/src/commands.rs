@@ -484,6 +484,13 @@ pub async fn list_local_databases() -> Result<Value, String> {
                     }
                 }
             }
+        } else {
+            // An unreadable base dir is a failure, not an empty catalog: the
+            // renderer prunes persisted entries from an empty successful scan.
+            return Err(format!(
+                "LIST_LOCAL_DATABASES_FAILED: cannot read {}",
+                db_base.display()
+            ));
         }
     }
 
