@@ -5,6 +5,7 @@ import sqlite3InitModule from "../wasm/sqlite3.mjs";
 import initCore, { ping, query, calculate_difficulty, correct_percentage } from "../wasm/mm_web_core.js";
 import { openIdb } from "./idb-connection.js";
 import { searchRows, searchQuestions, tocSearch, tocIndex } from "./db-worker-queries.js";
+import { decodeHtmlEntities } from "./html-utils.js";
 
 let sqlite3 = null;
 let pool = null;
@@ -563,11 +564,6 @@ function answerChoices(questionIds, mediaDir, isLocal) {
         }
         return out;
     } catch { return []; }
-}
-
-function decodeHtmlEntities(text) {
-    return String(text || "").replace(/&#(\d+);/g, (_, n) => { const c = Number(n); return Number.isFinite(c) ? String.fromCodePoint(c) : _; })
-        .replace(/&#x([0-9a-fA-F]+);/g, (_, n) => { const c = parseInt(n, 16); return Number.isFinite(c) ? String.fromCodePoint(c) : _; });
 }
 
 function rewriteMediaSrc(html, dir) {

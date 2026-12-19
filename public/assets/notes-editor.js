@@ -36,17 +36,12 @@ import {
     mor as MoreIcon
 } from "./vendor.js";
 import { logger } from "./logger.js";
+import { escapeHtml } from "./html-utils.js";
 import * as Notes from "./notes-service.js";
 
 const jsx = jsxRuntime.jsx;
 
 const sanitizeHtml = html => DOMPurify.sanitize(String(html || ""), { USE_PROFILES: { html: true } });
-
-const escapeHtml = text => String(text || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 
 // Only web and mail targets may become links. A bare host gets https://,
 // and script-capable schemes (javascript:, data:, vbscript:, …) are rejected.

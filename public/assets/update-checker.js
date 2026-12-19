@@ -3,6 +3,7 @@
 // Storage keys live in constants.js (LS_KEYS) like every other app key.
 
 import { LS_KEYS } from "./constants.js";
+import { escapeHtml } from "./html-utils.js";
 import { toastApi } from "./toast.js";
 import { isNewer } from "./version-utils.js";
 import { fetchLatestRelease, pickAsset } from "./update-service.js";
@@ -13,14 +14,6 @@ import { fetchLatestRelease, pickAsset } from "./update-service.js";
   // "Ask later" suppresses the auto check for 8 hours. There is deliberately
   // no fetch cooldown: every app launch checks once unless the user deferred
   // the prompt recently.
-
-  function escapeHtml(s) {
-    return String(s == null ? "" : s)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
 
   const DEFER_MS = 8 * 60 * 60 * 1000;
 
