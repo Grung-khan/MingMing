@@ -3695,7 +3695,11 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   position: fixed;
   inset: 0;
   z-index: 9998;
-  background: var(--bg-primary);
+  background: var(--reader-bg-primary, var(--bg-primary));
+}
+/* Reader chrome owns its surface instead of relying on an ancestor. */
+.article-header {
+  background: var(--reader-bg-primary, var(--bg-primary));
 }
 .mm-nb-reader-edit {
   position: fixed;
