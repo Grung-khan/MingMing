@@ -9,12 +9,13 @@
 // Exports: I (ImageLoaderModule), a (imageLoader), b (ImageUtils),
 //          i (interceptImagesInElement), l (loadMediaFromLocal),
 //          p (processImagesInHtml)
-// Imports: logger, resourceManager from index.js; imageCacheService from ImageCacheService.js
+// Imports: logger from index.js; resourceManager from unified-resource-manager.js; imageCacheService from ImageCacheService.js
 // Used by: bundle, image-observers.js
 // ----------------------------------------------------------------
 var defineProperty = Object.defineProperty;
 
-import { logger as logger, unifiedResourceManager as resourceManager } from "./index.js";
+import { logger as logger } from "./index.js";
+import { unifiedResourceManager as resourceManager } from "./unified-resource-manager.js";
 
 import { base64ToBytes } from "./helpers.js";
 

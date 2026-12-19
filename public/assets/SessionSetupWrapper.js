@@ -2,7 +2,9 @@ import { r as e, aS as t, aT as a, aU as s, aV as r, aW as i, aK as n, aC as o, 
 
 import b from "./SessionSetup.js";
 
-import { useHaptics as v, getPlatformInfo as y, unifiedResourceManager as w } from "./index.js";
+import { useHaptics as v } from "./index.js";
+import { getPlatformInfo as y } from "./platform.js";
+import { unifiedResourceManager as w } from "./unified-resource-manager.js";
 
 import { findAvailableSubjectResource as S, getSubjectResourceIds as I } from "./subjectDatabaseUtils.js";
 

@@ -39,7 +39,10 @@ import { MINGMING_PAGE_THEMES, getPageThemeCssVars, normalizePageTheme, buildPag
 
 import { onOpenSettings as onOpenSettings } from "./app-shortcuts.js";
 
-import { unifiedResourceManager as z, resolveErrorKind as O, toastApi as U, resourceEventEmitter as P, useDeviceViewport as _, LoadingScreen as V, platformDetector as H, unifiedDatabaseService as Me } from "./index.js";
+import { resolveErrorKind as O, useDeviceViewport as _, LoadingScreen as V, platformDetector as H, unifiedDatabaseService as Me } from "./index.js";
+import { unifiedResourceManager as z } from "./unified-resource-manager.js";
+import { toastApi as U } from "./toast.js";
+import { resourceEventEmitter as P } from "./resource-event-emitter.js";
 import { logger as B } from "./logger.js";
 import { LS_KEYS } from "./constants.js";
 
