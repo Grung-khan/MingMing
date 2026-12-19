@@ -1,22 +1,8 @@
 const fs = require("fs");
 const path = require("path");
-const parser = require("@babel/parser");
+const { parseModule, exportSurface } = require("./lib/module-graph.cjs");
 
 const dir = "public/assets";
-
-function declaredNames(pattern) {
-    const out = [];
-    const walk = (n) => {
-        if (!n) return;
-        if (n.type === "Identifier") return out.push(n.name);
-        if (n.type === "ObjectPattern") for (const p of n.properties) walk(p.value ?? p.argument ?? p);
-        if (n.type === "ArrayPattern") for (const el of n.elements) walk(el);
-        if (n.type === "RestElement") walk(n.argument);
-        if (n.type === "AssignmentPattern") walk(n.left);
-    };
-    walk(pattern);
-    return out;
-}
 
 const files = fs.readdirSync(dir).filter(f => f.endsWith(".js"));
 
@@ -25,23 +11,10 @@ const exportsByModule = {};
 for (const f of files) {
     const src = fs.readFileSync(path.join(dir, f), "utf8");
     let ast;
-    try { ast = parser.parse(src, { sourceType: "module", plugins: ["jsx"] }); }
+    try { ast = parseModule(src); }
     catch (e) { console.log(`PARSE FAIL ${f}: ${e.message.slice(0,80)}`); continue; }
-    const names = new Set();
-    for (const st of ast.program.body) {
-        if (st.type === "ExportNamedDeclaration" && st.specifiers)
-            for (const sp of st.specifiers) {
-                if (sp.exported) names.add(sp.exported.name || sp.exported.value);
-            }
-        if (st.declaration && st.declaration.id) names.add(st.declaration.id.name);
-        // `const A = 1, B = 2` — every declared name is public
-        if (st.declaration?.type === "VariableDeclaration")
-            for (const d of st.declaration.declarations) {
-                for (const n of declaredNames(d.id)) names.add(n);
-            }
-        if (st.type === "ExportDefaultDeclaration") names.add("default");
-        if (st.type === "ExportAllDeclaration") names.add("*");
-    }
+    const { names, hasStar } = exportSurface(ast);
+    if (hasStar) names.add("*");
     exportsByModule[f] = names;
 }
 
@@ -61,7 +34,7 @@ for (const f of files) {
             // imported name = LEFT side (public name in exporter); local = right
             const publicName = parts[0].replace(/^type\s+/, "");
             if (!publicName) continue;
-            if (!exportsByModule[target].has(publicName) && !exportsByModule[target].has("default")) {
+            if (!exportsByModule[target].has(publicName) && !exportsByModule[target].has("default") && !exportsByModule[target].has("*")) {
                 console.log(`BROKEN: ${f} imports { ${clause} } from ./${target} — exporter lacks public name "${publicName}"`);
                 bad++;
             }
