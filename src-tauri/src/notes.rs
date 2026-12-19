@@ -181,28 +181,43 @@ pub fn ensure_notebook_resource() -> Result<PathBuf, String> {
     Ok(db_path)
 }
 
-fn write_manifest_if_needed(dir: &PathBuf, db_path: &PathBuf) -> Result<(), String> {
+fn write_manifest_if_needed(dir: &Path, db_path: &Path) -> Result<(), String> {
+    use crate::resource_manifest::{synthetic_manifest, SyntheticManifest};
+
     let manifest_path = dir.join("manifest.json");
     let size = std::fs::metadata(db_path).map(|m| m.len()).unwrap_or(0);
-    let manifest = json!({
-        "manifestVersion": 1,
-        "resourceId": "notebook",
-        "displayName": "My Notebook",
-        "type": "library",
-        "publisher": "MingMing",
-        "adapter": "article",
-        "version": "1",
-        "packagedAt": utc_now_iso(),
-        "sizeBytes": size,
-        "tags": ["notes"],
-        "primaryDb": "notes.db",
-        "reader": {
-            "schema": {
-                "tables": { "docs": "Docs", "toc": "TOC", "search": "Search" },
-                "columns": {
-                    "docs": { "id": "id", "title": "title", "content": "doc", "path": "path" },
-                    "toc": { "id": "id", "name": "name", "docId": "docId", "parentId": "parentId" }
-                }
+    // packagedAt only moves when the database did: the manifest is derived
+    // data, and stamping it with "now" on every boot rewrote the file every
+    // launch. A changed size means a new packaged snapshot, so a new stamp.
+    let existing: Option<Value> = std::fs::read_to_string(&manifest_path)
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok());
+    let packaged_at = match existing.as_ref() {
+        Some(v) if v["sizeBytes"].as_u64() == Some(size) => v["packagedAt"]
+            .as_str()
+            .map(str::to_string)
+            .unwrap_or_else(utc_now_iso),
+        _ => utc_now_iso(),
+    };
+    let mut manifest = synthetic_manifest(&SyntheticManifest {
+        resource_id: "notebook",
+        display_name: "My Notebook",
+        resource_type: "library",
+        adapter: "article",
+        version: "1",
+        packaged_at: &packaged_at,
+        size_bytes: size,
+        tags: &["notes"],
+        primary_db: "notes.db",
+        description: "Personal notes, flashcards and highlights",
+        icon: "icon.png",
+    });
+    manifest["reader"] = json!({
+        "schema": {
+            "tables": { "docs": "Docs", "toc": "TOC", "search": "Search" },
+            "columns": {
+                "docs": { "id": "id", "title": "title", "content": "doc", "path": "path" },
+                "toc": { "id": "id", "name": "name", "docId": "docId", "parentId": "parentId" }
             }
         }
     });
@@ -1209,6 +1224,37 @@ mod tests {
         assert_eq!(value["type"], "library");
         assert_eq!(value["adapter"], "article");
         assert_eq!(value["reader"]["schema"]["tables"]["docs"], "Docs");
+        // The synthetic manifest passes the same gate a shipped ZIP does.
+        crate::resource_manifest::validate_manifest(
+            &std::fs::read(dir.join("manifest.json")).unwrap(),
+            "notebook",
+            &["notes.db".to_string()],
+        )
+        .unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// packagedAt is derived data: it must not change between boots unless
+    /// the database itself changed.
+    #[test]
+    fn manifest_packaged_at_is_stable_until_the_db_changes() {
+        let dir = std::env::temp_dir().join(format!("mm-notes-stable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("notes.db");
+        std::fs::write(&db, b"x").unwrap();
+        let manifest = dir.join("manifest.json");
+
+        write_manifest_if_needed(&dir, &db).unwrap();
+        let first = std::fs::read_to_string(&manifest).unwrap();
+        write_manifest_if_needed(&dir, &db).unwrap();
+        assert_eq!(std::fs::read_to_string(&manifest).unwrap(), first);
+
+        std::fs::write(&db, b"a bigger database").unwrap();
+        write_manifest_if_needed(&dir, &db).unwrap();
+        let second = std::fs::read_to_string(&manifest).unwrap();
+        assert_ne!(first, second);
+        assert!(second.contains("\"sizeBytes\": 17"), "{second}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
