@@ -32,21 +32,12 @@ test('qbank restores by anchored offsets, not first text match', () => {
     'the old first-occurrence restore must be gone');
 });
 
-test('anchor resolution uses prefix/suffix context for repeated phrases', () => {
+// The anchor behaviour itself (round-trip, repeated-phrase disambiguation,
+// non-nesting wrap, absolute offsets with marks, unicode) is exercised against
+// the DOM stub in highlight-anchor-roundtrip.test.cjs. What stays here is the
+// module contract qbank imports.
+test('anchor module exports the qbank-facing API', () => {
   assert.match(anchor, /export function anchorForRange\(root, range\)/);
   assert.match(anchor, /export function resolveHighlightAnchor\(root, record\)/);
   assert.match(anchor, /export function wrapHighlightRange\(root, start, end, color, index, createMark\)/);
-  assert.match(anchor, /while \(k < prefix\.length && before\[before\.length - 1 - k\] === prefix\[prefix\.length - 1 - k\]\) k\+\+;/);
-  assert.match(anchor, /while \(k < suffix\.length && after\[k\] === suffix\[k\]\) k\+\+;/);
-  assert.match(anchor, /norm\(full\.slice\(start, end\)\) === norm\(record\.text\)/,
-    'global offsets must be verified against the stored text');
-  assert.match(anchor, /function textNodesIn\(root, skipMarks = false\)/);
-  assert.match(anchor, /if \(skipMarks && node\.parentElement\?\.closest\?\.\('mark\[data-highlight="true"\]'\)\) continue;/,
-    'marks are skipped only while wrapping');
-  assert.match(anchor, /for \(const node of textNodesIn\(root\)\) \{\s*const length = node\.nodeValue\.length, hi = at \+ length;/,
-    'wrapping must walk the same absolute coordinates as the offsets');
-  assert.match(anchor, /if \(node\.parentElement\?\.closest\?\.\('mark\[data-highlight="true"\]'\)\) \{ at = hi; continue; \}/,
-    'wrapping must not nest marks');
-  assert.match(anchor, /for \(const text of textNodesIn\(root\)\)/,
-    'offset arithmetic must include text inside marks');
 });
