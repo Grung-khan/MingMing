@@ -66,18 +66,6 @@ function questionPoolEntry(e) {
 }
 export { questionPoolEntry };
 
-function csvFirstIdJoin(alias, table, col) {
-    return `LEFT JOIN ${table} ${alias} ON CAST(${alias}.id AS TEXT) = (CASE WHEN INSTR(${col}, ',') > 0 THEN SUBSTR(${col}, 1, INSTR(${col}, ',') - 1) ELSE ${col} END)`;
-}
-
-function buildCsvFieldCondition(field, values) {
-    if (!values.length) return "1=0";
-    return `(${values.map(v => {
-        const n = Number(v);
-        return Number.isFinite(n) ? `(${field} = '${n}' OR ${field} LIKE '${n},%' OR ${field} LIKE '%,${n},%' OR ${field} LIKE '%,${n}')` : "1=0";
-    }).join(" OR ")})`;
-}
-
 // ---------------------------------------------------------------------------
 // BaseSessionAdapter — Base class with cache management (no engine)
 // ---------------------------------------------------------------------------
@@ -395,7 +383,7 @@ export class QuestionBankAdapter extends BaseSessionAdapter {
         const a = s[0].values[0][0], n = s[0].values[0][1] || 0, o = s[0].values[0][2] || 0;
         const i = await engineQuery(r, "\n      SELECT id, qId, answerId, answerText, correctPercentage\n      FROM Answers\n      WHERE qId = ?\n      ORDER BY answerId\n    ", [ t ]);
         if (!i.length || !i[0].values.length) return [];
-        const c = e.path.startsWith("local:") || !0 === e.isLocal, l = e.path.substring(0, e.path.lastIndexOf("/")), d = l.startsWith("/databases/") ? l : `/databases${l}`;
+        const c = e.path.startsWith("local:") || !0 === e.isLocal;
         const u = i[0].values.map(e => e[4] || 0), m = u.reduce((e, t) => e + t, 0);
         return i[0].values.map((e, t2) => {
             const r2 = e[2] == a;
@@ -432,12 +420,17 @@ export class QuestionBankAdapter extends BaseSessionAdapter {
     async getReferences(e, t) {
         try {
             const r = await engineLoad(e.path);
-            if (!(await this.hasColumns(e, "id"))) return [];
-            const s = "SELECT refTitle, refLink, refType FROM Refs WHERE qId = ? ORDER BY id", a = await engineQuery(r, s, [ t ]);
+            // The column set belongs to Refs, not Questions - probe Refs and
+            // select only the columns it really has (a bank may ship no
+            // refType). A bank with no Refs table has no columns and no refs.
+            const cols = await this.getColumns(e, "Refs");
+            const wanted = [ "refTitle", "refLink", "refType" ], select = wanted.filter(c => cols.includes(c));
+            if (!select.length) return [];
+            const s = `SELECT ${select.join(", ")} FROM Refs WHERE qId = ? ORDER BY id`, a = await engineQuery(r, s, [ t ]);
             return a.length && a[0].values.length ? a[0].values.map(e => ({
-                title: e[0] || "",
-                link: e[1] || "",
-                type: e[2] || 0
+                title: cols.includes("refTitle") ? e[select.indexOf("refTitle")] || "" : "",
+                link: cols.includes("refLink") ? e[select.indexOf("refLink")] || "" : "",
+                type: cols.includes("refType") ? e[select.indexOf("refType")] || 0 : 0
             })) : [];
         } catch {
             return [];
