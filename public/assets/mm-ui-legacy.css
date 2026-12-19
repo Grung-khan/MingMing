@@ -645,7 +645,7 @@ body.mm-about-nav-hidden nav[aria-label="Main navigation"] {
   padding-left:40px;
   padding-right:16px;
   border:1px solid var(--border-color);
-  border-radius:12px;
+  border-radius:var(--mm-radius-control, 8px);
   background:var(--bg-secondary);
   color:var(--text-primary);
   font-size:14px;
@@ -2896,10 +2896,14 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
    explicit colours. `--nav-bg` is the one background token that stays opaque in
    every theme (gold and scrub use translucent --bg-secondary/--bg-tertiary). */
 .mm-themed-select {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--mm-radius-control, 8px);
   background-color: var(--bg-primary);
   color: var(--text-primary);
   border: 1px solid var(--border-color);
   color-scheme: inherit;
+  font-size: 12px;
 }
 .mm-themed-select option,
 .mm-themed-select optgroup {
@@ -3271,7 +3275,7 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   min-width: 0;
   padding: 5px 8px;
   font-size: 12px;
-  border-radius: 6px;
+  border-radius: calc(var(--mm-radius-control, 8px) / 2);
   border: 1px solid var(--border-color);
   background: var(--bg-primary);
   color: var(--text-primary);
