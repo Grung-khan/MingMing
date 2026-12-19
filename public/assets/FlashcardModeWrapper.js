@@ -2366,46 +2366,17 @@ function FlashcardsScreen({onBack: onBack, selectedDeckType: selectedDeckType, o
         style: {
             background: "var(--bg-primary)"
         },
-        children: [ ("study" === screen || "browse" === screen) && a.jsx("div", {
-            className: "bg-[var(--bg-secondary)] border-b border-[var(--border-color)]",
-            children: a.jsx("div", {
-                className: "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-4",
-                children: a.jsxs("div", {
-                    className: "flex items-center gap-3",
-                    children: [ a.jsxs("button", {
-                        onClick: onBack,
-                        className: "flex items-center gap-1.5 px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-lg text-sm font-medium transition-all flex-shrink-0",
-                        style: {
-                            backgroundColor: "var(--bg-secondary)",
-                            border: "1px solid var(--border-color)",
-                            color: "var(--text-primary)"
-                        },
-                        children: [ a.jsx(l, {
-                            className: "w-4 h-4"
-                        }), a.jsx("span", {
-                            className: "hidden xs:inline",
-                            children: "Back"
-                        }) ]
-                    }), a.jsx("div", {
-                        className: "w-10 h-10 sm:w-12 sm:h-12 bg-[var(--accent-primary)] rounded-xl flex items-center justify-center flex-shrink-0",
-                        children: D.icon
-                    }), a.jsxs("div", {
-                        className: "min-w-0",
-                        children: [ a.jsx("h1", {
-                            className: "text-lg sm:text-2xl font-bold text-[var(--text-primary)] truncate",
-                            children: manifestDisplayName || D.name
-                        }), a.jsx("p", {
-                            className: "text-xs sm:text-sm text-[var(--text-secondary)] hidden sm:block",
-                            children: "Flashcard Deck"
-                        }) ]
-                    }), "browse" === contentTab && a.jsx("div", {
-                        className: "mm-tab-header-search ml-auto",
-                        children: a.jsx(TabSearchBar, {
-                            placeholder: "Search decks...",
-                            value: deckSearchQuery,
-                            onChange: e => setDeckSearchQuery(e.target.value)
-                        })
-                    }) ]
+        children: [ ("study" === screen || "browse" === screen) && a.jsx(TabPageHeader, {
+            onBack: onBack,
+            icon: D.icon,
+            title: manifestDisplayName || D.name,
+            subtitle: "Flashcard Deck",
+            actions: "browse" === contentTab && a.jsx("div", {
+                className: "mm-tab-header-search",
+                children: a.jsx(TabSearchBar, {
+                    placeholder: "Search decks...",
+                    value: deckSearchQuery,
+                    onChange: e => setDeckSearchQuery(e.target.value)
                 })
             })
         }), a.jsx("div", {
