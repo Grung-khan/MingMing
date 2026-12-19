@@ -38,6 +38,7 @@
     "tauri": "tauri",
     "smoke:vendor": "node scripts/smoke-vendor.cjs",
     "gate": "node scripts/gate.cjs",
+    "check-barrel-imports": "node scripts/check-barrel-imports.cjs",
     "export-coverage": "node scripts/export-coverage.cjs"
   },
   "dependencies": {

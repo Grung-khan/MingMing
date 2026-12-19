@@ -4,16 +4,17 @@
 // `npm run gate` replaces the manual sequence I previously re-ran by hand.
 //
 // Order matters: syntax → export contract → cross-module imports →
-// mapDeps integrity → Tauri runtime tripwires → unit tests.
+// barrel imports → mapDeps integrity → Tauri runtime tripwires → unit tests.
 //
 // Steps (skip any with `--skip <step1,step2>`):
 //   1. syntax:    node --check every public/assets/*.js + root IIFEs
 //   2. exports:   scripts/check-exports.cjs     (named import contract)
 //   3. imports:   scripts/check-imports.cjs     (module import validity)
-//   4. mapdeps:   scripts/check-mapdeps.cjs     (catalog/index exist-check)
-//   5. taurilint: scripts/tauri-lint.cjs        (scheme/dev-route tripwires)
-//   6. reacttypes: scripts/check-react-types.cjs (jsx-type/tdz/unref guard)
-//   7. tests:     npm run test:electron         (node:test suite in tests/electron/)
+//   4. barrelimports: scripts/check-barrel-imports.cjs (leaf symbols stay out of ./index.js)
+//   5. mapdeps:   scripts/check-mapdeps.cjs     (catalog/index exist-check)
+//   6. taurilint: scripts/tauri-lint.cjs        (scheme/dev-route tripwires)
+//   7. reacttypes: scripts/check-react-types.cjs (jsx-type/tdz/unref guard)
+//   8. tests:     npm run test:electron         (node:test suite in tests/electron/)
 //
 // Exit 1 if any step fails. Does NOT build/stage — use
 // `node scripts/prepare-tauri-build.cjs` after for the full packaged path.
@@ -36,7 +37,7 @@ function run(label, key, cmd, argsArr, opts = {}) {
 
 // 1. syntax check every .js under public/ (assets + root classic scripts)
 if (!SKIP.has("syntax")) {
-    console.log("\n— 1/7 syntax (node --check) —");
+    console.log("\n— 1/8 syntax (node --check) —");
     const targets = fs.readdirSync(path.join("public", "assets")).filter(f => f.endsWith(".js")).map(f => path.join("public", "assets", f))
         .concat(fs.readdirSync("public").filter(f => f.endsWith(".js")).map(f => path.join("public", f)));
     let bad = 0;
@@ -48,12 +49,13 @@ if (!SKIP.has("syntax")) {
     results.push({ label: "syntax", ok: bad === 0 });
 } else { results.push({ label: "syntax", ok: "skip" }); }
 
-run("2/7 export contracts (check-exports)", "exports", process.execPath, ["scripts/check-exports.cjs"]);
-run("3/7 module imports (check-imports)", "imports", process.execPath, ["scripts/check-imports.cjs"]);
-run("4/7 mapDeps integrity (check-mapdeps)", "mapdeps", process.execPath, ["scripts/check-mapdeps.cjs"]);
-run("5/7 Tauri runtime tripwires (tauri-lint)", "taurlint", process.execPath, ["scripts/tauri-lint.cjs"]);
-run("6/7 React-shape guard (react-types)", "reacttypes", process.execPath, ["scripts/check-react-types.cjs"]);
-run("7/7 unit tests (test:electron)", "tests", "npm", ["run", "test:electron"]);
+run("2/8 export contracts (check-exports)", "exports", process.execPath, ["scripts/check-exports.cjs"]);
+run("3/8 module imports (check-imports)", "imports", process.execPath, ["scripts/check-imports.cjs"]);
+run("4/8 barrel imports (check-barrel-imports)", "barrelimports", process.execPath, ["scripts/check-barrel-imports.cjs"]);
+run("5/8 mapDeps integrity (check-mapdeps)", "mapdeps", process.execPath, ["scripts/check-mapdeps.cjs"]);
+run("6/8 Tauri runtime tripwires (tauri-lint)", "taurlint", process.execPath, ["scripts/tauri-lint.cjs"]);
+run("7/8 React-shape guard (react-types)", "reacttypes", process.execPath, ["scripts/check-react-types.cjs"]);
+run("8/8 unit tests (test:electron)", "tests", "npm", ["run", "test:electron"]);
 
 console.log("\n═══════════ GATE SUMMARY ═══════════");
 let nf = 0;
