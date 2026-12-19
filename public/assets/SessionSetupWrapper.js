@@ -10,8 +10,6 @@ import "./favoritesService.js";
 
 import "./idUtils.js";
 
-import "./questionAttemptsService.js";
-
 const SUBJECT_CARDS = [ {
     id: "Micro",
     name: "Microbiology",
