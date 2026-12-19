@@ -10,6 +10,7 @@ pub mod user_data;
 
 use db_pool::DbPool;
 use percent_encoding::percent_decode_str;
+use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use tauri::Manager;
 use user_data::UserDataState;
@@ -82,6 +83,41 @@ fn local_uri_candidates(host: &str, path: &str) -> Vec<String> {
     out
 }
 
+/// A URI path may only name a resource *inside* the local-databases root.
+///
+/// The path arrives percent-decoded from the webview, so it is untrusted:
+/// `..` segments would escape the root and a leading `/` would jump to the
+/// filesystem root. Only `Normal` components survive; `CurDir` is dropped and
+/// anything that could change the root is rejected outright.
+fn sanitize_rel_path(decoded: &str) -> Option<PathBuf> {
+    let mut out = PathBuf::new();
+    for component in Path::new(decoded).components() {
+        match component {
+            Component::Normal(part) => out.push(part),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => return None,
+        }
+    }
+    if out.as_os_str().is_empty() {
+        None
+    } else {
+        Some(out)
+    }
+}
+
+/// Resolve `rel` under `base_real` (already canonicalized) and accept it only
+/// when it is a regular file that still lives inside the root. A symlink in
+/// the root pointing elsewhere resolves to its target, which fails the
+/// containment check.
+fn confined_file(base_real: &Path, rel: &Path) -> Option<PathBuf> {
+    let real = base_real.join(rel).canonicalize().ok()?;
+    if real.is_file() && real.starts_with(base_real) {
+        Some(real)
+    } else {
+        None
+    }
+}
+
 fn serve_local_file(
     _ctx: tauri::UriSchemeContext<'_, tauri::Wry>,
     request: tauri::http::Request<Vec<u8>>,
@@ -103,12 +139,17 @@ fn serve_local_file(
     let rel_candidates = local_uri_candidates(&host, path);
 
     let base_dir = resolve_local_databases_dir();
+    let base_real = base_dir
+        .canonicalize()
+        .unwrap_or_else(|_| base_dir.clone());
     for rel in rel_candidates {
         let decoded = percent_decode_str(&rel).decode_utf8_lossy().into_owned();
-        let file_path = base_dir.join(&decoded);
-        if !file_path.exists() {
+        let Some(sanitized) = sanitize_rel_path(&decoded) else {
             continue;
-        }
+        };
+        let Some(file_path) = confined_file(&base_real, &sanitized) else {
+            continue;
+        };
         let data = match std::fs::read(&file_path) {
             Ok(d) => d,
             Err(_) => {
@@ -282,7 +323,8 @@ pub fn run() {
 
 #[cfg(test)]
 mod uri_tests {
-    use super::local_uri_candidates;
+    use super::{confined_file, local_uri_candidates, sanitize_rel_path};
+    use std::path::PathBuf;
 
     /// The renderer builds mingming-local://<resource dir>/<folder>/<file>.
     /// On WebKitGTK the dir is the authority, so it has to be part of the
@@ -306,5 +348,44 @@ mod uri_tests {
     fn an_empty_authority_does_not_produce_a_leading_slash() {
         let c = local_uri_candidates("", "/media/x.jpg");
         assert_eq!(c, vec!["media/x.jpg".to_string()]);
+    }
+
+    #[test]
+    fn sanitize_rejects_paths_that_escape_the_root() {
+        assert_eq!(sanitize_rel_path("../x"), None);
+        assert_eq!(sanitize_rel_path("a/../../x"), None);
+        assert_eq!(sanitize_rel_path("/etc/passwd"), None);
+        assert_eq!(sanitize_rel_path(""), None);
+        assert_eq!(sanitize_rel_path("./."), None);
+    }
+
+    #[test]
+    fn sanitize_drops_cur_dir_components() {
+        assert_eq!(sanitize_rel_path("a/./b"), Some(PathBuf::from("a/b")));
+        assert_eq!(
+            sanitize_rel_path("uworld/media/x.jpg"),
+            Some(PathBuf::from("uworld/media/x.jpg"))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_escaping_the_root_is_rejected() {
+        let base = std::env::temp_dir().join(format!("mm-confine-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("root");
+        let outside = base.join("outside");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("secret.txt"), b"secret").unwrap();
+        std::fs::write(root.join("inside.txt"), b"inside").unwrap();
+        std::os::unix::fs::symlink(outside.join("secret.txt"), root.join("link.txt")).unwrap();
+
+        let root_real = root.canonicalize().unwrap();
+        assert_eq!(confined_file(&root_real, &PathBuf::from("inside.txt")), Some(root_real.join("inside.txt")));
+        assert_eq!(confined_file(&root_real, &PathBuf::from("link.txt")), None);
+        assert_eq!(confined_file(&root_real, &PathBuf::from("missing.txt")), None);
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
