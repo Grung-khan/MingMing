@@ -162,7 +162,7 @@ export function NotebookScreen({ onBack }) {
                             }) })
                         ] }),
                         error && jsx("p", { className: "mm-nb-error", children: error }),
-                        loading && notes.length === 0 && jsx("p", { className: "mm-notes-empty", children: "Loading notes…" }),
+                        loading && notes.length === 0 && jsx("div", { className: "mm-skeleton-stack", "aria-hidden": "true", children: [0, 1, 2].map(i => jsx("div", { className: "mm-skeleton", style: { height: 42 } }, i)) }),
                         !loading && notes.length === 0 && jsx(TabEmptyState, {
                             icon: jsx(NotebookIcon, { size: 32 }),
                             title: query || topicFilter ? "No notes found" : "No notes yet",

@@ -438,7 +438,7 @@ export function ResourceManagerScreen({ onBack }) {
                     ] })
                 ] }),
                 message && jsx("p", { className: "mm-rm-message", children: message }),
-                loading && jsx("p", { className: "mm-notes-empty", children: "Loading resources…" }),
+                loading && jsx("div", { className: "mm-skeleton-stack", "aria-hidden": "true", children: [0, 1, 2].map(i => jsx("div", { className: "mm-skeleton", style: { height: 46 } }, i)) }),
                 !loading && visible.length === 0 && jsx(TabEmptyState, {
                     icon: jsx(DatabaseIcon, { size: 32 }),
                     title: query ? "No resources found" : "No resources installed",
