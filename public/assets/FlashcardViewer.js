@@ -1370,9 +1370,6 @@ const FlashcardViewer = a.memo(({cardId: e, onClose: t, onCardChange: a, onEdit:
             children: "Flashcard not found"
         })
     });
-}, (e, t) => {
-    return e.cardId === t.cardId && e.deckId === t.deckId && e.studyMode === t.studyMode && ((s = e.cardIds) === (a = t.cardIds) || !(!s || !a || s.length !== a.length) && s.every((e, t) => e === a[t]));
-    var s, a;
 });
 
 export { FlashcardViewer, getSelectedDeckId, findCategoryById, addNotebookCategory, addDeckCategory, findNotesCategory, updateNotebookCategory, readNotebookCategories, removeNotebookCategory, patchNotebookCategory, removeCategoryById, readDeckCategories, FlashcardBankManager, filterDeckCategoriesByTags, isCardMarked, setSelectedDeckId, updateCategoryById };
