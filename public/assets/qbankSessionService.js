@@ -27,6 +27,7 @@ import { safeLocalStorage as i, logger as n, getUserId as c } from "./index.js";
 // retry-on-import helper — the vendor `_` builtin (defined in vendor-map.json).
 import { _ as retryImport } from "./vendor.js";
 import { userDataRepository as UdRepo } from "./user-data-repository.js";
+import { groupAnswerRows } from "./qbank-session-core.js";
 
 const l = "epcPersistenceService";
 
@@ -462,8 +463,29 @@ const QbankSessionService = class QbankSessionServiceImpl {
     async getAllSessions(e, t) {
         const r = this.getSessionsFromLocalStorage(e, t);
         const i = _(r.filter(e => e.completed_at && e.id).map(e => e.id));
+        // QB-14: one answer scan for the whole list (it used to run a prefix
+        // scan per session), then the exact per-session fallback order:
+        // rows -> pending map -> pending blob -> [].
+        const grouped = this.answersGroupedBySession();
+        const pending = Array.from(this.pendingAnswers.values());
+        const pendingBlob = (() => {
+            try {
+                const e = this.readScoped(this.PENDING_ANSWERS_KEY);
+                return e ? Object.values(JSON.parse(e)) : [];
+            } catch {
+                return [];
+            }
+        })();
+        const answersFor = (id) => {
+            const rows = grouped.get(id);
+            if (rows && rows.length > 0) return rows;
+            const a = pending.filter(t => t.session_id === id);
+            if (a.length > 0) return a;
+            const s = pendingBlob.filter(t => t.session_id === id);
+            return s.length > 0 ? s : [];
+        };
         return r.map(e => {
-            const t = e.id ? this.getAnswersFromLocalStorage(e.id) : [], s = t.filter(e => !e.is_omitted), r = s.length;
+            const t = e.id ? answersFor(e.id) : [], s = t.filter(e => !e.is_omitted), r = s.length;
             return {
                 ...e,
                 answered_count: r > 0 ? r : e.completed_at ? e.question_count || (e.current_question ?? -1) + 1 : 0,
@@ -477,6 +499,16 @@ const QbankSessionService = class QbankSessionServiceImpl {
                 epc_delta: e.id ? i.get(e.id) ?? null : null
             };
         });
+    }
+    answersGroupedBySession() {
+        // One prefix scan for the whole history list. The legacy blob is
+        // lifted once, the rows are grouped by the session-id segment before
+        // "__", and each group is sorted once by answered_at.
+        this.liftAnswersBlob();
+        const e = this.answersRowScopedPrefix(), t = "function" == typeof i.entriesWithPrefixParsed ? i.entriesWithPrefixParsed(e) : null;
+        const s = groupAnswerRows(t || i.entriesWithPrefix(e) || {});
+        for (const e of s.values()) e.sort((e, t) => String(e.answered_at || "").localeCompare(String(t.answered_at || "")));
+        return s;
     }
     getSessionsFromLocalStorage(e, t) {
         try {

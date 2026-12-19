@@ -229,3 +229,104 @@ test('QB-10: getAllSessions still reports a per-session EPC delta from number or
   assert.equal(byId.legacy, 6, 'a legacy numeric entry still contributes');
 });
 
+// ---------------------------------------------------------------------------
+// QB-14: getAllSessions used to run one full answer prefix scan per session.
+// ---------------------------------------------------------------------------
+
+test('QB-14: groupAnswerRows buckets rows by the session id before "__"', async () => {
+  const { groupAnswerRows } = await import(pathToFileURL(path.join(ASSETS, 'qbank-session-core.js')).href);
+  const entries = {
+    'a__q1': JSON.stringify({ question_id: 'q1' }),
+    'b__q1': JSON.stringify({ question_id: 'b1' }),
+    'a__q2': JSON.stringify({ question_id: 'q2' }),
+    'no-separator': JSON.stringify({ question_id: 'x' }),
+    '__leading': JSON.stringify({ question_id: 'x' }),
+    'a__q3': 'not json',
+    'b__q2': JSON.stringify([1, 2]),
+    'b__q3': JSON.stringify(null),
+  };
+
+  const grouped = groupAnswerRows(entries);
+  assert.deepEqual([...grouped.keys()], ['a', 'b']);
+  assert.deepEqual(grouped.get('a').map((answer) => answer.question_id), ['q1', 'q2']);
+  assert.deepEqual(grouped.get('b').map((answer) => answer.question_id), ['b1']);
+
+  // A custom parse can reject rows, a throwing parse is contained, and empty
+  // input is an empty map.
+  const parsed = groupAnswerRows(entries, (raw, key) => (key === 'a__q1' ? { id: raw } : null));
+  assert.deepEqual([...parsed.entries()], [['a', [{ id: entries['a__q1'] }]]]);
+  assert.doesNotThrow(() => groupAnswerRows(entries, () => {
+    throw new Error('bad row');
+  }));
+  assert.equal(groupAnswerRows(undefined).size, 0);
+});
+
+test('QB-14: getAllSessions scans the answer rows once for three sessions', async () => {
+  const seed = {
+    qbank_session_cache_anonymous: JSON.stringify({
+      s1: { id: 's1', completed_at: '2026-01-03T00:00:00.000Z', started_at: '2026-01-03T00:00:00.000Z', question_count: 9 },
+      s2: { id: 's2', completed_at: '2026-01-02T00:00:00.000Z', started_at: '2026-01-02T00:00:00.000Z', question_count: 9 },
+      s3: { id: 's3', completed_at: '2026-01-01T00:00:00.000Z', started_at: '2026-01-01T00:00:00.000Z', question_count: 9 },
+    }),
+    'qbank_answers_cache_anonymous_s1__q1': JSON.stringify({ question_id: 'q1', is_correct: true, answered_at: '2026-01-01T00:00:02.000Z', time_spent: 10 }),
+    'qbank_answers_cache_anonymous_s1__q2': JSON.stringify({ question_id: 'q2', is_correct: false, answered_at: '2026-01-01T00:00:01.000Z', time_spent: 5 }),
+    'qbank_answers_cache_anonymous_s1__q3': JSON.stringify({ question_id: 'q3', is_omitted: true, answered_at: '2026-01-01T00:00:03.000Z', time_spent: 100 }),
+    'qbank_answers_cache_anonymous_s2__q1': JSON.stringify({ question_id: 'q1', is_correct: true, answered_at: '2026-01-01T00:00:01.000Z' }),
+    'qbank_answers_cache_anonymous_s2__q2': JSON.stringify({ question_id: 'q2', is_correct: true, answered_at: '2026-01-01T00:00:02.000Z' }),
+    'qbank_answers_cache_anonymous_s3__q1': JSON.stringify({ question_id: 'q1', is_correct: false, answered_at: '2026-01-01T00:00:01.000Z' }),
+  };
+
+  const { service: svc, counters } = await boot(seed, { parsed: false });
+  const sessions = await svc.getAllSessions();
+  assert.equal(counters.entriesWithPrefix, 1, `one prefix scan for all sessions, got ${counters.entriesWithPrefix}`);
+
+  const byId = Object.fromEntries(sessions.map((s) => [s.id, s]));
+  assert.equal(byId.s1.answered_count, 2, 'the omitted answer is not counted');
+  assert.equal(byId.s1.correct_count, 1);
+  assert.equal(byId.s1.total_time, 115, 'time falls back to the answer rows');
+  assert.equal(byId.s2.answered_count, 2);
+  assert.equal(byId.s2.correct_count, 2);
+  assert.equal(byId.s3.answered_count, 1);
+  assert.equal(byId.s3.correct_count, 0);
+
+  // Groups are sorted once, by answered_at.
+  assert.deepEqual(svc.getAnswersFromLocalStorage('s1').map((answer) => answer.question_id), ['q2', 'q1', 'q3']);
+});
+
+test('QB-14: the parsed snapshot is used once when it is available', async () => {
+  const { service: svc, counters } = await boot({
+    qbank_session_cache_anonymous: JSON.stringify({
+      s1: { id: 's1', completed_at: '2026-01-01T00:00:00.000Z', started_at: '2026-01-01T00:00:00.000Z', question_count: 1 },
+    }),
+    'qbank_answers_cache_anonymous_s1__q1': JSON.stringify({ question_id: 'q1', is_correct: true, answered_at: '2026-01-01T00:00:01.000Z' }),
+  });
+
+  const [session] = await svc.getAllSessions();
+  assert.equal(counters.entriesWithPrefixParsed, 1);
+  assert.equal(counters.entriesWithPrefix, 0, 'the raw scan is not needed when the snapshot exists');
+  assert.equal(session.answered_count, 1);
+  assert.equal(session.correct_count, 1);
+});
+
+test('QB-14: per-session fallback stays rows -> pending map -> pending blob -> []', async () => {
+  const ROW = 'qbank_answers_cache_anonymous_s4__q1';
+  const PENDING = 'qbank_pending_answers_anonymous';
+  const { service: svc, ls } = await boot({
+    qbank_session_cache_anonymous: JSON.stringify({
+      s4: { id: 's4', completed_at: '2026-01-01T00:00:00.000Z', started_at: '2026-01-01T00:00:00.000Z', question_count: 0, current_question: -1 },
+    }),
+    [ROW]: JSON.stringify({ question_id: 'q1', is_correct: false, answered_at: '2026-01-01T00:00:01.000Z' }),
+    [PENDING]: JSON.stringify({ p1: { session_id: 's4', question_id: 'q9', is_correct: true } }),
+  });
+  const readS4 = async () => (await svc.getAllSessions()).find((s) => s.id === 's4');
+
+  assert.equal((await readS4()).correct_count, 0, 'rows win over pending answers');
+  ls.removeItem(ROW);
+  assert.equal((await readS4()).correct_count, 1, 'the pending map is next');
+  svc.pendingAnswers.clear();
+  assert.equal((await readS4()).correct_count, 1, 'the pending blob is next');
+  ls.removeItem(PENDING);
+  assert.equal((await readS4()).answered_count, 0, 'no answers means no count');
+});
+
+
