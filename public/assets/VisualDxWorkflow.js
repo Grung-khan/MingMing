@@ -22,7 +22,7 @@ var e = Object.defineProperty, t = (t, s, r) => ((t, s, r) => s in t ? e(t, s, {
 import { r as s, b as r, aX as a, b2 as o, X as n, aQ as l, C as i, b3 as c, b4 as d, an as u, b5 as x, b6 as m, _ as h, b7 as p, b8 as g, aR as f, z as y, b9 as b, ba as v, R as j, aC as w, bb as C, y as k, aA as S, aZ as I } from "./vendor.js";
 import { dbInvoke } from "./db-invoke.js";
 import { logger as B } from "./logger.js";
-import { ImageViewer as Y } from "./ImageViewer.js";
+import { ImageViewer as Y, SafeHtml } from "./ImageViewer.js";
 
 // VisualDX is a resource *folder* on disk (visualdx-core/), not a row set in
 // the IndexedDB resource store the retired Electron importer used to fill.
@@ -604,10 +604,6 @@ function VisualdxImageGallery({images: e}) {
 
 const VISUALDX_FINDING_SECTIONS = [ "Synopsis", "Look For", "Diagnostic Pearls", "Differential Diagnosis & Pitfalls", "Best Tests", "Management Pearls", "Therapy", "ICD Codes", "References", "Associated Findings", "Associated Medications" ], ye = new Set([ "Synopsis", "Look For" ]);
 
-function sanitizeAnchorTags(e) {
-    return e.replace(/<a\b([^>]*)>/gi, (e, t) => `<span ${t.replace(/\bhref\s*=\s*(?:"[^"]*"|'[^']*'|\S+)/gi, "").replace(/\btarget\s*=\s*(?:"[^"]*"|'[^']*'|\S+)/gi, "").trim()} style="color: var(--text-primary); text-decoration: none; cursor: text;">`).replace(/<\/a>/gi, "</span>");
-}
-
 function DifferentialDiagnosisScreen({diagnosesModulesId: e, title: t, onBack: o, onNavigateToDiagnosis: n}) {
     const [i, c] = s.useState(null), [d, m] = s.useState([]), [h, p] = s.useState(() => new Set(ye)), [g, f] = s.useState(!0);
     const y = s.useCallback(e => {
@@ -615,8 +611,6 @@ function DifferentialDiagnosisScreen({diagnosesModulesId: e, title: t, onBack: o
             const s = new Set(t);
             return s.has(e) ? s.delete(e) : s.add(e), s;
         });
-    }, []), b = s.useCallback(e => {
-        e.target.closest("a") && (e.preventDefault(), e.stopPropagation());
     }, []), v = s.useMemo(() => i ? VISUALDX_FINDING_SECTIONS.filter(e => i.fields[e]?.trim()) : [], [ i ]);
     s.useEffect(() => {
         let cancelled = !1;
@@ -699,15 +693,14 @@ function DifferentialDiagnosisScreen({diagnosesModulesId: e, title: t, onBack: o
                             className: "font-medium text-sm",
                             children: e
                         }) ]
-                    }), t && r.jsx("div", {
+                    }), t && r.jsx(SafeHtml, {
+                        tag: "div",
+                        html: s,
+                        sanitizeLevel: "MEDICAL_NO_LINKS",
                         className: "px-4 pb-4 pt-3 text-[15px] leading-[1.75] max-w-none select-text vdx-content",
                         style: {
                             color: "var(--text-primary)",
                             borderTop: "1px solid var(--border-color)"
-                        },
-                        onClick: b,
-                        dangerouslySetInnerHTML: {
-                            __html: sanitizeAnchorTags(s)
                         }
                     }) ]
                 }, e);

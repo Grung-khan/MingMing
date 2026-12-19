@@ -30,7 +30,16 @@ const v = {
         ALLOWED_TAGS: [ "p", "br", "b", "i", "em", "strong" ],
         ALLOWED_ATTR: []
     }
-}, sanitizeHtml = (t, a = "MEDICAL") => {
+};
+// MEDICAL without anchors. DOMPurify's FORBID_TAGS drops the <a> element but
+// keeps its text (KEEP_CONTENT), which is what condition prose wants. href is
+// deliberately not listed in FORBID_ATTR: sanitizeHtml's own FORBID_ATTR would
+// overwrite an object-level list.
+v.MEDICAL_NO_LINKS = {
+    ...v.MEDICAL,
+    FORBID_TAGS: [ "a" ]
+};
+const sanitizeHtml = (t, a = "MEDICAL") => {
     if (!t || "string" != typeof t) return "";
     const s = "string" == typeof a ? v[a] : a, r = "MEDICAL_NO_COLORS" === a || "object" == typeof a && a.STRIP_COLORS;
     r && (e.addHook("uponSanitizeAttribute", (e, t) => {
