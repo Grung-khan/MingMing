@@ -94,7 +94,8 @@ function declaredCapabilities(manifest) {
 
 /**
  * Schema-probe tier: infer format capabilities from the tables a library
- * actually ships. Only unambiguous table shapes are inferred.
+ * actually ships. Only unambiguous table shapes are inferred. This tier only
+ * runs for a resource that declares no capability list.
  */
 function probedCapabilities(config) {
     const tables = (config && config.schema && config.schema.tables) || {};
@@ -103,11 +104,19 @@ function probedCapabilities(config) {
     if (has("graphics")) {
         out.push(READER_CAPABILITY.EXTERNAL_GRAPHICS, READER_CAPABILITY.APP_ACTION_LINKS);
     }
-    const assets = (config && config.manifest && config.manifest.reader && config.manifest.reader.assets) || {};
-    if (typeof assets.originalSrcDir === "string" && assets.originalSrcDir) {
-        out.push(READER_CAPABILITY.DATA_ORIGINAL_SRC);
-    }
     return out;
+}
+
+/**
+ * Asset tier: `manifest.reader.assets` is a separate declaration from the
+ * capability list, so `originalSrcDir` keeps implying DATA_ORIGINAL_SRC even
+ * when the resource declares its capabilities explicitly.
+ */
+function assetCapabilities(config) {
+    const assets = (config && config.manifest && config.manifest.reader && config.manifest.reader.assets) || {};
+    return typeof assets.originalSrcDir === "string" && assets.originalSrcDir
+        ? [READER_CAPABILITY.DATA_ORIGINAL_SRC]
+        : [];
 }
 
 /**
@@ -121,9 +130,9 @@ function capabilitiesAreDeclared(manifest) {
 
 function capabilitiesFor(config, tokens, legacyTable) {
     const caps = new Set();
-    const declared = declaredCapabilities(config && config.manifest);
-    const useLegacy = !capabilitiesAreDeclared(config && config.manifest);
-    if (useLegacy) {
+    const manifest = config && config.manifest;
+    const declared = declaredCapabilities(manifest);
+    if (!capabilitiesAreDeclared(manifest)) {
         // Pre-manifest resources were identified by adapter key, and a legacy
         // catalog descriptor may carry only the platform string, so both are
         // consulted. This is the compat tier — it never runs for a resource
@@ -132,8 +141,11 @@ function capabilitiesFor(config, tokens, legacyTable) {
         const platform = String((config && config.platform) || "").toLowerCase();
         for (const t of legacyTable[identity] || []) caps.add(t);
         for (const t of legacyTable[platform] || []) caps.add(t);
+        // The schema probe is inference too: a declared list (even an empty
+        // one) replaces it completely.
+        for (const t of probedCapabilities(config)) caps.add(t);
     }
-    for (const t of probedCapabilities(config)) caps.add(t);
+    for (const t of assetCapabilities(config)) caps.add(t);
     for (const t of declared) {
         if (tokens.has(t)) caps.add(t);
     }

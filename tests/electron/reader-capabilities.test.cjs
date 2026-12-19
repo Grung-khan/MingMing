@@ -62,6 +62,21 @@ test('capability model resolves declared, probed and legacy tiers', async () => 
   });
   assert.equal(optedOut.has(R.EXTERNAL_GRAPHICS), false);
 
+  // a declared list replaces the schema probe too, even when it is empty
+  const declaredBeatsProbe = resolveReaderCapabilities({
+    platform: 'other',
+    schema: { tables: { graphics: 'Graphics' } },
+    manifest: { reader: { capabilities: [] } },
+  });
+  assert.deepEqual(declaredBeatsProbe.list(), []);
+
+  // ...but assets.originalSrcDir is its own declaration and still applies
+  const declaredWithAssets = resolveReaderCapabilities({
+    schema: { tables: { graphics: 'Graphics' } },
+    manifest: { reader: { capabilities: [], assets: { originalSrcDir: 'assets-orig' } } },
+  });
+  assert.deepEqual(declaredWithAssets.list(), [R.DATA_ORIGINAL_SRC]);
+
   // qbank tier 3 keys on the platform a pre-manifest bank was discovered with
   assert.equal(resolveQbankCapabilities({ platform: 'uworld' }).has(Q.REFERENCE_RECOMMENDATIONS), true);
   assert.equal(resolveQbankCapabilities({ platform: 'amboss' }).has(Q.LEARNING_CARD_RECOMMENDATIONS), true);
