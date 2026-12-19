@@ -88,15 +88,16 @@ function legacyListNotes(query, topicId) {
         for (const note of list || []) {
             const plain = String(note.content || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
             const tags = Array.isArray(note.tags) ? note.tags : [];
-            const okTopic = !topicId || topic === topicId || subtopic === topicId;
+            const noteTopic = note.categoryId || topic || null;
+            const okTopic = !topicId || noteTopic === topicId || subtopic === topicId;
             const hay = `${note.title || ""} ${plain}`.toLowerCase();
             if (okTopic && (!q || hay.includes(q))) {
                 out.push({
                     id: note.id,
                     title: note.title || "Untitled Note",
                     tags,
-                    topicId: topic || null,
-                    topicName: topic || null,
+                    topicId: noteTopic,
+                    topicName: noteTopic,
                     subtopicId: subtopic || null,
                     subtopicName: subtopic || null,
                     createdAt: note.createdAt || "",
@@ -104,7 +105,7 @@ function legacyListNotes(query, topicId) {
                     excerpt: plain.slice(0, 160)
                 });
             }
-            walk(note.children, topic, subtopic);
+            walk(note.children, noteTopic, subtopic);
         }
     };
     walk(readLegacyValue().notes, null, null);
