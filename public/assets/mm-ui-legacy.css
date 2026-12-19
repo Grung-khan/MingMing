@@ -2044,7 +2044,7 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
 
       /* Both Modern themes reuse the greeting-name title gradient. */
       :is([data-theme='modern'], [data-theme='modern-dark']) header button[aria-label='Home'] > span {
-        background: linear-gradient(135deg, var(--accent-primary), #FFB74D);
+        background: linear-gradient(135deg, #FFB74D, var(--accent-primary));
         -webkit-background-clip: text;
         background-clip: text;
         -webkit-text-fill-color: transparent;
