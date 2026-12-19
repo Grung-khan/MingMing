@@ -608,17 +608,9 @@ body.mm-about-nav-hidden nav[aria-label="Main navigation"] {
   flex:1 1 auto;
 }
 @media (max-width:640px) {
-  /* Keep the header actions to their icons: the labels wrapped the row and
-     squeezed the title. Icons keep their own width/height attributes. */
-  .mm-tab-header-actions .mm-notes-btn {
-    font-size:0;
-    gap:0;
-    padding-left:8px;
-    padding-right:8px;
-  }
-  /* The per-category storage chips keep icon + size, drop the name. */
-  .mm-rm-group-total > span {
-    display:none;
+  /* Opt-in label collapse for tight rows (header actions, storage chips). */
+  .mm-label-collapse {
+    display:none !important;
   }
 }
 @media (max-width:720px) {

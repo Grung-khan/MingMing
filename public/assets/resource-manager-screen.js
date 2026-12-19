@@ -412,8 +412,8 @@ export function ResourceManagerScreen({ onBack }) {
                 subtitle: "Installed content & storage",
                 actions: jsxs("div", { className: "mm-tab-header-search-group", children: [
                     jsx("div", { className: "mm-tab-header-search", children: jsx(TabSearchBar, { placeholder: "Search resources...", value: query, onChange: e => setQuery(e.target.value) }) }),
-                    jsxs("button", { type: "button", className: "mm-notes-btn", onClick: refresh, disabled: refreshing, children: [jsx(RefreshIcon, { size: 14, className: refreshing ? "mm-rm-spin" : undefined }), refreshing ? " Refreshing…" : " Refresh"] }),
-                    jsxs("button", { type: "button", className: "mm-notes-btn is-primary", onClick: importZip, disabled: importing, children: [jsx(DownloadIcon, { size: 14 }), importing ? " Importing…" : " Import"] })
+                    jsxs("button", { type: "button", className: "mm-notes-btn", onClick: refresh, disabled: refreshing, children: [jsx(RefreshIcon, { size: 14, className: refreshing ? "mm-rm-spin" : undefined }), jsx("span", { className: "mm-label-collapse", children: refreshing ? "Refreshing…" : "Refresh" })] }),
+                    jsxs("button", { type: "button", className: "mm-notes-btn is-primary", onClick: importZip, disabled: importing, children: [jsx(DownloadIcon, { size: 14 }), jsx("span", { className: "mm-label-collapse", children: importing ? "Importing…" : "Import" })] })
                 ] })
             }),
             jsx("div", { className: "flex-1 overflow-y-auto", children: jsxs("div", { className: "max-w-6xl mx-auto py-4 md:py-8 pb-8 px-4 sm:px-6 lg:px-8", children: [
@@ -425,7 +425,7 @@ export function ResourceManagerScreen({ onBack }) {
                     ] }),
                     jsx("div", { className: "mm-rm-group-totals", children: groups.map(group => jsxs("span", { className: "mm-rm-group-total", children: [
                         jsx(group.icon, { size: 13 }),
-                        jsx("span", { children: group.label }),
+                        jsx("span", { className: "mm-label-collapse", children: group.label }),
                         jsx("b", { children: formatBytes(group.bytes) })
                     ] }, group.id)) })
                 ] }),
