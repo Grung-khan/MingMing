@@ -64,8 +64,8 @@ test('notebook screen is a lazy route with a default export', () => {
 });
 
 test('Notebook is mode 16 on home and in the drawer', () => {
-  assert.match(index, /Notebook: 16/);
-  assert.match(ui, /Notebook: 16/);
+  assert.match(read(path.join('public', 'assets', 'screen-modes.js')), /Notebook: 16/);
+  assert.match(index, /import \{ NAV_MODES as xa \} from "\.\/screen-modes\.js";/);
   assert.match(ui, /label: "Notebook"/);
   assert.match(read(path.join('public', 'assets', 'HomeScreen.js')), /id: PageType\.Notebook/);
 });
