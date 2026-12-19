@@ -3,11 +3,12 @@
 // Storage keys live in constants.js (LS_KEYS) like every other app key.
 
 import { LS_KEYS } from "./constants.js";
+import { isNewer } from "./version-utils.js";
+import { fetchLatestRelease, pickAsset } from "./update-service.js";
 
 (function () {
   "use strict";
 
-  const RELEASE_API = "https://api.github.com/repos/Grung-khan/MingMing-releases/releases/latest";
   // "Ask later" suppresses the auto check for 8 hours. There is deliberately
   // no fetch cooldown: every app launch checks once unless the user deferred
   // the prompt recently.
@@ -37,62 +38,6 @@ import { LS_KEYS } from "./constants.js";
     const raw = (window.__APP_VERSION__ || "").trim();
     if (!raw) return "";
     return raw.split("-")[0].replace(/^v/i, "");
-  }
-
-  function parseVersion(v) {
-    return String(v || "")
-      .replace(/^v/i, "")
-      .split("-")[0]
-      .split(".")
-      .map(function (x) { return parseInt(x, 10) || 0; });
-  }
-
-  function isNewer(latest, current) {
-    const a = parseVersion(latest);
-    const b = parseVersion(current);
-    const n = Math.max(a.length, b.length);
-    for (let i = 0; i < n; i++) {
-      const x = a[i] || 0;
-      const y = b[i] || 0;
-      if (x > y) return true;
-      if (x < y) return false;
-    }
-    return false;
-  }
-
-  function pickAsset(assets) {
-    if (!Array.isArray(assets) || !assets.length) return null;
-    const ua = (navigator.userAgent || "").toLowerCase();
-    let m = null;
-    if (ua.includes("android")) m = assets.find(function (a) { return /\.apk$/i.test(a.name); });
-    else if (ua.includes("windows")) m = assets.find(function (a) { return /setup\.exe$/i.test(a.name); }) || assets.find(function (a) { return /\.exe$/i.test(a.name); });
-    else if (ua.includes("linux")) m = assets.find(function (a) { return /\.deb$/i.test(a.name); }) || assets.find(function (a) { return /\.rpm$/i.test(a.name); });
-    return m ? m.browser_download_url : null;
-  }
-
-  async function fetchLatest() {
-    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timer = controller ? setTimeout(function () { controller.abort(); }, 8000) : null;
-    try {
-      const res = await fetch(RELEASE_API, {
-        headers: { Accept: "application/vnd.github+json" },
-        signal: controller ? controller.signal : undefined
-      });
-      if (!res || !res.ok) return null;
-      const data = await res.json();
-      if (!data || !data.tag_name) return null;
-      return {
-        version: String(data.tag_name).replace(/^v/i, ""),
-        tag: data.tag_name,
-        body: data.body || "",
-        assets: Array.isArray(data.assets) ? data.assets : [],
-        htmlUrl: data.html_url || ""
-      };
-    } catch (e) {
-      return null;
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
   }
 
   function closeOverlay() {
@@ -205,7 +150,7 @@ import { LS_KEYS } from "./constants.js";
     // A manual check always runs.
     if (!manual && deferredRecently()) return;
 
-    const latest = await fetchLatest();
+    const latest = await fetchLatestRelease();
 
     if (!latest) {
       if (manual) showToast("Couldn't check for updates right now. Please try again later.");

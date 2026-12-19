@@ -38,8 +38,11 @@ test('diagnostics can be copied', () => {
   assert.match(about, /navigator\.clipboard\.writeText/);
 });
 
-test('update status queries the releases repo', () => {
-  assert.match(about, /api\.github\.com\/repos\/Grung-khan\/MingMing-releases\/releases\/latest/);
+test('update status uses the shared release lookup', () => {
+  assert.match(about, /await fetchLatestRelease\(\)/);
+  assert.match(about, /isNewer\(latest\.version, semver\)/);
+  assert.match(ui, /import \{ fetchLatestRelease \} from "\.\/update-service\.js";/);
+  assert.match(ui, /import \{ isNewer \} from "\.\/version-utils\.js";/);
   assert.match(about, /Update available/);
   assert.match(about, /Up to date/);
 });

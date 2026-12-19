@@ -7,7 +7,7 @@ var e = Object.defineProperty, t = (t, r, s) => ((t, r, s) => r in t ? e(t, r, {
     value: s
 }) : t[r] = s)(t, "symbol" != typeof r ? r + "" : r, s);
 
-import { t as r, r as s, b as a, T as n, C as w, p as v, D as _, _ as I, v as k, w as C, x as A, R as D, L as T, M as N, y as P, z as M, A as R, B as j, E as L, H as F, I as U, J as $, O as q, K as B, N as z, X as W, P as V, Q as G, V as H, W as K, Y, Z as J, $ as Q, a1 as Z, a4 as re, a5 as se, a6 as ae, a7 as ne, a8 as oe, a9 as ie, aa as ce, ab as le, ac as de, ad as ue, ae as me, af as he, ag as pe, ah as ge, ak as we, al as ve, am as be, an as Se, ao as _e, ap as xe, aq as Ie, ar as Ee, as as ke, at as Ce, au as Ae, av as De, aw as Te, ax as Ne, ay as Pe, az as Me, aA as Re, aB as Oe, aC as je, aG as $e } from "./vendor.js";
+import { t as r, r as s, b as a, T as n, C as w, p as v, D as _, _ as I, v as k, w as C, x as A, R as D, L as T, M as N, y as P, z as M, A as R, B as j, E as L, H as F, O as q, K as B, N as z, X as W, P as V, Q as G, V as H, W as K, Y, Z as J, $ as Q, a1 as Z, a4 as re, a5 as se, a6 as ae, a7 as ne, a8 as oe, a9 as ie, aa as ce, ab as le, ac as de, ad as ue, ae as me, af as he, ag as pe, ah as ge, ak as we, al as ve, am as be, an as Se, ao as _e, ap as xe, aq as Ie, ar as Ee, as as ke, at as Ce, au as Ae, av as De, aw as Te, ax as Ne, ay as Pe, az as Me, aA as Re, aB as Oe, aC as je, aG as $e } from "./vendor.js";
 import { assetUrl, iconUrl, iconPath } from "./utils.js";
 
 !function() {
@@ -204,7 +204,7 @@ import {
   getCSSVariable, getCSSVariables, getThemeColors,
   extractVersion,
   defaultUserProgress,
-  WHATS_NEW_SHOWN_KEY, APP_VERSION_KEY, APP_VERSION,
+  APP_VERSION_KEY, APP_VERSION,
   useTheme, useNativePerformance,
   Dialog, DialogPortal, DialogOverlay, DialogContent, DialogHeader, DialogFooter, DialogTitle, DialogDescription,
   BackupReminder, App, AppRoot
@@ -456,10 +456,7 @@ function resolveErrorKind(e) {
     return !navigator.onLine || t.includes("offline") || t.includes("network") ? Ks : t.includes("timeout") ? Ys : t.includes("storage") || t.includes("quota") ? "Not enough storage space. Please free up some space and try again." : t.includes("not found") || t.includes("404") ? "The requested content could not be found." : t.includes("unauthorized") || t.includes("401") || t.includes("403") ? "You don't have permission to do this. Please sign in and try again." : t.includes("rate limit") || t.includes("429") ? "Please wait a moment before trying again." : Zs;
 }
 
-
-function cn(...e) {
-    return U($(e));
-}
+import { cn } from "./class-names.js";
 
 function Sheet({...e}) {
     return a.jsx(G, {

@@ -31,8 +31,12 @@ import { getRuntime } from "./runtime-bridge.js";
 import { t as r, r as s, b as a, T as n, C as w, p as v, D as _, _ as I, v as k, w as C, x as A, R as D, L as T, M as N, y as P, z as M, A as R, U as O, B as j, E as L, H as F, I as U, J as $, O as q, K as B, N as z, X as W, P as V, Q as G, V as H, W as K, Y, Z as J, $ as Q, a0 as X, a1 as Z, a2 as ee, a3 as te, a4 as re, a5 as se, a6 as ae, a7 as ne, a8 as oe, a9 as ie, aa as ce, ab as le, ac as de, ad as ue, ae as me, af as he, ag as pe, ah as ge, ak as we, al as ve, am as be, an as Se, ao as _e, ap as xe, aq as Ie, ar as Ee, as as ke, at as Ce, au as Ae, av as De, aw as Te, ax as Ne, ay as Pe, az as Me, aA as Re, aB as Oe, aC as je, aG as $e, a_ as SettingsIcon } from "./vendor.js";
 import { assetUrl, iconUrl, iconPath } from "./utils.js";
 
+import { cn } from "./class-names.js";
+
 import { LS_KEYS as He } from "./constants.js";
 import { APP_THEMES, DEFAULT_APP_THEME, applyAppTheme, isDarkTheme } from "./app-themes.js";
+import { isNewer } from "./version-utils.js";
+import { fetchLatestRelease } from "./update-service.js";
 
 import { loggerService as Qe, logger as Xe, loggerModule } from "./logger.js";
 import { safeAsyncTuple as et, logError as tt, safeLocalStorage as at } from "./helpers.js";
@@ -41,11 +45,6 @@ import { cacheService as Qr } from "./cache-service.js";
 import { questionBankProgressService as Hr } from "./index.js";
 import { getCachedNotesValue, restoreNotes } from "./notes-service.js";
 import { CARD_ROW_PREFIX } from "./flashcardProgressService.js";
-
-// ---- Classname merge utility (da) ----
-function cn(...args) {
-  return args.filter(Boolean).join(' ');
-}
 
 // ---- Platform imports ----
 import { isElectron as Kr, getElectronAPI as Yr, isValidUserId as Wr } from "./platform.js";
@@ -1221,8 +1220,6 @@ function useWhatsNewGate() {
     }) : null;
 }
 
-const WHATS_NEW_VERSION_KEY = "MM_whats_new_shown_version";
-
 function parseVersionString(e) {
     if (!e) return null;
     const t = e.match(/\d+(?:\.\d+)+/);
@@ -2104,24 +2101,12 @@ const AboutModal = ({onClose, openExternal}) => {
 
     const checkUpdate = async () => {
         setUpdate({ status: "checking" });
-        const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-        const timer = controller ? window.setTimeout(() => controller.abort(), 8000) : null;
-        try {
-            const response = await fetch("https://api.github.com/repos/Grung-khan/MingMing-releases/releases/latest", { headers: { Accept: "application/vnd.github+json" }, signal: controller ? controller.signal : undefined });
-            if (!response.ok) throw new Error("HTTP " + response.status);
-            const data = await response.json();
-            const latest = String(data.tag_name || "").replace(/^v/i, "");
-            const isOlder = (having, wanted) => {
-                const x = having.split(".").map(Number), y = wanted.split(".").map(Number);
-                for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0);
-                return false;
-            };
-            setUpdate(isOlder(semver, latest) ? { status: "available", latest } : { status: "current" });
-        } catch {
+        const latest = await fetchLatestRelease();
+        if (!latest) {
             setUpdate({ status: "error" });
-        } finally {
-            if (timer) window.clearTimeout(timer);
+            return;
         }
+        setUpdate(isNewer(latest.version, semver) ? { status: "available", latest: latest.version } : { status: "current" });
     };
 
     const DOCS = {
@@ -2815,7 +2800,6 @@ export {
 
   // Constants
   defaultUserProgress as defaultUserProgress,
-  WHATS_NEW_VERSION_KEY as WHATS_NEW_SHOWN_KEY,
   APP_VERSION_STORAGE_KEY as APP_VERSION_KEY,
   APP_VERSION as APP_VERSION,
 
