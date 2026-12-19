@@ -392,7 +392,7 @@ function DeckBrowseScreen({onDeckClick: onDeckClick, onCardClick: onCardClick, s
         if (e.id.startsWith("user_") || e.id.startsWith("deck_")) return !1;
         if (!e.id.startsWith(selectedDatabase + "_")) return !1;
         return e.name.toLowerCase().includes(searchQuery.toLowerCase());
-    }), allTaggedCards = Object.values(tagGroups).flat(), myDecksPresent = !showDatabaseDecks && (allTaggedCards.length > 0 || decks.some(e => (e.id.startsWith("user_") || e.id.startsWith("deck_")) && e.count > 0)), databaseDecksPresent = showDatabaseDecks && visibleDecks.filter(e => !e.id.startsWith("user_")).some(e => {
+    }), allTaggedCards = Object.values(tagGroups).flat(), myDecksPresent = !showDatabaseDecks && (filterMarkedCards(allTaggedCards).length > 0 || decks.some(e => (e.id.startsWith("user_") || e.id.startsWith("deck_")) && e.count > 0 && !showMarkedOnly)), databaseDecksPresent = showDatabaseDecks && visibleDecks.filter(e => !e.id.startsWith("user_")).some(e => {
         const t = deckSamples[e.id] || [];
         return filterMarkedCards(t).length > 0;
     }), hasVisibleDecks = myDecksPresent || databaseDecksPresent;
@@ -1529,11 +1529,11 @@ function StudySetupScreen({selectedDatabase: selectedDatabase, selectedDeckType:
             shuffle: shuffleCards,
             maxCards
         });
-        if (0 === queue.total) return alert(emptyMessage), 0;
+        if (0 === queue.total) return S.error(emptyMessage), 0;
         const manager = new DeckQueueManager(queue.learning, queue.review, queue.newCards);
         queueRef.current = manager;
         const next = manager.getNextCard();
-        if (!next) return alert("No cards available right now."), 0;
+        if (!next) return S.error("No cards available right now."), 0;
         return setCurrentCard(next), setQueuedCardIds(manager.getAllCardIds()), setWaitingForDue(!1), setLearningDueInSec(null), setSessionStats({
             totalCards: queue.total,
             cardsReviewed: 0,
@@ -1557,7 +1557,7 @@ function StudySetupScreen({selectedDatabase: selectedDatabase, selectedDeckType:
                 id: e,
                 name: t,
                 color: s
-            }, r, dueOnly ? "No due cards found for this deck." : "No cards in this deck!"), _.debug("Study session started", {}, "StudyTab");
+            }, r, markedOnly ? "No marked cards in this deck." : dueOnly ? "No due cards found for this deck." : "No cards in this deck!"), _.debug("Study session started", {}, "StudyTab");
         } catch (r) {
             _.error("Error starting study session", r, "StudyTab");
         }
@@ -1574,7 +1574,7 @@ function StudySetupScreen({selectedDatabase: selectedDatabase, selectedDeckType:
             e > 0 && recordFlashcardSession(e, t, a, n).then(e => {
                 setScoringResult(e);
             }).catch(e => {
-                console.error("Failed to record flashcard session scoring", e);
+                _.error("Failed to record flashcard session scoring", e, "StudyTab");
             });
         }
     }, [ summaryVisible, sessionStats, recordFlashcardSession, activeDeck ]);
@@ -1974,7 +1974,7 @@ function StudySetupScreen({selectedDatabase: selectedDatabase, selectedDeckType:
                             }, "StudyTab");
                             try {
                                 const e = visibleDecks.filter(e => e.count > 0);
-                                if (0 === e.length) return void alert("No decks available to study.");
+                                if (0 === e.length) return void S.error("No decks available to study.");
                                 const s = (await Promise.all(e.map(async e => ({
                                     deck: e,
                                     cardIds: await P.getCardIdsByDeck(e.id)
@@ -1982,7 +1982,7 @@ function StudySetupScreen({selectedDatabase: selectedDatabase, selectedDeckType:
                                     id: `all_${selectedDeckType}`,
                                     name: u,
                                     color: "var(--accent-primary)"
-                                }, s, dueOnly ? "No due cards found across your visible decks." : "No cards available across your visible decks.");
+                                }, s, markedOnly ? "No marked cards across your visible decks." : dueOnly ? "No due cards found across your visible decks." : "No cards available across your visible decks.");
                                 _.debug("Study-all session started", {
                                     decks: e.length,
                                     cards: c
