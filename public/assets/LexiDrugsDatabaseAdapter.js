@@ -13,6 +13,7 @@
 import { LibraryAdapter, logger as logger } from "./index.js";
 import { engineLoad, engineQuery } from "./session-services.js";
 import { base64ToBytes } from "./helpers.js";
+import { DRUG_STRUCTURE_DEFAULTS, imageFilenameSql, chapterLabel } from "./lexi-structure.js";
 
 import "./vendor.js";
 
@@ -274,20 +275,20 @@ class LexiDrugsDatabaseAdapter extends LibraryAdapter {
             }
             // Primary drug/listing chapter: most documents (Lexi-Drugs ch2, PDH ch622).
             // Prefer a chapter whose viewfield has entries if possible.
-            let primary = chapters.find(c => c.documentCount > 0) || { id: 2, title: "", viewId: 22731, documentCount: 0 };
+            let primary = chapters.find(c => c.documentCount > 0) || { id: DRUG_STRUCTURE_DEFAULTS.primaryChapterId, title: "", viewId: DRUG_STRUCTURE_DEFAULTS.primaryViewId, documentCount: 0 };
             // Searchable chapters: all chapters that actually have documents.
             const searchChapterIds = chapters.filter(c => c.documentCount > 0).map(c => c.id);
-            const info = { chapters, primaryChapterId: primary.id, primaryViewId: primary.viewId, searchChapterIds: searchChapterIds.length ? searchChapterIds : [primary.id] };
+            const info = { chapters, primaryChapterId: primary.id, primaryViewId: primary.viewId, searchChapterIds: searchChapterIds.length ? searchChapterIds : [ ...DRUG_STRUCTURE_DEFAULTS.searchChapterIds ] };
             this.setCached(cacheKey, info);
             return info;
         } catch (error) {
             logger.warn("LexiAdapter: structure resolve failed, using defaults", error, "LexiDrugsDatabaseAdapter");
-            return { chapters: [], primaryChapterId: 2, primaryViewId: 22731, searchChapterIds: [2, 3, 5] };
+            return { chapters: [], primaryChapterId: DRUG_STRUCTURE_DEFAULTS.primaryChapterId, primaryViewId: DRUG_STRUCTURE_DEFAULTS.primaryViewId, searchChapterIds: [ ...DRUG_STRUCTURE_DEFAULTS.searchChapterIds ] };
         }
     }
     async getMetadata(resource) {
         try {
-            const db = await engineLoad(resource.path), docResult = await engineQuery(db, "SELECT COUNT(*) FROM document"), totalRecords = docResult[0]?.values[0]?.[0] || 0, chapterResult = await engineQuery(db, "SELECT COUNT(*) FROM chapter"), totalChapters = chapterResult[0]?.values[0]?.[0] || 0, mediaResult = await engineQuery(db, "SELECT COUNT(*) FROM media WHERE filename LIKE '%.jpg'"), hasImages = (mediaResult[0]?.values[0]?.[0] || 0) > 0;
+            const db = await engineLoad(resource.path), docResult = await engineQuery(db, "SELECT COUNT(*) FROM document"), totalRecords = docResult[0]?.values[0]?.[0] || 0, chapterResult = await engineQuery(db, "SELECT COUNT(*) FROM chapter"), totalChapters = chapterResult[0]?.values[0]?.[0] || 0, mediaResult = await engineQuery(db, `SELECT COUNT(*) FROM media WHERE ${imageFilenameSql()}`), hasImages = (mediaResult[0]?.values[0]?.[0] || 0) > 0;
             return {
                 id: resource.id,
                 name: resource.name,
@@ -322,7 +323,7 @@ class LexiDrugsDatabaseAdapter extends LibraryAdapter {
         }
     }
     async getDrugsByLetter(resource, letter, chapterId = null) {
-        if (chapterId == null || chapterId === 2) chapterId = (await this._resolveLexiStructure(resource)).primaryChapterId;
+        if (chapterId == null || chapterId === DRUG_STRUCTURE_DEFAULTS.primaryChapterId) chapterId = (await this._resolveLexiStructure(resource)).primaryChapterId;
         const cacheKey = this.cacheKey(resource.id, "drugs-letter", letter, chapterId), cached = this.getCached(cacheKey);
         if (cached) return cached;
         try {
@@ -450,8 +451,7 @@ class LexiDrugsDatabaseAdapter extends LibraryAdapter {
         try {
             const db = await engineLoad(resource.path), searchTerm = `%${query.trim()}%`;
             const info = await this._resolveLexiStructure(resource);
-            const chIds = info.searchChapterIds && info.searchChapterIds.length ? info.searchChapterIds : [2, 3, 5];
-            const chapterNameById = new Map((info.chapters || []).map(c => [c.id, c.title]));
+            const chIds = info.searchChapterIds && info.searchChapterIds.length ? info.searchChapterIds : [ ...DRUG_STRUCTURE_DEFAULTS.searchChapterIds ];
             const inClause = chIds.map(() => "?").join(", ");
             const result = await engineQuery(db, `
         SELECT DISTINCT d.id, d.title, d.chapter_id
@@ -469,7 +469,7 @@ class LexiDrugsDatabaseAdapter extends LibraryAdapter {
             const searchResults = result[0].values.map(row => ({
                 id: row[0],
                 title: row[1],
-                snippet: "Chapter: " + (chapterNameById.get(row[2]) || (2 === row[2] ? "Lexi-Drugs" : 3 === row[2] ? "Chemo Regimens" : "Appendix")),
+                snippet: "Chapter: " + chapterLabel(info.chapters, row[2]),
                 type: "document",
                 relevance: 1
             }));
@@ -512,7 +512,7 @@ class LexiDrugsDatabaseAdapter extends LibraryAdapter {
         }
     }
     async getAllDrugs(resource, chapterId = null) {
-        if (chapterId == null || chapterId === 2) chapterId = (await this._resolveLexiStructure(resource)).primaryChapterId;
+        if (chapterId == null || chapterId === DRUG_STRUCTURE_DEFAULTS.primaryChapterId) chapterId = (await this._resolveLexiStructure(resource)).primaryChapterId;
         const cacheKey = this.cacheKey(resource.id, "all-drugs", chapterId), cached = this.getCached(cacheKey);
         if (cached) return cached;
         try {
