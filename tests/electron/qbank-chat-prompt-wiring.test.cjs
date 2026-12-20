@@ -12,7 +12,7 @@ const path = require('node:path');
 const QBNK = fs.readFileSync(path.join(process.cwd(), 'public', 'assets', 'qbank.js'), 'utf8');
 
 function tutorChatBody() {
-  const start = QBNK.search(/function useAiTutorChat\(\{ library: \w+, chatScope: \w+ \} = \{\}\)/);
+  const start = QBNK.search(/function useAiTutorChat\(\{ library: \w+, chatScope: \w+, questionId: \w+ = null \} = \{\}\)/);
   assert.ok(start >= 0, 'useAiTutorChat is present');
   const end = QBNK.indexOf('// ---- AI library selection (per bank) ----', start);
   assert.ok(end > start, 'the hook ends before the library selection section');

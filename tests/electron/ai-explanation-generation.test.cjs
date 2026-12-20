@@ -121,11 +121,11 @@ test('AI explanation grounds through the confined library session', () => {
   assert.match(hook, /buildCitationChips\(result\.text, librarySession\.getRetrievedDocs\(\), \{/);
 
   // Sessions and tool details are logged as metadata only.
-  assert.match(hook, /at\.debug\("AI library tool session created", \{ dbId: librarySession\.dbId \}, "AI"\)/);
-  assert.match(hook, /at\.debug\("AI library tool session dropped", \{ dbId: librarySession\.dbId \}, "AI"\)/);
-  assert.match(hook, /at\.debug\("AI explanation tools", \{ count: tools\.length \}, "AI"\)/);
-  assert.match(hook, /at\.debug\("AI explanation ready", \{/);
-  assert.match(hook, /at\.debug\("AI explanation cache hit", \{/);
+  assert.match(hook, /at\.info\("AI library tool session created", \{ dbId: librarySession\.dbId \}, "AI"\)/);
+  assert.match(hook, /at\.info\("AI library tool session dropped", \{ dbId: librarySession\.dbId \}, "AI"\)/);
+  assert.match(hook, /at\.info\("AI explanation tools", \{ count: tools\.length \}, "AI"\)/);
+  assert.match(hook, /at\.info\("AI explanation ready", \{/);
+  assert.match(hook, /at\.info\("AI explanation cache hit", \{/);
 });
 
 test('AI tab renders the explanation card above the chat with every state', () => {

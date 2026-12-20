@@ -109,7 +109,7 @@ test('references load on question load and the prefetch waits for them', () => {
   // Both session screens that own the reference fetch expose a ready key and
   // no longer wait for the answer (or an open library article).
   assert.equal(count(src, /\[referencesReadyKey, setReferencesReadyKey\] = i\.useState\(""\)/g), 2);
-  assert.equal(count(src, /at\.debug\("AI references", \{/g), 2);
+  assert.equal(count(src, /at\.info\("AI references", \{/g), 2);
   assert.ok(count(src, /setReferencesReadyKey\(readyKey\)/g) >= 4);
   assert.ok(!src.includes('(isAnswered || isLibraryArticleOpen) && currentQuestionKey'));
   assert.ok(!src.includes('[ currentQuestion, currentQuestionKey, isAnswered, isLibraryArticleOpen, resolveDbId ]'));
@@ -159,7 +159,7 @@ test('prefetch effect is opt-in, references-gated, availability-gated and aborts
   assert.match(hook, /if \(!enabled \|\| !cacheReady\) return/);
   assert.match(hook, /if \(!context\?\.questionId\) return/);
   assert.match(hook, /if \(referencesReadyKey !== null && referencesReadyKey !== questionId\)/);
-  assert.match(hook, /if \(!geminiClient\.isAvailable\(\)\) return void at\.debug\("AI explanation prefetch skipped"/);
+  assert.match(hook, /if \(!geminiClient\.isAvailable\(\)\) return void at\.info\("AI explanation prefetch skipped"/);
   assert.match(hook, /const controller = new AbortController\(\);/);
   assert.match(hook, /run\(!1, controller\.signal\);/);
   assert.match(hook, /return \(\) => controller\.abort\(\);/);
@@ -169,7 +169,7 @@ test('prefetch effect is opt-in, references-gated, availability-gated and aborts
     'the prefetch effect is the only automatic explanation call'
   );
   // The prefetch marker reports how many references the request will carry.
-  assert.match(hook, /at\.debug\("AI explanation prefetch", \{/);
+  assert.match(hook, /at\.info\("AI explanation prefetch", \{/);
   assert.match(
     hook,
     /references: Array\.isArray\(referencesRef\.current\) \? referencesRef\.current\.length : 0/
