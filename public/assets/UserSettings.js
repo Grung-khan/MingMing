@@ -419,6 +419,64 @@ function PromptEditorCard({ id }) {
     });
 }
 
+// Read-only summary of what the AI sends and what it never sends. It lives in
+// Settings -> AI beside the AI features card: no toggle, no button, no storage.
+const AiPrivacyCard = () => {
+    return e.jsxs(SettingsCard, {
+        title: "AI data and privacy",
+        description: "What leaves your device when you use AI.",
+        icon: e.jsx(c, {
+            size: 16
+        }),
+        children: e.jsxs("div", {
+            className: "space-y-3 max-w-lg text-xs",
+            children: [ e.jsxs("div", {
+                children: [ e.jsx("div", {
+                    className: "font-medium text-[var(--text-primary)]",
+                    children: "May be sent"
+                }), e.jsxs("ul", {
+                    className: "list-disc pl-4 mt-1 space-y-0.5 leading-relaxed",
+                    style: {
+                        color: "var(--text-secondary)"
+                    },
+                    children: [ e.jsx("li", {
+                        children: "The question stem, answer choices, correct answer, your answer and result, and the official explanation."
+                    }), e.jsx("li", {
+                        children: "Lab/table text, image attachments, and attempt history."
+                    }), e.jsx("li", {
+                        children: "Notes, only when you include them."
+                    }), e.jsx("li", {
+                        children: "Excerpts from the one library you select for that question bank."
+                    }) ]
+                }) ]
+            }), e.jsxs("div", {
+                children: [ e.jsx("div", {
+                    className: "font-medium text-[var(--text-primary)]",
+                    children: "Never sent"
+                }), e.jsxs("ul", {
+                    className: "list-disc pl-4 mt-1 space-y-0.5 leading-relaxed",
+                    style: {
+                        color: "var(--text-secondary)"
+                    },
+                    children: [ e.jsx("li", {
+                        children: "Other questions or banks, file paths, or API keys."
+                    }), e.jsx("li", {
+                        children: "A full library, or anything from a library you did not select."
+                    }) ]
+                }) ]
+            }), e.jsx("p", {
+                className: "leading-relaxed pt-1",
+                style: {
+                    borderTop: "1px solid var(--border-color)",
+                    paddingTop: "0.5rem",
+                    color: "var(--text-secondary)"
+                },
+                children: "Library grounding reads only the selected library through a read-only connection."
+            }) ]
+        })
+    });
+};
+
 function AiSettingsPanel() {
     // Write-only key field: `i` is the unsaved draft, never the stored key.
     // `keyConfigured` only records that the saved AI settings already hold one.
@@ -649,7 +707,7 @@ function AiSettingsPanel() {
             onSave: S,
             onClose: () => N(!1)
         }) ]
-    }), e.jsx(PromptEditorCard, { id: PROMPT_IDS.CHAT_SYSTEM }), e.jsx(PromptEditorCard, { id: PROMPT_IDS.EXPLANATION_STYLE }), e.jsx("div", {
+    }), e.jsx(AiPrivacyCard, {}), e.jsx(PromptEditorCard, { id: PROMPT_IDS.CHAT_SYSTEM }), e.jsx(PromptEditorCard, { id: PROMPT_IDS.EXPLANATION_STYLE }), e.jsx("div", {
         className: "max-w-lg rounded-lg border p-3 text-xs leading-relaxed",
         style: {
             borderColor: "var(--border-color)",
