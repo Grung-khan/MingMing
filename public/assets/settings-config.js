@@ -1531,7 +1531,7 @@ class LocalResourceLoader {
                     const w = e.transaction([ "resource_manifests" ], "readwrite").objectStore("resource_manifests");
                     for (const id of staleIds) {
                         w.delete(id);
-                        at.removeItem(He.resourceManifest(id));
+                        at.removeItem(He.resourceManifest(id)); // best-effort cache
                     }
                     Xe.info("Deleted stale manifests from IndexedDB", { ids: staleIds });
                 } catch (delErr) {
@@ -2027,13 +2027,17 @@ async function loadCatalogResources() {
             for (const key of Object.keys(localStorage)) {
                 if (key.startsWith(manifestPrefix)) {
                     const rid = key.slice(manifestPrefix.length);
-                    if (!survivingIds.has(rid)) localStorage.removeItem(key);
+                    if (!survivingIds.has(rid)) localStorage.removeItem(key); // best-effort prune
                 }
             }
         }
         for (const resource of resources) {
             const key = He.resourceManifest(resource.id);
-            localStorage.setItem(key, JSON.stringify(buildSyntheticManifest(resource)));
+            try {
+                localStorage.setItem(key, JSON.stringify(buildSyntheticManifest(resource))); // failure is logged in the catch
+            } catch (error) {
+                Xe.error(`Could not persist the manifest for ${resource.id}`, error, CATALOG_LOG);
+            }
         }
         // Flush stale imported resources back to localStorage. A failed scan
         // leaves the persisted catalog exactly as it was.

@@ -108,8 +108,12 @@ function readImportedResources() {
 }
 function writeImportedResources(resources) {
     try {
-        localStorage.setItem(IMPORTED_RESOURCES_KEY, JSON.stringify(resources || []));
-    } catch (_) {}
+        localStorage.setItem(IMPORTED_RESOURCES_KEY, JSON.stringify(resources || [])); // failure is logged in the catch
+        return true;
+    } catch (error) {
+        Xe.error("Failed to persist the imported resources catalog", error, "UnifiedResourceManager");
+        return false;
+    }
 }
 
 // Sources that come from a live filesystem/IPC scan of the resource folder.
@@ -382,7 +386,9 @@ const UnifiedResourceManager = class e {
                 const n = await this.openIndexedDB();
                 await this.deleteResourceFromIndexedDB(n, e), await Br.deleteQuestions(e);
             }
-            at.removeItem(He.resourceManifest(e));
+            at.removeItem(He.resourceManifest(e)) || Xe.warn("Resource manifest could not be removed", {
+                resourceId: e
+            }, "UnifiedResourceManager");
             const r = await this.getResource(e);
             ms.emitResourceDeleted(e, r?.name || e);
         } catch (n) {

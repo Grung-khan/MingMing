@@ -189,7 +189,7 @@ async function migrateGroup(group, invoke) {
             logger?.info?.(`[user-data] merged ${divergent.length} divergent ${group} key(s) from localStorage`, null, "UserDataRepository");
         }
         // Safe now: every scanned key is in SQLite (identical or merged).
-        for (const [ k ] of scanned) localStorage.removeItem(k);
+        for (const [ k ] of scanned) localStorage.removeItem(k); // best-effort cleanup
         if (!migrated && uploads.length) {
             logger?.info?.(`[user-data] migrated ${uploads.length} ${group} keys to SQLite`, null, "UserDataRepository");
         }
@@ -265,7 +265,7 @@ const userDataRepository = {
         if (!group) return false;
         const normalized = normalizeKey(key);
         if (lsFallback.has(group) || !caches.has(group)) {
-            try { localStorage.setItem(normalized, value); return true; } catch { return false; }
+            try { localStorage.setItem(normalized, value); return true; } catch { return false; } // failure is reported to the caller
         }
         caches.get(group).set(normalized, value);
         enqueue(group, { op: "put", key: normalized, value });
@@ -284,7 +284,7 @@ const userDataRepository = {
         if (!group) return false;
         const normalized = normalizeKey(key);
         if (lsFallback.has(group) || !caches.has(group)) {
-            try { localStorage.removeItem(normalized); return true; } catch { return false; }
+            try { localStorage.removeItem(normalized); return true; } catch { return false; } // failure is reported to the caller
         }
         caches.get(group).delete(normalized);
         enqueue(group, { op: "del", key: normalized });
@@ -404,8 +404,10 @@ const userDataRepository = {
             const cache = caches.get(group);
             if (lsFallback.has(group) || !cache) {
                 try {
-                    for (const [ k ] of lsScan(scanPrefixesFor(group))) localStorage.removeItem(k);
-                } catch {}
+                    for (const [ k ] of lsScan(scanPrefixesFor(group))) localStorage.removeItem(k); // failure is logged in the catch
+                } catch (error) {
+                    logger?.error?.("[user-data] legacy keys could not be removed after reset", error, "UserDataRepository");
+                }
                 continue;
             }
             const queue = [];
@@ -413,8 +415,10 @@ const userDataRepository = {
             outbox.set(group, queue);
             cache.clear();
             try {
-                for (const [ k ] of lsScan(scanPrefixesFor(group))) localStorage.removeItem(k);
-            } catch {}
+                for (const [ k ] of lsScan(scanPrefixesFor(group))) localStorage.removeItem(k); // failure is logged in the catch
+            } catch (error) {
+                logger?.error?.("[user-data] legacy keys could not be removed after reset", error, "UserDataRepository");
+            }
             scheduleFlush();
         }
     },
@@ -439,8 +443,10 @@ const userDataRepository = {
             caches.get(group)?.clear();
             parsedCaches.get(group)?.clear();
             try {
-                for (const [ k ] of lsScan(scanPrefixesFor(group))) localStorage.removeItem(k);
-            } catch {}
+                for (const [ k ] of lsScan(scanPrefixesFor(group))) localStorage.removeItem(k); // failure is logged in the catch
+            } catch (error) {
+                logger?.error?.("[user-data] legacy keys could not be removed after reset", error, "UserDataRepository");
+            }
         }
         const invoke = getInvoke();
         if (!invoke || !valid.length) return { wiped: [] };
