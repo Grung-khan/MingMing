@@ -1,0 +1,93 @@
+# AI Manual Verification
+
+Status: manual checklist. Use it for the paths source-level tests cannot prove (no live model, no
+question-bank session, no Tauri DB bridge). Run in a real `tauri:dev` window unless a case says
+otherwise. Record the diagnostic row or log line, not just "it failed".
+
+## Setup
+
+1. `npm run tauri:dev` (Linux flicker is an upstream WebKitGTK issue: retry with
+   `WEBKIT_DISABLE_DMABUF_RENDERER=1` before filing it as an app bug).
+2. Settings → AI: paste a Gemini key, Save. The field is write-only; it should read `Configured`.
+3. Install one question bank and one library (ZIP import).
+4. Open a session in the bank, answer one question, open the `Explanation | AI` tabs.
+5. Keep devtools open: the logger prints with the `AI` / `AiTutorChat` context tags.
+6. For library cases, select the library in the AI tab composer and leave the power switch on.
+
+## Test cases
+
+| ID | Setup | Action | Expected | Capture on failure |
+|---|---|---|---|---|
+| CFG-01 | Settings → AI | Paste a key, Save | Button flashes `Saved ✓`; placeholder becomes `Configured`; key badge shows `1 key active`; AI tab header dot turns green | Screenshot; `MM_ai_settings` has no key in the error |
+| CFG-02 | One saved key | Clear key | Field empties, `Configured` gone, `Enable AI` turns off when no additional key remains; AI tab shows the `AI Not Configured` setup card | Screenshot; AI tab error text |
+| CFG-03 | Settings → AI | Pick a model, reload | Selection persists; `Auto (recommended)` is the default; an unknown stored value falls back to Auto | `MM_ai_settings.preferredModel` |
+| CFG-04 | Settings → AI → Chat system prompt | Change text, Save | `Modified` badge; Save writes `MM_ai_prompts`; a removed required variable or unknown `{{var}}` shows an error and disables Save | Validation error list; `MM_ai_prompts` |
+| CFG-05 | Modified prompt | Reset, then Save | Reset only loads the default into the editor; Save removes the stored override and the badge returns to `Default` | `MM_ai_prompts` after each step |
+| EXP-01 | Key saved, answered question | Open AI tab → Generate | `AI Explanation` card renders Markdown; `AI-generated` label; Copy and Regenerate present | `AI explanation ready { questionId, chars, toolRounds, citations }` |
+| EXP-02 | Same | Generate until the output cap is hit | `Truncated` badge next to the title; the answer is flagged, never silently accepted | Badge screenshot; `AI explanation ready` log (`chars` near the cap) |
+| EXP-03 | Bad key (11+ chars) or offline | Generate | Inline error + `Retry`; card does not stay on "Generating…" | `AI explanation failed { questionId, message }` |
+| REF-01 | Question whose bank supplies references | Generate | Diagnostics `References` > 0; the references section keeps supplied titles/links unchanged | `References` and `References ready` rows; `Failed to read question references` |
+| REF-02 | Question from a bank with no reference data | Generate | Diagnostics `References` reads `0 (bank has none for this question)`; prompt still renders | Same rows; `Failed to read question references` |
+| IND-01 | Settings → AI → Independent review On | Answer, generate, send one chat turn | Card shows `Independent review` badge; hint says official answer and explanation are hidden; diagnostics `Independent review on` + `Official context hidden`; AI does not name the stored answer | Diagnostics rows; screenshot |
+| IND-02 | Independent review Off | Repeat | No badge/hint; diagnostics `Independent review off` + `Official context shown`; AI can use the official explanation | Diagnostics rows |
+| LIB-01 | Library installed | Select it in the AI composer | Select shows the name; diagnostics `Library` has name · key · `resolved`; `Tools declared` > 0; `Tool session active` | `AI library tool session created { dbId }`; diagnostics |
+| LIB-02 | Same | Press the power switch off | Selection clears to `No library`; `Tools declared 0`; `Tool session inactive`; no library request is sent | Diagnostics rows |
+| LIB-03 | Saved library then removed/renamed on disk (or point `MM_qbank_ai_map.libraryKey` at a bogus id) | Reopen the AI tab | Message `Saved library "<key>" is not installed. Choose another library.`; no silent fallback to another library | Screenshot; `MM_qbank_ai_map` |
+| TOOL-01 | Library selected, grounding on | Ask a question that needs the library | Activity line `Finding articles...` → `Found N candidate articles`, then `Reading article...` → `Article read`; diagnostics `Tool calls` > 0 and `Retrieved docs` > 0 | `AI library tool call { tool, dbId, query, docId }`; diagnostics counts |
+| TOOL-02 | After TOOL-01 | Inspect Sources chips, click one | Chip label `title · Docs #id`; title names the library and provenance; click opens that article in the library viewer | Screenshot; console error `Library changed; reopen the source` |
+| PF-01 | AI tab Auto (sparkle) On, study mode | Open an unanswered question | Prefetch starts before submit but the explanation is not revealed until the answer is submitted | `AI explanation prefetch { questionId, references, library }` |
+| PF-02 | Auto Off | Open an unanswered question | No prefetch request, no explanation card work; diagnostics `Prefetch off`; no network call until Generate or Send | `AI explanation prefetch skipped { reason: "disabled" }` |
+| PF-03 | Auto On, exam mode | Open a question | No prefetch; exam mode pauses automatic AI | `AI explanation prefetch skipped { reason }`; devtools network |
+| PF-04 | PF-01 ran | Submit the answer, open AI tab | Prefetched explanation appears without a second call; Regenerate forces a new one | `AI explanation cache hit` (then `AI explanation ready` on regenerate) |
+| PST-01 | Settings → AI → Save AI explanations On | Generate, inspect the bank folder, restart, reopen | `<bank folder>/ai-explanations.jsonl` exists with one JSON line per entry; reopen is a cache hit; trash button appears in the AI tab header | File listing + one line (no article text); `AI explanation cache hit` |
+| PST-02 | Persistence Off (file left from PST-01) | Generate, then turn persistence On and press Clear saved | No file written while off; Clear saved deletes the sidecar (or reports why not) and the next load is not a cache hit | File listing; clear result (`removed` / `error`) |
+| BK-01 | Prompt override + per-bank AI map set | Export backup, inspect JSON | `aiPrompts` and `qbankAiMap` present; no `apiKey`, no `MM_ai_settings` | `Data exported successfully`; grep the file for `apiKey` |
+| BK-02 | Backup that contains `MM_ai_settings` | Import it | Stored key is unchanged; secret store refused | `Backup import: refused a secret AI store { key }` |
+| RS-01 | Key, prompt override, per-bank map set | Reset Progress, confirm, reload | Progress gone; `MM_ai_settings`, `MM_ai_prompts`, `MM_qbank_ai_map` still present; AI still configured | localStorage listing after reload |
+| RD-01 | Reader AI chat | Open the reader AI pane and send one prompt | **PENDING** until the feature is declared shipped; do not fail a build on this row | n/a |
+| MOB-01 | Android build | Focus the composer with the soft keyboard open | Composer and send button stay visible above the keyboard; typing works; Enter sends, Shift+Enter inserts a newline | Screenshot; `AI chat failed { message, code }` |
+| MOB-02 | Android build | Tap the library select | Native picker opens; choosing a library registers it; send stays disabled while it is busy | Screenshot; diagnostics `Library … busy` |
+| MOB-03 | Android build | Long-press an AI answer, then a chip | Native selection/copy works on the text; chips and buttons still respond to tap, no stuck context menu | Screenshot |
+
+## Glossary
+
+- **Tools declared** — how many library tool declarations were offered to the model on this request
+  (`buildLibraryToolDeclarations()`). `0` when grounding is off, no library is selected, or the
+  selection is still registering.
+- **Tool calls** — how many tool executions actually ran in the request (chat send plus explanation
+  card are summed in the panel). Bounded by the session budget.
+- **Retrieved docs** — distinct document ids the confined tool session returned in this request.
+  Source chips are filtered against this list; an id the model invented is dropped.
+- **Tool session** — the confined, read-only executor bound to one selected library's `dbId`. It is
+  `active` only when the resolved library matches the one the select shows, it is not mid-switch, and
+  Settings → AI → Library grounding is on.
+- Where diagnostics lives: the collapsible **AI diagnostics** block in the AI tab (counts and state
+  only, never a stem, article body, or key), the devtools console via `logger` (`AI`,
+  `AiTutorChat` contexts), the optional `ai-explanations.jsonl` sidecar, and Settings → AI for the
+  stored configuration.
+
+## Known environment limits
+
+- Playwright can drive `http://localhost:5123` (web/PWA) but **cannot drive the Tauri WebView**.
+  Tauri-only paths (`mingming-local://`, native DB open, question-bank sessions) need a real
+  `tauri:dev` run.
+- In the web/PWA build library grounding is hidden on purpose: the read-only AI library commands
+  exist only in the desktop runtime.
+- The API key lives in localStorage (`MM_ai_settings`) **by design** for now. OS keychain storage is
+  not planned currently; never copy the key into a report, log, screenshot, or backup.
+- A question-bank session needs the Tauri DB bridge, so browser-based verification can only cover
+  settings, prompts, and the setup state.
+
+## Pass criteria
+
+- Config: key, model, and prompt changes persist across reload and never appear in a backup.
+- Explanation: ready, truncated, and error are visually distinct and each is logged.
+- References: the count matches the bank and a `0` is stated explicitly, never blank.
+- Independent review: while On, no correct answer or official explanation reaches the AI context.
+- Library: only the selected library is reachable; power off means zero tools declared.
+- Tools: every source chip maps to a document retrieved in that same conversation.
+- Prefetch: zero automatic calls unless Auto is On in study/review mode.
+- Persistence: the sidecar exists only when opted in, only in the bank folder, and Clear saved removes it.
+- Backup/reset: the key is never exported or imported; Reset Progress keeps all three AI stores.
+- Reader chat: deferred (PENDING row).
+- Mobile: composer usable with the keyboard open; native select and long-press behave.
