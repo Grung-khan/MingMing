@@ -148,7 +148,7 @@ const safeLocalStorage = {
             if (userDataRepository.matchGroup(e)) return userDataRepository.remove(e);
             return localStorage.removeItem(e), !0;
         } catch (t) {
-            return logError(t, `localStorage.removeItem(${e})`), !1;
+            return logError(t, `localStorage.removeItem(${e})`), notifyStorageWriteFailure(e, t), !1;
         }
     },
     getJSON(e, t) {

@@ -48,7 +48,12 @@ const questionAttemptsService = new class {
         }
     }
     persistAttempts(attempts) {
-        this.cache = attempts, storage.setJSON(this.STORAGE_KEY, attempts);
+        this.cache = attempts;
+        const saved = storage.setJSON(this.STORAGE_KEY, attempts);
+        saved || logger.error("Question attempts were NOT saved (storage rejected the write)", {
+            count: Object.keys(attempts || {}).length
+        }, "QuestionAttempts");
+        return saved;
     }
     async recordAttempt(questionId, wasCorrect) {
         const numericId = hashToId(questionId), attempts = this.getAttempts(), now = Date.now(), existing = attempts[numericId];
@@ -67,13 +72,14 @@ const questionAttemptsService = new class {
             lastWasCorrect: wasCorrect
         };
         try {
-            this.persistAttempts(attempts);
+            return this.persistAttempts(attempts);
         } catch (error) {
             logger.error("Error recording question attempt", {
                 error: error,
                 questionId: questionId,
                 numericId: numericId
-            });
+            }, "QuestionAttempts");
+            return false;
         }
     }
     hasIncorrectAttempts(questionId) {

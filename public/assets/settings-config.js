@@ -734,7 +734,7 @@ const progressService = new class {
                 const o = this.dirtyQuestions.get(e);
                 if (o) for (const a of o) {
                     const i = s[a];
-                    i ? !at.setItem(this.getQuestionStorageKey(e, a), JSON.stringify(i)) && (r = !1) : at.removeItem(this.getQuestionStorageKey(e, a));
+                    i ? !at.setItem(this.getQuestionStorageKey(e, a), JSON.stringify(i)) && (r = !1) : at.removeItem(this.getQuestionStorageKey(e, a)) || (r = !1);
                 }
             }
             this.dirtyQuestions.delete(e);
@@ -763,7 +763,13 @@ const progressService = new class {
     migrateLegacyStorageIfNeeded(e) {
         if (null !== at.getItem(e)) return;
         const t = at.getItem(PROGRESS_STORAGE_KEY);
-        null !== t && (at.setItem(e, t), at.removeItem(PROGRESS_STORAGE_KEY));
+        if (null === t) return;
+        if (!at.setItem(e, t)) return void Xe.error("Legacy progress migration FAILED — legacy blob kept", {
+            key: e
+        }, "questionBankProgressService");
+        at.removeItem(PROGRESS_STORAGE_KEY) || Xe.error("Legacy progress blob could not be removed after migration", {
+            key: PROGRESS_STORAGE_KEY
+        }, "questionBankProgressService");
     }
     initializeProgress(e, t, r) {
         return {
@@ -1118,21 +1124,23 @@ const progressService = new class {
     importProgress(e) {
         try {
             const t = JSON.parse(e);
+            let ok = !0;
             if (t && t.banks && "object" == typeof t.banks) {
                 // The current format: a meta row per bank, a row per question.
                 for (const [r, n] of Object.entries(t.banks)) {
                     const o = Object.assign({}, n), i = o.questions;
                     delete o.questions;
-                    at.setItem(this.getBankStorageKey(r), JSON.stringify(o));
-                    for (const [a, c] of Object.entries(i || {})) at.setItem(this.getQuestionStorageKey(r, a), JSON.stringify(c));
+                    at.setItem(this.getBankStorageKey(r), JSON.stringify(o)) || (ok = !1);
+                    for (const [a, c] of Object.entries(i || {})) at.setItem(this.getQuestionStorageKey(r, a), JSON.stringify(c)) || (ok = !1);
                 }
-                at.removeItem(this.getScopedStorageKey());
-            } else at.setItem(this.getScopedStorageKey(), JSON.stringify(t));
-            return this.cache.clear(), this.pendingStorage = null, this.dirtyBanks.clear(), this.dirtyQuestions.clear(), 
-            Xe.debug("Progress data imported successfully", void 0, "questionBankProgressService"), 
-            !0;
+                at.removeItem(this.getScopedStorageKey()) || (ok = !1);
+            } else at.setItem(this.getScopedStorageKey(), JSON.stringify(t)) || (ok = !1);
+            return this.cache.clear(), this.pendingStorage = null, this.dirtyBanks.clear(), this.dirtyQuestions.clear(),
+            ok ? Xe.debug("Progress data imported successfully", void 0, "questionBankProgressService") : Xe.error("Progress import INCOMPLETE — some rows were rejected by storage", {
+                key: this.getScopedStorageKey()
+            }, "questionBankProgressService"), ok;
         } catch (t) {
-            return Xe.error("Error importing progress data", t, "questionBankProgressService"), 
+            return Xe.error("Error importing progress data", t, "questionBankProgressService"),
             !1;
         }
     }
@@ -1140,14 +1148,17 @@ const progressService = new class {
         const t = this.getStorageWithCache();
         if (!t.banks[e]) return;
         delete t.banks[e], this.cache.delete(e), this.dirtyBanks.delete(e), this.dirtyQuestions.delete(e);
-        at.removeItem(this.getBankStorageKey(e));
-        for (const t of Object.keys(at.entriesWithPrefix(this.getQuestionStorageKey(e, "")))) at.removeItem(this.getQuestionStorageKey(e, t));
-        Xe.debug(`Progress reset for bank: ${e}`, void 0, "questionBankProgressService");
+        let r = at.removeItem(this.getBankStorageKey(e));
+        for (const t of Object.keys(at.entriesWithPrefix(this.getQuestionStorageKey(e, "")))) r = at.removeItem(this.getQuestionStorageKey(e, t)) && r;
+        r ? Xe.debug(`Progress reset for bank: ${e}`, void 0, "questionBankProgressService") : Xe.error(`Progress reset INCOMPLETE for bank: ${e}`, {
+            bankId: e
+        }, "questionBankProgressService");
     }
     resetAllProgress() {
         this.cache.clear(), this.pendingStorage = null, this.dirtyBanks.clear(), this.dirtyQuestions.clear();
-        for (const e of Object.keys(at.entriesWithPrefix(this.getBankStoragePrefix()))) at.removeItem(this.getBankStorageKey(e));
-        at.removeItem(this.getScopedStorageKey()), at.removeItem(PROGRESS_STORAGE_KEY), Xe.debug("All progress data reset (localStorage + in-memory caches)", void 0, "questionBankProgressService");
+        let ok = !0;
+        for (const e of Object.keys(at.entriesWithPrefix(this.getBankStoragePrefix()))) ok = at.removeItem(this.getBankStorageKey(e)) && ok;
+        ok = at.removeItem(this.getScopedStorageKey()) && ok, ok = at.removeItem(PROGRESS_STORAGE_KEY) && ok, Xe.debug("All progress data reset (localStorage + in-memory caches)", void 0, "questionBankProgressService"), ok || Xe.error("Reset progress INCOMPLETE — some rows could not be removed", void 0, "questionBankProgressService");
     }
     forceSave() {
         this.saveTimeout && (clearTimeout(this.saveTimeout), this.saveTimeout = null);
