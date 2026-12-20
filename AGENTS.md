@@ -51,6 +51,21 @@
 - **Context:** `ai-context.js` is the only place that decides what question data may be sent. Never pass raw question objects to the model.
 - The AI disclaimer lives in **Settings → AI**, not in chat.
 
+## Agent Rules of Engagement
+
+- Delegate in stages: readonly plan -> main agent verifies -> execute -> verify. One agent per concern.
+- No two concurrent agents may write the same file. Declare file ownership in every task; readonly reviewers may overlap.
+- Implementers do not commit. The main agent reviews the diff, runs the targeted tests, runs `npm run gate`, then commits.
+- One concern per commit. Subject ends with the batch tag and the worker, e.g. `[ai:P4][agent:library-tools]`. Never `git add -A`; stage only that concern's files.
+- Never rewrite shared history: no force-push, no amending a pushed commit.
+- `npm run gate` must pass before a commit lands. Report the gate summary, never "should pass".
+- Prefer unifying existing code over rewriting. Never break a current function.
+- No publisher or company names in new code, comments, prompts or tests. Use generalized terms.
+- Prompts live in `ai-prompt-registry.js`; storage keys in `constants.js`; content-DB calls go through `db-invoke.js`.
+- Ask the user when a choice is ambiguous or irreversible.
+- Do not refresh graphify on every commit. Update it before a graph query on fresh code, or after a large structural change.
+- Every worker reports: files changed, exact test output, assumptions, and anything unverifiable in this environment.
+
 ## Rust ↔ JS Contract (easy to break)
 - **All content-DB calls go through `public/assets/db-invoke.js` (`dbInvoke`).** Never hand-roll `invoke("db_query", …)`.
   - `db_query` / `db_exec` / `db_register` / `db_search` / `db_search_questions` / `db_toc_search` take a **struct** param → must be sent as `{ req: { …snake_case } }`.
