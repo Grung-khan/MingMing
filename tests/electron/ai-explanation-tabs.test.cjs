@@ -39,10 +39,19 @@ test('AI tab reuses the existing markdown renderer and settings deep link', () =
 test('all three session screens keep the chat hook and gate the AI tab', () => {
   const src = readQbank();
   const hookMounts = src.match(/aiChat = useAiTutorChat\(\)/g) || [];
-  const tabStates = src.match(/useExplanationTabState\(isAnswered\)/g) || [];
+  const prefetchTabStates = src.match(/useExplanationTabState\(isAnswered, prefetchEnabled \? "ai" : "explanation"\)/g) || [];
 
   assert.equal(hookMounts.length, 3, 'one hook per session screen');
-  assert.equal(tabStates.length, 3, 'tab state is hoisted in each session screen');
+  assert.equal(prefetchTabStates.length, 3, 'tab state is hoisted in each session screen');
+  assert.match(
+    src,
+    /function useExplanationTabState\(isAnswered, preferredTab = "explanation"\)/,
+    'the default preferred tab stays the official explanation'
+  );
+  assert.ok(
+    src.includes('prefetchEnabled ? "ai" : "explanation"'),
+    'the per-bank prefetch setting selects the AI tab, otherwise the explanation tab'
+  );
   assert.ok(
     src.includes('isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults'),
     'Amboss and Mingming gate'
@@ -90,6 +99,6 @@ test('explanation panels accept the AI tab and the Mingming screen hoists its st
   assert.equal(reviewMounts.length, 2, 'inline and split ReviewExplanationPanel mounts');
 
   const mingming = src.slice(src.indexOf('function MingmingSessionScreen('));
-  assert.match(mingming, /\[explanationTab, setExplanationTab\] = useExplanationTabState\(isAnswered\)/);
+  assert.match(mingming, /\[explanationTab, setExplanationTab\] = useExplanationTabState\(isAnswered, prefetchEnabled \? "ai" : "explanation"\)/);
   assert.equal((mingming.match(/activeTab: explanationTab/g) || []).length, 2);
 });
