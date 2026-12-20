@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 
 // Polish pass over the AI tab: the action header must read real state, the
-// library control lives in the composer row and is themed, and the vertical
+// library control lives in the top action row and is themed, and the vertical
 // rhythm leaves the thread room. Source-shape assertions, like the other
 // qbank AI tests; a live screenshot is still the final proof.
 
@@ -69,7 +69,11 @@ test('actions are real buttons and no dead action is rendered', () => {
   const src = readQbank();
   const actions = aiActionsUi(src);
 
-  assert.equal((actions.match(/type: "button"/g) || []).length, 3, 'three action buttons');
+  assert.equal(
+    (actions.match(/type: "button"/g) || []).length,
+    4,
+    'three action buttons plus the library power toggle'
+  );
   assert.match(actions, /onClick: onTogglePrefetch/);
   assert.match(actions, /onClick: onClearSaved/);
   assert.match(actions, /onClick: onClearChat/);
@@ -118,7 +122,7 @@ test('the actions container stays hit-testable above the tab bar', () => {
 test('the library select is themed for dark and light option lists', () => {
   const css = readCss();
   const qbank = readQbank();
-  const ui = aiTabUi(qbank);
+  const ui = aiActionsUi(qbank);
 
   const select = sliceBetween(css, '.mm-ai-library-select {', '}');
   assert.match(select, /background-color: var\(--mm-exp-surface\)/);
@@ -130,23 +134,25 @@ test('the library select is themed for dark and light option lists', () => {
   assert.match(options, /background-color: var\(--nav-bg, var\(--bg-secondary\)\)/);
   assert.match(options, /color: var\(--text-primary\)/);
 
-  assert.match(ui, /mm-themed-select mm-ai-library-select min-w-0 flex-1/);
+  assert.match(ui, /mm-themed-select mm-ai-library-select min-w-0/);
   assert.match(ui, /height: "24px"/);
 });
 
-test('the library control shares the textarea row and wraps above it', () => {
+test('the library control sits in the top action row, not the composer', () => {
   const qbank = readQbank();
   const css = readCss();
   const ui = aiTabUi(qbank);
+  const actions = aiActionsUi(qbank);
 
-  const row = ui.indexOf('mm-ai-composer-row');
-  const control = ui.indexOf('mm-ai-library-control');
-  const select = ui.indexOf('mm-ai-library-select');
-  const textarea = ui.indexOf('mm-ai-composer-input');
-  assert.ok(row >= 0 && control > row && select > control && textarea > select, 'one composer row');
+  const control = actions.indexOf('mm-ai-library-control');
+  const select = actions.indexOf('mm-ai-library-select');
+  assert.ok(control >= 0 && select > control, 'the select lives in the action row');
+
+  const composerRow = sliceBetween(ui, 'mm-ai-composer-row', 'mm-ai-composer-input');
+  assert.doesNotMatch(composerRow, /mm-ai-library/, 'the composer row no longer holds the library chip');
 
   assert.match(ui, /mm-ai-composer-row flex flex-wrap items-end gap-2 min-w-0/);
-  assert.match(ui, /minWidth: "120px"/, 'the textarea has a floor so the chip wraps first');
+  assert.match(ui, /minWidth: "120px"/, 'the textarea keeps its floor');
 
   const controlCss = sliceBetween(css, '.mm-ai-library-control {', '}');
   assert.match(controlCss, /flex: 0 0 auto/);
@@ -154,7 +160,7 @@ test('the library control shares the textarea row and wraps above it', () => {
 });
 
 test('the library power toggle never turns red', () => {
-  const ui = aiTabUi(readQbank());
+  const ui = aiActionsUi(readQbank());
   const power = sliceBetween(ui, '"aria-pressed": !!libraryEnabled', '}) ]');
 
   assert.match(power, /"aria-pressed": !!libraryEnabled/);
@@ -175,6 +181,15 @@ test('Regenerate and Retry are both wired to the existing handler', () => {
   assert.doesNotMatch(card, /maxHeight/, 'the explanation is not height-capped');
 });
 
+test('citation chips name the library with graceful fallbacks', () => {
+  const src = readQbank();
+  const helper = sliceBetween(src, 'function citationChipLabel(', '// One chip list');
+
+  assert.match(helper, /if \(title && libraryName\) return `\$\{title\} · \$\{libraryName\} · \$\{docLabel\}`;/);
+  assert.match(helper, /return title \? `\$\{title\} · \$\{docLabel\}` : docLabel;/);
+  assert.match(helper, /return `\$\{libraryName\} · \$\{docLabel\}`;/);
+});
+
 test('thread and composer lose the extra vertical padding', () => {
   const css = readCss();
   const ui = aiTabUi(readQbank());
@@ -184,4 +199,8 @@ test('thread and composer lose the extra vertical padding', () => {
   assert.match(css, /\.mm-ai-composer \{\s*padding-block: 6px;/);
   assert.match(ui, /mm-ai-thread min-h-0 space-y-2 py-2/);
   assert.match(css, /\.mm-ai-explanation-card \{\s*margin-block: 0;/);
+
+  // The composer keeps its padding and pinned layout but draws no top rule.
+  assert.match(ui, /className: "mm-ai-composer flex flex-col gap-1 py-1\.5 flex-shrink-0"/);
+  assert.doesNotMatch(ui, /mm-ai-composer[^"]*border-t/);
 });
