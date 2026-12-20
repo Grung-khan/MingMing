@@ -317,6 +317,10 @@ test('maxToolRounds exhaustion forces a text answer instead of failing', async (
   assert.equal(calls.length, 3, 'one forced-text round after the cap');
   assert.deepEqual(calls[2].body.tools, [{ functionDeclarations: TOOLS }], 'tools stay declared for a valid history');
   assert.deepEqual(calls[2].body.toolConfig, { functionCallingConfig: { mode: 'NONE' } }, 'the final round forbids another call');
+  assert.ok(
+    calls[2].body.contents.at(-1).parts.some(part => typeof part.text === 'string' && part.text.includes('Tool budget exhausted')),
+    'the final round carries the explicit answer-now nudge'
+  );
   assert.equal(result.text, 'final answer from gathered results');
   assert.equal(result.toolRounds, 1);
 });
@@ -336,6 +340,7 @@ test('maxToolRounds defaults to 3', async () => {
   assert.equal(result.toolRounds, 3);
   assert.equal(calls.length, 5, 'three tool rounds, the capped round, and the forced answer');
   assert.deepEqual(calls[4].body.toolConfig, { functionCallingConfig: { mode: 'NONE' } });
+  assert.ok(calls[4].body.contents.at(-1).parts.some(part => typeof part.text === 'string' && part.text.includes('Tool budget exhausted')));
   assert.equal(result.text, 'answer');
 });
 
