@@ -107,5 +107,6 @@ test('AI chat, walkthroughs and flashcards survive the cleanup', () => {
   for (const label of ['Ask AI', 'AI Assistant', 'AI Clinical Reasoning Walkthrough']) {
     assert.ok(qbank.includes(label), `qbank.js must keep the "${label}" surface`);
   }
-  assert.ok(ui.includes('getAIWalkthroughs'), 'AI walkthroughs must stay in backup export');
+  assert.ok(ui.includes('getAiBackupExtras'), 'the non-secret AI stores must stay in the backup export');
+  assert.ok(!ui.includes('getAIWalkthroughs'), 'the dead walkthrough backup must not come back');
 });
