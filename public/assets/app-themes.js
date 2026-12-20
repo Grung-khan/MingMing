@@ -78,7 +78,7 @@ const APP_THEMES = [
         isDark: !1,
         family: "Khyber",
         description: "Warm porcelain with maroon ink and accents.",
-        swatch: [ "#FAF4F2", "#FFFFFF", "#7D1F2E", "#2B0F13" ]
+        swatch: [ "#FAF4F2", "#FFFFFF", "#7A1722", "#2B0F13" ]
     },
     {
         id: "khyber",
@@ -86,7 +86,7 @@ const APP_THEMES = [
         isDark: !0,
         family: "Khyber",
         description: "Oxblood maroon with parchment text and a rose accent.",
-        swatch: [ "#171012", "#201418", "#C96674", "#F6EDEB" ]
+        swatch: [ "#171012", "#201418", "#C75A5F", "#F6EDEB" ]
     }
 ];
 
