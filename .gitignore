@@ -151,6 +151,7 @@ public/assets/*-[A-Z0-9]*.js
 !public/assets/ai-chat-session.js
 !public/assets/ai-chat-ui.js
 !public/assets/ai-markdown.js
+!public/assets/reader-ai-pane.js
 .vendor-build/
 
 # Personal/machine-specific config
