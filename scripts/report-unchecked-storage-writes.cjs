@@ -169,9 +169,16 @@ function findUncheckedStorageWrites(root) {
       const close = matchingParen(source, open);
       if (close < 0) continue;
       if (isValueConsumed(source, m.index, close)) continue;
+      const line = lineAt(source, m.index);
+      // A `// best-effort ...` marker on the call's line (or the line above)
+      // is the documented opt-out: the fallback is acceptable there.
+      const lines = source.split("\n");
+      const own = lines[line - 1] || "";
+      const above = lines[line - 2] || "";
+      if (/best-effort/i.test(own) || /^\s*\/\/.*best-effort/i.test(above)) continue;
       entries.push({
         file: `public/assets/${file}`,
-        line: lineAt(source, m.index),
+        line,
         column: m.index - source.lastIndexOf("\n", m.index - 1),
         method: `${m[1]}.${m[2]}`,
         snippet: source.slice(m.index, Math.min(close + 1, m.index + 120)).replace(/\s+/g, " "),

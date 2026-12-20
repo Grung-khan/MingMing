@@ -58,6 +58,19 @@ test('ignores writes inside strings and comments', () => {
   assert.deepEqual(findUncheckedStorageWrites(root), []);
 });
 
+test('honours the best-effort opt-out marker', () => {
+  const root = writeFixture({
+    'c.js': [
+      'import { safeLocalStorage } from "./helpers.js";',
+      '// best-effort cache: safe to lose',
+      'safeLocalStorage.removeItem("cache_a");',
+      'safeLocalStorage.removeItem("cache_b"); // best-effort cache',
+      'safeLocalStorage.removeItem("user_data");',
+    ].join('\n'),
+  });
+  assert.deepEqual(findUncheckedStorageWrites(root).map((e) => e.line), [5]);
+});
+
 test('resolves the aliases imported from helpers.js', () => {
   assert.deepEqual(
     [...safeStorageAliases('import { safeLocalStorage as at, logger } from "./helpers.js";')],
