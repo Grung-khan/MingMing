@@ -19,6 +19,7 @@ var e = Object.defineProperty, t = (t, n, i) => ((t, n, i) => n in t ? e(t, n, {
 
 import { LS_KEYS as n } from "./constants.js";
 import { logger as i } from "./logger.js";
+import { notifyStorageWriteFailure } from "./helpers.js";
 
 function htmlToText(e) {
     const t = document.createElement("div");
@@ -96,7 +97,11 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
     // MM_ai_settings. Moving it to the OS keychain/Keystore (Tauri) is the
     // outstanding work; the getters below stay synchronous until then.
     saveSettings(e) {
-        localStorage.setItem(n.AI_SETTINGS, JSON.stringify(e));
+        try {
+            return localStorage.setItem(n.AI_SETTINGS, JSON.stringify(e)), !0;
+        } catch (t) {
+            return i.error("Failed to save the AI settings", t, "GeminiService"), notifyStorageWriteFailure(n.AI_SETTINGS, t), !1;
+        }
     }
     isAvailable() {
         const e = this.getSettings();
@@ -612,7 +617,7 @@ const geminiClient = GeminiClientClass.getInstance();
 
 // AI chat + walkthroughs are session-only (RAM). Purge any legacy persisted copies.
 try {
-    localStorage.removeItem(n.AI_WALKTHROUGHS), localStorage.removeItem(n.AI_CHAT_HISTORY);
+    localStorage.removeItem(n.AI_WALKTHROUGHS), localStorage.removeItem(n.AI_CHAT_HISTORY); // best-effort cleanup
 } catch {}
 
 export { geminiClient };
