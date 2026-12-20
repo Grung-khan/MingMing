@@ -273,7 +273,7 @@ const PROGRESS_KEY = LS_KEYS.FLASHCARD_PROGRESS, CARD_ROW_PREFIX = LS_KEYS.FLASH
                     }
                     rowCards.add(cardId), lifted += 1;
                 }
-                verified && dataRepo.remove(blobKey);
+                verified && dataRepo.remove(blobKey); // best-effort cache: the rows already win
                 logger.info("[FlashcardProgressService] legacy progress blob lifted to one row per card:", {
                     cards: lifted,
                     removed: verified
@@ -287,9 +287,12 @@ const PROGRESS_KEY = LS_KEYS.FLASHCARD_PROGRESS, CARD_ROW_PREFIX = LS_KEYS.FLASH
     saveCardProgress(cardId, progress) {
         try {
             // §P2c item 8: one row per write, no whole-map rotation.
-            dataRepo.put(this.cardRowKey(cardId), JSON.stringify(progress));
+            if (dataRepo.put(this.cardRowKey(cardId), JSON.stringify(progress))) return !0;
+            return logger.error("[FlashcardProgressService] Progress NOT saved (storage rejected the write):", {
+                cardId
+            }), !1;
         } catch (error) {
-            logger.error("[FlashcardProgressService] Error saving progress:", error);
+            return logger.error("[FlashcardProgressService] Error saving progress:", error), !1;
         }
     }
     reviewCard(cardId, deckId, rating) {
@@ -324,11 +327,13 @@ const PROGRESS_KEY = LS_KEYS.FLASHCARD_PROGRESS, CARD_ROW_PREFIX = LS_KEYS.FLASH
                 relearning_step: result.relearning_step,
                 original_interval: result.original_interval
             };
-            return this.saveCardProgress(cardId, updatedProgress), logger.info("[FlashcardProgressService] Card reviewed:", {
+            const saved = this.saveCardProgress(cardId, updatedProgress);
+            return logger.info("[FlashcardProgressService] Card reviewed:", {
                 cardId,
                 rating,
                 state: result.state,
-                nextReview: result.next_review
+                nextReview: result.next_review,
+                persisted: saved
             }), updatedProgress;
         } catch (error) {
             throw logger.error("[FlashcardProgressService] Error reviewing card:", error), error;
@@ -382,8 +387,10 @@ const PROGRESS_KEY = LS_KEYS.FLASHCARD_PROGRESS, CARD_ROW_PREFIX = LS_KEYS.FLASH
             // row disappears — otherwise the reset card would resurface out
             // of the blob.
             this.getAllProgress();
-            dataRepo.remove(this.cardRowKey(cardId));
-            logger.info("[FlashcardProgressService] Card progress reset:", cardId);
+            const removed = dataRepo.remove(this.cardRowKey(cardId));
+            removed ? logger.info("[FlashcardProgressService] Card progress reset:", cardId) : logger.error("[FlashcardProgressService] Card progress NOT reset (storage rejected the delete):", {
+                cardId
+            });
         } catch (error) {
             logger.error("[FlashcardProgressService] Error resetting progress:", error);
         }
@@ -401,8 +408,12 @@ const PROGRESS_KEY = LS_KEYS.FLASHCARD_PROGRESS, CARD_ROW_PREFIX = LS_KEYS.FLASH
             for (const cardId of Object.keys(this.getAllProgress())) {
                 if (keyMatchesAnySegment(cardId, variants)) keysToRemove.push(this.cardRowKey(cardId));
             }
-            for (const key of keysToRemove) dataRepo.remove(key);
-            logger.info("[FlashcardProgressService] Bank progress cleared", {
+            let ok = !0;
+            for (const key of keysToRemove) ok = dataRepo.remove(key) && ok;
+            ok ? logger.info("[FlashcardProgressService] Bank progress cleared", {
+                resourceId: id,
+                count: keysToRemove.length
+            }) : logger.error("[FlashcardProgressService] Bank progress NOT fully cleared (storage rejected a delete)", {
                 resourceId: id,
                 count: keysToRemove.length
             });
@@ -418,8 +429,11 @@ const PROGRESS_KEY = LS_KEYS.FLASHCARD_PROGRESS, CARD_ROW_PREFIX = LS_KEYS.FLASH
             // rows disappear - otherwise the cleared cards would resurface
             // out of the blob on the next read.
             this.getAllProgress();
-            for (const cardId of ids) dataRepo.remove(this.cardRowKey(cardId));
-            logger.info("[FlashcardProgressService] Card progress cleared", {
+            let ok = !0;
+            for (const cardId of ids) ok = dataRepo.remove(this.cardRowKey(cardId)) && ok;
+            ok ? logger.info("[FlashcardProgressService] Card progress cleared", {
+                count: ids.length
+            }) : logger.error("[FlashcardProgressService] Card progress NOT fully cleared (storage rejected a delete)", {
                 count: ids.length
             });
         } catch (error) {
@@ -433,10 +447,11 @@ const PROGRESS_KEY = LS_KEYS.FLASHCARD_PROGRESS, CARD_ROW_PREFIX = LS_KEYS.FLASH
             // import writes them anew and the next getAllProgress migrates
             // them).
             const scopedPrefix = this.cardRowsScopedPrefix();
-            for (const cardId of Object.keys(this.getAllProgress())) dataRepo.remove(scopedPrefix + cardId);
-            dataRepo.remove(this.getScopedKey(PROGRESS_KEY));
-            dataRepo.remove(PROGRESS_KEY);
-            logger.info("[FlashcardProgressService] All progress cleared");
+            let ok = !0;
+            for (const cardId of Object.keys(this.getAllProgress())) ok = dataRepo.remove(scopedPrefix + cardId) && ok;
+            ok = dataRepo.remove(this.getScopedKey(PROGRESS_KEY)) && ok;
+            ok = dataRepo.remove(PROGRESS_KEY) && ok;
+            ok ? logger.info("[FlashcardProgressService] All progress cleared") : logger.error("[FlashcardProgressService] Progress NOT fully cleared (storage rejected a delete)");
         } catch (error) {
             logger.error("[FlashcardProgressService] Error clearing progress:", error);
         }
