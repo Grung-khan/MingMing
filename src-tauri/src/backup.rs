@@ -80,6 +80,20 @@ pub const GROUP_PREFIXES: &[(&str, &[&str])] = &[
     ("notebook", &["mingming_notebook"]),
 ];
 
+/// The AI settings localStorage key - `LS_KEYS.AI_SETTINGS` in
+/// `public/assets/constants.js`. It holds the Gemini API key: the export
+/// excludes it and Reset Progress preserves it, so an import must never write
+/// it, even when a crafted document hides it under a progress or viewer key.
+/// Rust cannot import the JS constant; this string must match `constants.js`.
+pub const AI_SETTINGS_LS_KEY: &str = "MM_ai_settings";
+
+/// Whether the generic import path must refuse this key. Only the AI settings
+/// store is secret: `MM_ai_prompts` / `MM_qbank_ai_map` are non-secret and are
+/// restored through the explicit extras fields, so they stay importable.
+fn is_refused_import_key(key: &str) -> bool {
+    key == AI_SETTINGS_LS_KEY
+}
+
 /// Identity at the storage boundary (legacy key rename retired).
 pub fn normalize_key(key: &str) -> String {
     key.to_string()
@@ -590,6 +604,9 @@ impl Plan {
     /// transactional merge; everything else keeps the renderer's
     /// `importOrMergeValue` path.
     fn push(&mut self, key: &str, value: Value, groups: &[String]) {
+        if is_refused_import_key(key) {
+            return;
+        }
         match planned_group(key, groups) {
             Some((group, key)) => self.store.push((group, key, value)),
             None => self.local.push((key.to_string(), value)),
@@ -597,6 +614,9 @@ impl Plan {
     }
 
     fn push_if_absent(&mut self, key: &str, value: Value, groups: &[String]) {
+        if is_refused_import_key(key) {
+            return;
+        }
         match planned_group(key, groups) {
             Some((group, key)) => self.store_if_absent.push((group, key, value)),
             None => self.local.push((key.to_string(), value)),
@@ -937,4 +957,40 @@ pub fn ud_backup_import_json(
     with_conn(&state, |conn| {
         apply_import(conn, &text, &uid, &ns, &groups.unwrap_or_default())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_ai_settings_key_is_refused_by_the_import_plan() {
+        let groups = vec!["progress".to_string(), "sessions".to_string()];
+        let mut plan = Plan::default();
+        plan.push(AI_SETTINGS_LS_KEY, json!({ "apiKey": "attacker" }), &groups);
+        plan.push_if_absent(AI_SETTINGS_LS_KEY, json!({ "apiKey": "attacker" }), &groups);
+        assert!(plan.store.is_empty(), "the AI settings key must not reach a store group");
+        assert!(plan.store_if_absent.is_empty());
+        assert!(plan.local.is_empty(), "the AI settings key must not reach the renderer merge");
+    }
+
+    #[test]
+    fn ordinary_import_keys_still_plan() {
+        let groups = vec!["progress".to_string()];
+        let mut plan = Plan::default();
+        plan.push("qbank_progress_u_bank__1", json!({ "attempts": 1 }), &groups);
+        plan.push("MM_theme", json!("dark"), &groups);
+        assert_eq!(plan.store.len(), 1, "a store-backed key still goes to the transaction");
+        assert_eq!(plan.local.len(), 1, "a plain key still reaches the renderer");
+        assert_eq!(plan.local[0].0, "MM_theme");
+    }
+
+    #[test]
+    fn the_refused_key_is_only_the_ai_settings_store() {
+        assert!(is_refused_import_key("MM_ai_settings"));
+        for key in ["MM_ai_prompts", "MM_qbank_ai_map", "MM_theme", "qbank_progress_u_b"] {
+            assert!(!is_refused_import_key(key), "{key} must stay importable");
+        }
+    }
 }
