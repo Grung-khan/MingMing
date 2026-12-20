@@ -1077,6 +1077,7 @@ Judgement calls already made. Re-litigating them costs a session.
 | The AI walkthrough PDF can only be exported while the walkthrough is on screen | looks like missing persistence | the walkthrough itself is session-only for the same reason as above; the PDF is the one way to keep it. |
 | The session Library button is hidden when the bank's publisher is not linked | looks like the button is broken again | the button is there; the reader opens an empty state with *Open Preferences* instead of guessing a library. The link is a user preference (`MM_qbank_library_map`) because a user may own several libraries or none — see `docs/QBANK_LIBRARY_LINKS.md`. |
 | Some library `table N` links open nothing ("Table unavailable") | looks like a broken click handler | the target was never packaged. Bare numeric CMS ids resolve to nothing, and 237 of the ids that *do* match name a keyword span. Strict resolution refuses to guess; ordinal mapping would open a wrong table in 114 docs. See `docs/ARTICLE_TABLE_LINKS.md`. |
+| AI API key secure storage (desktop keychain / Android Keystore) | the Gemini key sits in plaintext in `MM_ai_settings` | not planned currently. The key stays local in `MM_ai_settings`; Settings masks it and offers Clear key. Revisit if a keyring/Keystore dependency is adopted. |
 
 ---
 
