@@ -94,10 +94,10 @@ test('the AI toggle lives in the top bar and is gated by the aiChatbot setting',
     assert.match(topBar, /"aria-pressed": !!aiChatOpen/);
     assert.match(topBar, /"aria-controls": "reader-ai-chat"/);
     assert.match(ADAPTER, /aiChatEnabled: readerSettings\.aiChatbot/);
-    assert.match(ADAPTER, /onToggleAiChat: \(\) => setAiChatOpen\(v => !v\)/);
+    assert.match(ADAPTER, /onToggleAiChat: toggleAiChat/);
     // Starts closed each session and closes when the gate is switched off.
     assert.match(ADAPTER, /\[aiChatOpen, setAiChatOpen\] = r\.useState\(!1\)/);
-    assert.match(ADAPTER, /if \(!readerSettings\.aiChatbot\) setAiChatOpen\(!1\)/);
+    assert.match(ADAPTER, /if \(!readerSettings\.aiChatbot\) closeAiChat\(\)/);
 });
 
 // ---- library + context binding -------------------------------------------
@@ -113,13 +113,13 @@ test('grounding is bound to this database only, or to nothing', () => {
     assert.match(ADAPTER, /\} : null;\n    const aiChat = useReaderAiChat/);
 });
 
-test('the hook receives the article, the active section, the TOC breadcrumb and no selection yet', () => {
+test('the hook receives the article, the active section, the TOC breadcrumb and the pinned selection', () => {
     const hook = between(ADAPTER, 'const aiChat = useReaderAiChat({', 'const aiSettings');
     assert.match(hook, /article: article,/);
     assert.match(hook, /sectionLabel: activeNavItem \? activeNavItem\.label : "",/);
     assert.match(hook, /sectionText: aiSectionText,/);
     assert.match(hook, /tocPath: aiTocPath,/);
-    assert.match(hook, /selectedText: ""/);
+    assert.match(hook, /selectedText: pinnedSelection \? pinnedSelection\.text : ""/);
     // Section text is read from the active section element and memoized by
     // article id + active nav id, never recomputed on unrelated renders.
     assert.match(ADAPTER, /const aiSectionText = r\.useMemo\(\(\) => \{/);
@@ -138,14 +138,14 @@ test('ReaderAiPane receives every domain action and state', () => {
         'toolActivity: aiChat.toolActivity',
         'isAIAvailable: aiChat.isAIAvailable',
         'suggestedQuestions: aiChat.suggestedQuestions',
-        'onSendMessage: aiChat.sendMessage',
+        'onSendMessage: sendAiMessage',
         'onStop: aiChat.stop',
         'onRetry: aiChat.retry',
         'onClearChat: aiChat.clearChat',
-        'onClose: () => setAiChatOpen(!1)',
+        'onClose: closeAiChat',
         'onOpenSettings: () => dispatchOpenSettings()',
         'onOpenCitation: openAiCitation',
-        'onPromptChip: question => aiChat.sendMessage(question)',
+        'onPromptChip: question => sendAiMessage(question)',
         'libraryName: aiLibraryName',
         'independentReview: aiSettings.independentReview === !0',
         'width: width',
@@ -185,7 +185,7 @@ test('Android back closes the AI pane before settings or navigation', () => {
     const settings = back.indexOf('if (settingsOpenRef.current)');
     assert.ok(ai >= 0, 'the AI check is missing');
     assert.ok(settings > ai, 'the AI check must run before the settings check');
-    assert.match(back, /setAiChatOpen\(!1\)/);
+    assert.match(back, /closeAiChat\(\)/);
     assert.match(ADAPTER, /aiChatOpenRef\.current = aiChatOpen/);
 });
 
