@@ -108,13 +108,31 @@ export function getBankAiSettings(bankKey) {
 }
 
 /**
+ * Attach the write outcome as a NON-enumerable `persisted` boolean. The public
+ * shape stays `{prefetch, libraryKey}`, and `{...settings}` never stores the
+ * flag, but a caller can still read `settings.persisted` to surface a failure.
+ */
+function withPersisted(settings, persisted) {
+    Object.defineProperty(settings, "persisted", {
+        value: persisted,
+        enumerable: false,
+        configurable: true,
+        writable: true,
+    });
+    return settings;
+}
+
+/**
  * Merge `patch` into one bank's preferences, store the result and return it.
  * Only `prefetch` and `libraryKey` are honored; a resulting default entry is
  * removed from storage. An empty/invalid key changes nothing.
+ *
+ * A failed write does not change the return shape: the merged settings are
+ * still returned, with a non-enumerable `persisted: false` flag.
  */
 export function setBankAiSettings(bankKey, patch) {
     const key = normalizeBankKey(bankKey);
-    if (!key) return { ...AI_BANK_DEFAULTS };
+    if (!key) return withPersisted({ ...AI_BANK_DEFAULTS }, false);
     const current = getBankAiSettings(key);
     const changes = patch && typeof patch === "object" && !Array.isArray(patch) ? patch : {};
     const next = {
@@ -126,8 +144,7 @@ export function setBankAiSettings(bankKey, patch) {
     const map = readAiMap();
     if (isDefaultEntry(next)) delete map[key];
     else map[key] = next;
-    writeAiMap(map);
-    return next;
+    return withPersisted(next, writeAiMap(map));
 }
 
 /** Drop one bank's stored preferences. Returns true when something was written. */

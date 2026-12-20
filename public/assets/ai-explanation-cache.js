@@ -194,8 +194,14 @@ export async function loadBankCache(dbId) {
         }
     }
 
+    // A disk row must not overwrite a memory entry that is newer: an
+    // explanation generated while this read was in flight is the fresh one,
+    // the file still holds the older copy. Ties keep memory (a missing disk
+    // timestamp is 0, so a fresh in-memory entry always wins).
     let loaded = 0;
     for (const [key, entry] of newest) {
+        const existing = memory.get(key);
+        if (existing !== undefined && existing.createdAt >= entry.createdAt) continue;
         if (putCachedExplanation(key, entry)) loaded += 1;
     }
     return { loaded, skipped };
@@ -228,27 +234,40 @@ export async function persistExplanation(dbId, key, entry) {
     }
 }
 
-// Remove the bank's disk cache and every memory entry for that bank key.
-// `bankKey` is the first segment of a cache key, so the dbId is not needed to
-// find the memory rows.
+// Remove the bank's disk cache first, then every memory entry for that bank
+// key. `bankKey` is the first segment of a cache key, so the dbId is not
+// needed to find the memory rows.
+//
+// Memory is only dropped when the disk clear really succeeded (resolved, even
+// when `removed` is false because the file was already gone) or persistence is
+// unsupported. A failed clear keeps memory and returns `error`, so a caller
+// can surface it instead of telling the user the cache is clear while the file
+// still holds the data. Never throws: `{ removed, supported, error? }`.
 export async function clearBankCache(dbId, bankKey) {
+    const invoke = tauriInvoke();
+    const result = { removed: false, supported: invoke !== null };
+
+    if (invoke) {
+        if (!validDbId(dbId)) {
+            result.error = "invalid db id";
+            return result;
+        }
+        try {
+            const disk = await invoke("db_ai_cache_clear", { req: { db_id: dbId } });
+            result.removed = Boolean(disk && disk.removed);
+        } catch (error) {
+            result.error = errorReason(error);
+            return result;
+        }
+    }
+
     if (nonEmptyString(bankKey)) {
         const prefix = `${bankKey}::`;
         for (const key of [...memory.keys()]) {
             if (key === bankKey || key.startsWith(prefix)) memory.delete(key);
         }
     }
-
-    const invoke = tauriInvoke();
-    if (!invoke || !validDbId(dbId)) {
-        return { removed: false, supported: false };
-    }
-    try {
-        const result = await invoke("db_ai_cache_clear", { req: { db_id: dbId } });
-        return { removed: Boolean(result && result.removed) };
-    } catch (error) {
-        return { removed: false, reason: errorReason(error) };
-    }
+    return result;
 }
 
 // Deduplicate and shrink the bank's disk cache.
