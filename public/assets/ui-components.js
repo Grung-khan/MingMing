@@ -812,6 +812,14 @@ const BACKUP_CATEGORY_GROUPS = {
         return incoming;
     }
     importOrMergeValue(e, t) {
+        // The generic import/merge path must never write a secret-bearing AI
+        // store. MM_ai_settings holds the API key (the export excludes it and
+        // Reset Progress preserves it), and the legacy chat/walkthrough stores
+        // are dead. A crafted backup can carry one of them under an ordinary
+        // progress or viewer key, so refusal happens here, on the key itself.
+        if (e === He.AI_SETTINGS || e === He.AI_CHAT_HISTORY || e === He.AI_WALKTHROUGHS) return Xe.warn("Backup import: refused a secret AI store", {
+            key: e
+        }, "DataExportService"), !1;
         const r = at.getItem(e);
         if (null === r) return at.setItem(e, JSON.stringify(t)) || (Xe.error("Backup import: value NOT saved", {
             key: e
