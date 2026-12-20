@@ -213,6 +213,35 @@ const readMergedProgressQuestions = aliases => {
     return questions;
 };
 
+// Compact attempt summary for the AI tutor: count, last choice, result, time
+// and hint use. Only this question's own progress record is read, and only
+// the newest entries of its answer history are considered - answer keys,
+// booleans and timing, never question text from any question.
+const ATTEMPT_HISTORY_LIMIT = 5;
+const summarizeQuestionAttempts = record => {
+    if (!record || "object" != typeof record) return;
+    const history = Array.isArray(record.answerHistory)
+        ? record.answerHistory.slice(-ATTEMPT_HISTORY_LIMIT)
+        : [];
+    const last = history.length ? history[history.length - 1] : null;
+    const attempts = Number(record.attempts) > 0 ? Number(record.attempts) : history.length || void 0;
+    const lastAnswer = last?.selectedAnswer ?? last?.answer ?? void 0;
+    const lastCorrect = "boolean" == typeof last?.isCorrect
+        ? last.isCorrect
+        : "boolean" == typeof record.correct ? record.correct : void 0;
+    const timeSpent = Number(record.timeSpent) > 0
+        ? Number(record.timeSpent)
+        : Number(last?.timeSpent) > 0 ? Number(last.timeSpent) : void 0;
+    const usedHint = !!(record.usedHint || history.some(entry => entry && entry.usedHint));
+    if (attempts === void 0 && lastAnswer === void 0 && lastCorrect === void 0 && timeSpent === void 0 && !usedHint) return;
+    return { attempts, lastAnswer, lastCorrect, timeSpent, usedHint };
+};
+const attemptHistoryForQuestion = ({ progressKey, bankId, dbId, platform, questionId } = {}) => {
+    if (questionId === void 0 || questionId === null || questionId === "") return;
+    const questions = readMergedProgressQuestions(progressAliasKeys({ progressKey, bankId, dbId, platform }));
+    return summarizeQuestionAttempts(questions[String(questionId)]);
+};
+
 
 // Qbank capabilities for a registered bank: the manifest declares them, the
 // adapter/schema provides them, and the legacy alias table in
@@ -5113,7 +5142,13 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                 setIsLoadingMore(!1), questionLoadGuardRef.current = !1;
             }
         }
-    }, currentQuestion = questions[currentQuestionIndex], currentAnswerOptions = currentQuestion && answersByQuestionId[currentQuestion.id] || [], selectedAnswerId = selectedAnswerByIndex[currentQuestionIndex], isAnswered = answeredByIndex[currentQuestionIndex], aiContext = currentQuestion && isAnswered && ("study" === mode || isReviewMode) ? function() {
+    }, currentQuestion = questions[currentQuestionIndex], currentAnswerOptions = currentQuestion && answersByQuestionId[currentQuestion.id] || [], selectedAnswerId = selectedAnswerByIndex[currentQuestionIndex], isAnswered = answeredByIndex[currentQuestionIndex], attemptHistory = i.useMemo(() => attemptHistoryForQuestion({
+        progressKey: progressKey,
+        bankId: bankId,
+        dbId: contentDbIdForPath(dbPath),
+        platform: platform,
+        questionId: currentQuestion?.id
+    }), [ currentQuestion?.id, selectedAnswerId, isAnswered, progressKey, bankId, platform, dbPath ]), aiContext = currentQuestion && isAnswered && ("study" === mode || isReviewMode) ? function() {
         const correctOption = currentAnswerOptions.find(e => e.is_correct), selectedOption = currentAnswerOptions.find(e => e.id === selectedAnswerId);
         return {
             questionId: currentQuestion.id,
@@ -5132,7 +5167,8 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
             hasImage: currentQuestion.has_image,
             discipline: currentQuestion.discipline,
             system: currentQuestion.system,
-            topic: currentQuestion.topic
+            topic: currentQuestion.topic,
+            attemptHistory: attemptHistory
         };
     }() : null, aiExplanationContext = currentQuestion && ("study" === mode || isReviewMode) ? function() {
         const correctOption = currentAnswerOptions.find(e => e.is_correct);
@@ -12382,7 +12418,13 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         contentRef: questionContentRef,
         autoRestore: !0,
         fullWords: uiSettings.highlightFullWords
-    }), currentQuestion = questions[currentQuestionIndex], currentQuestionKey = currentQuestion ? String(currentQuestion.question_id || currentQuestion.id) : "", currentAnswerOptions = currentQuestion && answersByQuestionId[currentQuestion.id] || [], selectedAnswer = selectedAnswerByIndex[currentQuestionIndex], isAnswered = answeredByIndex[currentQuestionIndex] || !1, aiContext = currentQuestion && isAnswered && ("exam" !== mode || isReviewMode) ? function() {
+    }), currentQuestion = questions[currentQuestionIndex], currentQuestionKey = currentQuestion ? String(currentQuestion.question_id || currentQuestion.id) : "", currentAnswerOptions = currentQuestion && answersByQuestionId[currentQuestion.id] || [], selectedAnswer = selectedAnswerByIndex[currentQuestionIndex], isAnswered = answeredByIndex[currentQuestionIndex] || !1, attemptHistory = i.useMemo(() => attemptHistoryForQuestion({
+        progressKey: progressKey,
+        bankId: bankId,
+        dbId: contentDbIdForPath(dbPath),
+        platform: platform,
+        questionId: currentQuestion?.id
+    }), [ currentQuestion?.id, selectedAnswer, isAnswered, progressKey, bankId, platform, dbPath ]), aiContext = currentQuestion && isAnswered && ("exam" !== mode || isReviewMode) ? function() {
         const selectedOption = currentAnswerOptions.find(e => e.answer_key === selectedAnswer);
         return {
             questionId: currentQuestion.id,
@@ -12400,7 +12442,8 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             hasImage: currentQuestion.question_text?.includes("<img"),
             discipline: currentQuestion.discipline,
             system: currentQuestion.system,
-            topic: currentQuestion.topic
+            topic: currentQuestion.topic,
+            attemptHistory: attemptHistory
         };
     }() : null, aiExplanationContext = currentQuestion && ("study" === mode || isReviewMode) ? {
         // Answer-independent fields only: the context (and so the cache key)
@@ -18454,7 +18497,13 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
     i.useEffect(() => {
         !isLoadingQuestions && !isLoadingMore && loadedQuestionCount < totalQuestions && currentQuestionIndex >= loadedQuestionCount - 10 && dbPath && loadQuestions(loadedQuestionCount, !0);
     }, [ currentQuestionIndex, loadedQuestionCount, totalQuestions, isLoadingQuestions, isLoadingMore, dbPath ]);
-    const currentQuestion = questions[currentQuestionIndex], currentQuestionKey = currentQuestion ? String(currentQuestion.question_id || currentQuestion.id) : "", currentAnswerOptions = currentQuestion && answersByQuestionId[currentQuestion.id] || [], selectedAnswer = selectedAnswerByIndex[currentQuestionIndex], isAnswered = answeredByIndex[currentQuestionIndex] || !1, aiContext = currentQuestion && isAnswered ? function() {
+    const currentQuestion = questions[currentQuestionIndex], currentQuestionKey = currentQuestion ? String(currentQuestion.question_id || currentQuestion.id) : "", currentAnswerOptions = currentQuestion && answersByQuestionId[currentQuestion.id] || [], selectedAnswer = selectedAnswerByIndex[currentQuestionIndex], isAnswered = answeredByIndex[currentQuestionIndex] || !1, attemptHistory = i.useMemo(() => attemptHistoryForQuestion({
+        progressKey: progressKey,
+        bankId: bankId,
+        dbId: contentDbIdForPath(dbPath),
+        platform: platform,
+        questionId: currentQuestion?.id
+    }), [ currentQuestion?.id, selectedAnswer, isAnswered, progressKey, bankId, platform, dbPath ]), aiContext = currentQuestion && isAnswered ? function() {
         const selectedOption = currentAnswerOptions.find(e => e.answer_key === selectedAnswer);
         return {
             questionId: currentQuestion.id,
@@ -18472,7 +18521,8 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             hasImage: currentQuestion.question_text?.includes("<img"),
             discipline: currentQuestion.discipline,
             system: currentQuestion.system,
-            topic: currentQuestion.topic
+            topic: currentQuestion.topic,
+            attemptHistory: attemptHistory
         };
     }() : null, aiExplanationContext = currentQuestion && ("study" === mode || isReviewMode) ? {
         // Answer-independent fields only: the context (and so the cache key)
