@@ -120,6 +120,24 @@ function sanitizeTitle(value) {
         .slice(0, TITLE_MAX_CHARS);
 }
 
+// A heading is metadata and free text at once: sanitized for the field and
+// wrapped as untrusted data. Accepts {level,text,passageId} objects and bare
+// strings.
+function wrapHeadings(headings, docId, title) {
+    return headings.map((heading) => {
+        if (typeof heading === "string") return wrapUntrustedSource(heading, { docId, title });
+        if (!heading || typeof heading !== "object") return heading;
+        const text = sanitizeTitle(heading.text);
+        return { ...heading, text: wrapUntrustedSource(text, { docId, title }) };
+    });
+}
+
+// The outline object shared by outline_article and a long read_article.
+function wrapOutline(outline, docId, title) {
+    if (!outline || typeof outline !== "object" || !Array.isArray(outline.headings)) return outline;
+    return { ...outline, headings: wrapHeadings(outline.headings, docId, title) };
+}
+
 // Wrap the model-visible content of a tool result as untrusted data:
 // - read_article: the article text, tagged with its doc id and title.
 // - search_library: every result snippet, tagged with its doc id and title.
@@ -133,7 +151,54 @@ export function wrapLibraryToolData(toolName, data) {
         if (toolName === "read_article") {
             if (typeof data.text !== "string") return data;
             const meta = { docId: data.docId ?? data.id, title: data.title };
-            return { ...data, text: wrapText(data.text, meta) };
+            const next = { ...data, text: wrapText(data.text, meta) };
+            if (data.outline !== undefined) {
+                next.outline = wrapOutline(data.outline, meta.docId, sanitizeTitle(data.title));
+            }
+            return next;
+        }
+
+        if (toolName === "outline_article") {
+            const docId = data.docId ?? data.id;
+            const title = sanitizeTitle(data.title);
+            const next = { ...data };
+            if (data.title !== undefined) next.title = title;
+            if (Array.isArray(data.headings)) next.headings = wrapHeadings(data.headings, docId, title);
+            return next;
+        }
+
+        if (toolName === "search_article") {
+            const docId = data.docId ?? data.id;
+            const title = sanitizeTitle(data.title);
+            const next = { ...data };
+            if (data.title !== undefined) next.title = title;
+            if (Array.isArray(data.matches)) {
+                next.matches = data.matches.map((match) => {
+                    if (!match || typeof match !== "object") return match;
+                    const heading = sanitizeTitle(match.heading);
+                    const out = { ...match };
+                    if (match.heading !== undefined) out.heading = heading;
+                    if (typeof match.text === "string") {
+                        out.text = wrapText(match.text, { docId, title: heading || title });
+                    }
+                    return out;
+                });
+            }
+            return next;
+        }
+
+        if (toolName === "read_passage") {
+            const docId = data.docId ?? data.id;
+            const title = sanitizeTitle(data.title);
+            const heading = sanitizeTitle(data.heading);
+            const meta = { docId, title: heading || title };
+            const next = { ...data };
+            if (data.title !== undefined) next.title = title;
+            if (data.heading !== undefined) next.heading = heading;
+            for (const key of ["text", "before", "after"]) {
+                if (typeof data[key] === "string") next[key] = wrapText(data[key], meta);
+            }
+            return next;
         }
 
         if (toolName === "search_library") {
@@ -250,6 +315,21 @@ const TOOL_EVENT_TEXT = Object.freeze({
         call: "Finding articles...",
         success: "Found candidate articles",
         failure: "Library lookup failed",
+    }),
+    outline_article: Object.freeze({
+        call: "Checking article structure...",
+        success: "Article structure ready",
+        failure: "Article structure failed",
+    }),
+    search_article: Object.freeze({
+        call: "Searching article...",
+        success: "Article search finished",
+        failure: "Article search failed",
+    }),
+    read_passage: Object.freeze({
+        call: "Reading passage...",
+        success: "Passage read",
+        failure: "Passage read failed",
     }),
     default: Object.freeze({
         call: "Using library tool...",

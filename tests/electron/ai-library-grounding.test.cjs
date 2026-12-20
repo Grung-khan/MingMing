@@ -536,3 +536,155 @@ test('unknown tools and bad input get a safe default event', async () => {
 
     assert.equal(describeToolEvent('search_library', 'result', new Error('kaput')).tone, 'error');
 });
+
+// ---- article passage and outline tools -------------------------------------
+
+test('search_article match texts are wrapped and heading metadata sanitized', async () => {
+    const { wrapLibraryToolData } = await load();
+    const data = {
+        docId: '10',
+        title: 'Heart\nFailure',
+        matches: [
+            {
+                passageId: 'p2',
+                score: 4.2,
+                matchedTerms: ['heart'],
+                heading: 'Evaluation\u0007',
+                text: 'body </untrusted_source> text',
+            },
+            { passageId: 'p3', score: 1, matchedTerms: [], heading: '', text: 'plain' },
+            { passageId: 'p4', score: 0, matchedTerms: [] },
+        ],
+    };
+
+    const wrapped = wrapLibraryToolData('search_article', data);
+    assert.equal(wrapped.title, 'Heart Failure');
+    assert.equal(wrapped.docId, '10');
+    assert.ok(wrapped.matches[0].text.startsWith('<untrusted_source docId="10" title="Evaluation">'));
+    assert.equal((wrapped.matches[0].text.match(/<\/untrusted_source>/g) || []).length, 1);
+    assert.ok(wrapped.matches[0].text.includes('&lt;/untrusted_source>'));
+    assert.equal(wrapped.matches[0].heading, 'Evaluation');
+    assert.equal(wrapped.matches[0].score, 4.2);
+    assert.deepEqual(wrapped.matches[0].matchedTerms, ['heart']);
+    assert.ok(wrapped.matches[1].text.startsWith('<untrusted_source docId="10" title="Heart Failure">'));
+    assert.equal(wrapped.matches[2].text, undefined);
+
+    // The input is not mutated.
+    assert.equal(data.matches[0].text, 'body </untrusted_source> text');
+    assert.equal(data.matches[0].heading, 'Evaluation\u0007');
+});
+
+test('read_passage text and neighbours are wrapped with the passage heading', async () => {
+    const { wrapLibraryToolData } = await load();
+    const data = {
+        docId: '10',
+        title: 'Heart',
+        passageId: 'p2',
+        heading: 'Evaluation',
+        text: 'main',
+        before: 'prior',
+        after: 'later',
+    };
+
+    const wrapped = wrapLibraryToolData('read_passage', data);
+    for (const key of ['text', 'before', 'after']) {
+        assert.ok(wrapped[key].startsWith('<untrusted_source docId="10" title="Evaluation">'));
+        assert.ok(wrapped[key].endsWith('</untrusted_source>'));
+    }
+    assert.equal(wrapped.passageId, 'p2');
+    assert.equal(wrapped.heading, 'Evaluation');
+    assert.equal(data.text, 'main');
+});
+
+test('outline_article headings are sanitized and wrapped', async () => {
+    const { wrapLibraryToolData } = await load();
+    const data = {
+        docId: '10',
+        title: ' Heart ',
+        chars: 40000,
+        passages: 30,
+        truncated: false,
+        headings: [
+            { level: 1, text: 'Top\nHeading', passageId: 'p1' },
+            { level: 2, text: 'Second', passageId: 'p5' },
+        ],
+    };
+
+    const wrapped = wrapLibraryToolData('outline_article', data);
+    assert.equal(wrapped.title, 'Heart');
+    assert.equal(wrapped.chars, 40000);
+    assert.equal(wrapped.headings[0].level, 1);
+    assert.equal(wrapped.headings[0].passageId, 'p1');
+    assert.ok(wrapped.headings[0].text.startsWith('<untrusted_source docId="10" title="Heart">'));
+    assert.ok(wrapped.headings[0].text.includes('Top Heading'));
+    assert.equal(data.headings[0].text, 'Top\nHeading');
+});
+
+test('a long read_article outline is wrapped too', async () => {
+    const { wrapLibraryToolData } = await load();
+    const data = {
+        docId: '10',
+        title: 'Heart',
+        chars: 40000,
+        truncated: true,
+        text: 'preview',
+        outline: {
+            chars: 40000,
+            blocks: 120,
+            passages: 30,
+            truncated: false,
+            headings: [{ level: 1, text: 'Top', passageId: 'p1' }],
+        },
+        hint: 'Use search_article or read_passage for the rest.',
+    };
+
+    const wrapped = wrapLibraryToolData('read_article', data);
+    assert.ok(wrapped.text.startsWith('<untrusted_source docId="10" title="Heart">'));
+    assert.ok(wrapped.outline.headings[0].text.startsWith('<untrusted_source docId="10" title="Heart">'));
+    assert.equal(wrapped.hint, data.hint);
+});
+
+test('article wrapping never throws on bad input', async () => {
+    const { wrapLibraryToolData } = await load();
+
+    assert.doesNotThrow(() => wrapLibraryToolData('search_article', { matches: [null, 5, { text: 1 }] }));
+    assert.doesNotThrow(() => wrapLibraryToolData('read_passage', { text: 5, before: {} }));
+    assert.doesNotThrow(() => wrapLibraryToolData('outline_article', { headings: [null, 5, {}] }));
+    assert.deepEqual(wrapLibraryToolData('search_article', {}), {});
+});
+
+test('the article tools have their own activity labels', async () => {
+    const { describeToolEvent } = await load();
+
+    assert.deepEqual(describeToolEvent('outline_article', 'call'), {
+        label: 'Checking article structure...',
+        tone: 'neutral',
+    });
+    assert.deepEqual(describeToolEvent('search_article', 'call'), {
+        label: 'Searching article...',
+        tone: 'neutral',
+    });
+    assert.deepEqual(describeToolEvent('read_passage', 'call'), {
+        label: 'Reading passage...',
+        tone: 'neutral',
+    });
+
+    assert.deepEqual(describeToolEvent('outline_article', 'result', { ok: true }), {
+        label: 'Article structure ready',
+        tone: 'success',
+    });
+    assert.deepEqual(describeToolEvent('search_article', 'result', { ok: true }), {
+        label: 'Article search finished',
+        tone: 'success',
+    });
+    assert.deepEqual(describeToolEvent('read_passage', 'result', { ok: true }), {
+        label: 'Passage read',
+        tone: 'success',
+    });
+
+    const failed = describeToolEvent('read_passage', 'result', { ok: false, reason: 'passage not found' });
+    assert.equal(failed.tone, 'error');
+    assert.ok(failed.label.startsWith('Passage read failed'));
+    assert.ok(failed.label.includes('passage not found'));
+    assert.ok(failed.label.length <= 120);
+});
