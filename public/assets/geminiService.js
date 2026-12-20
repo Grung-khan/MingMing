@@ -1083,9 +1083,19 @@ const GeminiClientClass = class e {
                         // Drop tools for the rest of this attempt and let it
                         // answer from the results already gathered instead of
                         // failing the whole request. Tools stay declared (the
-                        // history is valid) but mode NONE forbids another call.
+                        // history is valid) but mode NONE forbids another call,
+                        // and the explicit nudge is stronger than the mode alone.
                         if (!forceText) {
                             forceText = true;
+                            const nudge = {
+                                text: "Tool budget exhausted. Answer the question now using the results above. Do not call more tools."
+                            };
+                            const last = extraContents[extraContents.length - 1];
+                            if (last && last.role === "user") {
+                                last.parts = [ ...(last.parts || []), nudge ];
+                            } else {
+                                extraContents.push({ role: "user", parts: [ nudge ] });
+                            }
                             continue;
                         }
                         const exhausted = new Error("AI did not produce an answer after tool use.");
