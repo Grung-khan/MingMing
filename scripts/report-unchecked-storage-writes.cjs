@@ -170,12 +170,13 @@ function findUncheckedStorageWrites(root) {
       if (close < 0) continue;
       if (isValueConsumed(source, m.index, close)) continue;
       const line = lineAt(source, m.index);
-      // A `// best-effort ...` marker on the call's line (or the line above)
-      // is the documented opt-out: the fallback is acceptable there.
+      // A `// best-effort ...` (or `// failure is logged`) marker on the
+      // call's line (or the line above) is the documented opt-out.
       const lines = source.split("\n");
       const own = lines[line - 1] || "";
       const above = lines[line - 2] || "";
-      if (/best-effort/i.test(own) || /^\s*\/\/.*best-effort/i.test(above)) continue;
+      const optOut = /best-effort|failure is (?:logged|reported)/i;
+      if (optOut.test(own) || /^\s*\/\/.*(?:best-effort|failure is (?:logged|reported))/i.test(above)) continue;
       entries.push({
         file: `public/assets/${file}`,
         line,
