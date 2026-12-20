@@ -102,9 +102,21 @@ impl DbPool {
         if let Some(conn) = self.lookup_ai(db_id) {
             return Ok(conn);
         }
-        let path = self
-            .known_path(db_id)
-            .ok_or_else(|| format!("content db not registered: {db_id}"))?;
+        let path = self.known_path(db_id).ok_or_else(|| {
+            // Debug aid: the id the caller used is often the JS config id while
+            // the pool holds the id derived from the database stem. Ids only,
+            // never paths.
+            let mut registered: Vec<String> =
+                lock_or_recover(&self.paths).keys().cloned().collect();
+            registered.sort();
+            registered.truncate(10);
+            let listed = if registered.is_empty() {
+                "none".to_string()
+            } else {
+                registered.join(", ")
+            };
+            format!("content db not registered: {db_id} (registered: {listed})")
+        })?;
         let open_lock = {
             let mut opening = lock_or_recover(&self.opening);
             opening
