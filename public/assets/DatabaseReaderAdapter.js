@@ -179,7 +179,7 @@ const ArticleReader = ({categoryFilter: categoryFilter = "all", showPlatformTabs
             const t = await Ce.getResourcesPreferCache() || [];
             setResources(t);
             try {
-                localStorage.setItem(RESOURCE_CATALOG_CACHE_KEY, JSON.stringify(t));
+                localStorage.setItem(RESOURCE_CATALOG_CACHE_KEY, JSON.stringify(t)); // best-effort cache
             } catch {}
         } catch (t) {
             Se.error("Failed to fetch resources", t, "ResourceBrowser");
@@ -725,7 +725,9 @@ function useBookmarks(databaseId) {
             } ];
         }
         try {
-            De.setItem(key, JSON.stringify(next));
+            De.setItem(key, JSON.stringify(next)) || Se.warn("Bookmark NOT saved (storage rejected the write)", {
+                key
+            }, "useBookmarks");
         } catch (e) {
             Se.warn("Failed to save bookmark", e, "useBookmarks");
         }
@@ -1607,7 +1609,7 @@ const WALKTHROUGH_MODE_LABELS = {
                             activeSide: "front",
                             frontImages: [],
                             backImages: []
-                        }), De.removeItem("flashcard_draft"), t ? t() : e();
+                        }), De.removeItem("flashcard_draft"), t ? t() : e(); // best-effort cache
                     },
                     children: "Cancel"
                 }), n.jsx(ve, {
@@ -1656,7 +1658,7 @@ const WALKTHROUGH_MODE_LABELS = {
                             activeSide: "front",
                             frontImages: [],
                             backImages: []
-                        }), De.removeItem("flashcard_draft"), e();
+                        }), De.removeItem("flashcard_draft"), e(); // best-effort cache
                     },
                     children: G ? "Update" : "Save"
                 }) ]
@@ -2087,7 +2089,7 @@ const WALKTHROUGH_MODE_LABELS = {
                             Se.debug("Minimize clicked", {
                                 currentContent: $
                             }, "FlashcardModal"), $ && ($.front || $.back) && (Se.debug("Saving draft to state and localStorage", {}, "FlashcardModal"), 
-                            M($), De.setItem("flashcard_draft", JSON.stringify($))), o();
+                            M($), De.setItem("flashcard_draft", JSON.stringify($)) || Se.warn("Flashcard draft NOT saved (storage rejected the write)", void 0, "FlashcardModal")), o();
                         },
                         style: {
                             color: "var(--reader-text-primary)"
@@ -2131,7 +2133,7 @@ const WALKTHROUGH_MODE_LABELS = {
                         Se.debug("Mobile minimize clicked", {
                             currentContent: $
                         }, "FlashcardModal"), $ && ($.front || $.back) && (Se.debug("Saving draft to state and localStorage", {}, "FlashcardModal"), 
-                        M($), De.setItem("flashcard_draft", JSON.stringify($))), o();
+                        M($), De.setItem("flashcard_draft", JSON.stringify($)) || Se.warn("Flashcard draft NOT saved (storage rejected the write)", void 0, "FlashcardModal")), o();
                     },
                     className: "flex items-center gap-1 px-3 h-8 rounded-md text-xs hover:bg-accent hover:text-accent-foreground",
                     children: [ n.jsx(L, {
@@ -2158,7 +2160,7 @@ const WALKTHROUGH_MODE_LABELS = {
                 },
                 children: [ "dashboard" === u && n.jsx(Wt, {
                     onCreateNew: () => {
-                        Se.debug("Creating new card, clearing draft", {}, "FlashcardModal"), M(null), De.removeItem("flashcard_draft"), 
+                        Se.debug("Creating new card, clearing draft", {}, "FlashcardModal"), M(null), De.removeItem("flashcard_draft"), // best-effort cache
                         S(e => e + 1), C(!0), h("create");
                     },
                     onViewCard: e => {
@@ -2173,7 +2175,7 @@ const WALKTHROUGH_MODE_LABELS = {
                     onClose: O,
                     onCancel: () => {
                         Se.debug("Cancel clicked, forcing back to dashboard", {}, "FlashcardModal"), M(null), 
-                        De.removeItem("flashcard_draft"), h("dashboard"), t();
+                        De.removeItem("flashcard_draft"), h("dashboard"), t(); // best-effort cache
                     },
                     prefilledFront: s?.front,
                     prefilledBack: s?.back,
@@ -2184,7 +2186,7 @@ const WALKTHROUGH_MODE_LABELS = {
                         Se.debug("onDraftSave called", {
                             draft: e
                         }, "FlashcardModal"), M(e), e.front || e.back || (Se.debug("Draft cleared after save, clearing prefilled content", {}, "FlashcardModal"), 
-                        De.removeItem("flashcard_draft"), S(e => e + 1), l && l(), h("dashboard"));
+                        De.removeItem("flashcard_draft"), S(e => e + 1), l && l(), h("dashboard")); // best-effort cache
                     },
                     onContentChange: e => {
                         Se.debug("Content changed", {
@@ -2250,7 +2252,9 @@ const WALKTHROUGH_MODE_LABELS = {
                 notes: e,
                 version: this.VERSION
             };
-            De.setItem(this.STORAGE_KEY, JSON.stringify(t)), Se.debug(`Notes saved: ${e.length}`, void 0, "notebookService");
+            De.setItem(this.STORAGE_KEY, JSON.stringify(t)) ? Se.debug(`Notes saved: ${e.length}`, void 0, "notebookService") : Se.error("Notes NOT saved (storage rejected the write)", {
+                count: e.length
+            }, "notebookService");
         } catch (t) {
             Se.error("Error saving notes", t, "notebookService");
         }
@@ -2326,7 +2330,7 @@ const WALKTHROUGH_MODE_LABELS = {
         } ];
     }
     clearAllNotes() {
-        De.removeItem(this.STORAGE_KEY);
+        De.removeItem(this.STORAGE_KEY) || Se.error("Notes could not be cleared (storage rejected the delete)", void 0, "notebookService");
     }
 };
 
@@ -2704,7 +2708,9 @@ const ARTICLE_HIGHLIGHTS_PREFIX = "article_highlights_", articleHighlightsStore 
         }, "HighlightService"), !0);
     }
     clearHighlights(e) {
-        this.cache.delete(e), De.removeItem(`${ARTICLE_HIGHLIGHTS_PREFIX}${e}`),
+        this.cache.delete(e), De.removeItem(`${ARTICLE_HIGHLIGHTS_PREFIX}${e}`) || Se.error("Highlights could not be cleared (storage rejected the delete)", {
+            articleId: e
+        }, "HighlightService"),
         Se.debug("Cleared all highlights", {
             articleId: e
         }, "HighlightService");
@@ -2751,13 +2757,15 @@ const ARTICLE_HIGHLIGHTS_PREFIX = "article_highlights_", articleHighlightsStore 
     }
     persistHighlights(e, t) {
         try {
-            De.setItem(`${ARTICLE_HIGHLIGHTS_PREFIX}${e}`, JSON.stringify(t)), this.cache.set(e, t);
+            De.setItem(`${ARTICLE_HIGHLIGHTS_PREFIX}${e}`, JSON.stringify(t)) ? this.cache.set(e, t) : Se.error("Failed to persist highlights (storage rejected the write)", {
+                articleId: e
+            }, "HighlightService");
         } catch (r) {
             if (Se.error("Failed to persist highlights", r, "HighlightService"), r instanceof DOMException && "QuotaExceededError" === r.name) {
                 Se.warn("HighlightService", "Storage quota exceeded, clearing old highlights"), 
                 this.clearOldHighlights();
                 try {
-                    De.setItem(`${ARTICLE_HIGHLIGHTS_PREFIX}${e}`, JSON.stringify(t)), this.cache.set(e, t);
+                    De.setItem(`${ARTICLE_HIGHLIGHTS_PREFIX}${e}`, JSON.stringify(t)), this.cache.set(e, t); // failure is logged in the catch
                 } catch {
                     Se.error("Failed to persist highlights after cleanup", r, "HighlightService");
                 }
@@ -6374,7 +6382,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                         ...t,
                         pageTheme: next
                     };
-                    De.setItem(ze.READER_SETTINGS, JSON.stringify(r));
+                    De.setItem(ze.READER_SETTINGS, JSON.stringify(r)) || Se.warn("Reader settings NOT saved (storage rejected the write)", void 0, "DatabaseReaderAdapter");
                     return r;
                 });
             }
@@ -6813,7 +6821,9 @@ function DatabaseReaderAdapter({config: config, onBack: onBack, initialTocId: in
                     });
                 }
                 try {
-                    De.setItem(ze.LAST_OPENED_ARTICLE + "_" + config.id, String(r));
+                    De.setItem(ze.LAST_OPENED_ARTICLE + "_" + config.id, String(r)) || Se.warn("Last opened article NOT saved", {
+                        databaseId: config.id
+                    }, "DatabaseReaderAdapter");
                     // Home "Quick Resume" record: last article, with a real
                     // timestamp and title (the bare LAST_OPENED_ARTICLE key has
                     // neither).
@@ -6824,8 +6834,10 @@ function DatabaseReaderAdapter({config: config, onBack: onBack, initialTocId: in
                         title: quickResumeTitle,
                         adapter: quickResumeAdapter,
                         at: Date.now()
-                    }));
-                } catch (_) {}
+                    })) || Se.warn("Quick resume record NOT saved (storage rejected the write)", void 0, "DatabaseReaderAdapter");
+                } catch (error) {
+                    Se.warn("Quick resume record NOT saved", error, "DatabaseReaderAdapter");
+                }
                 return !0;
             }
             return Se.warn("DatabaseReaderAdapter", `Document not found: ${t}`), ue.info("Article not available", {
