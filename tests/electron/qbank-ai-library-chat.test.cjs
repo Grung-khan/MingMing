@@ -125,11 +125,25 @@ test('the audit log carries metadata only, never results or article text', () =>
 test('citations are attached to the message but stripped from saved history', () => {
     const body = tutorChatBody();
     assert.ok(
-        body.includes('buildCitationChips(l.text, session?.getRetrievedDocs() || []).valid'),
+        body.includes('buildCitationChips(l.text, session?.getRetrievedDocs() || [], {'),
         'only doc ids retrieved in this conversation survive'
     );
+    assert.ok(
+        body.includes('libraryKey: libraryRef.current?.selected?.key'),
+        'each chip carries the key of the library it was read from'
+    );
+    assert.ok(
+        body.includes('libraryName: libraryRef.current?.selected?.name'),
+        'each chip carries the name of the library it was read from'
+    );
     assert.ok(body.includes('citations: citations'), 'the assistant message carries its chips');
-    assert.ok(QBNK.includes('function stripChatDecorations('));
+    const stripStart = QBNK.indexOf('function stripChatDecorations(');
+    assert.ok(stripStart >= 0, 'saved history is stripped');
+    const stripBody = QBNK.slice(stripStart, QBNK.indexOf('function useAiTutorChat(', stripStart));
+    assert.ok(
+        stripBody.includes('const { citations: citations, toolActivity: toolActivity, ...rest } = message;'),
+        'citations and their provenance never reach saved history'
+    );
     assert.ok(
         body.includes('geminiClient.saveChatHistory(chatIdRef.current, stripChatDecorations(d))'),
         'the send path saves without citations'
@@ -142,15 +156,20 @@ test('citations are attached to the message but stripped from saved history', ()
 
 // ---- UI -------------------------------------------------------------------
 
-test('the AI tab renders tool activity and citation chips', () => {
+test('the AI tab renders tool activity and citation sources', () => {
     const tab = aiTabBody();
     assert.ok(tab.includes('toolActivity: toolActivity = null'), 'the activity state is a prop');
     assert.ok(tab.includes('toolActivity && s.jsxs("div"'), 'the activity line renders above the composer');
     assert.ok(tab.includes('toolActivity.label'), 'the line shows the described label');
     assert.ok(tab.includes('animate-spin'), 'a spinner marks the running round');
-    assert.ok(tab.includes('message.citations'), 'assistant messages render their chips');
-    assert.ok(tab.includes('Docs #'), 'chips read Docs #<id>');
-    assert.ok(tab.includes('title:'), 'chips carry a tooltip');
+    assert.ok(tab.includes('message.citations'), 'assistant messages render their sources');
+    assert.ok(tab.includes('children: "Sources"'), 'the source list has a compact label');
+    assert.ok(tab.includes('citationChipLabel(citation)'), 'chips label the document');
+    assert.ok(tab.includes('title: citationChipTitle(citation)'), 'chips carry a provenance tooltip');
+    assert.ok(tab.includes('onClick: onOpenCitation ? () => onOpenCitation(citation) : void 0'), 'the whole citation is passed');
+    assert.ok(QBNK.includes('function citationChipLabel('), 'the label helper exists');
+    assert.ok(QBNK.includes('function citationChipTitle('), 'the tooltip helper exists');
+    assert.ok(QBNK.includes('Docs #'), 'chips read Docs #<id>');
     const props = QBNK.match(/toolActivity: aiChat\.toolActivity/g) || [];
     assert.equal(props.length, 3, 'every session screen passes the activity state');
 });

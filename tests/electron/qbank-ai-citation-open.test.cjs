@@ -75,15 +75,17 @@ test('citation chips are buttons wired to onOpenCitation', () => {
   assert.match(src, /onToggleLibrary: onToggleLibrary, onOpenCitation: onOpenCitation, className: className/);
   assert.match(src, /message\.citations\.map\(citation => s\.jsx\("button", \{/);
   assert.match(src, /disabled: !onOpenCitation/);
-  assert.match(src, /onClick: onOpenCitation \? \(\) => onOpenCitation\(citation\.docId\) : void 0/);
+  assert.match(src, /onClick: onOpenCitation \? \(\) => onOpenCitation\(citation\) : void 0/);
 
-  // Label and tooltip are unchanged.
+  // Label and tooltip name the document and where it was read from.
+  assert.ok(src.includes('children: citationChipLabel(citation)'));
+  assert.ok(src.includes('title: citationChipTitle(citation)'));
+  assert.ok(src.includes('return title ? `${title} · ${docLabel}` : docLabel;'));
+  assert.ok(src.includes('if (!via || typeof via.tool !== "string") return docLabel;'));
   assert.ok(
-    src.includes('children: citation.title ? `Docs #${citation.docId} · ${citation.title}` : `Docs #${citation.docId}`')
+    src.includes('return query ? `${libraryName} · searched "${query}"` : `${libraryName} · searched the library`;')
   );
-  assert.ok(
-    src.includes('title: citation.title ? `Retrieved document: ${citation.title}` : `Retrieved document ${citation.docId}`')
-  );
+  assert.ok(src.includes('if (via.tool === "read_article") return `${libraryName} · article read`;'));
 });
 
 test('every AI tab mount gets onOpenCitation and every citation target comes from the selected library', () => {
@@ -95,6 +97,26 @@ test('every AI tab mount gets onOpenCitation and every citation target comes fro
     countOccurrences(src, 'const config = aiLibrary.selected?.config;'),
     3,
     'the config must come from the selected library, never from model text'
+  );
+  assert.equal(
+    countOccurrences(src, 'const selectedKey = aiLibrary.selected?.key || aiLibrary.libraryKey;'),
+    3,
+    'the selected key is read from the live selection'
+  );
+  assert.equal(
+    countOccurrences(src, 'typeof citation.docId !== "string"'),
+    3,
+    'only a string doc id is accepted'
+  );
+  assert.equal(
+    countOccurrences(src, 'citation.libraryKey !== selectedKey'),
+    3,
+    'a citation from another library is rejected'
+  );
+  assert.equal(
+    countOccurrences(src, 'it.error("Library changed; reopen the source")'),
+    3,
+    'a stale citation never opens in the new library'
   );
   assert.equal(
     countOccurrences(src, '[citationTarget, setCitationTarget] = i.useState(null)'),
