@@ -78,6 +78,6 @@ test("the reset flow preloads the chunks it imports", () => {
 });
 
 test("reset-flow preload pairs are pinned", () => {
-    assert.equal(catalog.indexOf("flashcardProgressService.js"), 21);
-    assert.deepEqual(pairFor("flashcardProgressService.js").indices, [21, 0]);
+    assert.equal(catalog.indexOf("flashcardProgressService.js"), 19);
+    assert.deepEqual(pairFor("flashcardProgressService.js").indices, [19, 0]);
 });

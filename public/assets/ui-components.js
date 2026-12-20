@@ -16,7 +16,7 @@
 /* cSpell:disable */
 
 // ---- Vite module dependency map ----
-const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = [ "./vendor.js", "./ImageCacheService.js", "./deviceDisplay.js", "./ConfirmationModal.js", "./HomeScreen.js", "./SessionSetup.js", "./subjectDatabaseUtils.js", "./favoritesService.js", "./idUtils.js", "./questionAttemptsService.js", "./SessionSetupWrapper.js", "./imageInterceptor.js", "./ImageViewer.js", "./difficulty.js", "./progressService.js", "./ArticleMode.js", "./DatabaseReaderAdapter.js", "./shared-components.js", "./button.js", "./geminiService.js", "./FlashcardViewer.js", "./flashcardProgressService.js", "./dropdown-menu.js", "./switch.js", "./DatabaseReaderAdapter.css", "./LexiDrugsDatabaseAdapter.js", "./ArticleMode.css", "./UserSettings.js", "./qbank.js", "./qbankSessionService.js", "./crossBankAnalysisService.js", "./qbank.css", "./FlashcardModeWrapper.js", "./notebook-screen.js", "./resource-manager-screen.js"])) => i.map(i => d[i]);
+const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = [ "./vendor.js", "./ImageCacheService.js", "./deviceDisplay.js", "./ConfirmationModal.js", "./HomeScreen.js", "./SessionSetup.js", "./subjectDatabaseUtils.js", "./favoritesService.js", "./idUtils.js", "./SessionSetupWrapper.js", "./imageInterceptor.js", "./ImageViewer.js", "./progressService.js", "./ArticleMode.js", "./DatabaseReaderAdapter.js", "./shared-components.js", "./button.js", "./geminiService.js", "./FlashcardViewer.js", "./flashcardProgressService.js", "./dropdown-menu.js", "./switch.js", "./DatabaseReaderAdapter.css", "./LexiDrugsDatabaseAdapter.js", "./ArticleMode.css", "./UserSettings.js", "./qbank.js", "./qbankSessionService.js", "./crossBankAnalysisService.js", "./qbank.css", "./FlashcardModeWrapper.js", "./notebook-screen.js", "./resource-manager-screen.js"])) => i.map(i => d[i]);
 
 // ---- Class field decorator ----
 var e = Object.defineProperty, t = (t, r, s) => ((t, r, s) => r in t ? e(t, r, {
@@ -1763,7 +1763,7 @@ function useIndexedDBMigration() {
                         return {
                             flashcardProgressService: e
                         };
-                    }, __vite__mapDeps([ 21, 0 ]), import.meta.url);
+                    }, __vite__mapDeps([ 19, 0 ]), import.meta.url);
                     await e.clearAllProgress();
                 } catch {
                     Xe.warn("useGameLogic", "Failed to clear flashcard progress");
@@ -2527,17 +2527,17 @@ const Pa = ({text: e = "Loading", subtitle: t, fullScreen: r = !1}) => a.jsx("di
 
 // ---- Lazy route components ----
 const Ra = Ta(() => I(() => import("./HomeScreen.js"), __vite__mapDeps([ 8, 0 ]), import.meta.url));
-const Oa = Ta(() => I(() => import("./SessionSetup.js"), __vite__mapDeps([ 9, 0, 10, 11, 12 ]), import.meta.url));
-const ja = Ta(() => I(() => import("./SessionSetupWrapper.js"), __vite__mapDeps([ 13, 0, 9, 10, 11, 12 ]), import.meta.url));
+const Oa = Ta(() => I(() => import("./SessionSetup.js"), __vite__mapDeps([ 0, 9, 10, 11 ]), import.meta.url));
+const ja = Ta(() => I(() => import("./SessionSetupWrapper.js"), __vite__mapDeps([ 0, 9, 10, 11 ]), import.meta.url));
 const La = () => null;
 const Fa = () => null;
-const Ua = Ta(() => I(() => import("./ArticleMode.js"), __vite__mapDeps([ 19, 0, 20, 21, 22, 23, 24, 25, 15, 26, 4, 27, 28, 29, 30 ]), import.meta.url));
-const qa = Ta(() => I(() => import("./UserSettings.js"), __vite__mapDeps([ 30, 0, 26, 22, 5 ]), import.meta.url));
+const Ua = Ta(() => I(() => import("./ArticleMode.js"), __vite__mapDeps([ 17, 0, 18, 19, 20, 21, 22, 23, 13, 24, 4, 25, 26, 27, 28 ]), import.meta.url));
+const qa = Ta(() => I(() => import("./UserSettings.js"), __vite__mapDeps([ 28, 0, 24, 20, 5 ]), import.meta.url));
 const Ba = () => null;
-const za = Ta(() => I(() => import("./qbank.js"), __vite__mapDeps([ 0, 19, 20, 21, 22, 23, 24, 14, 25, 4, 26, 27, 7 ]), import.meta.url));
-const Wa = Ta(() => I(() => import("./FlashcardModeWrapper.js"), __vite__mapDeps([ 0, 23, 24, 14, 21, 25, 26 ]), import.meta.url));
-const Nb = Ta(() => I(() => import("./notebook-screen.js"), __vite__mapDeps([ 33, 0 ]), import.meta.url));
-const Rb = Ta(() => I(() => import("./resource-manager-screen.js"), __vite__mapDeps([ 34, 0 ]), import.meta.url));
+const za = Ta(() => I(() => import("./qbank.js"), __vite__mapDeps([ 0, 17, 18, 19, 20, 21, 22, 12, 23, 4, 24, 25, 7 ]), import.meta.url));
+const Wa = Ta(() => I(() => import("./FlashcardModeWrapper.js"), __vite__mapDeps([ 0, 21, 22, 12, 19, 23, 24 ]), import.meta.url));
+const Nb = Ta(() => I(() => import("./notebook-screen.js"), __vite__mapDeps([ 31, 0 ]), import.meta.url));
+const Rb = Ta(() => I(() => import("./resource-manager-screen.js"), __vite__mapDeps([ 32, 0 ]), import.meta.url));
 const Va = () => null;
 
 // ---- Ga (AppContentRouter) ----

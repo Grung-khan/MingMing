@@ -15,7 +15,6 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('node:url');
 
@@ -170,25 +169,10 @@ test('the repository keeps serving reads and writes for a migrated group', async
   assert.equal(ls.getItem(ATTEMPTS_KEY), null, 'a repository write must never land in raw localStorage');
 });
 
-// The service-side half of the bug: it must not write the key directly.
-// questionAttemptsService.js imports the whole app barrel, so it cannot be
-// booted here - the write path is pinned by source instead.
-test('questionAttemptsService writes through the repository, never raw localStorage', () => {
-  const src = fs.readFileSync(
-    path.join(process.cwd(), 'public', 'assets', 'questionAttemptsService.js'),
-    'utf8'
-  );
-  // Strip comments so the explanatory header cannot satisfy the check.
-  const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-  assert.ok(
-    !/localStorage\.setItem/.test(code),
-    'questionAttemptsService.js must not call localStorage.setItem (it would be deleted by the next migration)'
-  );
-  assert.ok(
-    /storage\.setJSON\(this\.STORAGE_KEY/.test(code),
-    'questionAttemptsService.js must persist through storage.setJSON'
-  );
-});
+// The service-side half of that bug is no longer testable at the source:
+// questionAttemptsService.js was removed as dead code in P6-14. The key stays
+// registered in the repository's progress group, so existing stored attempts
+// still migrate - the tests above pin that path.
 
 // --- SEC-4: a rejected flush must lose nothing ----------------------
 // The outbox used to shift() entries before the IPC call, so a rejected flush
