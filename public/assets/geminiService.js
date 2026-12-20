@@ -43,6 +43,17 @@ function createAbortError(e) {
     return t.name = "AbortError", e && (t.cause = e), t;
 }
 
+// functionResponse payloads go back into the prompt, so a failure is folded into
+// one short human-readable reason (never a stack, never a serialized object).
+function toolErrorReason(value) {
+    let reason = "";
+    if (value instanceof Error) reason = value.message;
+    else if ("string" == typeof value) reason = value;
+    else if (value && "string" == typeof value.error) reason = value.error;
+    else value != null && (reason = String(value));
+    return reason && "[object Object]" !== reason || (reason = "Tool execution failed."), reason.length > 300 ? `${reason.slice(0, 300)}…` : reason;
+}
+
 // Parses an SSE body from :streamGenerateContent?alt=sse. Non-`data:` lines,
 // `[DONE]`, empty payloads and malformed JSON are ignored on purpose.
 async function readSseStream(body, onToken, state) {
@@ -585,6 +596,10 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
     }
     // Detailed chat transport: same request/fallback rules as callModelChat, plus
     // streaming, usage metadata, finishReason and a configurable output cap.
+    // opts.tools (Gemini function declarations) turns the call into a function-calling
+    // round; opts.extraContents appends the tool turns built by the caller so far.
+    // Tool rounds always run non-streamed: a functionCall part can be split across
+    // SSE events, so parsing tools out of a stream is unsafe in v1.
     async callModelChatDetailed(e, t, n, a, s, o = {}) {
         const contents = n.map((e, t) => {
             const parts = [ {
@@ -600,7 +615,11 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
                 role: "assistant" === e.role ? "model" : "user",
                 parts: parts
             };
-        }), url = o.stream ? `https://generativelanguage.googleapis.com/v1beta/models/${e}:streamGenerateContent?alt=sse&key=${a}` : `https://generativelanguage.googleapis.com/v1beta/models/${e}:generateContent?key=${a}`;
+        });
+        Array.isArray(o.extraContents) && contents.push(...o.extraContents);
+        const tools = Array.isArray(o.tools) && o.tools.length > 0 ? o.tools : null,
+            stream = !!o.stream && !tools,
+            url = stream ? `https://generativelanguage.googleapis.com/v1beta/models/${e}:streamGenerateContent?alt=sse&key=${a}` : `https://generativelanguage.googleapis.com/v1beta/models/${e}:generateContent?key=${a}`;
         const response = await fetch(url, {
             method: "POST",
             headers: {
@@ -613,6 +632,7 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
                     } ]
                 },
                 contents: contents,
+                ...(tools ? { tools: [ { functionDeclarations: tools } ] } : {}),
                 generationConfig: {
                     temperature: .4,
                     topP: .95,
@@ -645,7 +665,7 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
                 body: body.slice(0, 200)
             }, "GeminiService"), new Error("AI service temporarily unavailable. Please try again later.");
         }
-        if (o.stream) {
+        if (stream) {
             const state = {
                 text: "",
                 usage: null,
@@ -670,14 +690,20 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
             };
         }
         const payload = await response.json(), candidate = payload?.candidates?.[0], parts = candidate?.content?.parts,
-            text = Array.isArray(parts) ? parts.map(e => "string" == typeof e?.text ? e.text : "").join("") : "";
+            text = Array.isArray(parts) ? parts.map(e => "string" == typeof e?.text ? e.text : "").join("") : "",
+            functionCalls = Array.isArray(parts) ? parts.filter(part => part && part.functionCall && "string" == typeof part.functionCall.name).map(part => ({
+                name: part.functionCall.name,
+                args: part.functionCall.args ?? {}
+            })) : [];
         return {
             ok: !0,
             status: 200,
             text: text || void 0,
             usage: payload?.usageMetadata ?? null,
             finishReason: candidate?.finishReason ?? null,
-            model: e
+            model: e,
+            contentParts: Array.isArray(parts) ? parts : [],
+            functionCalls: functionCalls
         };
     }
     async generateChatResponse(e, t, n) {
@@ -720,56 +746,121 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
             const urls = opts.imageUrls?.length ? opts.imageUrls : this.extractImageUrls(opts.questionHtml || "");
             urls.length > 0 && (images = (await Promise.all(urls.slice(0, 3).map(e => this.fetchImageAsBase64(e)))).filter(e => null !== e));
         }
-        const models = this.getAvailableModels();
+        const tools = Array.isArray(opts.tools) && opts.tools.length > 0 ? opts.tools : null,
+            maxToolRounds = Number.isInteger(opts.maxToolRounds) && opts.maxToolRounds >= 0 ? opts.maxToolRounds : 3,
+            models = this.getAvailableModels();
         0 === models.length && (this.rateLimitedUntil.clear(), models.push(...GEMINI_MODEL_CHAIN));
-        let lastError = null, streamMode = !!opts.stream;
-        for (const model of models) for (const key of keys) {
+        let lastError = null, streamMode = !!opts.stream && !tools;
+        for (const model of models) keyLoop: for (const key of keys) {
             const limitedUntil = this.rateLimitedKeys.get(key);
             if (limitedUntil && Date.now() < limitedUntil) continue;
             try {
-                let result;
-                try {
-                    result = await this.callModelChatDetailed(model, e, t, key, images.length > 0 ? images : void 0, {
-                        stream: streamMode,
-                        signal: opts.signal,
-                        onToken: opts.onToken,
-                        maxOutputTokens: opts.maxOutputTokens
-                    });
-                } catch (streamError) {
-                    if (isAbortError(streamError) || opts.signal?.aborted) throw createAbortError(streamError);
-                    // Mid-stream failure policy: tokens already handed to onToken cannot
-                    // be recalled, so replaying a retry would silently duplicate them.
-                    // If anything was emitted the failure is fatal; if the stream died
-                    // before the first token, retry ONCE non-streamed on the next
-                    // candidate (streamMode stays off for the rest of the call).
-                    if (streamMode && "number" == typeof streamError.emittedTokens) {
-                        if (streamError.emittedTokens > 0) throw streamError;
-                        streamMode = !1, lastError = streamError;
-                        continue;
+                // Tool turns are per attempt: a retry on another model/key starts
+                // again from the original history, never from a half-finished loop.
+                const extraContents = [];
+                let toolRounds = 0;
+                for (;;) {
+                    let result;
+                    try {
+                        result = await this.callModelChatDetailed(model, e, t, key, images.length > 0 ? images : void 0, {
+                            stream: streamMode,
+                            signal: opts.signal,
+                            onToken: opts.onToken,
+                            maxOutputTokens: opts.maxOutputTokens,
+                            tools: tools,
+                            extraContents: extraContents
+                        });
+                    } catch (streamError) {
+                        if (isAbortError(streamError) || opts.signal?.aborted) throw createAbortError(streamError);
+                        // Mid-stream failure policy: tokens already handed to onToken cannot
+                        // be recalled, so replaying a retry would silently duplicate them.
+                        // If anything was emitted the failure is fatal; if the stream died
+                        // before the first token, retry ONCE non-streamed on the next
+                        // candidate (streamMode stays off for the rest of the call).
+                        if (streamMode && "number" == typeof streamError.emittedTokens) {
+                            if (streamError.emittedTokens > 0) throw streamError;
+                            streamMode = !1, lastError = streamError;
+                            continue keyLoop;
+                        }
+                        throw streamError;
                     }
-                    throw streamError;
+                    if (result.modelNotFound) {
+                        this.markRateLimited(model), lastError = new Error(`Model ${model} not available`);
+                        break keyLoop;
+                    }
+                    if (result.rateLimited) {
+                        this.markKeyRateLimited(key), this.markRateLimited(model), lastError = new Error(`Rate limited on ${model}`);
+                        continue keyLoop;
+                    }
+                    const finishReason = result.finishReason ?? null, truncated = finishReason === TRUNCATING_FINISH_REASON,
+                        terminal = truncated || NON_RETRYABLE_FINISH_REASONS.has(finishReason),
+                        functionCalls = result.functionCalls || [];
+                    if (!result.text && 0 === functionCalls.length && !terminal) throw new Error("Empty response from AI. Please try again.");
+                    if (0 === functionCalls.length) return {
+                        text: result.text || "",
+                        usage: result.usage ?? null,
+                        finishReason: finishReason,
+                        truncated: truncated,
+                        model: model,
+                        toolRounds: toolRounds
+                    };
+                    if (toolRounds >= maxToolRounds) {
+                        if (result.text) return {
+                            text: result.text,
+                            usage: result.usage ?? null,
+                            finishReason: finishReason,
+                            truncated: truncated,
+                            model: model,
+                            toolRounds: toolRounds
+                        };
+                        const exhausted = new Error("AI did not produce an answer after tool use.");
+                        // Deliberately terminal: replaying the loop on every model/key
+                        // would repeat the tool calls (and their cost) with no new input.
+                        exhausted.toolLoopExhausted = !0;
+                        throw exhausted;
+                    }
+                    toolRounds += 1;
+                    const responseParts = [];
+                    for (const call of functionCalls) {
+                        "function" == typeof opts.onToolCall && opts.onToolCall(call.name, call.args);
+                        let outcome, response;
+                        try {
+                            outcome = "function" == typeof opts.executeTool ? await opts.executeTool(call.name, call.args) : {
+                                ok: !1,
+                                error: "No tool executor configured."
+                            };
+                            response = outcome && !1 === outcome.ok ? {
+                                error: toolErrorReason(outcome)
+                            } : {
+                                result: outcome
+                            };
+                        } catch (toolError) {
+                            outcome = toolError, response = {
+                                error: toolErrorReason(toolError)
+                            };
+                        }
+                        "function" == typeof opts.onToolResult && opts.onToolResult(call.name, outcome);
+                        responseParts.push({
+                            functionResponse: {
+                                name: call.name,
+                                response: response
+                            }
+                        });
+                    }
+                    // The model turn goes back exactly as returned (functionCall parts
+                    // included), followed by one user turn with every functionResponse.
+                    extraContents.push({
+                        role: "model",
+                        parts: result.contentParts
+                    }), extraContents.push({
+                        role: "user",
+                        parts: responseParts
+                    });
                 }
-                if (result.modelNotFound) {
-                    this.markRateLimited(model), lastError = new Error(`Model ${model} not available`);
-                    break;
-                }
-                if (result.rateLimited) {
-                    this.markKeyRateLimited(key), this.markRateLimited(model), lastError = new Error(`Rate limited on ${model}`);
-                    continue;
-                }
-                const finishReason = result.finishReason ?? null, truncated = finishReason === TRUNCATING_FINISH_REASON,
-                    terminal = truncated || NON_RETRYABLE_FINISH_REASONS.has(finishReason);
-                if (!result.text && !terminal) throw new Error("Empty response from AI. Please try again.");
-                return {
-                    text: result.text || "",
-                    usage: result.usage ?? null,
-                    finishReason: finishReason,
-                    truncated: truncated,
-                    model: model
-                };
             } catch (error) {
                 if (isAbortError(error) || opts.signal?.aborted) throw createAbortError(error);
                 if ("number" == typeof error.emittedTokens && error.emittedTokens > 0) throw error;
+                if (error?.toolLoopExhausted) throw error;
                 if (lastError = error instanceof Error ? error : new Error(String(error)), lastError.message.includes("API key")) throw lastError;
                 continue;
             }
