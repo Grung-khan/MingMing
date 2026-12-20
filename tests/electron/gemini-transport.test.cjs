@@ -39,10 +39,10 @@ function installLocalStorage() {
 // geminiService.js is an ES module with three runtime imports. Load a copy with
 // those imports stripped and the real LS_KEYS injected, so the class runs in
 // Node with stubbed fetch/localStorage exactly like the browser build.
-async function loadClient() {
+async function loadClient(settings = { enabled: true, apiKey: API_KEY }) {
   const LS_KEYS = await loadKeys();
   installLocalStorage();
-  localStorage.setItem(LS_KEYS.AI_SETTINGS, JSON.stringify({ enabled: true, apiKey: API_KEY }));
+  localStorage.setItem(LS_KEYS.AI_SETTINGS, JSON.stringify(settings));
   let source = fs.readFileSync(MODULE_PATH, 'utf8');
   source = source.replace(/^import .*;\s*$/gm, '');
   source = source.replace(/^export \{[^}]*\};?\s*$/m, '');
@@ -114,6 +114,34 @@ const okPayload = (text, extra = {}) => ({
   candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP', ...extra.candidate }],
   ...(extra.usageMetadata ? { usageMetadata: extra.usageMetadata } : {}),
 });
+
+const TOOLS = [
+  {
+    name: 'search_library',
+    description: 'Search the selected library',
+    parameters: { type: 'object', properties: { query: { type: 'string' } } },
+  },
+];
+
+const toolCallPayload = calls => ({
+  candidates: [
+    { content: { role: 'model', parts: calls.map(call => ({ functionCall: call })) }, finishReason: 'STOP' },
+  ],
+});
+
+function headerBag(map) {
+  const entries = new Map(Object.entries(map).map(([name, value]) => [name.toLowerCase(), String(value)]));
+  return { get: name => entries.get(String(name).toLowerCase()) ?? null };
+}
+
+function imageResponse(bytes, { mime = 'image/png', headers = {} } = {}) {
+  return {
+    ok: true,
+    status: 200,
+    headers: headerBag({ 'content-type': mime, ...headers }),
+    arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+  };
+}
 
 test('non-streaming detailed call returns text, usage and finishReason', async () => {
   const client = await loadClient();
@@ -278,4 +306,123 @@ test('mid-stream failure before any token retries once non-streamed on the next 
   assert.equal(calls.length, 2);
   assert.match(calls[0].url, /:streamGenerateContent\?alt=sse&key=/);
   assert.match(calls[1].url, /:generateContent\?key=/);
+});
+
+// ---------------------------------------------------------------
+// Image fetching: only local / same-origin images, bounded size.
+// ---------------------------------------------------------------
+
+test('image fetch: a disallowed origin is never fetched', async () => {
+  const client = await loadClient();
+  const calls = stubFetch([]); // any fetch would throw
+  const result = await client.fetchImageAsBase64('https://tracker.example/pixel.png?q=secret');
+  assert.equal(result, null);
+  assert.equal(calls.length, 0, 'a foreign origin must not cause network egress');
+});
+
+test('image fetch: same-origin and custom-scheme URLs are fetched', async () => {
+  const client = await loadClient();
+  const previousLocation = globalThis.location;
+  setGlobal('location', { origin: 'http://localhost:5123' });
+  try {
+    const bytes = new TextEncoder().encode('png-bytes');
+    const calls = stubFetch([imageResponse(bytes), imageResponse(bytes), imageResponse(bytes)]);
+    const sameOrigin = await client.fetchImageAsBase64('/local-databases/qbank/images/a.png');
+    const customScheme = await client.fetchImageAsBase64('mingming-local://local-databases/qbank/images/a.png');
+    const localhost = await client.fetchImageAsBase64('http://mingming-local.localhost/local-databases/a.png');
+    const expected = Buffer.from(bytes).toString('base64');
+    assert.deepEqual(sameOrigin, { mimeType: 'image/png', data: expected });
+    assert.deepEqual(customScheme, { mimeType: 'image/png', data: expected });
+    assert.deepEqual(localhost, { mimeType: 'image/png', data: expected });
+    assert.equal(calls.length, 3);
+  } finally {
+    if (previousLocation === undefined) delete globalThis.location;
+    else setGlobal('location', previousLocation);
+  }
+});
+
+test('image fetch: a data: image URL is decoded without a fetch', async () => {
+  const client = await loadClient();
+  const calls = stubFetch([]);
+  const payload = Buffer.from('inline-bytes').toString('base64');
+  const result = await client.fetchImageAsBase64(`data:image/png;base64,${payload}`);
+  assert.deepEqual(result, { mimeType: 'image/png', data: payload });
+  assert.equal(calls.length, 0);
+});
+
+test('image fetch: an oversized image is skipped', async () => {
+  const client = await loadClient();
+  stubFetch([imageResponse(new Uint8Array(8 * 1024 * 1024 + 1))]);
+  assert.equal(await client.fetchImageAsBase64('mingming-local://big.png'), null);
+});
+
+test('image fetch: a non-image content type is skipped', async () => {
+  const client = await loadClient();
+  stubFetch([imageResponse(new TextEncoder().encode('<html></html>'), { mime: 'text/html' })]);
+  assert.equal(await client.fetchImageAsBase64('mingming-local://page.html'), null);
+});
+
+test('image fetch: the request signal is passed to fetch', async () => {
+  const client = await loadClient();
+  const controller = new AbortController();
+  const calls = stubFetch([imageResponse(new Uint8Array([1, 2, 3]))]);
+  await client.fetchImageAsBase64('mingming-local://img.png', controller.signal);
+  assert.equal(calls[0].init.signal, controller.signal);
+});
+
+// ---------------------------------------------------------------
+// Tool-loop retry: a tool round makes the attempt terminal.
+// ---------------------------------------------------------------
+
+test('a failure after a tool round is terminal and is not retried', async () => {
+  const client = await loadClient();
+  let executed = 0;
+  const calls = stubFetch([
+    jsonResponse(toolCallPayload([{ name: 'search_library', args: { query: 'x' } }])),
+    jsonResponse({ error: 'boom' }, 500),
+  ]);
+  await assert.rejects(
+    client.generateChatResponseDetailed('p', [], {
+      tools: TOOLS,
+      executeTool: async () => {
+        executed += 1;
+        return { ok: true };
+      },
+    })
+  );
+  assert.equal(executed, 1);
+  assert.equal(calls.length, 2, 'the tool round must not be replayed on another model');
+});
+
+test('a rate limit after a tool round does not replay the tool on the next key', async () => {
+  const client = await loadClient({
+    enabled: true,
+    apiKey: API_KEY,
+    additionalApiKeys: ['AIzaSy_second_key_1234567890'],
+  });
+  let executed = 0;
+  const calls = stubFetch([
+    jsonResponse(toolCallPayload([{ name: 'search_library', args: {} }])),
+    jsonResponse({}, 429),
+  ]);
+  await assert.rejects(
+    client.generateChatResponseDetailed('p', [], {
+      tools: TOOLS,
+      executeTool: async () => {
+        executed += 1;
+        return { ok: true };
+      },
+    }),
+    /Rate limited/
+  );
+  assert.equal(executed, 1);
+  assert.equal(calls.length, 2, 'the second key must not restart the tool loop');
+});
+
+test('a failure before any tool round still falls back to the next model', async () => {
+  const client = await loadClient();
+  const calls = stubFetch([jsonResponse({ error: 'boom' }, 500), jsonResponse(okPayload('fallback answer'))]);
+  const result = await client.generateChatResponseDetailed('p', [], { tools: TOOLS, executeTool: async () => ({ ok: true }) });
+  assert.equal(result.text, 'fallback answer');
+  assert.equal(calls.length, 2);
 });

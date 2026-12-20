@@ -74,6 +74,70 @@ function createAbortError(e) {
     return t.name = "AbortError", e && (t.cause = e), t;
 }
 
+// Question HTML is untrusted input, so an <img> src may only point at inline
+// data, the app's own custom scheme, or the app's own origin. Anything else is
+// network egress the app never intended to make.
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+
+function imageUrlOrigin(url) {
+    try {
+        return new URL(url, globalThis.location?.origin || "http://invalid.local").origin;
+    } catch {
+        return "invalid";
+    }
+}
+
+function isAllowedImageUrl(url) {
+    if ("string" != typeof url) return !1;
+    const trimmed = url.trim();
+    if (!trimmed) return !1;
+    if (trimmed.startsWith("data:") || trimmed.startsWith("mingming-local:")) return !0;
+    let parsed;
+    try {
+        parsed = new URL(trimmed, globalThis.location?.origin || void 0);
+    } catch {
+        return !1;
+    }
+    if ("http:" !== parsed.protocol && "https:" !== parsed.protocol) return !1;
+    if ("mingming-local.localhost" === parsed.hostname) return !0;
+    const origin = globalThis.location?.origin;
+    return !!origin && parsed.origin === origin;
+}
+
+// Data URLs never touch the network: decode the payload in place, under the
+// same mime and size rules as a fetched image.
+function dataImageToInlineData(url) {
+    const comma = url.indexOf(",");
+    if (comma < 0) return null;
+    const meta = url.slice(5, comma), payload = url.slice(comma + 1),
+        mimeType = (meta.split(";")[0] || "").trim().toLowerCase();
+    if (!mimeType.startsWith("image/") || "image/svg+xml" === mimeType) return null;
+    if (/;\s*base64$/i.test(meta)) {
+        const data = payload.replace(/\s+/g, "");
+        return Math.floor(data.length * 3 / 4) > MAX_IMAGE_BYTES ? null : {
+            mimeType: mimeType,
+            data: data
+        };
+    }
+    let decoded;
+    try {
+        decoded = decodeURIComponent(payload);
+    } catch {
+        return null;
+    }
+    return decoded.length > MAX_IMAGE_BYTES ? null : {
+        mimeType: mimeType,
+        data: btoa(decoded)
+    };
+}
+
+// Chunked so a multi-megabyte image never hits the argument limit of apply().
+function bytesToBase64(bytes) {
+    let binary = "";
+    for (let offset = 0; offset < bytes.length; offset += 32768) binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
+    return btoa(binary);
+}
+
 // functionResponse payloads go back into the prompt, so a failure is folded into
 // one short human-readable reason (never a stack, never a serialized object).
 function toolErrorReason(value) {
@@ -247,18 +311,30 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
     markRateLimited(e) {
         this.rateLimitedUntil.set(e, Date.now() + 6e4);
     }
-    async fetchImageAsBase64(e) {
+    // Never throws: an image that is not allowed, not an image, or too large is
+    // skipped (null) and the request continues without it.
+    async fetchImageAsBase64(e, signal) {
         try {
-            const t = await fetch(e);
+            if ("string" != typeof e) return null;
+            const url = e.trim();
+            if (!url) return null;
+            if (url.startsWith("data:")) return dataImageToInlineData(url);
+            if (!isAllowedImageUrl(url)) return i.warn("Skipped an image from a disallowed origin", {
+                origin: imageUrlOrigin(url)
+            }, "GeminiService"), null;
+            const t = await fetch(url, signal ? {
+                signal: signal
+            } : {});
             if (!t.ok) return null;
-            const n = await t.blob(), i = n.type || "image/jpeg";
-            if (!i.startsWith("image/") || "image/svg+xml" === i) return null;
-            const a = await n.arrayBuffer(), s = new Uint8Array(a);
-            let o = "";
-            for (let e = 0; e < s.length; e++) o += String.fromCharCode(s[e]);
+            const contentType = (t.headers?.get?.("content-type") || "").split(";")[0].trim().toLowerCase();
+            if (!contentType.startsWith("image/") || "image/svg+xml" === contentType) return null;
+            const declaredLength = Number(t.headers?.get?.("content-length"));
+            if (Number.isFinite(declaredLength) && declaredLength > MAX_IMAGE_BYTES) return null;
+            const buffer = "function" == typeof t.arrayBuffer ? await t.arrayBuffer() : await (await t.blob()).arrayBuffer();
+            if (!buffer || buffer.byteLength > MAX_IMAGE_BYTES) return null;
             return {
-                mimeType: i,
-                data: btoa(o)
+                mimeType: contentType,
+                data: bytesToBase64(new Uint8Array(buffer))
             };
         } catch {
             return null;
@@ -759,7 +835,7 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
         let a = [];
         if (n?.questionHtml || n?.imageUrls?.length) {
             const e = n?.imageUrls?.length ? n.imageUrls : this.extractImageUrls(n?.questionHtml || "");
-            e.length > 0 && (a = (await Promise.all(e.slice(0, 3).map(e => this.fetchImageAsBase64(e)))).filter(e => null !== e));
+            e.length > 0 && (a = (await Promise.all(e.slice(0, 3).map(e => this.fetchImageAsBase64(e, n?.signal)))).filter(e => null !== e));
         }
         const s = this.getAvailableModels();
         0 === s.length && (this.rateLimitedUntil.clear(), s.push(...GEMINI_MODEL_CHAIN));
@@ -791,7 +867,7 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
         let images = [];
         if (opts.questionHtml || opts.imageUrls?.length) {
             const urls = opts.imageUrls?.length ? opts.imageUrls : this.extractImageUrls(opts.questionHtml || "");
-            urls.length > 0 && (images = (await Promise.all(urls.slice(0, 3).map(e => this.fetchImageAsBase64(e)))).filter(e => null !== e));
+            urls.length > 0 && (images = (await Promise.all(urls.slice(0, 3).map(e => this.fetchImageAsBase64(e, opts.signal)))).filter(e => null !== e));
         }
         const tools = Array.isArray(opts.tools) && opts.tools.length > 0 ? opts.tools : null,
             maxToolRounds = Number.isInteger(opts.maxToolRounds) && opts.maxToolRounds >= 0 ? opts.maxToolRounds : 3,
@@ -801,11 +877,15 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
         for (const model of models) keyLoop: for (const key of keys) {
             const limitedUntil = this.rateLimitedKeys.get(key);
             if (limitedUntil && Date.now() < limitedUntil) continue;
+            // Tool rounds have real side effects (library queries, retrieved
+            // documents, the session budget), so once one has run this attempt
+            // is terminal: a retry would re-execute the same tools from the
+            // reset history and could exhaust the budget.
+            let toolRounds = 0;
             try {
                 // Tool turns are per attempt: a retry on another model/key starts
                 // again from the original history, never from a half-finished loop.
                 const extraContents = [];
-                let toolRounds = 0;
                 for (;;) {
                     let result;
                     try {
@@ -833,10 +913,12 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
                     }
                     if (result.modelNotFound) {
                         this.markRateLimited(model), lastError = new Error(`Model ${model} not available`);
+                        if (toolRounds > 0) throw lastError;
                         break keyLoop;
                     }
                     if (result.rateLimited) {
                         this.markKeyRateLimited(key), this.markRateLimited(model), lastError = new Error(`Rate limited on ${model}`);
+                        if (toolRounds > 0) throw lastError;
                         continue keyLoop;
                     }
                     const finishReason = result.finishReason ?? null, truncated = finishReason === TRUNCATING_FINISH_REASON,
@@ -906,6 +988,8 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
                 }
             } catch (error) {
                 if (isAbortError(error) || opts.signal?.aborted) throw createAbortError(error);
+                // A tool already ran: never replay the loop on another model/key.
+                if (toolRounds > 0) throw error;
                 if ("number" == typeof error.emittedTokens && error.emittedTokens > 0) throw error;
                 if (error?.toolLoopExhausted) throw error;
                 if (lastError = error instanceof Error ? error : new Error(String(error)), lastError.message.includes("API key")) throw lastError;
