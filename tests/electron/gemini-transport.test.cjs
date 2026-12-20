@@ -133,6 +133,15 @@ test('non-streaming detailed call returns text, usage and finishReason', async (
   assert.equal(calls[0].body.generationConfig.maxOutputTokens, 2048, 'detailed default cap is 2048');
 });
 
+test('empty history still sends one user content part', async () => {
+  const client = await loadClient();
+  const calls = stubFetch([jsonResponse(okPayload('ok'))]);
+  await client.generateChatResponseDetailed('system only', [], {});
+  assert.equal(calls[0].body.contents.length, 1, 'Gemini rejects an empty contents array');
+  assert.equal(calls[0].body.contents[0].role, 'user');
+  assert.equal(calls[0].body.contents[0].parts[0].text, 'Follow the instructions in the system prompt.');
+});
+
 test('SSE stream emits tokens in order and returns the full text', async () => {
   const client = await loadClient();
   const calls = stubFetch([
