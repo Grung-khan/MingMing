@@ -20,6 +20,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **Slimmer tab headers.** The shared header band lost its oversized padding, icon chip and title scale. On phones the header action labels (Refresh, Import) and the per-category storage chip names collapse to their icons instead of wrapping the row.
 - **Search moved into the tab header.** Libraries, Qbanks, Flashcards and Notebook now put their search field in the page header band, matching Settings, instead of a row below it. On narrow screens the header row wraps and the field takes the full width.
 
+### Under the hood
+
+- **Codebase-wide audit and hardening.** Six parallel readonly audits drove fixes across the session engine, reader, flashcards/notes, storage and the Rust bridge: no silent lost writes or catalog wipes, atomic backup restore, idempotent note restore, one progress scope, correct session paging and order, per-library article caching, bounded reader caches, sanitized content HTML, confined local file serving, read-only content DB support, deterministic search order, one IndexedDB connection, wasm request timeouts, and one shared button/back/control vocabulary.
+- **A gate that can fail.** AST import checking, mapDeps errors, a barrel-import guard and behavioural tests replaced grep-only checks: eight gate steps, ~550 tests.
+
 ### Downloads
 
 | Platform | File | Download |
