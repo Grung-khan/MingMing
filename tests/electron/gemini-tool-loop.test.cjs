@@ -304,7 +304,7 @@ test('an executor returning { ok:false } also sends an error response', async ()
   assert.equal(result.text, 'recovered');
 });
 
-test('maxToolRounds exhaustion answers without tools instead of failing', async () => {
+test('maxToolRounds exhaustion forces a text answer instead of failing', async () => {
   const client = await loadClient();
   const calls = stubFetch([
     toolCallResponse([{ name: 'search_library', args: {} }]),
@@ -314,8 +314,9 @@ test('maxToolRounds exhaustion answers without tools instead of failing', async 
 
   const result = await client.generateChatResponseDetailed('p', [], chatOpts({ maxToolRounds: 1 }));
 
-  assert.equal(calls.length, 3, 'one final no-tools round after the cap');
-  assert.equal(calls[2].body.tools, undefined, 'tools are dropped for the synthesis round');
+  assert.equal(calls.length, 3, 'one forced-text round after the cap');
+  assert.deepEqual(calls[2].body.tools, [{ functionDeclarations: TOOLS }], 'tools stay declared for a valid history');
+  assert.deepEqual(calls[2].body.toolConfig, { functionCallingConfig: { mode: 'NONE' } }, 'the final round forbids another call');
   assert.equal(result.text, 'final answer from gathered results');
   assert.equal(result.toolRounds, 1);
 });
@@ -333,8 +334,8 @@ test('maxToolRounds defaults to 3', async () => {
   const result = await client.generateChatResponseDetailed('p', [], chatOpts());
 
   assert.equal(result.toolRounds, 3);
-  assert.equal(calls.length, 5, 'three tool rounds, the capped round, and the no-tools answer');
-  assert.equal(calls[4].body.tools, undefined);
+  assert.equal(calls.length, 5, 'three tool rounds, the capped round, and the forced answer');
+  assert.deepEqual(calls[4].body.toolConfig, { functionCallingConfig: { mode: 'NONE' } });
   assert.equal(result.text, 'answer');
 });
 
