@@ -396,7 +396,7 @@ const BACKUP_CATEGORY_GROUPS = {
     userProgress: [ "progress" ],
     questionBankProgress: [ "progress" ],
     interruptedSessions: [ "sessions" ]
-}, AI_WALKTHROUGHS_STORAGE_KEY = "MM_ai_walkthroughs", dataExportService = new class {
+}, dataExportService = new class {
     constructor() {
         t(this, "EXPORT_VERSION", "2.0.0"), t(this, "STORAGE_KEYS", {
             flashcardProgress: "flashcard_progress",
@@ -425,7 +425,6 @@ const BACKUP_CATEGORY_GROUPS = {
             userProgressLocal: He.USER_PROGRESS_LOCAL,
             questionBankProgress: "qbank_progress",
             interruptedSessions: He.INTERRUPTED_SESSIONS,
-            aiChatHistory: He.AI_CHAT_HISTORY,
             filterPresets: He.FILTER_PRESETS,
             qbankLibraryMap: He.QBANK_LIBRARY_MAP,
             qbankAppearanceMap: He.QBANK_APPEARANCE_MAP,
@@ -445,9 +444,15 @@ const BACKUP_CATEGORY_GROUPS = {
     }
     /**
      * Categories only the renderer can supply: the raw-localStorage keys
-     * (theme, sound, AI data, filter presets, viewer prefs), plus every
-     * category whose backing group has not migrated. `ud_backup_export`
-     * takes a supplied value verbatim, so the exported shape never changes.
+     * (theme, sound, filter presets, viewer prefs), plus every category whose
+     * backing group has not migrated. `ud_backup_export` takes a supplied
+     * value verbatim, so the exported shape never changes.
+     *
+     * The AI stores are not here: `ud_backup_export` serializes a fixed field
+     * list and ignores unknown extras, so `injectAiExtras` merges them into the
+     * document it returns instead. The old `aiWalkthroughs` / `aiChatHistory`
+     * fields are gone on purpose - both keys are purged at boot
+     * (geminiService.js) and were exported as dead data.
      */
     exportExtras() {
         const batchable = new Set(this.backupGroups()), extras = {
@@ -455,8 +460,6 @@ const BACKUP_CATEGORY_GROUPS = {
                 theme: at.getItem(this.STORAGE_KEYS.theme) || at.getItem(this.STORAGE_KEYS.themeLegacy),
                 soundSettings: this.getSoundSettings()
             },
-            aiWalkthroughs: this.getAIWalkthroughs(),
-            aiChatHistory: this.getAiChatHistory(),
             filterPresets: this.getFilterPresets(),
             qbankLibraryMap: this.getQbankLibraryMap(),
             qbankAppearanceMap: this.getQbankAppearanceMap(),
@@ -494,9 +497,10 @@ const BACKUP_CATEGORY_GROUPS = {
     }
     /**
      * ROADMAP §P2c item 7: the whole document is assembled and serialized in
-     * Rust, from one read of the migrated groups, so the renderer never
-     * builds (or stringifies) a multi-MB object tree. Falls back to the
-     * renderer export on the web/PWA build or a command failure.
+     * Rust, from one read of the migrated groups. The AI extras are not in the
+     * Rust field list, so `injectAiExtras` merges them in - parsing and
+     * re-serializing the document only when there is AI data to add. Falls
+     * back to the renderer export on the web/PWA build or a command failure.
      */
     async exportAllDataJson() {
         const stamp = (new Date).toISOString(), invoke = this.invoke;
@@ -510,7 +514,7 @@ const BACKUP_CATEGORY_GROUPS = {
                     extras: this.exportExtras(),
                     groups: this.backupGroups()
                 });
-                if ("string" == typeof text && text.length > 0) return text;
+                if ("string" == typeof text && text.length > 0) return this.injectAiExtras(text);
             } catch (e) {
                 Xe.warn("Rust backup export unavailable — falling back to the renderer export", e, "DataExportService");
             }
@@ -533,7 +537,6 @@ const BACKUP_CATEGORY_GROUPS = {
                         theme: at.getItem(this.STORAGE_KEYS.theme) || at.getItem(this.STORAGE_KEYS.themeLegacy),
                         soundSettings: this.getSoundSettings()
                     },
-                    aiWalkthroughs: this.getAIWalkthroughs(),
                     userFlashcards: this.getUserFlashcards(),
                     flashcardDecks: this.getFlashcardDecks(),
                     dbFlashcardMarks: this.getDbFlashcardMarks(),
@@ -544,14 +547,16 @@ const BACKUP_CATEGORY_GROUPS = {
                     userProgress: this.getUserProgress(),
                     questionBankProgress: this.getQuestionBankProgress(),
                     interruptedSessions: this.getInterruptedSessions(),
-                    aiChatHistory: this.getAiChatHistory(),
                     filterPresets: this.getFilterPresets(),
                     qbankLibraryMap: this.getQbankLibraryMap(),
                     qbankAppearanceMap: this.getQbankAppearanceMap(),
                     viewerPreferences: this.getViewerPreferences(),
                     qbankSessionMaxQuestions: at.getItem(He.QBANK_SESSION_MAX_QUESTIONS),
                     highlightColorIndex: at.getItem(He.HIGHLIGHT_COLOR_INDEX),
-                    backupReminderEnabled: at.getItem(He.BACKUP_REMINDER_ENABLED)
+                    backupReminderEnabled: at.getItem(He.BACKUP_REMINDER_ENABLED),
+                    // Non-secret AI stores only; MM_ai_settings (the API key)
+                    // is never exported.
+                    ...this.getAiBackupExtras()
                 }
             };
             return Xe.info("Data exported successfully", {
@@ -640,6 +645,9 @@ const BACKUP_CATEGORY_GROUPS = {
                     if (imported.includes("Question Bank Progress")) try {
                         Hr.invalidate && Hr.invalidate(), Hr.cache && Hr.cache.clear();
                     } catch (_) {}
+                    // ud_backup_import_json ignores data keys it does not know,
+                    // so the AI stores a backup carries are restored here.
+                    this.restoreAiExtrasFromText(t);
                     Xe.info("Data imported successfully", { imported }, "DataExportService");
                     return {
                         success: !0,
@@ -669,6 +677,9 @@ const BACKUP_CATEGORY_GROUPS = {
             const r = JSON.parse(t);
             if (!r.version || !r.data) throw new Error("Invalid backup file format");
             const s = [], d = r.data;
+            // AI stores ride outside the Rust categories; only the two
+            // non-secret keys are read, and malformed values are skipped.
+            this.restoreAiBackupExtras(d);
             // ROADMAP §P2c item 7: collect the writes instead of merging key
             // by key. Keys living in migrated SQLite groups go to
             // ud_backup_import in one call (merge + upsert in Rust, one
@@ -903,12 +914,75 @@ const BACKUP_CATEGORY_GROUPS = {
             return null;
         }
     }
-    getAIWalkthroughs() {
+    /** One localStorage JSON object, or null when absent/corrupt/not an object. */
+    getJsonStore(e) {
+        const t = at.getJSON(e, null);
+        return t && "object" == typeof t && !Array.isArray(t) ? t : null;
+    }
+    /**
+     * The non-secret AI stores a backup carries: prompt overrides
+     * (MM_ai_prompts) and per-bank AI preferences (MM_qbank_ai_map).
+     * MM_ai_settings is deliberately absent - it holds the API key.
+     */
+    getAiBackupExtras() {
+        const e = {}, t = this.getJsonStore(He.AI_PROMPTS), r = this.getJsonStore(He.QBANK_AI_MAP);
+        return t && (e.aiPrompts = t), r && (e.qbankAiMap = r), e;
+    }
+    /** Write one restored AI store: a plain JSON object, or skipped. */
+    restoreJsonStore(e, t) {
+        if (!t || "object" != typeof t || Array.isArray(t)) return !1;
         try {
-            const e = at.getItem(AI_WALKTHROUGHS_STORAGE_KEY);
-            return e ? JSON.parse(e) : null;
-        } catch {
-            return null;
+            return at.setJSON(e, t) !== !1;
+        } catch (r) {
+            return Xe.warn(`Backup import: skipped malformed ${e}`, r, "DataExportService"), !1;
+        }
+    }
+    /**
+     * Restore the AI stores a backup carries. MM_ai_settings, the API key and
+     * the dead walkthrough/chat keys are never written, even when an old
+     * backup contains them. Malformed values are skipped, never thrown.
+     */
+    restoreAiBackupExtras(e) {
+        if (!e || "object" != typeof e || Array.isArray(e)) return;
+        this.restoreJsonStore(He.AI_PROMPTS, e.aiPrompts), this.restoreJsonStore(He.QBANK_AI_MAP, e.qbankAiMap);
+    }
+    /**
+     * Merge the AI extras into a Rust-built backup document. ud_backup_export
+     * serializes a fixed field list and ignores unknown `extras`, so these two
+     * plain-localStorage stores would otherwise be missing from every Tauri
+     * backup. The document is parsed and re-serialized as a whole; AI stores
+     * live beside the Rust groups, never inside them.
+     */
+    injectAiExtras(text) {
+        if ("string" != typeof text || !text) return text;
+        try {
+            const doc = JSON.parse(text);
+            if (!doc || "object" != typeof doc || Array.isArray(doc)) return text;
+            const extras = this.getAiBackupExtras();
+            if (!Object.keys(extras).length) return text;
+            // AI stores live beside the Rust groups, never inside them.
+            const data = doc.data && "object" == typeof doc.data && !Array.isArray(doc.data) ? doc.data : (doc.data = {});
+            if (!("aiPrompts" in data)) data.aiPrompts = extras.aiPrompts;
+            if (!("qbankAiMap" in data)) data.qbankAiMap = extras.qbankAiMap;
+            return JSON.stringify(doc);
+        } catch (err) {
+            Xe.warn("Backup export: AI extras not added", err, "DataExportService");
+            return text;
+        }
+    }
+    /**
+     * Read the AI extras back out of a backup document. ud_backup_import_json
+     * ignores unknown keys, so this runs after it. The document is only parsed
+     * when one of the markers is present - a backup without AI data is never
+     * materialized as a renderer object tree.
+     */
+    restoreAiExtrasFromText(e) {
+        if ("string" != typeof e || !e.includes('"aiPrompts":') && !e.includes('"qbankAiMap":')) return;
+        try {
+            const t = JSON.parse(e);
+            this.restoreAiBackupExtras(t && t.data);
+        } catch (t) {
+            Xe.warn("Backup import: skipped unreadable AI extras", t, "DataExportService");
         }
     }
     getAllArticleHighlights() {
@@ -1003,14 +1077,6 @@ const BACKUP_CATEGORY_GROUPS = {
     getInterruptedSessions() {
         try {
             const e = at.getItem(this.STORAGE_KEYS.interruptedSessions);
-            return e ? JSON.parse(e) : null;
-        } catch {
-            return null;
-        }
-    }
-    getAiChatHistory() {
-        try {
-            const e = at.getItem(this.STORAGE_KEYS.aiChatHistory);
             return e ? JSON.parse(e) : null;
         } catch {
             return null;
@@ -1774,7 +1840,14 @@ function useIndexedDBMigration() {
                 } catch {
                     Xe.warn("useGameLogic", "Failed to clear qbank session caches");
                 }
-                const a = new Set([ He.MIGRATION_COMPLETE, He.FIRST_LAUNCH, He.RESET_EPOCH ]), n = [ "progress", "analytics", "insight", "notebook", "challenge", "bookmark", "download", "resource", "flashcard", "article", "clinical", "case", "offline_queue", "qbank", "question_bank", "highlight_", "session" ], o = "string" == typeof e ? e.toLowerCase() : null;
+                // Kept across a reset: identity/migration markers plus the AI
+                // stores - MM_ai_settings holds the API key, MM_ai_prompts the
+                // user's prompt overrides, MM_qbank_ai_map the per-bank AI
+                // preferences. Losing any of them silently discards user work.
+                // (Existing debt: other MM_ preferences - filter presets, the
+                // qbank library/appearance maps, reader settings - are still
+                // wiped by a reset; they are out of scope here.)
+                const a = new Set([ He.MIGRATION_COMPLETE, He.FIRST_LAUNCH, He.RESET_EPOCH, He.AI_SETTINGS, He.AI_PROMPTS, He.QBANK_AI_MAP ]), n = [ "progress", "analytics", "insight", "notebook", "challenge", "bookmark", "download", "resource", "flashcard", "article", "clinical", "case", "offline_queue", "qbank", "question_bank", "highlight_", "session" ], o = "string" == typeof e ? e.toLowerCase() : null;
                 // ROADMAP — Reset Progress: the wipe must be AWAITED and
                 // verified before the reload. clearGroupsForReset drops every
                 // pending repository write and wipes the SQLite groups in one
