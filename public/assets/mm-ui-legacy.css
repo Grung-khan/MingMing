@@ -5028,6 +5028,13 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   --mm-exp-border: var(--nbme-border, var(--border-color));
   --mm-exp-surface: var(--nbme-content-bg, var(--bg-secondary));
   --mm-exp-accent: var(--nbme-primary, var(--accent-primary));
+  /* The DB explanation sets these inline: the same family, size and line
+     height keeps AI prose visually identical to the official text. The size
+     is inherited from the pane container so a Preferences font-size change
+     moves both surfaces together. */
+  --mm-exp-font: var(--mm-content-font-family, Lato, -apple-system, BlinkMacSystemFont, 'segoe ui', 'avenir next', avenir, 'helvetica neue', helvetica, ubuntu, roboto, noto, arial, sans-serif);
+  --mm-exp-size: 1em;
+  --mm-exp-line: 1.65;
 }
 .mm-explanation-tabs--inline {
   --mm-exp-pad: 0px;
@@ -5072,4 +5079,183 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 }
 .mm-ai-composer-input {
   max-height: 6rem;
+}
+.mm-ai-composer-input::placeholder {
+  color: var(--mm-exp-muted);
+  opacity: 0.8;
+}
+/* ---- AI answer and chat typography ----------------------------------------
+   AI text is read like the DB explanation but is React-rendered, so it is a
+   separate prose surface: same palette tokens, no .prose inheritance, and no
+   hardcoded px sizes (the pane container owns the size). */
+.mm-ai-markdown,
+.mm-ai-msg,
+.mm-ai-explanation {
+  -webkit-user-select: text;
+  -moz-user-select: text;
+  -ms-user-select: text;
+  user-select: text;
+  /* The app body disables selection on coarse pointers and the iOS callout;
+     AI answers opt back in like every other reading surface. */
+  -webkit-touch-callout: default;
+}
+.mm-ai-markdown {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--mm-exp-font);
+  font-size: var(--mm-exp-size);
+  line-height: var(--mm-exp-line);
+  font-weight: 400;
+  color: var(--mm-exp-fg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+.mm-ai-markdown p {
+  margin: 0 0 0.75em;
+}
+.mm-ai-markdown > :last-child {
+  margin-bottom: 0;
+}
+.mm-ai-markdown ul,
+.mm-ai-markdown ol {
+  margin: 0.35em 0 0.75em;
+  padding-left: 1.35em;
+  list-style-position: outside;
+}
+.mm-ai-markdown ul {
+  list-style-type: disc;
+}
+.mm-ai-markdown ol {
+  list-style-type: decimal;
+}
+.mm-ai-markdown li {
+  margin: 0.15em 0;
+}
+.mm-ai-markdown li > p {
+  margin: 0;
+}
+.mm-ai-markdown li::marker {
+  color: var(--mm-exp-muted);
+}
+.mm-ai-markdown h1,
+.mm-ai-markdown h2,
+.mm-ai-markdown h3,
+.mm-ai-markdown h4,
+.mm-ai-markdown h5,
+.mm-ai-markdown h6 {
+  margin: 1em 0 0.35em;
+  font: inherit;
+  font-weight: 700;
+  line-height: 1.3;
+  color: inherit;
+}
+.mm-ai-markdown h1:first-child,
+.mm-ai-markdown h2:first-child,
+.mm-ai-markdown h3:first-child,
+.mm-ai-markdown h4:first-child,
+.mm-ai-markdown h5:first-child,
+.mm-ai-markdown h6:first-child {
+  margin-top: 0;
+}
+.mm-ai-markdown strong,
+.mm-ai-markdown b {
+  font-weight: 600;
+  color: var(--content-bold, inherit);
+}
+.mm-ai-markdown em {
+  font-style: italic;
+}
+.mm-ai-markdown a {
+  color: var(--content-link, var(--mm-exp-accent));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.mm-ai-markdown a:hover {
+  color: var(--content-link-hover, var(--mm-exp-accent));
+}
+.mm-ai-markdown code {
+  padding: 0.1em 0.3em;
+  border: 1px solid var(--mm-exp-border);
+  border-radius: 4px;
+  background: var(--mm-exp-surface);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  font-size: 0.9em;
+}
+.mm-ai-markdown pre {
+  margin: 0 0 0.75em;
+  padding: 10px 12px;
+  overflow-x: auto;
+  border: 1px solid var(--mm-exp-border);
+  border-radius: 8px;
+  background: var(--mm-exp-surface);
+  -webkit-overflow-scrolling: touch;
+}
+.mm-ai-markdown pre code {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  white-space: pre;
+}
+.mm-ai-markdown blockquote {
+  margin: 0 0 0.75em;
+  padding: 0.15em 0 0.15em 0.85em;
+  border-left: 3px solid var(--mm-exp-border);
+  color: var(--mm-exp-muted);
+}
+.mm-ai-markdown blockquote p {
+  margin: 0.25em 0;
+}
+.mm-ai-markdown hr {
+  margin: 1em 0;
+  border: 0;
+  border-top: 1px solid var(--mm-exp-border);
+}
+.mm-ai-table-wrap {
+  margin: 0.75em 0;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--mm-exp-border);
+  border-radius: 8px;
+  -webkit-overflow-scrolling: touch;
+}
+.mm-ai-table {
+  width: 100%;
+  min-width: max-content;
+  border-collapse: collapse;
+  font-size: 0.92em;
+}
+.mm-ai-table th,
+.mm-ai-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--mm-exp-border);
+  text-align: left;
+  vertical-align: top;
+}
+.mm-ai-table thead th {
+  background: var(--mm-exp-surface);
+  font-weight: 600;
+  color: var(--mm-exp-fg);
+}
+.mm-ai-table tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--mm-exp-surface) 65%, transparent);
+}
+.mm-ai-table tbody tr:hover {
+  background: color-mix(in srgb, var(--mm-exp-fg) 7%, transparent);
+}
+.mm-ai-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.mm-ai-table th + th,
+.mm-ai-table td + td {
+  border-left: 1px solid var(--mm-exp-border);
+}
+.mm-ai-mini-action:hover {
+  background: color-mix(in srgb, var(--mm-exp-fg) 10%, transparent);
+}
+.mm-ai-suggestion:hover {
+  background: color-mix(in srgb, var(--mm-exp-fg) 8%, transparent);
+}
+.mm-ai-markdown mark[data-highlight] {
+  color: #000;
 }

@@ -907,12 +907,15 @@ function useHighlightSync(config) {
         n.preventDefault(), n.stopPropagation();
         const o = n.currentTarget;
         if (!o || "true" !== o.getAttribute("data-highlight")) return;
-        const i = (o.textContent || "").trim(), c = o.getAttribute("data-color") || "", d = o.getAttribute("data-range-idx"), m = o.parentNode;
+        const isAiMark = !!o.closest(".mm-ai-markdown"), i = (o.textContent || "").trim(), c = o.getAttribute("data-color") || "", d = o.getAttribute("data-range-idx"), m = o.parentNode;
         if (m) {
             for (;o.firstChild; ) m.insertBefore(o.firstChild, o);
             m.removeChild(o), m.normalize();
         }
         appliedMarksRef.current.delete(o);
+        // Ephemeral AI marks have no stored record: touching the per-question
+        // store here could splice away a DB explanation range with equal text.
+        if (isAiMark) return;
         const u = Zs.loadHighlights(userId, platform, bankId, questionId);
         if (u) {
             if (u.ranges.length, null != d) {
@@ -931,7 +934,7 @@ function useHighlightSync(config) {
             const s = n, r = s.textContent || "";
             if (!r.trim()) continue;
             const a = s.parentElement;
-            if (!a?.closest(".uworld-question-content, .uworld-answer-content, .uworld-explanation-content, .nbme-question-content, .nbme-answer-content, .nbme-answer-choices, .nbme-explanation-content, .amboss-question-content, .amboss-explanation-content, .explanation-content, .prose")) continue;
+            if (!a?.closest(".uworld-question-content, .uworld-answer-content, .uworld-explanation-content, .nbme-question-content, .nbme-answer-content, .nbme-answer-choices, .nbme-explanation-content, .amboss-question-content, .amboss-explanation-content, .explanation-content, .prose, .mm-ai-markdown")) continue;
             if (a?.closest('mark[data-highlight="true"]')) continue;
             const o = document.createRange();
             o.selectNodeContents(s);
@@ -973,7 +976,13 @@ function useHighlightSync(config) {
                 anchorRange.setStart(u[0].node, u[0].startOffset);
                 anchorRange.setEnd(u[u.length - 1].node, u[u.length - 1].endOffset);
             }
-            const anchor = anchorForRange(contentRef.current, anchorRange);
+            // AI answers are React-rendered and re-render while streaming, so a
+            // mark inside them cannot be restored reliably. Keep AI marks
+            // ephemeral: they are never written to the per-question highlight
+            // store, whose absolute offsets and range indexes describe the DB
+            // explanation text.
+            const isAiSelection = u.some(({node: s}) => !!s.parentElement?.closest?.(".mm-ai-markdown"));
+            const anchor = isAiSelection ? null : anchorForRange(contentRef.current, anchorRange);
             const x = [];
             for (let t = u.length - 1; t >= 0; t--) {
                 const {node: s, startOffset: r, endOffset: a} = u[t];
@@ -985,14 +994,16 @@ function useHighlightSync(config) {
                 } catch {}
             }
             if (x.length > 0) {
-                const n = {
-                    startOffset: o.startOffset,
-                    endOffset: o.endOffset,
-                    text: fullWords ? x.slice().reverse().map(m => m.textContent || "").join("") : i,
-                    ...anchor,
-                    color: e
-                };
-                Zs.addHighlight(userId, platform, bankId, questionId, n);
+                if (isAiSelection) x.forEach(mark => mark.setAttribute("data-highlight-ephemeral", "true")); else {
+                    const n = {
+                        startOffset: o.startOffset,
+                        endOffset: o.endOffset,
+                        text: fullWords ? x.slice().reverse().map(m => m.textContent || "").join("") : i,
+                        ...anchor,
+                        color: e
+                    };
+                    Zs.addHighlight(userId, platform, bankId, questionId, n);
+                }
             }
             n.removeAllRanges();
         } catch (o) {
@@ -2118,36 +2129,54 @@ function answerIdForSkin(options, stored) {
 }
 
 function RenderInlineMarkdown(e) {
-    const t = [];
-    let r = e, a = 0;
-    for (;r.length > 0; ) {
-        const e = r.match(/\*\*(.+?)\*\*/), n = r.match(/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/), o = r.match(/`(.+?)`/);
-        let i = null;
-        for (const [t, s] of [ [ "bold", e ], [ "italic", n ], [ "code", o ] ]) void 0 !== s?.index && (!i || s.index < i.index) && (i = {
-            type: t,
-            index: s.index,
-            match: s
-        });
-        if (!i) {
-            t.push(s.jsx(j.Fragment, {
-                children: r
-            }, a++));
+    const nodes = [];
+    let rest = e, key = 0;
+    for (;rest.length > 0; ) {
+        const matches = [
+            [ "bold", rest.match(/\*\*(.+?)\*\*/) ],
+            [ "italic", rest.match(/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/) ],
+            [ "code", rest.match(/`(.+?)`/) ],
+            [ "link", rest.match(/\[([^\]]+)\]\(([^)\s]+)\)/) ]
+        ];
+        let hit = null;
+        for (const [type, match] of matches) {
+            if (void 0 !== match?.index && (!hit || match.index < hit.index)) hit = {
+                type: type,
+                index: match.index,
+                match: match
+            };
+        }
+        if (!hit) {
+            nodes.push(s.jsx(j.Fragment, {
+                children: rest
+            }, key++));
             break;
         }
-        i.index > 0 && t.push(s.jsx(j.Fragment, {
-            children: r.slice(0, i.index)
-        }, a++)), "bold" === i.type ? t.push(s.jsx("strong", {
-            className: "font-semibold",
-            children: i.match[1]
-        }, a++)) : "italic" === i.type ? t.push(s.jsx("em", {
-            className: "italic",
-            children: i.match[1]
-        }, a++)) : t.push(s.jsx("code", {
-            className: "px-1 py-0.5 rounded text-xs font-mono bg-[var(--bg-tertiary)]",
-            children: i.match[1]
-        }, a++)), r = r.slice(i.index + i.match[0].length);
+        hit.index > 0 && nodes.push(s.jsx(j.Fragment, {
+            children: rest.slice(0, hit.index)
+        }, key++));
+        if ("bold" === hit.type) nodes.push(s.jsx("strong", {
+            children: hit.match[1]
+        }, key++)); else if ("italic" === hit.type) nodes.push(s.jsx("em", {
+            children: hit.match[1]
+        }, key++)); else if ("code" === hit.type) nodes.push(s.jsx("code", {
+            className: "mm-ai-inline-code",
+            children: hit.match[1]
+        }, key++)); else {
+            // Only real schemes become links: model output is untrusted, so
+            // javascript:/data: URLs degrade to a plain anchor.
+            const href = /^(https?:|mailto:)/i.test(hit.match[2]) ? hit.match[2] : "#";
+            nodes.push(s.jsx("a", {
+                className: "mm-ai-link",
+                href: href,
+                target: "_blank",
+                rel: "noreferrer noopener",
+                children: hit.match[1]
+            }, key++));
+        }
+        rest = rest.slice(hit.index + hit.match[0].length);
     }
-    return t;
+    return nodes;
 }
 
 function IsBulletLine(e) {
@@ -2155,7 +2184,7 @@ function IsBulletLine(e) {
 }
 
 function IsNumberedLine(e) {
-    return /^\s*\d+\)\s+/.test(e);
+    return /^\s*\d+[.)]\s+/.test(e);
 }
 
 function HeadingLevel(e) {
@@ -2178,84 +2207,130 @@ function SplitTableCells(e) {
 }
 
 function RenderMarkdownTable(e, t) {
-    const r = e.map(SplitTableCells), a = r.length > 1 && IsTableSeparatorLine(e[1]), n = r[0] || [], o = a ? r.slice(2) : r.slice(1), i = Math.max(n.length, ...o.map(e => e.length), 0), l = Array.from({
-        length: i
-    }, (e, t) => n[t] || ""), c = o.map(e => Array.from({
-        length: i
-    }, (t, s) => e[s] || ""));
+    const rows = e.map(SplitTableCells), hasHeader = rows.length > 1 && IsTableSeparatorLine(e[1]), header = rows[0] || [], body = hasHeader ? rows.slice(2) : rows.slice(1), columnCount = Math.max(header.length, ...body.map(row => row.length), 0), headerCells = Array.from({
+        length: columnCount
+    }, (_, index) => header[index] || ""), bodyRows = body.map(row => Array.from({
+        length: columnCount
+    }, (_, index) => row[index] || ""));
+    // The wrapper owns the border and the horizontal scroll; cell borders and
+    // zebra striping live in mm-ui-legacy.css (the old Tailwind odd:/even:
+    // classes were never emitted, so every row looked the same).
     return s.jsx("div", {
-        className: "my-3 overflow-x-auto rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)]",
+        className: "mm-ai-table-wrap",
         children: s.jsxs("table", {
-            className: "min-w-full border-collapse text-[12.5px]",
+            className: "mm-ai-table",
             children: [ s.jsx("thead", {
-                className: "bg-[var(--bg-tertiary)]",
                 children: s.jsx("tr", {
-                    children: l.map((e, t) => s.jsx("th", {
-                        className: "border-b border-[var(--border-color)] px-3 py-2 text-left font-semibold text-[var(--text-primary)]",
-                        children: RenderInlineMarkdown(e)
-                    }, t))
+                    children: headerCells.map((cell, index) => s.jsx("th", {
+                        children: RenderInlineMarkdown(cell)
+                    }, index))
                 })
             }), s.jsx("tbody", {
-                children: c.map((e, t) => s.jsx("tr", {
-                    className: "odd:bg-transparent even:bg-[var(--bg-tertiary)]",
-                    children: e.map((e, t) => s.jsx("td", {
-                        className: "border-b border-[var(--border-color)] px-3 py-2 align-top text-[var(--text-secondary)]",
-                        children: RenderInlineMarkdown(e)
-                    }, t))
-                }, t))
+                children: bodyRows.map((row, rowIndex) => s.jsx("tr", {
+                    children: row.map((cell, cellIndex) => s.jsx("td", {
+                        children: RenderInlineMarkdown(cell)
+                    }, cellIndex))
+                }, rowIndex))
             }) ]
         })
     }, t);
 }
 
 function RenderAIMessageMarkdown(markdown) {
-    const lines = markdown.split("\n"), nodes = [];
-    let nodeId = 0, currentListItems = [];
+    const lines = String(markdown ?? "").split("\n"), nodes = [];
+    let nodeId = 0, pendingList = null;
     const flushPendingList = () => {
-        0 !== currentListItems.length && (nodes.push(s.jsx("ul", {
-            className: "list-disc list-outside ml-5 space-y-0.5 my-1",
-            children: currentListItems.map((e, t) => s.jsx("li", {
-                className: "text-[13px] leading-relaxed",
-                children: RenderInlineMarkdown(e.replace(/^\s*[-•*]\s*/, ""))
-            }, t))
-        }, nodeId++)), currentListItems = []);
+        if (!pendingList || 0 === pendingList.items.length) {
+            pendingList = null;
+            return;
+        }
+        const ListTag = "ul" === pendingList.type ? "ul" : "ol";
+        nodes.push(s.jsx(ListTag, {
+            className: "mm-ai-list",
+            children: pendingList.items.map((item, index) => s.jsx("li", {
+                children: RenderInlineMarkdown(item)
+            }, index))
+        }, nodeId++)), pendingList = null;
     };
+    const isBlockStart = line => "" === line.trim() || IsBulletLine(line) || IsNumberedLine(line) || HeadingLevel(line) > 0 || IsTableRowLine(line) || /^\s*(```|~~~)/.test(line) || /^\s*>/.test(line);
     for (let i = 0; i < lines.length; i++) {
-        const e = lines[i], l = e.trim();
-        if ("" === l) {
+        const line = lines[i], trimmed = line.trim();
+        if ("" === trimmed) {
             flushPendingList();
             continue;
         }
-        if (IsBulletLine(e)) {
-            currentListItems.push(e);
+        // Fenced code: everything up to the closing fence is literal.
+        const fence = line.match(/^\s*(```|~~~)(.*)$/);
+        if (fence) {
+            flushPendingList();
+            const marker = fence[1], language = fence[2].trim(), codeLines = [];
+            let next = i + 1;
+            for (;next < lines.length && !lines[next].trim().startsWith(marker); next++) codeLines.push(lines[next]);
+            nodes.push(s.jsx("pre", {
+                className: "mm-ai-code-block",
+                children: s.jsx("code", {
+                    className: language ? `language-${language}` : void 0,
+                    children: codeLines.join("\n")
+                })
+            }, nodeId++)), i = next;
+            continue;
+        }
+        if (IsBulletLine(line)) {
+            pendingList && "ul" === pendingList.type || (flushPendingList(), pendingList = {
+                type: "ul",
+                items: []
+            });
+            pendingList.items.push(line.replace(/^\s*[-•*]\s*/, ""));
+            continue;
+        }
+        if (IsNumberedLine(line)) {
+            pendingList && "ol" === pendingList.type || (flushPendingList(), pendingList = {
+                type: "ol",
+                items: []
+            });
+            pendingList.items.push(line.replace(/^\s*\d+[.)]\s+/, ""));
             continue;
         }
         flushPendingList();
-        const c = HeadingLevel(e);
-        if (c > 0) {
-            const e = l.replace(/^#{1,6}\s+/, ""), t = c <= 2 ? "text-[15px] font-bold mt-3 mb-1 text-[var(--text-accent)]" : "text-[13.5px] font-semibold mt-3 mb-1 text-[var(--text-accent)]";
-            nodes.push(s.jsx("p", {
-                className: t,
-                children: RenderInlineMarkdown(e)
+        const headingLevel = HeadingLevel(line);
+        if (headingLevel > 0) {
+            // Real heading elements: the CSS makes them inherit size/colour
+            // from the markdown root and only adds weight and spacing.
+            const HeadingTag = `h${Math.min(headingLevel, 6)}`;
+            nodes.push(s.jsx(HeadingTag, {
+                className: "mm-ai-heading",
+                children: RenderInlineMarkdown(trimmed.replace(/^#{1,6}\s+/, ""))
             }, nodeId++));
             continue;
         }
-        if (IsTableRowLine(e)) {
-            const s = [ e ];
-            let n = i + 1;
-            for (;n < lines.length && IsTableRowLine(lines[n]); ) s.push(lines[n]), n++;
-            if (s.length >= 2 && IsTableSeparatorLine(s[1])) {
-                nodes.push(RenderMarkdownTable(s, nodeId++)), i = n - 1;
+        if (IsTableRowLine(line)) {
+            const tableLines = [ line ];
+            let next = i + 1;
+            for (;next < lines.length && IsTableRowLine(lines[next]); next++) tableLines.push(lines[next]);
+            if (tableLines.length >= 2 && IsTableSeparatorLine(tableLines[1])) {
+                nodes.push(RenderMarkdownTable(tableLines, nodeId++)), i = next - 1;
                 continue;
             }
         }
-        IsNumberedLine(e) ? nodes.push(s.jsx("p", {
-            className: "text-[13.5px] font-semibold mt-3 mb-0.5 leading-relaxed text-[var(--text-accent)]",
-            children: RenderInlineMarkdown(l)
-        }, nodeId++)) : nodes.push(s.jsx("p", {
-            className: "text-[13px] my-1 leading-relaxed",
-            children: RenderInlineMarkdown(l)
-        }, nodeId++));
+        if (/^\s*>/.test(line)) {
+            const quoteLines = [];
+            let next = i;
+            for (;next < lines.length && /^\s*>/.test(lines[next]); next++) quoteLines.push(lines[next].replace(/^\s*>\s?/, ""));
+            nodes.push(s.jsx("blockquote", {
+                children: quoteLines.map((quoteLine, index) => s.jsx("p", {
+                    children: RenderInlineMarkdown(quoteLine)
+                }, index))
+            }, nodeId++)), i = next - 1;
+            continue;
+        }
+        // Plain text: consecutive lines are one paragraph (markdown soft
+        // breaks), so a wrapped answer does not become one <p> per line.
+        const paragraphLines = [ line ];
+        let next = i + 1;
+        for (;next < lines.length && !isBlockStart(lines[next]); next++) paragraphLines.push(lines[next]);
+        nodes.push(s.jsx("p", {
+            children: RenderInlineMarkdown(paragraphLines.map(paragraphLine => paragraphLine.trim()).join(" "))
+        }, nodeId++)), i = next - 1;
     }
     return flushPendingList(), s.jsx(s.Fragment, {
         children: nodes
@@ -2336,7 +2411,12 @@ function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error
         try {
             await navigator.clipboard.writeText(explanationText), setExplanationCopied(!0), setTimeout(() => setExplanationCopied(!1), 1500);
         } catch {}
-    }, [ explanationText ]), regenerateExplanation = i.useCallback(() => {
+    }, [ explanationText ]), [copiedMessageId, setCopiedMessageId] = i.useState(null), copyMessage = i.useCallback(async message => {
+        try {
+            await navigator.clipboard.writeText(message.content || ""), setCopiedMessageId(message.id),
+            setTimeout(() => setCopiedMessageId(current => current === message.id ? null : current), 1500);
+        } catch {}
+    }, []), regenerateExplanation = i.useCallback(() => {
         "function" == typeof onRegenerateExplanation ? onRegenerateExplanation() : "function" == typeof onGenerateExplanation && onGenerateExplanation();
     }, [ onGenerateExplanation, onRegenerateExplanation ]), openSettings = i.useCallback(() => {
         "function" == typeof onOpenSettings ? onOpenSettings() : openPreferenceSettings("ai");
@@ -2363,7 +2443,7 @@ function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error
         if (!nearBottomRef.current && distanceFromBottom >= 80) return;
         el.scrollTop = el.scrollHeight, nearBottomRef.current = !0;
     }, [ messages.length ]);
-    const toolTone = toolActivity?.tone === "error" ? "var(--incorrect)" : toolActivity?.tone === "success" ? "#22c55e" : "var(--text-tertiary)", isPane = "pane" === mode;
+    const toolTone = toolActivity?.tone === "error" ? "var(--incorrect)" : toolActivity?.tone === "success" ? "#22c55e" : "var(--mm-exp-muted)", isPane = "pane" === mode;
     return s.jsxs("div", {
         className: `mm-ai-tab flex flex-col min-h-0 ${className}`.trim(),
         style: style,
@@ -2412,7 +2492,7 @@ function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error
                         children: [ s.jsx("button", {
                             type: "button",
                             onClick: copyExplanation,
-                            className: "rounded px-1.5 py-0.5 text-[10px] font-semibold transition-colors hover:bg-[var(--bg-tertiary)]",
+                            className: "mm-ai-mini-action rounded px-1.5 py-0.5 text-[10px] font-semibold transition-colors",
                             style: {
                                 color: "var(--mm-exp-muted)"
                             },
@@ -2420,7 +2500,7 @@ function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error
                         }), s.jsx("button", {
                             type: "button",
                             onClick: regenerateExplanation,
-                            className: "rounded px-1.5 py-0.5 text-[10px] font-semibold transition-colors hover:bg-[var(--bg-tertiary)]",
+                            className: "mm-ai-mini-action rounded px-1.5 py-0.5 text-[10px] font-semibold transition-colors",
                             style: {
                                 color: "var(--mm-exp-muted)"
                             },
@@ -2438,9 +2518,10 @@ function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error
                     }), s.jsx("button", {
                         type: "button",
                         onClick: onGenerateExplanation,
-                        className: "rounded-lg px-2.5 py-1 text-[11px] font-semibold text-white flex-shrink-0",
+                        className: "rounded-lg px-2.5 py-1 text-[11px] font-semibold flex-shrink-0",
                         style: {
-                            background: "var(--mm-exp-accent)"
+                            background: "var(--mm-exp-accent)",
+                            color: "var(--primary-foreground, #fff)"
                         },
                         children: "Generate AI explanation"
                     }) ]
@@ -2457,10 +2538,7 @@ function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error
                         }
                     }), "Generating AI explanation..." ]
                 }), "ready" === explanationStatus && s.jsx("div", {
-                    className: "text-[13px] leading-relaxed",
-                    style: {
-                        color: "var(--mm-exp-fg)"
-                    },
+                    className: "mm-ai-markdown mm-ai-explanation min-w-0 break-words",
                     children: RenderAIMessageMarkdown(explanationText)
                 }), "error" === explanationStatus && s.jsxs("div", {
                     children: [ s.jsx("p", {
@@ -2484,10 +2562,13 @@ function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error
                 children: [ s.jsx("div", {
                     className: "w-10 h-10 rounded-2xl flex items-center justify-center mb-3",
                     style: {
-                        background: "rgba(245, 158, 11, 0.12)"
+                        background: "color-mix(in srgb, var(--mm-exp-accent) 12%, transparent)"
                     },
                     children: s.jsx("svg", {
-                        className: "w-5 h-5 text-amber-500",
+                        className: "w-5 h-5",
+                        style: {
+                            color: "var(--mm-exp-accent)"
+                        },
                         fill: "none",
                         viewBox: "0 0 24 24",
                         stroke: "currentColor",
@@ -2513,9 +2594,10 @@ function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error
                 }), s.jsx("button", {
                     type: "button",
                     onClick: openSettings,
-                    className: "px-3 py-1.5 rounded-lg text-xs font-semibold text-white",
+                    className: "px-3 py-1.5 rounded-lg text-xs font-semibold",
                     style: {
-                        background: "var(--mm-exp-accent)"
+                        background: "var(--mm-exp-accent)",
+                        color: "var(--primary-foreground, #fff)"
                     },
                     children: "Open AI Settings"
                 }) ]
@@ -2538,7 +2620,7 @@ function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error
                         type: "button",
                         onClick: () => onSendMessage(question),
                         disabled: isLoading,
-                        className: "px-2.5 py-1.5 rounded-full text-[11px] leading-snug text-left border transition-colors hover:bg-[var(--bg-tertiary)] disabled:opacity-50",
+                        className: "mm-ai-suggestion px-2.5 py-1.5 rounded-full text-[11px] leading-snug text-left border transition-colors disabled:opacity-50",
                         style: {
                             color: "var(--mm-exp-muted)",
                             borderColor: "var(--mm-exp-border)"
@@ -2549,11 +2631,12 @@ function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error
             }), messages.map(message => "user" === message.role ? s.jsx("div", {
                 className: "flex justify-end",
                 children: s.jsxs("div", {
-                    className: "max-w-[85%]",
+                    className: "max-w-[85%] min-w-0 break-words",
                     children: [ s.jsx("div", {
-                        className: "px-3 py-2 rounded-2xl rounded-br-md text-[13px] leading-relaxed text-white whitespace-pre-wrap",
+                        className: "px-3 py-2 rounded-2xl rounded-br-md text-[13px] leading-relaxed whitespace-pre-wrap break-words",
                         style: {
-                            background: "linear-gradient(135deg, var(--accent-primary), var(--accent-primary-hover))"
+                            background: "var(--mm-exp-accent)",
+                            color: "var(--primary-foreground, #fff)"
                         },
                         children: message.content
                     }), s.jsx("p", {
@@ -2568,7 +2651,7 @@ function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error
                     }) ]
                 })
             }, message.id) : s.jsxs("div", {
-                className: "max-w-[90%]",
+                className: "mm-ai-msg max-w-[90%] min-w-0 break-words",
                 children: [ s.jsxs("div", {
                     className: "flex items-center gap-1.5 mb-1",
                     children: [ s.jsx(SparkleIcon, {
@@ -2582,13 +2665,26 @@ function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error
                             color: "var(--mm-exp-muted)"
                         },
                         children: "AI-generated"
+                    }), s.jsx("button", {
+                        type: "button",
+                        onClick: () => copyMessage(message),
+                        className: "mm-ai-mini-action ml-auto rounded px-1.5 py-0.5 text-[10px] font-semibold transition-colors",
+                        style: {
+                            color: "var(--mm-exp-muted)"
+                        },
+                        title: "Copy AI answer",
+                        "aria-label": "Copy AI answer",
+                        children: copiedMessageId === message.id ? "Copied" : "Copy"
                     }) ]
                 }), s.jsxs("div", {
                     className: "mm-ai-assistant-message",
                     style: {
                         color: "var(--mm-exp-fg)"
                     },
-                    children: [ RenderAIMessageMarkdown(message.content), Array.isArray(message.citations) && message.citations.length > 0 && s.jsx("div", {
+                    children: [ s.jsx("div", {
+                        className: "mm-ai-markdown",
+                        children: RenderAIMessageMarkdown(message.content)
+                    }), Array.isArray(message.citations) && message.citations.length > 0 && s.jsx("div", {
                         className: "mt-1.5 flex flex-wrap gap-1",
                         children: message.citations.map(citation => s.jsx("button", {
                             type: "button",
@@ -2758,10 +2854,12 @@ function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error
                     onKeyDown: handleKeyDown,
                     placeholder: isAIAvailable ? "Ask about this question..." : "Add your Gemini API key in Settings → AI",
                     rows: 1,
-                    className: "mm-ai-composer-input flex-1 resize-none rounded-lg border px-2.5 py-1.5 text-[13px] outline-none transition-colors bg-[var(--bg-tertiary)] text-[var(--text-primary)] placeholder-[var(--text-tertiary)]",
+                    className: "mm-ai-composer-input flex-1 resize-none rounded-lg border px-2.5 py-1.5 text-[13px] outline-none transition-colors",
                     style: {
                         maxHeight: "96px",
-                        borderColor: "var(--mm-exp-border)"
+                        borderColor: "var(--mm-exp-border)",
+                        backgroundColor: "var(--mm-exp-surface)",
+                        color: "var(--mm-exp-fg)"
                     },
                     onInput: e => {
                         const el = e.target;
@@ -2774,8 +2872,8 @@ function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error
                     disabled: !draft.trim() || isLoading || !isAIAvailable,
                     className: "flex items-center justify-center w-7 h-7 rounded-lg transition-all duration-200 flex-shrink-0",
                     style: {
-                        background: draft.trim() && !isLoading && isAIAvailable ? "linear-gradient(135deg, var(--mm-exp-accent), var(--accent-primary-hover))" : "var(--bg-tertiary)",
-                        color: draft.trim() && !isLoading && isAIAvailable ? "#ffffff" : "var(--text-tertiary)",
+                        background: draft.trim() && !isLoading && isAIAvailable ? "var(--mm-exp-accent)" : "var(--mm-exp-surface)",
+                        color: draft.trim() && !isLoading && isAIAvailable ? "var(--primary-foreground, #fff)" : "var(--mm-exp-muted)",
                         cursor: draft.trim() && !isLoading && isAIAvailable ? "pointer" : "default"
                     },
                     title: "Send message",
@@ -4589,7 +4687,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                 if (t && t.length > 0 && e.rangeCount > 0) {
                     const s = e.getRangeAt(0), r = s.commonAncestorContainer, a = r.nodeType === Node.TEXT_NODE ? r.parentElement : r;
                     if (!a) return;
-                    const n = ".prose, .explanation-content, .amboss-question-content, .amboss-explanation-content", o = a.closest(n) || a.querySelector(n), i = s.startContainer.nodeType === Node.TEXT_NODE ? s.startContainer.parentElement : s.startContainer, l = i?.closest(n);
+                    const n = ".prose, .explanation-content, .amboss-question-content, .amboss-explanation-content, .mm-ai-markdown", o = a.closest(n) || a.querySelector(n), i = s.startContainer.nodeType === Node.TEXT_NODE ? s.startContainer.parentElement : s.startContainer, l = i?.closest(n);
                     if (o && l) {
                         const e = s.getBoundingClientRect();
                         setSelectedText(t);
@@ -4607,7 +4705,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                 if (!t || 0 === t.length || !e?.rangeCount) return;
                 const s = e.getRangeAt(0), r = s.commonAncestorContainer, a = r.nodeType === Node.TEXT_NODE ? r.parentElement : r;
                 if (!a) return;
-                const n = ".prose, .explanation-content, .amboss-question-content, .amboss-explanation-content", o = a.closest(n) || a.querySelector(n), i = s.startContainer.nodeType === Node.TEXT_NODE ? s.startContainer.parentElement : s.startContainer, l = i?.closest(n);
+                const n = ".prose, .explanation-content, .amboss-question-content, .amboss-explanation-content, .mm-ai-markdown", o = a.closest(n) || a.querySelector(n), i = s.startContainer.nodeType === Node.TEXT_NODE ? s.startContainer.parentElement : s.startContainer, l = i?.closest(n);
                 o && l && (applyHighlight(uiPreferencesRef.current.defaultHighlighter), e.removeAllRanges(), setSelectionToolbarVisible(!1));
             }, 10);
         };
@@ -12777,7 +12875,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
     }, [ currentQuestion, currentQuestionKey, isAnswered, isLibraryArticleOpen, resolveDbId ]);
     const selectionSnapshotRef = i.useRef(null);
     i.useEffect(() => {
-        const e = ".nbme-question-content, .nbme-answer-content, .nbme-answer-choices, .nbme-explanation-content", t = () => {
+        const e = ".nbme-question-content, .nbme-answer-content, .nbme-answer-choices, .nbme-explanation-content, .mm-ai-markdown", t = () => {
             clearTimeout(nbmeSelDb.current);
             nbmeSelDb.current = setTimeout(() => {
                 if (uiSettingsRef.current.autoHighlight) {
@@ -17996,7 +18094,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
     }, [ dbPath, questions, currentQuestionIndex, answeredByIndex, isReviewMode ]);
     const selectionSnapshotRef = i.useRef(null);
     i.useEffect(() => {
-        const e = ".uworld-question-content, .uworld-answer-content, .uworld-explanation-content", t = () => {
+        const e = ".uworld-question-content, .uworld-answer-content, .uworld-explanation-content, .mm-ai-markdown", t = () => {
             clearTimeout(selectionDebounceRef.current);
             selectionDebounceRef.current = setTimeout(() => {
                 if (uiPreferencesRef.current.autoHighlight) {
