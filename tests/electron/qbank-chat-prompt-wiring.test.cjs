@@ -12,7 +12,7 @@ const path = require('node:path');
 const QBNK = fs.readFileSync(path.join(process.cwd(), 'public', 'assets', 'qbank.js'), 'utf8');
 
 function tutorChatBody() {
-  const start = QBNK.indexOf('function useAiTutorChat()');
+  const start = QBNK.search(/function useAiTutorChat\(\{ library: \w+ \} = \{\}\)/);
   assert.ok(start >= 0, 'useAiTutorChat is present');
   const end = QBNK.indexOf('// ---- AI library selection (per bank) ----', start);
   assert.ok(end > start, 'the hook ends before the library selection section');
@@ -31,7 +31,12 @@ test('sendMessage builds the system prompt from the bounded context', () => {
   assert.ok(body.includes('question_context: buildAiContext(questionContextRef.current).text'));
   assert.ok(body.includes('mode_instructions: modeInstructions'));
   assert.ok(body.includes('chatModeSnippet(chatModeForIntent(s))'));
-  assert.ok(body.includes('library_context: ""'));
+  // Grounding is opt-in and needs a session: no tools means no library context.
+  assert.ok(body.includes('tools = session && geminiClient.getSettings().libraryGrounding ? buildLibraryToolDeclarations() : undefined'));
+  assert.ok(
+    body.includes('library_context: tools && libraryRef.current?.selected?.name ? buildLibraryGroundingHint(libraryRef.current.selected.name) : ""'),
+    'library context is empty without a tool session and carries the hint when one is grounded'
+  );
   assert.ok(body.includes('latest_user_message: e.trim()'));
 });
 
