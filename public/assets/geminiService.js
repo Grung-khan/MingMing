@@ -577,7 +577,14 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
                 role: "assistant" === e.role ? "model" : "user",
                 parts: n
             };
-        }), r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${e}:generateContent?key=${a}`, {
+        });
+        // Gemini rejects an empty contents array (400 INVALID_ARGUMENT). A
+        // system-only request still needs one user turn.
+        if (0 === contents.length) contents.push({
+            role: "user",
+            parts: [ { text: "Follow the instructions in the system prompt." } ]
+        });
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${e}:generateContent?key=${a}`, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
@@ -650,6 +657,13 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
             };
         });
         Array.isArray(o.extraContents) && contents.push(...o.extraContents);
+        // Gemini rejects an empty contents array (400 INVALID_ARGUMENT). The
+        // AI explanation sends a system prompt with no history, so it needs
+        // this one user turn to be a valid request.
+        if (0 === contents.length) contents.push({
+            role: "user",
+            parts: [ { text: "Follow the instructions in the system prompt." } ]
+        });
         const tools = Array.isArray(o.tools) && o.tools.length > 0 ? o.tools : null,
             stream = !!o.stream && !tools,
             url = stream ? `https://generativelanguage.googleapis.com/v1beta/models/${e}:streamGenerateContent?alt=sse&key=${a}` : `https://generativelanguage.googleapis.com/v1beta/models/${e}:generateContent?key=${a}`;
