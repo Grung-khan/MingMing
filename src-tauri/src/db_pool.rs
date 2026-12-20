@@ -19,8 +19,16 @@ fn lock_or_recover<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Capacity of the AI read-only cache. One active library per AI session is
+/// the normal case; two keeps the previous library warm while the next opens.
+const AI_POOL_SIZE: usize = 2;
+
 pub struct DbPool {
     conns: Mutex<LruCache<String, Arc<Mutex<Connection>>>>,
+    /// Strictly read-only handles for the AI library commands, keyed by
+    /// db_id. A separate, small cache on purpose: an AI open or eviction can
+    /// never evict a writable connection or forget a path registration.
+    ai_conns: Mutex<LruCache<String, Arc<Mutex<Connection>>>>,
     /// db_id -> absolute file path, recorded by db_register. Covers
     /// layouts where the file name differs from the resource folder name
     /// (e.g. local-databases/visualdx-core/VisualDX.db -> local:VisualDX).
@@ -39,6 +47,9 @@ impl DbPool {
         let cap = NonZeroUsize::new(max_size.max(1)).unwrap();
         Self {
             conns: Mutex::new(LruCache::new(cap)),
+            ai_conns: Mutex::new(LruCache::new(
+                NonZeroUsize::new(AI_POOL_SIZE).unwrap(),
+            )),
             paths: Mutex::new(HashMap::new()),
             opening: Mutex::new(HashMap::new()),
         }
@@ -77,6 +88,77 @@ impl DbPool {
         };
         self.release_open_lock(db_id, &open_lock);
         result
+    }
+
+    /// Open (or reuse) the strictly read-only handle of a registered database.
+    ///
+    /// This is the only handle the AI library commands may use. The file is
+    /// opened `READ_ONLY | NO_MUTEX` - never `READ_WRITE`, never `CREATE` - and
+    /// `query_only` makes the connection itself reject writes, so it stays
+    /// read-only even when the database file (and its pooled writable handle)
+    /// would allow them. The path comes from the pool registry: a db_id that
+    /// was never registered is an error, never a heuristic file lookup.
+    pub fn get_or_open_readonly(&self, db_id: &str) -> Result<Arc<Mutex<Connection>>, String> {
+        if let Some(conn) = self.lookup_ai(db_id) {
+            return Ok(conn);
+        }
+        let path = self
+            .known_path(db_id)
+            .ok_or_else(|| format!("content db not registered: {db_id}"))?;
+        let open_lock = {
+            let mut opening = lock_or_recover(&self.opening);
+            opening
+                .entry(format!("ai-ro:{db_id}"))
+                .or_insert_with(|| Arc::new(Mutex::new(())))
+                .clone()
+        };
+        let result = {
+            let _open_guard = open_lock
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            // Another thread may have opened it while we waited for the lock.
+            match self.lookup_ai(db_id) {
+                Some(conn) => Ok(conn),
+                None => self.open_readonly_and_insert(db_id, &path),
+            }
+        };
+        self.release_open_lock(&format!("ai-ro:{db_id}"), &open_lock);
+        result
+    }
+
+    fn lookup_ai(&self, db_id: &str) -> Option<Arc<Mutex<Connection>>> {
+        lock_or_recover(&self.ai_conns).get(db_id).cloned()
+    }
+
+    /// Open a separate read-only connection into the AI cache.
+    fn open_readonly_and_insert(
+        &self,
+        db_id: &str,
+        path: &Path,
+    ) -> Result<Arc<Mutex<Connection>>, String> {
+        if !path.is_file() {
+            return Err(format!("content db not found: {}", path.display()));
+        }
+        // READ_ONLY | NO_MUTEX only: no writable fallback and no CREATE, so a
+        // missing file errors instead of springing into existence, and a
+        // read-only mount still works.
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(|e| format!("open readonly {}: {}", path.display(), e))?;
+        conn.busy_timeout(Duration::from_millis(5000))
+            .map_err(|e| format!("busy_timeout {}: {}", path.display(), e))?;
+        // Belt and braces: the READ_ONLY flag already refuses writes on the
+        // file; query_only also refuses writes that would only touch the
+        // connection (temp tables, mutating pragmas). Never a writing pragma.
+        conn.execute_batch("PRAGMA query_only = ON;")
+            .map_err(|e| format!("query_only {}: {}", path.display(), e))?;
+        let arc = Arc::new(Mutex::new(conn));
+        // Only the AI cache is touched: the writable pool and its path
+        // registrations are out of reach of this eviction.
+        lock_or_recover(&self.ai_conns).push(db_id.to_string(), Arc::clone(&arc));
+        Ok(arc)
     }
 
     /// Run `f` against the pooled connection of a database.
@@ -158,9 +240,17 @@ impl DbPool {
     pub fn close(&self, db_id: &str) {
         let mut cache = lock_or_recover(&self.conns);
         cache.pop(db_id);
-        // Same lock order as open (conns -> paths): a close cannot race a
-        // fresh open into leaving a stale path behind.
+        lock_or_recover(&self.ai_conns).pop(db_id);
+        // Same lock order as open (conns -> ai_conns -> paths): a close cannot
+        // race a fresh open into leaving a stale path behind.
         lock_or_recover(&self.paths).remove(db_id);
+    }
+
+    /// Drop only the AI read-only handle of a database. The writable handle
+    /// and the path registration stay: used when the AI handle's lock was
+    /// poisoned and a fresh connection has to be opened.
+    pub fn close_readonly(&self, db_id: &str) {
+        lock_or_recover(&self.ai_conns).pop(db_id);
     }
 
     pub fn list(&self) -> Vec<String> {
@@ -324,6 +414,113 @@ mod tests {
         assert!(err.contains("content db not found"), "{err}");
         assert!(pool.list().is_empty());
         assert!(pool.opening.lock().unwrap().is_empty());
+    }
+
+    /// The AI handle is a second, read-only connection: reads work, writes
+    /// are rejected by `query_only`, the writable handle is untouched, and
+    /// the handle never shows up as a database in list().
+    #[test]
+    fn readonly_handle_is_separate_and_rejects_writes() {
+        let path = temp_db("readonly-ai");
+        let pool = DbPool::new(4);
+        pool.register_path("local:ai", &path);
+        let writable = pool.get_or_open("local:ai", &path).unwrap();
+        let readonly = pool.get_or_open_readonly("local:ai").unwrap();
+        assert!(!Arc::ptr_eq(&writable, &readonly));
+
+        {
+            let guard = readonly.lock().unwrap();
+            let n: i64 = guard
+                .query_row("SELECT COUNT(*) FROM t", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(n, 0);
+            assert!(
+                guard.execute("INSERT INTO t (x) VALUES (1)", []).is_err(),
+                "query_only must reject an INSERT on the AI handle"
+            );
+        }
+
+        // The writable handle still writes: the AI handle changed nothing.
+        writable
+            .lock()
+            .unwrap()
+            .execute("INSERT INTO t (x) VALUES (1)", [])
+            .unwrap();
+        assert_eq!(pool.list(), vec!["local:ai".to_string()]);
+
+        // close() drops both handles.
+        pool.close("local:ai");
+        assert!(pool.list().is_empty());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// No registration, no AI handle - the read-only path is never guessed
+    /// from a db_id.
+    #[test]
+    fn readonly_requires_registration() {
+        let pool = DbPool::new(2);
+        let err = pool.get_or_open_readonly("local:never-registered").unwrap_err();
+        assert!(err.contains("not registered"), "{err}");
+    }
+
+    /// AI opens have their own cache: filling and evicting it must leave every
+    /// writable handle and every path registration untouched.
+    #[test]
+    fn ai_cache_eviction_never_touches_the_writable_pool() {
+        let a = temp_db("ai-sep-a");
+        let b = temp_db("ai-sep-b");
+        let c = temp_db("ai-sep-c");
+        let entries = [("local:a", &a), ("local:b", &b), ("local:c", &c)];
+        let pool = DbPool::new(2);
+        for (id, path) in entries {
+            pool.register_path(id, path);
+        }
+        // Writable pool at capacity.
+        let wa = pool.get_or_open("local:a", &a).unwrap();
+        let wb = pool.get_or_open("local:b", &b).unwrap();
+
+        // Three AI opens against an AI cache of 2: one AI handle is evicted.
+        let _ra = pool.get_or_open_readonly("local:a").unwrap();
+        let _rb = pool.get_or_open_readonly("local:b").unwrap();
+        let _rc = pool.get_or_open_readonly("local:c").unwrap();
+
+        assert_eq!(pool.ai_conns.lock().unwrap().len(), 2, "AI cache is capped");
+        assert_eq!(pool.conns.lock().unwrap().len(), 2, "writable cache untouched");
+        for (id, path) in [("local:a", &a), ("local:b", &b)] {
+            assert_eq!(pool.known_path(id), Some((*path).clone()), "{id} path kept");
+            assert!(pool.list().iter().any(|k| k == id), "{id} still listed");
+        }
+        assert!(pool.known_path("local:c").is_some(), "AI eviction never drops a path");
+        // The pooled writable Arcs are the same ones as before the AI opens.
+        assert!(Arc::ptr_eq(&pool.get_or_open("local:a", &a).unwrap(), &wa));
+        assert!(Arc::ptr_eq(&pool.get_or_open("local:b", &b).unwrap(), &wb));
+
+        // close() clears both caches; close_readonly() clears only the AI one.
+        pool.close_readonly("local:a");
+        assert!(pool.list().iter().any(|k| k == "local:a"));
+        assert!(!pool.ai_conns.lock().unwrap().contains("local:a"));
+        pool.close("local:a");
+        assert!(!pool.list().iter().any(|k| k == "local:a"));
+
+        let _ = std::fs::remove_dir_all(a.parent().unwrap());
+        let _ = std::fs::remove_dir_all(b.parent().unwrap());
+        let _ = std::fs::remove_dir_all(c.parent().unwrap());
+    }
+
+    /// A registered-but-missing file must error, and READ_ONLY must not
+    /// create it.
+    #[test]
+    fn readonly_does_not_create_a_missing_file() {
+        let dir = std::env::temp_dir().join(format!("mm-pool-ro-missing-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let missing = dir.join("nope.db");
+        let pool = DbPool::new(2);
+        pool.register_path("local:ro-missing", &missing);
+        let err = pool.get_or_open_readonly("local:ro-missing").unwrap_err();
+        assert!(err.contains("content db not found"), "{err}");
+        assert!(!missing.exists(), "a read-only open must never create the file");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A holder panicked mid-use: the connection lock is poisoned. The pool
