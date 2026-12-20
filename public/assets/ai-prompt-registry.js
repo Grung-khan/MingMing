@@ -44,7 +44,14 @@ const CHAT_MODE_SNIPPETS = Object.freeze({
     "image-interpretation": "Work only from the description or hints supplied. State the findings, link them to the diagnosis, and say what a real image would need to confirm. Never claim to have seen an image that was not attached.",
     "high-yield-recall": "Short exam-oriented takeaways: buzzwords, discriminators, common traps, one recall anchor. Skip the long explanation unless asked.",
     "open-discussion": "The user is exploring, not necessarily on the current question. Discuss as a knowledgeable colleague, add nuance, offer one next direction.",
-    "no-context": "No question or library material was supplied. Answer from medical knowledge, say so once, and do not pretend to have context."
+    "no-context": "No question or library material was supplied. Answer from medical knowledge, say so once, and do not pretend to have context.",
+    // Reader chat modes. The reader adapter (reader-ai-chat.js) picks one per
+    // turn; they are internal like the rest of this table.
+    "reader-summarize": "Summarize the supplied section: the central point, two or three supporting details, one takeaway. Stay inside the section unless the user asked for the whole article.",
+    "reader-explain-selection": "Explain the selected text in its section context: define its terms, unpack the mechanism, keep it short.",
+    "reader-find-related": "The user wants related reading. Use the library tools to find one related article, read it, cite its document id. If nothing relevant exists, say so plainly.",
+    "reader-define": "Define the requested term as the supplied text uses it: one-sentence definition, then one short example. No digression.",
+    "reader-quiz": "Quiz the user on this section: one question at a time, wait for the answer, grade it briefly, then continue."
 });
 
 function chatModeSnippet(mode) {

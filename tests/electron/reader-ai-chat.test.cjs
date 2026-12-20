@@ -1,0 +1,268 @@
+// reader-ai-chat.test.cjs -- tests for the reader-side AI chat adapter.
+//
+// The turn builder and the RAM history adapter are pure, so they run directly
+// under Node. The React hook itself needs a renderer; only its source contract
+// is checked here.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+const ASSETS = path.join(process.cwd(), 'public', 'assets');
+const MODULE = path.join(ASSETS, 'reader-ai-chat.js');
+const REGISTRY_MODULE = path.join(ASSETS, 'ai-prompt-registry.js');
+
+let loaded = null;
+function load() {
+    if (!loaded) loaded = import(pathToFileURL(MODULE).href);
+    return loaded;
+}
+
+let registryLoaded = null;
+function loadRegistry() {
+    if (!registryLoaded) registryLoaded = import(pathToFileURL(REGISTRY_MODULE).href);
+    return registryLoaded;
+}
+
+function makeLibrary(overrides = {}) {
+    return {
+        libraryKey: 'lib-cardio',
+        selected: { key: 'lib-cardio', name: 'Cardio Library', dbId: '7' },
+        busy: false,
+        ...overrides,
+    };
+}
+
+function fullInput(overrides = {}) {
+    return {
+        library: makeLibrary(),
+        article: {
+            id: '42',
+            title: 'Heart Failure',
+            sections: [ { heading: 'Intro', content: '<p>Derived article body.</p>' } ],
+        },
+        sectionLabel: 'Findings',
+        sectionText: 'Ejection fraction is reduced.',
+        tocPath: 'Cardiology > Heart Failure > Findings',
+        selectedText: 'The patient has reduced ejection fraction.',
+        latestUserMessage: 'Explain this.',
+        libraryGrounding: true,
+        ...overrides,
+    };
+}
+
+// ---- turn contents -------------------------------------------------------
+
+test('the turn carries the article title, doc id, section and selection', async () => {
+    const { buildReaderTurn } = await load();
+    const turn = buildReaderTurn(fullInput({ latestUserMessage: 'Explain this.' }));
+
+    const contextFragments = [
+        '## Article\nHeart Failure',
+        '## Document id\n42',
+        '## Table of contents\nCardiology > Heart Failure > Findings',
+        '## Current section\nFindings',
+        '## Section text\nEjection fraction is reduced.',
+        '## Selected text\nThe patient has reduced ejection fraction.',
+    ];
+    for (const fragment of contextFragments) {
+        assert.ok(turn.systemPrompt.includes(fragment), `missing ${fragment}`);
+    }
+    assert.ok(turn.systemPrompt.includes('Explain this.'));
+});
+
+// ---- whole article -------------------------------------------------------
+
+test('the whole article is sent only on an explicit request', async () => {
+    const { buildReaderTurn } = await load();
+    const articleText = 'UNIQUE ARTICLE BODY: preload raises stroke volume.';
+    const base = fullInput({ articleText, latestUserMessage: 'Summarize this section.' });
+    assert.ok(!buildReaderTurn(base).systemPrompt.includes('UNIQUE ARTICLE BODY'));
+
+    for (const message of [ 'Summarize the whole article', 'Read the full document', 'Start from the beginning', 'Give me all of it' ]) {
+        const turn = buildReaderTurn({ ...base, latestUserMessage: message });
+        assert.ok(turn.systemPrompt.includes('UNIQUE ARTICLE BODY'), message);
+    }
+});
+
+test('the whole article text is derived from the article sections when requested', async () => {
+    const { buildReaderTurn } = await load();
+    const turn = buildReaderTurn(fullInput({
+        latestUserMessage: 'Summarize the entire article.',
+        article: {
+            id: '42',
+            title: 'Heart Failure',
+            sections: [
+                { heading: 'Intro', content: '<p>Derived intro body.</p>' },
+                { heading: 'Findings', content: '<p>Derived findings body.</p>' },
+            ],
+        },
+    }));
+    assert.ok(turn.systemPrompt.includes('Derived intro body.'));
+    assert.ok(turn.systemPrompt.includes('Derived findings body.'));
+    assert.ok(!turn.systemPrompt.includes('<p>'));
+});
+
+// ---- library binding -----------------------------------------------------
+
+test('no library means no tools and no grounding hint', async () => {
+    const { buildReaderTurn } = await load();
+    const turn = buildReaderTurn(fullInput({ library: null, libraryGrounding: true }));
+    assert.equal(turn.tools, false);
+    assert.ok(!turn.systemPrompt.includes('Ground answers in the reference library'));
+});
+
+test('grounding off means no tools and no hint even with a selected library', async () => {
+    const { buildReaderTurn } = await load();
+    const turn = buildReaderTurn(fullInput({ libraryGrounding: false }));
+    assert.equal(turn.tools, false);
+    assert.ok(!turn.systemPrompt.includes('Ground answers in the reference library'));
+});
+
+test('a pending or mismatched library selection cannot ground a turn', async () => {
+    const { buildReaderTurn } = await load();
+    for (const library of [
+        makeLibrary({ busy: true }),
+        makeLibrary({ libraryKey: 'lib-other' }),
+        makeLibrary({ selected: { key: 'lib-cardio', name: 'Cardio Library' } }),
+    ]) {
+        const turn = buildReaderTurn(fullInput({ library }));
+        assert.equal(turn.tools, false);
+        assert.ok(!turn.systemPrompt.includes('Ground answers in the reference library'));
+    }
+});
+
+test('a selected library with grounding on enables tools, the hint and bounded rounds', async () => {
+    const { buildReaderTurn } = await load();
+    const turn = buildReaderTurn(fullInput());
+    assert.equal(turn.tools, true);
+    assert.ok(turn.systemPrompt.includes('Ground answers in the reference library'));
+    assert.ok(turn.systemPrompt.includes('Cardio Library'));
+    assert.equal(turn.maxToolRounds, 3);
+    assert.deepEqual(turn.historyOptions, {}, 'the reader adds no history override; transport defaults apply');
+});
+
+// ---- modes ---------------------------------------------------------------
+
+test('the mode snippet follows the message and the available context', async () => {
+    const { buildReaderTurn } = await load();
+    const { CHAT_MODE_SNIPPETS } = await loadRegistry();
+
+    const quiz = buildReaderTurn(fullInput({ latestUserMessage: 'Quiz me on this section.' }));
+    assert.ok(quiz.systemPrompt.includes(CHAT_MODE_SNIPPETS['reader-quiz']));
+
+    const selection = buildReaderTurn(fullInput({ latestUserMessage: 'Explain the highlighted text.' }));
+    assert.ok(selection.systemPrompt.includes(CHAT_MODE_SNIPPETS['reader-explain-selection']));
+
+    const define = buildReaderTurn(fullInput({ latestUserMessage: 'Define preload.' }));
+    assert.ok(define.systemPrompt.includes(CHAT_MODE_SNIPPETS['reader-define']));
+
+    const related = buildReaderTurn(fullInput({ latestUserMessage: 'Find a related article.' }));
+    assert.ok(related.systemPrompt.includes(CHAT_MODE_SNIPPETS['reader-find-related']));
+
+    const summary = buildReaderTurn(fullInput({ latestUserMessage: 'Summarize this section.' }));
+    assert.ok(summary.systemPrompt.includes(CHAT_MODE_SNIPPETS['reader-summarize']));
+});
+
+test('an explicit mode wins; an unknown mode falls back to automatic choice', async () => {
+    const { buildReaderTurn } = await load();
+    const { CHAT_MODE_SNIPPETS } = await loadRegistry();
+
+    const explicit = buildReaderTurn(fullInput({ mode: 'reader-quiz', latestUserMessage: 'Summarize this.' }));
+    assert.ok(explicit.systemPrompt.includes(CHAT_MODE_SNIPPETS['reader-quiz']));
+
+    const unknown = buildReaderTurn(fullInput({ mode: 'not-a-mode', latestUserMessage: 'Quiz me.' }));
+    assert.ok(unknown.systemPrompt.includes(CHAT_MODE_SNIPPETS['reader-quiz']));
+});
+
+// ---- suggestions ---------------------------------------------------------
+
+test('suggestions depend on selection and grounding', async () => {
+    const { readerSuggestions } = await load();
+
+    assert.deepEqual(readerSuggestions({}), [ 'Summarize this section', 'Define a term', 'Quiz me' ]);
+    assert.ok(readerSuggestions({ hasSelection: true }).includes('Explain this selection'));
+    assert.ok(!readerSuggestions({}).includes('Explain this selection'));
+    assert.ok(readerSuggestions({ canGround: true }).includes('Find a related article'));
+    assert.ok(!readerSuggestions({}).includes('Find a related article'));
+    assert.deepEqual(
+        readerSuggestions({ hasSelection: true, canGround: true }),
+        [ 'Summarize this section', 'Explain this selection', 'Find a related article', 'Define a term', 'Quiz me' ]
+    );
+});
+
+// ---- RAM history ---------------------------------------------------------
+
+test('the RAM history adapter is per-article and isolated between instances', async () => {
+    const { createReaderHistory } = await load();
+    const first = createReaderHistory();
+    const second = createReaderHistory();
+
+    const thread = [ { id: 'm1', role: 'user', content: 'hello' } ];
+    assert.equal(first.save('lib-cardio::42', thread), true);
+
+    assert.deepEqual(first.load('lib-cardio::42'), thread);
+    assert.deepEqual(first.load('lib-cardio::43'), [], 'another article is a different thread');
+    assert.deepEqual(second.load('lib-cardio::42'), [], 'another adapter has its own Map');
+
+    // load() hands out a copy: mutating it cannot corrupt the stored thread.
+    first.load('lib-cardio::42').push({ id: 'm2', role: 'user', content: 'mutated' });
+    assert.equal(first.load('lib-cardio::42').length, 1);
+
+    assert.equal(first.clear('lib-cardio::42'), true);
+    assert.deepEqual(first.load('lib-cardio::42'), []);
+    assert.equal(first.clear('lib-cardio::42'), false);
+    assert.equal(first.save('', thread), false, 'an empty scope is never stored');
+});
+
+test('the RAM history never touches web storage', async () => {
+    const { createReaderHistory } = await load();
+    const original = globalThis.localStorage;
+    globalThis.localStorage = new Proxy({}, {
+        get() {
+            throw new Error('web storage touched');
+        },
+    });
+    try {
+        const history = createReaderHistory();
+        assert.equal(history.save('lib::1', [ { id: 'm1', role: 'user', content: 'x' } ]), true);
+        assert.equal(history.load('lib::1').length, 1);
+        assert.equal(history.clear('lib::1'), true);
+    } finally {
+        if (original === undefined) delete globalThis.localStorage;
+        else globalThis.localStorage = original;
+    }
+});
+
+// ---- module contract -----------------------------------------------------
+
+test('the module does not import the qbank or the reader adapter, and stores nothing', async () => {
+    const source = fs.readFileSync(MODULE, 'utf8');
+    assert.doesNotMatch(source, /from\s+["']\.\/qbank\.js["']/);
+    assert.doesNotMatch(source, /from\s+["']\.\/DatabaseReaderAdapter\.js["']/);
+    assert.doesNotMatch(source, /DatabaseReaderAdapter/);
+    assert.doesNotMatch(source, /localStorage|sessionStorage|indexedDB/);
+    assert.match(source, /useAiChatSession\(\{/);
+    assert.match(source, /scopeId:\s*articleKey/);
+});
+
+test('the reader modes are the registry snippet ids', async () => {
+    const { READER_MODES } = await load();
+    const { CHAT_MODE_SNIPPETS, EDITABLE_PROMPT_IDS } = await loadRegistry();
+    assert.ok(Object.isFrozen(READER_MODES));
+    const ids = READER_MODES.map(mode => mode.id);
+    assert.deepEqual(ids, [
+        'reader-summarize',
+        'reader-explain-selection',
+        'reader-find-related',
+        'reader-define',
+        'reader-quiz',
+    ]);
+    for (const id of ids) {
+        assert.equal(typeof CHAT_MODE_SNIPPETS[id], 'string', id);
+        assert.ok(CHAT_MODE_SNIPPETS[id].length > 0, id);
+        assert.ok(!EDITABLE_PROMPT_IDS.includes(id), `${id} must stay internal`);
+    }
+});
