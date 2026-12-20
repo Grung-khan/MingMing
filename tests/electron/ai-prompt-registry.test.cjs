@@ -232,6 +232,56 @@ test('a failed storage write is reported, not thrown', async () => {
   assert.equal(typeof result.error, 'string');
 });
 
+test('composeChatSystemPrompt renders the template and always appends the guardrails', async () => {
+  freshStorage();
+  const { PROMPT_IDS, CHAT_GUARDRAILS, getPromptTemplate, renderPromptTemplate, composeChatSystemPrompt } = await load();
+  const values = {
+    question_context: 'Stem text',
+    mode_instructions: 'Explain simply.',
+    library_context: '',
+    latest_user_message: 'Why is this the answer?',
+  };
+  const composed = composeChatSystemPrompt(values);
+
+  assert.equal(
+    composed,
+    `${renderPromptTemplate(getPromptTemplate(PROMPT_IDS.CHAT_SYSTEM), values)}\n\n${CHAT_GUARDRAILS}`
+  );
+  assert.equal(typeof CHAT_GUARDRAILS, 'string');
+  assert.ok(CHAT_GUARDRAILS.trim().length > 0);
+  assert.ok(composed.includes('Why is this the answer?'));
+  assert.ok(composed.endsWith(CHAT_GUARDRAILS));
+});
+
+test('a user override cannot remove the guardrails', async () => {
+  freshStorage();
+  const { PROMPT_IDS, CHAT_GUARDRAILS, savePromptTemplate, composeChatSystemPrompt, resetAllPromptTemplates } = await load();
+  const override = 'You are a terse helper. {{latest_user_message}}';
+
+  assert.deepEqual(savePromptTemplate(PROMPT_IDS.CHAT_SYSTEM, override), { ok: true });
+  const composed = composeChatSystemPrompt({ latest_user_message: 'hello' });
+  assert.ok(composed.startsWith('You are a terse helper. hello'));
+  assert.ok(composed.endsWith(`\n\n${CHAT_GUARDRAILS}`));
+
+  resetAllPromptTemplates();
+});
+
+test('the chat template variables validate and compose leaves no declared token behind', async () => {
+  freshStorage();
+  const { PROMPT_IDS, PROMPT_DEFINITIONS, validatePromptTemplate, composeChatSystemPrompt } = await load();
+  const id = PROMPT_IDS.CHAT_SYSTEM;
+
+  assert.deepEqual(validatePromptTemplate(id, PROMPT_DEFINITIONS[id].defaultTemplate), {
+    ok: true,
+    errors: [],
+    unknownVariables: [],
+    missingVariables: [],
+  });
+
+  const composed = composeChatSystemPrompt({ latest_user_message: 'only the required value' });
+  assert.doesNotMatch(composed, /\{\{\s*(question_context|mode_instructions|library_context|latest_user_message)\s*\}\}/);
+});
+
 test('chat mode snippets are internal, complete and frozen', async () => {
   const { CHAT_MODE_SNIPPETS, chatModeSnippet } = await load();
   assert.ok(Object.isFrozen(CHAT_MODE_SNIPPETS));
