@@ -303,3 +303,22 @@ test('chat mode snippets are internal, complete and frozen', async () => {
   assert.equal(chatModeSnippet('socratic'), CHAT_MODE_SNIPPETS.socratic);
   assert.equal(chatModeSnippet('not-a-mode'), '');
 });
+
+test('reader mode snippets exist, stay internal and are never editable', async () => {
+  const { CHAT_MODE_SNIPPETS, chatModeSnippet, EDITABLE_PROMPT_IDS, savePromptTemplate } = await load();
+  const modes = [
+    'reader-summarize',
+    'reader-explain-selection',
+    'reader-find-related',
+    'reader-define',
+    'reader-quiz',
+  ];
+  for (const id of modes) {
+    assert.equal(typeof CHAT_MODE_SNIPPETS[id], 'string', id);
+    assert.ok(CHAT_MODE_SNIPPETS[id].length > 0, id);
+    assert.equal(chatModeSnippet(id), CHAT_MODE_SNIPPETS[id]);
+    assert.ok(!EDITABLE_PROMPT_IDS.includes(id), `${id} must not be editable`);
+  }
+  freshStorage();
+  assert.equal(savePromptTemplate('reader-quiz', 'override attempt').ok, false);
+});
