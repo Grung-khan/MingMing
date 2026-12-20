@@ -14,6 +14,7 @@ const path = require('node:path');
 const ASSETS = path.join(process.cwd(), 'public', 'assets');
 const ADAPTER = fs.readFileSync(path.join(ASSETS, 'DatabaseReaderAdapter.js'), 'utf8');
 const CSS = fs.readFileSync(path.join(ASSETS, 'mm-ui-legacy.css'), 'utf8');
+const READER_CSS = fs.readFileSync(path.join(ASSETS, 'DatabaseReaderAdapter.css'), 'utf8');
 
 function between(source, start, end) {
     const from = source.indexOf(start);
@@ -51,10 +52,55 @@ test('widths clamp to article 360, chat 300 and min(640, 45% of content)', () =>
     assert.match(ADAPTER, /Math\.min\(aiChatMaxRef\.current, Math\.max\(300, Math\.round\(aiChatResizeRef\.current\.startWidth \+/);
 });
 
-test('split needs desktop plus 760px; narrow desktop is a bottom sheet', () => {
-    assert.match(ADAPTER, /const aiChatSplit = aiChatOpen && !isMobile && contentWidth >= 760;/);
-    assert.match(ADAPTER, /const aiChatSheet = aiChatOpen && !isMobile && contentWidth < 760;/);
+test('split needs desktop plus 680px; narrow desktop is a bottom sheet', () => {
+    // Minimum viable split: article 360 + divider 4 + chat 300 = 664.
+    assert.match(ADAPTER, /const aiChatSplit = aiChatOpen && !isMobile && contentWidth >= 680;/);
+    assert.match(ADAPTER, /const aiChatSheet = aiChatOpen && !isMobile && contentWidth < 680;/);
+    assert.doesNotMatch(ADAPTER, /contentWidth >= 760|contentWidth < 760/);
     assert.match(CSS, /\.mm-reader-ai-sheet \{/);
+});
+
+test('all three mounts render through the shared typography wrapper', () => {
+    // Split column, desktop sheet and mobile full-screen portal all call the
+    // same readerAiPane builder, so the type contract cannot drift per mount.
+    assert.match(ADAPTER, /readerAiPane\(aiChatEffectiveWidth\)/);
+    const sheet = between(ADAPTER, 'aiChatSheet && n.jsx("div", {', '}), aiChatOpen && isMobile');
+    assert.match(sheet, /readerAiPane\("100%"\)/);
+    const fullscreen = between(ADAPTER, 'aiChatOpen && isMobile && typeof document !== "undefined"', '}), document.body)');
+    assert.match(fullscreen, /readerAiPane\("100%"\)/);
+});
+
+test('the AI pane follows the article typography through the shared --mm-exp-* contract', () => {
+    const typography = between(ADAPTER, 'const readerAiFontFamily =', 'const readerAiPane = width =>');
+    // The markdown surface reads these variables (mm-ui-legacy.css), so the
+    // wrapper is the one place that decides font, size, line and palette.
+    for (const anchor of [
+        '"--mm-exp-pad": "16px"',
+        '"--mm-exp-font": readerAiFontFamily',
+        '"--mm-exp-size": `${readerSettings.fontSize}px`',
+        '"--mm-exp-line": "1.7"',
+        '"--mm-exp-fg": "var(--reader-text-primary, var(--text-primary))"',
+        '"--mm-exp-muted": "var(--reader-text-secondary, var(--text-secondary))"',
+        '"--mm-exp-border": "var(--reader-border-color, var(--border-color))"',
+        '"--mm-exp-surface": "var(--reader-bg-secondary, var(--bg-secondary))"',
+        '"--mm-exp-accent": "var(--reader-accent-primary, var(--accent-primary))"',
+        'fontFamily: readerAiFontFamily',
+        'fontSize: `${readerSettings.fontSize}px`',
+    ]) {
+        assert.ok(typography.includes(anchor), `wrapper is missing ${anchor}`);
+    }
+    // Same family source as the article: --font-sans, replaced by the user
+    // content font when html.mm-content-font is active.
+    assert.match(typography, /var\(--mm-content-font-family, var\(--font-sans/);
+    const articleRule = between(READER_CSS, '.article-content-area {', '}');
+    assert.match(articleRule, /font-family:var\(--font-sans\)/);
+    assert.match(articleRule, /line-height:1\.7/);
+    // The article's size is the same reader setting, applied inline.
+    assert.match(ADAPTER, /fontSize: `\$\{settings\.fontSize\}px`/);
+    const markdown = between(CSS, '.mm-ai-markdown {', '}');
+    assert.match(markdown, /font-family: var\(--mm-exp-font\)/);
+    assert.match(markdown, /font-size: var\(--mm-exp-size\)/);
+    assert.match(markdown, /line-height: var\(--mm-exp-line\)/);
 });
 
 // ---- separator -----------------------------------------------------------
@@ -107,10 +153,30 @@ test('grounding is bound to this database only, or to nothing', () => {
     assert.match(ADAPTER, /const aiLibraryName = libraryName \|\| databaseConfig\?\.name \|\| "";/);
     assert.match(ADAPTER, /const aiLibraryDbId = databaseConfig\?\.id \|\| "";/);
     assert.match(ADAPTER, /selected: \{\n            key: aiLibraryKey,\n            name: aiLibraryName,\n            dbId: aiLibraryDbId\n        \},\n        busy: !1/);
-    assert.match(ADAPTER, /aiChatOpen && aiLibraryKey && aiLibraryName && aiLibraryDbId \?/);
+    assert.match(ADAPTER, /aiChatOpen && aiLibraryKey && aiLibraryName && aiLibraryDbId && libraryRegisteredFor === aiLibraryDbId \?/);
     assert.match(ADAPTER, /library: aiLibrary,/);
     // Missing pieces fall through to null: no fallback library is substituted.
     assert.match(ADAPTER, /\} : null;\n    const aiChat = useReaderAiChat/);
+});
+
+test('the local library is registered with the pool before grounding is exposed', () => {
+    const effect = between(ADAPTER, 'const [libraryRegisteredFor, setLibraryRegisteredFor] = r.useState("");', 'const aiLibrary = aiChatOpen');
+    // Registration is gated on the open chat and a local:<name> id.
+    assert.match(effect, /if \(!aiChatOpen \|\| !\/\^local:\/i\.test\(id\)\) \{/);
+    assert.match(effect, /const name = id\.replace\(\/\^local:\/i, ""\);/);
+    // Reuses the existing index.js import pattern, not a new static import.
+    assert.match(effect, /await import\("\.\/index\.js"\)/);
+    assert.match(effect, /__vite__mapDeps\(\[ 0, 1, 2 \]\)/);
+    assert.match(effect, /await service\.registerLocalDatabase\(name\)/);
+    assert.match(effect, /cancelled \|\| setLibraryRegisteredFor\(id\)/);
+    // Failure only warns with the id: no throw, no substitute library.
+    assert.match(effect, /Se\.warn\("AI chat library registration failed", \{ id \}, "MedicalLibraryViewer"\)/);
+    // Closing the pane clears the id, so the next open registers again.
+    assert.match(effect, /setLibraryRegisteredFor\(previous => previous \? "" : previous\)/);
+    // Grounding carries the registered id only.
+    const library = between(ADAPTER, 'const aiLibrary = aiChatOpen', 'const aiChat = useReaderAiChat');
+    assert.doesNotMatch(library, /\|\|/);
+    assert.doesNotMatch(library, /local:/);
 });
 
 test('the hook receives the article, the active section, the TOC breadcrumb and the pinned selection', () => {
@@ -130,7 +196,7 @@ test('the hook receives the article, the active section, the TOC breadcrumb and 
 // ---- pane props ----------------------------------------------------------
 
 test('ReaderAiPane receives every domain action and state', () => {
-    const pane = between(ADAPTER, 'const readerAiPane = width => n.jsx(ReaderAiPane, {', '\n    });');
+    const pane = between(ADAPTER, 'children: n.jsx(ReaderAiPane, {', '\n        })\n    });');
     for (const prop of [
         'messages: aiChat.messages',
         'isLoading: aiChat.isLoading',
