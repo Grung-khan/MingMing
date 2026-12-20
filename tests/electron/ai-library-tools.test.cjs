@@ -179,7 +179,7 @@ test('required arguments are validated', async () => {
 
     assert.equal((await session.execute('browse_toc', { parent_id: 1.5 })).code, 'invalid_args');
     assert.equal((await session.execute('browse_toc', {})).code, 'invalid_args');
-    assert.equal((await session.execute('read_article', { doc_id: '' })).code, 'invalid_args');
+    assert.equal((await session.execute('read_article', { doc_id: '' })).code, 'invalid_doc_id');
     assert.equal((await session.execute('search_library', {})).code, 'invalid_args');
     assert.equal((await session.execute('find_articles', {})).code, 'invalid_args');
     assert.equal((await session.execute('find_articles', { question: '   ' })).code, 'invalid_args');
@@ -256,6 +256,30 @@ test('read_article strips HTML, caps the article and records the doc', async () 
     assert.deepEqual(session.getRetrievedDocs(), [
         { docId: '10', title: 'Heart', via: { tool: 'read_article' } },
     ]);
+});
+
+test('read_article rejects an unusable doc id without invoking', async () => {
+    const { session, invoke } = await sessionWith({ db_ai_read_document: readOk });
+
+    for (const docId of ['0', '', '   ', 'abc?', '-3', 0, null, undefined]) {
+        assert.deepEqual(await session.execute('read_article', { doc_id: docId }), {
+            ok: false,
+            code: 'invalid_doc_id',
+            reason: 'Use a docId from find_articles or search_library results.',
+        });
+    }
+
+    assert.equal(invoke.calls.length, 0);
+    assert.equal(session.calls, 0);
+});
+
+test('read_article still reads a valid doc id, trimmed', async () => {
+    const { session, invoke } = await sessionWith({ db_ai_read_document: readOk });
+
+    const result = await session.execute('read_article', { doc_id: ' 10 ' });
+    assert.equal(result.ok, true);
+    assert.equal(result.data.docId, '10');
+    assert.deepEqual(invoke.calls[0].args.req, { db_id: 'lib-1', doc_id: '10' });
 });
 
 // ---- budgets --------------------------------------------------------------
@@ -658,6 +682,40 @@ test('find_articles merges search and TOC hits by doc id', async () => {
     for (const call of invoke.calls) {
         assert.deepEqual(Object.keys(call.args), ['req']);
         assert.equal(call.args.req.db_id, 'lib-1');
+    }
+});
+
+test('find_articles admits only real document ids and stringifies them', async () => {
+    const { session } = await sessionWith(
+        findHandlers({
+            search: () => ({
+                available: true,
+                results: [
+                    { id: 0, title: 'Zero row', content: 'zero snippet' },
+                    { id: '7', title: 'Seven', content: 'seven snippet' },
+                ],
+            }),
+            toc: () => [
+                { id: 1, name: 'Category', docId: 0, parentId: null, leaf: 0 },
+                { id: 2, name: 'No doc', docId: null, parentId: null, leaf: 0 },
+                { id: 3, name: 'Missing doc', parentId: null, leaf: 0 },
+                { id: 4, name: 'Real', docId: 10, parentId: null, leaf: 1 },
+            ],
+        }),
+    );
+
+    const result = await session.execute('find_articles', { question: 'heart failure' });
+    assert.equal(result.ok, true);
+
+    const ids = result.data.candidates.map((candidate) => candidate.docId);
+    for (const id of ids) assert.equal(typeof id, 'string');
+    assert.ok(ids.includes('7'));
+    assert.ok(ids.includes('10'));
+    assert.ok(!ids.includes('0'));
+
+    const titles = result.data.candidates.map((candidate) => candidate.title);
+    for (const dropped of ['Zero row', 'Category', 'No doc', 'Missing doc']) {
+        assert.ok(!titles.includes(dropped), `${dropped} should not be a candidate`);
     }
 });
 
