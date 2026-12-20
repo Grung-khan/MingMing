@@ -422,7 +422,7 @@ function PromptEditorCard({ id }) {
 function AiSettingsPanel() {
     // Write-only key field: `i` is the unsaved draft, never the stored key.
     // `keyConfigured` only records that the saved AI settings already hold one.
-    const t = Ae.getSettings(), [a, s] = r.useState(t.enabled), [i, n] = r.useState(""), [keyConfigured, setKeyConfigured] = r.useState(!!t.apiKey), [l, h] = r.useState(t.additionalApiKeys ?? []), [v, g] = r.useState(!1), [b, y] = r.useState(!1), [f, j] = r.useState(!1), [w, N] = r.useState(!1), [persistExplanations, setPersistExplanations] = r.useState(!!t.persistExplanations), k = r.useCallback(e => {
+    const t = Ae.getSettings(), [a, s] = r.useState(t.enabled), [i, n] = r.useState(""), [keyConfigured, setKeyConfigured] = r.useState(!!t.apiKey), [l, h] = r.useState(t.additionalApiKeys ?? []), [v, g] = r.useState(!1), [b, y] = r.useState(!1), [f, j] = r.useState(!1), [w, N] = r.useState(!1), [persistExplanations, setPersistExplanations] = r.useState(!!t.persistExplanations), [libraryGrounding, setLibraryGrounding] = r.useState(t.libraryGrounding !== !1), k = r.useCallback(e => {
         s(e), Ae.saveSettings({
             enabled: e,
             apiKey: Ae.getSettings().apiKey,
@@ -600,6 +600,37 @@ function AiSettingsPanel() {
                                 });
                             },
                             "aria-label": "Save AI explanations"
+                        })
+                    }) ]
+                }), e.jsxs("div", {
+                    className: "flex items-center justify-between gap-4 pt-3",
+                    style: {
+                        borderTop: "1px solid var(--border-color)"
+                    },
+                    children: [ e.jsxs("div", {
+                        children: [ e.jsx("div", {
+                            className: "text-[var(--text-primary)] font-medium",
+                            children: "Library grounding"
+                        }), e.jsx("div", {
+                            className: "text-[var(--text-secondary)] text-sm",
+                            children: libraryGrounding ? "On" : "Off"
+                        }), e.jsx("p", {
+                            className: "text-[11px] leading-relaxed mt-0.5",
+                            style: {
+                                color: "var(--text-secondary)"
+                            },
+                            children: "When enabled for a question bank, the AI can read only the library you select there. Retrieved library text is sent to Google Gemini with your question. No library text is sent while grounding is off."
+                        }) ]
+                    }), e.jsx("div", {
+                        className: "shrink-0 ml-4",
+                        children: e.jsx(Ce, {
+                            checked: libraryGrounding,
+                            onCheckedChange: next => {
+                                setLibraryGrounding(next), Ae.saveSettings({
+                                    libraryGrounding: next
+                                });
+                            },
+                            "aria-label": "Library grounding"
                         })
                     }) ]
                 }) ]
