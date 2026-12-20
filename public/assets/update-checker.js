@@ -25,7 +25,7 @@ import { fetchLatestRelease, pickAsset } from "./update-service.js";
   }
 
   function markDeferred() {
-    try { localStorage.setItem(LS_KEYS.UPDATE_LAST_PROMPT_DATE, String(Date.now())); } catch (_) {}
+    try { localStorage.setItem(LS_KEYS.UPDATE_LAST_PROMPT_DATE, String(Date.now())); } catch (_) {} // best-effort UI preference
   }
 
   function getCurrentVersion() {

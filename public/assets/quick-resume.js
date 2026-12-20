@@ -26,7 +26,7 @@ const readJSON = (key, fallback) => {
     }
 };
 const writeJSON = (key, value) => {
-    try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch {} // best-effort UI preference
 };
 
 const dismissed = () => readJSON(LS_KEYS.QUICK_RESUME_DISMISSED, {}) || {};

@@ -33,9 +33,9 @@ export function updateQuizSettings(patch) {
     const store = readQuizSettings();
     if (patch && typeof patch === "object") Object.assign(store, patch);
     try {
-        localStorage.setItem(LS_KEYS.QBANK_QUIZ_SETTINGS, JSON.stringify(store));
+        localStorage.setItem(LS_KEYS.QBANK_QUIZ_SETTINGS, JSON.stringify(store)); // failure is reported to the caller
     } catch (_) {
-        return null;
+        return null; // failure is reported to the caller
     }
     return store;
 }
@@ -76,9 +76,9 @@ export function getQbankSessionMaxQuestions() {
 export function setQbankSessionMaxQuestions(value) {
     const n = clampMax(value);
     try {
-        localStorage.setItem(LS_KEYS.QBANK_SESSION_MAX_QUESTIONS, String(n));
+        localStorage.setItem(LS_KEYS.QBANK_SESSION_MAX_QUESTIONS, String(n)); // failure is reported to the caller
         return n;
     } catch (_) {
-        return null;
+        return null; // failure is reported to the caller
     }
 }

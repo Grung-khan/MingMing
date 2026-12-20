@@ -586,9 +586,9 @@ const DisplayNameCard = ({username: t}) => {
                 onClick: () => {
                     const e = a.trim() || "Dr. MingMing";
                     try {
-                        localStorage.setItem("MM_username", e), localStorage.setItem("mingMingUsername", e);
+                        localStorage.setItem("MM_username", e), localStorage.setItem("mingMingUsername", e); // failure is logged in the catch
                         const t = JSON.parse(localStorage.getItem("MM_user_data") || "{}");
-                        t.username = e, t.name = e, localStorage.setItem("MM_user_data", JSON.stringify(t));
+                        t.username = e, t.name = e, localStorage.setItem("MM_user_data", JSON.stringify(t)); // failure is logged in the catch
                     } catch (error) {
                         ne.error("Failed to save the user name", error, "UserSettings");
                         return;

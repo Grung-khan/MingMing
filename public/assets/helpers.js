@@ -92,7 +92,7 @@ function notifyStorageWriteFailure(e, t) {
 function runStorageCanary() {
     try {
         const e = "__mm_storage_canary__";
-        return localStorage.setItem(e, "1"), localStorage.removeItem(e), !0;
+        return localStorage.setItem(e, "1"), localStorage.removeItem(e), !0; // failure is logged by the canary catch
     } catch (e) {
         return notifyStorageWriteFailure("storage-canary", e), !1;
     }

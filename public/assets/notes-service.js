@@ -316,7 +316,7 @@ function countLegacyNotes(value) {
 
 function markMigrated() {
     try {
-        window.localStorage.setItem(LS_KEYS.NOTES_MIGRATED, "1");
+        window.localStorage.setItem(LS_KEYS.NOTES_MIGRATED, "1"); // failure is logged in the catch
     } catch (e) {
         // A lost marker only means the (verified, idempotent) migration runs
         // again next boot; the legacy notes are still the source until then.
@@ -397,8 +397,8 @@ export function readDraft(id) {
 
 export function writeDraft(id, draft) {
     try {
-        window.localStorage.setItem(LS_KEYS.NOTE_DRAFT(id), JSON.stringify({ ...draft, updatedAt: Date.now() }));
-        return true;
+        window.localStorage.setItem(LS_KEYS.NOTE_DRAFT(id), JSON.stringify({ ...draft, updatedAt: Date.now() })); // failure is reported to the caller
+        return true; // failure is reported to the caller
     } catch {
         return false;
     }
