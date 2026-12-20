@@ -294,3 +294,27 @@ test('a second review of the same card updates its row instead of adding one', (
   assert.equal(globalThis.localStorage.keys().filter((k) => k.includes('card-3')).length, 1);
   assert.ok(second.interval_days > first.interval_days, 'a review must grow the interval');
 });
+
+test('a rejected progress write is reported, not swallowed', async () => {
+  const { logger } = await import(pathToFileURL(path.join(ASSETS, 'logger.js')).href);
+  const errors = [];
+  const originalError = logger.error;
+  logger.error = (message, data) => errors.push({ message, data });
+  const originalSet = globalThis.localStorage.setItem;
+  globalThis.localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+  let saved;
+  try {
+    saved = service.saveCardProgress('card-quota', { state: 'review' });
+  } finally {
+    globalThis.localStorage.setItem = originalSet;
+    logger.error = originalError;
+  }
+  assert.equal(saved, false, 'a rejected write must not be reported as saved');
+  assert.ok(errors.length > 0, 'the failure must be logged');
+  assert.equal(service.getCardProgress('card-quota'), null, 'nothing may be read back as saved');
+});
+
+test('a successful progress write still returns true', () => {
+  assert.equal(service.saveCardProgress('card-ok', { state: 'learning' }), true);
+  assert.equal(service.getCardProgress('card-ok').state, 'learning');
+});

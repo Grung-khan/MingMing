@@ -41,6 +41,15 @@ import { DropdownMenu as b, DropdownMenuTrigger as I, DropdownMenuContent as v, 
 
 const FLASHCARDS_CATEGORY = LS_KEYS.FLASHCARDS_LIVE, FLASHCARD_DECKS_CATEGORY = LS_KEYS.FLASHCARD_DECKS_LIVE, SELECTED_DECK_ID_KEY = LS_KEYS.SELECTED_DECK_ID;
 
+// Persist flashcard metadata and report a rejected write instead of letting
+// the deck silently revert on the next read.
+function persistValue(key, value, what) {
+    if (o.setItem(key, value)) return !0;
+    return u.error(`[FlashcardViewer] Failed to save ${what} (storage rejected the write)`, {
+        key
+    }, "FlashcardViewer"), !1;
+}
+
 function readDeckCategories() {
     try {
         const e = o.getItem(FLASHCARDS_CATEGORY);
@@ -57,7 +66,7 @@ function addDeckCategory(e) {
     t.unshift({
         isMarked: !1,
         ...e
-    }), o.setItem(FLASHCARDS_CATEGORY, JSON.stringify(t));
+    }), persistValue(FLASHCARDS_CATEGORY, JSON.stringify(t), "flashcard");
 }
 
 function findCategoryById(e) {
@@ -66,7 +75,7 @@ function findCategoryById(e) {
 
 function removeCategoryById(e) {
     const t = readDeckCategories().filter(t => t.id !== e);
-    o.setItem(FLASHCARDS_CATEGORY, JSON.stringify(t));
+    persistValue(FLASHCARDS_CATEGORY, JSON.stringify(t), "flashcard delete");
     // The card is gone: its scheduling row would otherwise stay behind.
     flashcardProgressService.clearProgressForCards([ e ]);
 }
@@ -76,7 +85,7 @@ function updateCategoryById(e, t) {
     a >= 0 && (s[a] = {
         ...s[a],
         ...t
-    }, o.setItem(FLASHCARDS_CATEGORY, JSON.stringify(s)));
+    }, persistValue(FLASHCARDS_CATEGORY, JSON.stringify(s), "flashcard update"));
 }
 
 function readNotebookCategories() {
@@ -92,7 +101,7 @@ function readNotebookCategories() {
 
 function addNotebookCategory(e) {
     const t = readNotebookCategories();
-    t.unshift(e), o.setItem(FLASHCARD_DECKS_CATEGORY, JSON.stringify(t));
+    t.unshift(e), persistValue(FLASHCARD_DECKS_CATEGORY, JSON.stringify(t), "deck");
 }
 
 function findNotesCategory() {
@@ -112,7 +121,7 @@ function getSelectedDeckId() {
 }
 
 function setSelectedDeckId(e) {
-    o.setItem(SELECTED_DECK_ID_KEY, e);
+    persistValue(SELECTED_DECK_ID_KEY, e, "selected deck");
 }
 
 function updateNotebookCategory(e, t) {
@@ -120,12 +129,12 @@ function updateNotebookCategory(e, t) {
     a >= 0 && (s[a] = {
         ...s[a],
         ...t
-    }, o.setItem(FLASHCARD_DECKS_CATEGORY, JSON.stringify(s)));
+    }, persistValue(FLASHCARD_DECKS_CATEGORY, JSON.stringify(s), "deck update"));
 }
 
 function removeNotebookCategory(e) {
     const t = readNotebookCategories().filter(t => t.id !== e);
-    o.setItem(FLASHCARD_DECKS_CATEGORY, JSON.stringify(t));
+    persistValue(FLASHCARD_DECKS_CATEGORY, JSON.stringify(t), "deck delete");
     // The deck is gone: drop the scheduling rows of the cards it held. The
     // ids are read before the cards are moved to the fallback deck.
     const r = readDeckCategories().filter(t => t.deckId === e).map(t => t.id);
@@ -133,7 +142,7 @@ function removeNotebookCategory(e) {
         ...t,
         deckId: s.id
     } : t);
-    o.setItem(FLASHCARDS_CATEGORY, JSON.stringify(a)), getSelectedDeckId() === e && setSelectedDeckId(s.id);
+    persistValue(FLASHCARDS_CATEGORY, JSON.stringify(a), "flashcard deck move"), getSelectedDeckId() === e && setSelectedDeckId(s.id);
     r.length > 0 && flashcardProgressService.clearProgressForCards(r);
 }
 
@@ -163,8 +172,11 @@ function migrateCardMarks() {
             ...JSON.parse(legacy),
             ...currentRaw ? JSON.parse(currentRaw) : {}
         };
-        o.setItem(DB_FLASHCARD_MARKS_KEY, JSON.stringify(merged)), o.removeItem(DB_CARD_MARKS_KEY);
-    } catch {}
+        if (!o.setItem(DB_FLASHCARD_MARKS_KEY, JSON.stringify(merged))) return void u.warn("[FlashcardViewer] Could not migrate card marks; legacy marks kept", void 0, "FlashcardViewer");
+        o.removeItem(DB_CARD_MARKS_KEY); // best-effort cache: the merged marks are saved
+    } catch (e) {
+        u.warn("[FlashcardViewer] Could not migrate card marks", e, "FlashcardViewer");
+    }
 }
 
 // Pure read: legacy entries are merged on the fly, never written here.
@@ -220,7 +232,7 @@ const flashcardViewerExports = Object.freeze(Object.defineProperty({
         const s = !readCardMarks()[e];
         return function(e, t) {
             const s = readCardMarks();
-            s[e] = t, o.setItem(DB_FLASHCARD_MARKS_KEY, JSON.stringify(s));
+            s[e] = t, persistValue(DB_FLASHCARD_MARKS_KEY, JSON.stringify(s), "card mark");
         }(e, s), s;
     },
     updateDeck: updateNotebookCategory,

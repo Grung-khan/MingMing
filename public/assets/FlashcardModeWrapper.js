@@ -1508,6 +1508,7 @@ function StudySetupScreen({selectedDeckType: selectedDeckType, recordFlashcardSe
     s.useEffect(() => {
         loadDecks();
     }, []), s.useEffect(() => {
+        // best-effort UI preference: the previous config still applies if this fails
         F.setItem(STUDY_CONFIG_KEY, JSON.stringify({
             maxCards: maxCards,
             markedOnly: markedOnly,
@@ -2318,9 +2319,10 @@ function FlashcardsScreen({onBack: onBack, selectedDeckType: selectedDeckType, o
             const t = JSON.parse(e);
             "boolean" == typeof t.enabled && setAutoAdvanceEnabled(t.enabled), "number" == typeof t.seconds && setAutoAdvanceSeconds(t.seconds);
         } catch {
-            F.removeItem(LS_KEYS.FLASHCARD_BROWSE_CONFIG);
+            F.removeItem(LS_KEYS.FLASHCARD_BROWSE_CONFIG); // best-effort cache
         }
     }, []), s.useEffect(() => {
+        // best-effort UI preference: the defaults still apply if this fails
         F.setItem(LS_KEYS.FLASHCARD_BROWSE_CONFIG, JSON.stringify({
             enabled: autoAdvanceEnabled,
             seconds: autoAdvanceSeconds
