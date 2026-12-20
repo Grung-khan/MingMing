@@ -124,6 +124,9 @@ import { SafeHtml as SafeHtml, isAudioFile as ks, parseMediaList as parseMediaLi
 import { useDraggableWindow } from "./ui-hooks.js";
 
 import { geminiClient as geminiClient } from "./geminiService.js";
+import { buildAiContext } from "./ai-context.js";
+import { PROMPT_IDS, getPromptTemplate, renderPromptTemplate, promptHash } from "./ai-prompt-registry.js";
+import { cacheKey, getCachedExplanation, putCachedExplanation } from "./ai-explanation-cache.js";
 
 import { interceptImagesInElement as interceptImagesInElement, processImagesInHtml as processImagesInHtml, imageLoader as imageLoader, loadMediaFromLocal as loadMediaFromLocal } from "./imageInterceptor.js";
 
@@ -155,6 +158,20 @@ const progressKeyFor = (questionBankName, bankId) => {
         questionBankName: name.startsWith("local:") ? name.slice("local:".length) : name,
         bankId: bankId
     });
+};
+
+// Content database id for a resource path. Same registry lookup as the
+// session loaders: a `local:` path maps to the registered `local:<folder>` id
+// (or the id it gets on registration), anything else is found by path.
+const contentDbIdForPath = dbPath => {
+    if (!dbPath) return null;
+    const path = String(dbPath);
+    if (path.startsWith("local:")) {
+        const localId = path.replace("local:", "");
+        const registeredId = `local:${localId}`;
+        return ft.getDatabaseIds().find(id => id === registeredId) || registeredId;
+    }
+    return ft.getDatabaseIds().find(id => ft.getConfig(id)?.path === path) || null;
 };
 
 const progressAliasKeys = ({ progressKey, bankId, dbId, platform } = {}) => {
@@ -1251,6 +1268,163 @@ function useAiTutorChat() {
     };
 }
 
+// ---- AI explanation (manual) ----
+// One explanation request at a time, on demand. No prefetch, no streaming,
+// no persistence: the caller decides when to call generate().
+function aiExplanationIdleState() {
+    return {
+        status: "idle",
+        text: "",
+        error: null,
+        truncated: !1,
+        usage: null,
+        model: null
+    };
+}
+
+// Stable local hash (FNV-1a) for the context part of the cache key.
+function fnv1aHash(value) {
+    const input = String(value ?? "");
+    let hash = 0x811c9dc5;
+    for (let index = 0; index < input.length; index += 1) {
+        hash ^= input.charCodeAt(index);
+        hash = Math.imul(hash, 0x01000193);
+    }
+    return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+function formatAiReferences(references) {
+    return (Array.isArray(references) ? references : []).map(reference => {
+        const title = reference?.title ?? reference?.name ?? "";
+        const link = reference?.link ?? reference?.url ?? "";
+        if (!title && !link) return "";
+        return link ? `${title} - ${link}` : String(title);
+    }).filter(Boolean).join("\n");
+}
+
+function isAbortLikeError(error) {
+    return !!error && ("AbortError" === error.name || "ABORT_ERR" === error.code);
+}
+
+function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, references: references } = {}) {
+    const [state, setState] = i.useState(aiExplanationIdleState);
+    const abortRef = i.useRef(null);
+    const contextRef = i.useRef(context);
+    const bankKeyRef = i.useRef(bankKey);
+    const dbIdRef = i.useRef(dbId);
+    const referencesRef = i.useRef(references);
+    contextRef.current = context;
+    bankKeyRef.current = bankKey;
+    dbIdRef.current = dbId;
+    referencesRef.current = references;
+    const reset = i.useCallback(() => {
+        abortRef.current && abortRef.current.abort();
+        abortRef.current = null;
+        setState(aiExplanationIdleState());
+    }, []);
+    // A new question aborts the in-flight request and clears the card.
+    i.useEffect(() => {
+        abortRef.current && abortRef.current.abort();
+        abortRef.current = null;
+        setState(aiExplanationIdleState());
+    }, [ context?.questionId ]);
+    i.useEffect(() => () => {
+        abortRef.current && abortRef.current.abort();
+    }, []);
+    const run = i.useCallback(async force => {
+        const questionContext = contextRef.current;
+        if (!questionContext) return void setState({
+            ...aiExplanationIdleState(),
+            status: "error",
+            error: "Question context is not available."
+        });
+        if (!geminiClient.isAvailable()) return void setState({
+            ...aiExplanationIdleState(),
+            status: "error",
+            error: "AI features not configured. Please add your Gemini API key in Settings."
+        });
+        abortRef.current && abortRef.current.abort();
+        const controller = new AbortController();
+        abortRef.current = controller;
+        setState({
+            ...aiExplanationIdleState(),
+            status: "loading"
+        });
+        try {
+            const builtContext = buildAiContext(questionContext);
+            const choices = Array.isArray(questionContext.choices) ? questionContext.choices : [];
+            const optionsText = choices.map(choice => `${choice?.label ?? ""}. ${choice?.text ?? ""}${choice?.isCorrect ? " (correct)" : ""}`).join("\n");
+            const template = getPromptTemplate(PROMPT_IDS.EXPLANATION_STYLE);
+            const prompt = renderPromptTemplate(template, {
+                question: questionContext.questionText ?? "",
+                options: optionsText,
+                correct_answer: questionContext.correctAnswer ?? "",
+                references: formatAiReferences(referencesRef.current),
+                user_message: ""
+            });
+            const hash = promptHash(PROMPT_IDS.EXPLANATION_STYLE);
+            const key = cacheKey({
+                bankKey: bankKeyRef.current,
+                questionId: questionContext.questionId,
+                promptHash: hash,
+                model: "auto",
+                contextHash: fnv1aHash(builtContext.text)
+            });
+            const cached = !force && key ? getCachedExplanation(key) : null;
+            if (cached) {
+                setState({
+                    status: "ready",
+                    text: cached.text,
+                    error: null,
+                    truncated: !1,
+                    usage: "number" == typeof cached.tokens ? { totalTokenCount: cached.tokens } : cached.tokens ?? null,
+                    model: cached.model ?? null
+                });
+                return;
+            }
+            const result = await geminiClient.generateChatResponseDetailed(prompt, [], {
+                maxOutputTokens: 4096,
+                questionHtml: questionContext.questionText,
+                imageUrls: questionContext.imageUrls || [],
+                signal: controller.signal
+            });
+            if (controller.signal.aborted) return;
+            setState({
+                status: "ready",
+                text: result.text ?? "",
+                error: null,
+                truncated: !!result.truncated,
+                usage: result.usage ?? null,
+                model: result.model ?? null
+            });
+            key && putCachedExplanation(key, {
+                qid: questionContext.questionId,
+                promptHash: hash,
+                model: result.model ?? "",
+                text: result.text ?? "",
+                tokens: result.usage?.totalTokenCount,
+                createdAt: Date.now()
+            });
+        } catch (error) {
+            if (controller.signal.aborted || isAbortLikeError(error)) return;
+            setState({
+                ...aiExplanationIdleState(),
+                status: "error",
+                error: error instanceof Error ? error.message : "Failed to generate AI explanation."
+            });
+        } finally {
+            abortRef.current === controller && (abortRef.current = null);
+        }
+    }, []);
+    const generate = i.useCallback(() => run(!1), [ run ]), regenerate = i.useCallback(() => run(!0), [ run ]);
+    return {
+        ...state,
+        generate: generate,
+        regenerate: regenerate,
+        reset: reset
+    };
+}
+
 const aiWalkthroughHighlightClass = "ai-walkthrough-highlight";
 
 // ---- AI Walkthrough Logic ----
@@ -1872,8 +2046,15 @@ function ExplanationTabs({activeTab: activeTab, onTabChange: onTabChange, explan
     });
 }
 
-function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error: error = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveNote: onSaveNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], className: className = "", style: style}) {
-    const [draft, setDraft] = i.useState(""), messageListRef = i.useRef(null), textareaRef = i.useRef(null), nearBottomRef = i.useRef(!0), lastUserMessage = [ ...messages ].reverse().find(e => "user" === e.role)?.content || "", openSettings = i.useCallback(() => {
+function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error: error = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveNote: onSaveNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], aiExplanation: aiExplanation = null, onGenerateExplanation: onGenerateExplanation, onRegenerateExplanation: onRegenerateExplanation, className: className = "", style: style}) {
+    const [draft, setDraft] = i.useState(""), messageListRef = i.useRef(null), textareaRef = i.useRef(null), nearBottomRef = i.useRef(!0), lastUserMessage = [ ...messages ].reverse().find(e => "user" === e.role)?.content || "", explanationStatus = aiExplanation?.status || "idle", explanationText = aiExplanation?.text || "", explanationError = aiExplanation?.error || "", explanationTruncated = !!aiExplanation?.truncated, [explanationCopied, setExplanationCopied] = i.useState(!1), copyExplanation = i.useCallback(async () => {
+        if (!explanationText) return;
+        try {
+            await navigator.clipboard.writeText(explanationText), setExplanationCopied(!0), setTimeout(() => setExplanationCopied(!1), 1500);
+        } catch {}
+    }, [ explanationText ]), regenerateExplanation = i.useCallback(() => {
+        "function" == typeof onRegenerateExplanation ? onRegenerateExplanation() : "function" == typeof onGenerateExplanation && onGenerateExplanation();
+    }, [ onGenerateExplanation, onRegenerateExplanation ]), openSettings = i.useCallback(() => {
         "function" == typeof onOpenSettings ? onOpenSettings() : openPreferenceSettings("ai");
     }, [ onOpenSettings ]), sendMessage = i.useCallback(() => {
         const text = draft.trim();
@@ -1941,7 +2122,115 @@ function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error
             ref: messageListRef,
             onScroll: handleScroll,
             className: "flex-1 overflow-y-auto min-h-0 px-3 py-3 space-y-3",
-            children: [ !isAIAvailable && s.jsxs("div", {
+            children: [ s.jsxs("div", {
+                className: "rounded-xl border px-3 py-2.5",
+                style: {
+                    borderColor: "var(--border-color)",
+                    background: "var(--bg-secondary)"
+                },
+                children: [ s.jsxs("div", {
+                    className: "flex items-center justify-between gap-2",
+                    children: [ s.jsxs("div", {
+                        className: "flex items-center gap-1.5 min-w-0",
+                        children: [ s.jsx(SparkleIcon, {
+                            className: "w-3.5 h-3.5 flex-shrink-0",
+                            style: {
+                                color: "var(--accent-primary)"
+                            }
+                        }), s.jsx("span", {
+                            className: "text-[10px] font-semibold uppercase tracking-wide",
+                            style: {
+                                color: "var(--text-tertiary)"
+                            },
+                            children: "AI Explanation"
+                        }), "ready" === explanationStatus && s.jsx("span", {
+                            className: "text-[10px] font-medium",
+                            style: {
+                                color: "var(--text-tertiary)"
+                            },
+                            children: "AI-generated"
+                        }), explanationTruncated && s.jsx("span", {
+                            className: "rounded-full px-1.5 py-0.5 text-[10px] font-semibold",
+                            style: {
+                                color: "var(--text-secondary)",
+                                background: "var(--bg-tertiary)"
+                            },
+                            children: "Truncated"
+                        }) ]
+                    }), "ready" === explanationStatus && s.jsxs("div", {
+                        className: "flex items-center gap-1",
+                        children: [ s.jsx("button", {
+                            type: "button",
+                            onClick: copyExplanation,
+                            className: "rounded px-1.5 py-0.5 text-[10px] font-semibold transition-colors hover:bg-[var(--bg-tertiary)]",
+                            style: {
+                                color: "var(--text-secondary)"
+                            },
+                            children: explanationCopied ? "Copied" : "Copy"
+                        }), s.jsx("button", {
+                            type: "button",
+                            onClick: regenerateExplanation,
+                            className: "rounded px-1.5 py-0.5 text-[10px] font-semibold transition-colors hover:bg-[var(--bg-tertiary)]",
+                            style: {
+                                color: "var(--text-secondary)"
+                            },
+                            children: "Regenerate"
+                        }) ]
+                    }) ]
+                }), "idle" === explanationStatus && s.jsxs("div", {
+                    className: "mt-2 flex items-center justify-between gap-2",
+                    children: [ s.jsx("p", {
+                        className: "text-xs leading-snug",
+                        style: {
+                            color: "var(--text-secondary)"
+                        },
+                        children: "Generate a reference-style explanation for this question."
+                    }), s.jsx("button", {
+                        type: "button",
+                        onClick: onGenerateExplanation,
+                        className: "rounded-lg px-2.5 py-1 text-[11px] font-semibold text-white flex-shrink-0",
+                        style: {
+                            background: "var(--accent-primary)"
+                        },
+                        children: "Generate AI explanation"
+                    }) ]
+                }), "loading" === explanationStatus && s.jsxs("div", {
+                    className: "mt-2 flex items-center gap-2 text-xs",
+                    style: {
+                        color: "var(--text-tertiary)"
+                    },
+                    children: [ s.jsx("span", {
+                        className: "w-3 h-3 rounded-full border-2 animate-spin",
+                        style: {
+                            borderColor: "var(--border-color)",
+                            borderTopColor: "var(--accent-primary)"
+                        }
+                    }), "Generating AI explanation..." ]
+                }), "ready" === explanationStatus && s.jsx("div", {
+                    className: "mt-2 text-[13px] leading-relaxed",
+                    style: {
+                        color: "var(--text-primary)"
+                    },
+                    children: RenderAIMessageMarkdown(explanationText)
+                }), "error" === explanationStatus && s.jsxs("div", {
+                    className: "mt-2",
+                    children: [ s.jsx("p", {
+                        className: "text-xs",
+                        style: {
+                            color: "var(--incorrect)"
+                        },
+                        children: explanationError || "Failed to generate AI explanation."
+                    }), s.jsx("button", {
+                        type: "button",
+                        onClick: onGenerateExplanation,
+                        className: "mt-1 text-xs font-semibold underline",
+                        style: {
+                            color: "var(--accent-primary)"
+                        },
+                        children: "Retry"
+                    }) ]
+                }) ]
+            }), !isAIAvailable && s.jsxs("div", {
                 className: "flex flex-col items-center justify-center h-full text-center px-4",
                 children: [ s.jsx("div", {
                     className: "w-10 h-10 rounded-2xl flex items-center justify-center mb-3",
@@ -4225,7 +4514,33 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                 setIsLoadingMore(!1), questionLoadGuardRef.current = !1;
             }
         }
-    }, currentQuestion = questions[currentQuestionIndex], currentAnswerOptions = currentQuestion && answersByQuestionId[currentQuestion.id] || [], selectedAnswerId = selectedAnswerByIndex[currentQuestionIndex], isAnswered = answeredByIndex[currentQuestionIndex], perOptionExplanationCount = currentAnswerOptions.reduce((e, t) => e + ((t.explanation || "").trim() ? 1 : 0), 0), matchesSelection = i.useCallback((e, t) => e === t.id || !!e && (e === t.answer_key || e === t.label), []), aiQuestionContainerRef = i.useRef(null), aiWalkthrough = useAIWalkthroughController({
+    }, currentQuestion = questions[currentQuestionIndex], currentAnswerOptions = currentQuestion && answersByQuestionId[currentQuestion.id] || [], selectedAnswerId = selectedAnswerByIndex[currentQuestionIndex], isAnswered = answeredByIndex[currentQuestionIndex], aiContext = currentQuestion && isAnswered && ("study" === mode || isReviewMode) ? function() {
+        const correctOption = currentAnswerOptions.find(e => e.is_correct), selectedOption = currentAnswerOptions.find(e => e.id === selectedAnswerId);
+        return {
+            questionId: currentQuestion.id,
+            questionText: currentQuestion.question_text,
+            choices: currentAnswerOptions.map(e => ({
+                label: e.label,
+                text: e.text || e.answer_text,
+                isCorrect: e.is_correct
+            })),
+            correctAnswer: correctOption?.label || "",
+            userAnswer: selectedOption?.label || "",
+            selectedAnswerText: selectedOption?.text || selectedOption?.answer_text,
+            isCorrect: !!selectedOption?.is_correct,
+            explanation: currentQuestion.explanation,
+            labData: currentQuestion.labs,
+            hasImage: currentQuestion.has_image,
+            discipline: currentQuestion.discipline,
+            system: currentQuestion.system,
+            topic: currentQuestion.topic
+        };
+    }() : null, aiExplanation = useAiExplanation({
+        context: aiContext,
+        bankKey: progressKey,
+        dbId: contentDbIdForPath(dbPath),
+        references: []
+    }), perOptionExplanationCount = currentAnswerOptions.reduce((e, t) => e + ((t.explanation || "").trim() ? 1 : 0), 0), matchesSelection = i.useCallback((e, t) => e === t.id || !!e && (e === t.answer_key || e === t.label), []), aiQuestionContainerRef = i.useRef(null), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: aiQuestionContainerRef
     }), aiChat = useAiTutorChat(), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, plainExplanationEligible = ("study" === mode || isReviewMode) && isAnswered && !perOptionExplanationCount && !!currentQuestion?.explanation, aiTabProps = {
         messages: aiChat.messages,
@@ -4235,33 +4550,15 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         hasSavedChat: aiChat.hasSavedChat,
         suggestedQuestions: aiChat.suggestedQuestions,
         onSendMessage: aiChat.sendMessage,
-        onClearChat: aiChat.clearChat
+        onClearChat: aiChat.clearChat,
+        aiExplanation: aiExplanation,
+        onGenerateExplanation: aiExplanation.generate,
+        onRegenerateExplanation: aiExplanation.regenerate
     };
     i.useEffect(() => {
         aiWalkthrough.reset(currentQuestion?.id), aiChat.reset(currentQuestion?.id);
     }, [ currentQuestionIndex ]), i.useEffect(() => {
-        if (currentQuestion && isAnswered && ("study" === mode || isReviewMode)) {
-            const e = currentAnswerOptions.find(e => e.is_correct), t = currentAnswerOptions.find(e => e.id === selectedAnswerId);
-            aiChat.setContext({
-                questionId: currentQuestion.id,
-                questionText: currentQuestion.question_text,
-                choices: currentAnswerOptions.map(e => ({
-                    label: e.label,
-                    text: e.text || e.answer_text,
-                    isCorrect: e.is_correct
-                })),
-                correctAnswer: e?.label || "",
-                userAnswer: t?.label || "",
-                selectedAnswerText: t?.text || t?.answer_text,
-                isCorrect: !!t?.is_correct,
-                explanation: currentQuestion.explanation,
-                labData: currentQuestion.labs,
-                hasImage: currentQuestion.has_image,
-                discipline: currentQuestion.discipline,
-                system: currentQuestion.system,
-                topic: currentQuestion.topic
-            });
-        }
+        aiContext && aiChat.setContext(aiContext);
     }, [ currentQuestion?.id, isAnswered ]);
     const handleAiWalkthroughToggle = i.useCallback(() => {
         if (aiWalkthrough.showWalkthrough) return void aiWalkthrough.dismiss();
@@ -11354,7 +11651,32 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         contentRef: questionContentRef,
         autoRestore: !0,
         fullWords: uiSettings.highlightFullWords
-    }), currentQuestion = questions[currentQuestionIndex], currentQuestionKey = currentQuestion ? String(currentQuestion.question_id || currentQuestion.id) : "", currentAnswerOptions = currentQuestion && answersByQuestionId[currentQuestion.id] || [], selectedAnswer = selectedAnswerByIndex[currentQuestionIndex], isAnswered = answeredByIndex[currentQuestionIndex] || !1, questionTextRef = i.useRef(null), aiWalkthrough = useAIWalkthroughController({
+    }), currentQuestion = questions[currentQuestionIndex], currentQuestionKey = currentQuestion ? String(currentQuestion.question_id || currentQuestion.id) : "", currentAnswerOptions = currentQuestion && answersByQuestionId[currentQuestion.id] || [], selectedAnswer = selectedAnswerByIndex[currentQuestionIndex], isAnswered = answeredByIndex[currentQuestionIndex] || !1, aiContext = currentQuestion && isAnswered && ("exam" !== mode || isReviewMode) ? function() {
+        const selectedOption = currentAnswerOptions.find(e => e.answer_key === selectedAnswer);
+        return {
+            questionId: currentQuestion.id,
+            questionText: currentQuestion.question_text,
+            choices: currentAnswerOptions.map(e => ({
+                label: e.answer_key,
+                text: e.answer_text,
+                isCorrect: e.answer_key === currentQuestion.correct_answer
+            })),
+            correctAnswer: currentQuestion.correct_answer,
+            userAnswer: selectedAnswer || "",
+            selectedAnswerText: selectedOption?.answer_text,
+            isCorrect: selectedAnswer === currentQuestion.correct_answer,
+            explanation: currentQuestion.explanation,
+            hasImage: currentQuestion.question_text?.includes("<img"),
+            discipline: currentQuestion.discipline,
+            system: currentQuestion.system,
+            topic: currentQuestion.topic
+        };
+    }() : null, aiExplanation = useAiExplanation({
+        context: aiContext,
+        bankKey: progressKey,
+        dbId: contentDbIdForPath(dbPath),
+        references: referencesByQuestionId[currentQuestionKey] || []
+    }), questionTextRef = i.useRef(null), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: questionTextRef
     }), aiChat = useAiTutorChat(), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiSettings.aiChatbot && !showResults, aiTabProps = {
         messages: aiChat.messages,
@@ -11364,32 +11686,15 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         hasSavedChat: aiChat.hasSavedChat,
         suggestedQuestions: aiChat.suggestedQuestions,
         onSendMessage: aiChat.sendMessage,
-        onClearChat: aiChat.clearChat
+        onClearChat: aiChat.clearChat,
+        aiExplanation: aiExplanation,
+        onGenerateExplanation: aiExplanation.generate,
+        onRegenerateExplanation: aiExplanation.regenerate
     };
     i.useEffect(() => {
         aiWalkthrough.reset(currentQuestion?.id), aiChat.reset(currentQuestion?.id);
     }, [ currentQuestionIndex ]), i.useEffect(() => {
-        if (currentQuestion && isAnswered && ("exam" !== mode || isReviewMode)) {
-            const e = currentAnswerOptions.find(e => e.answer_key === selectedAnswer);
-            aiChat.setContext({
-                questionId: currentQuestion.id,
-                questionText: currentQuestion.question_text,
-                choices: currentAnswerOptions.map(e => ({
-                    label: e.answer_key,
-                    text: e.answer_text,
-                    isCorrect: e.answer_key === currentQuestion.correct_answer
-                })),
-                correctAnswer: currentQuestion.correct_answer,
-                userAnswer: selectedAnswer || "",
-                selectedAnswerText: e?.answer_text,
-                isCorrect: selectedAnswer === currentQuestion.correct_answer,
-                explanation: currentQuestion.explanation,
-                hasImage: currentQuestion.question_text?.includes("<img"),
-                discipline: currentQuestion.discipline,
-                system: currentQuestion.system,
-                topic: currentQuestion.topic
-            });
-        }
+        aiContext && aiChat.setContext(aiContext);
     }, [ currentQuestion?.id, isAnswered ]);
     const handleAiWalkthroughToggle = i.useCallback(() => {
         aiWalkthrough.showWalkthrough ? aiWalkthrough.dismiss() : currentQuestion && (aiWalkthrough.hasSavedWalkthrough ? aiWalkthrough.openSavedWalkthrough(currentQuestion.id) : aiWalkthrough.triggerAI({
@@ -17353,7 +17658,32 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
     i.useEffect(() => {
         !isLoadingQuestions && !isLoadingMore && loadedQuestionCount < totalQuestions && currentQuestionIndex >= loadedQuestionCount - 10 && dbPath && loadQuestions(loadedQuestionCount, !0);
     }, [ currentQuestionIndex, loadedQuestionCount, totalQuestions, isLoadingQuestions, isLoadingMore, dbPath ]);
-    const currentQuestion = questions[currentQuestionIndex], currentQuestionKey = currentQuestion ? String(currentQuestion.question_id || currentQuestion.id) : "", currentAnswerOptions = currentQuestion && answersByQuestionId[currentQuestion.id] || [], selectedAnswer = selectedAnswerByIndex[currentQuestionIndex], isAnswered = answeredByIndex[currentQuestionIndex] || !1, aiWalkthrough = useAIWalkthroughController({
+    const currentQuestion = questions[currentQuestionIndex], currentQuestionKey = currentQuestion ? String(currentQuestion.question_id || currentQuestion.id) : "", currentAnswerOptions = currentQuestion && answersByQuestionId[currentQuestion.id] || [], selectedAnswer = selectedAnswerByIndex[currentQuestionIndex], isAnswered = answeredByIndex[currentQuestionIndex] || !1, aiContext = currentQuestion && isAnswered ? function() {
+        const selectedOption = currentAnswerOptions.find(e => e.answer_key === selectedAnswer);
+        return {
+            questionId: currentQuestion.id,
+            questionText: currentQuestion.question_text,
+            choices: currentAnswerOptions.map(e => ({
+                label: e.answer_key,
+                text: e.answer_text,
+                isCorrect: e.answer_key === currentQuestion.correct_answer
+            })),
+            correctAnswer: currentQuestion.correct_answer,
+            userAnswer: selectedAnswer || "",
+            selectedAnswerText: selectedOption?.answer_text,
+            isCorrect: selectedAnswer === currentQuestion.correct_answer,
+            explanation: currentQuestion.explanation,
+            hasImage: currentQuestion.question_text?.includes("<img"),
+            discipline: currentQuestion.discipline,
+            system: currentQuestion.system,
+            topic: currentQuestion.topic
+        };
+    }() : null, aiExplanation = useAiExplanation({
+        context: aiContext,
+        bankKey: progressKey,
+        dbId: contentDbIdForPath(dbPath),
+        references: referencesByQuestionId[currentQuestionKey] || []
+    }), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: aiQuestionContainerRef
     }), aiChat = useAiTutorChat(), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, aiTabProps = {
         messages: aiChat.messages,
@@ -17363,32 +17693,15 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         hasSavedChat: aiChat.hasSavedChat,
         suggestedQuestions: aiChat.suggestedQuestions,
         onSendMessage: aiChat.sendMessage,
-        onClearChat: aiChat.clearChat
+        onClearChat: aiChat.clearChat,
+        aiExplanation: aiExplanation,
+        onGenerateExplanation: aiExplanation.generate,
+        onRegenerateExplanation: aiExplanation.regenerate
     };
     i.useEffect(() => {
         aiWalkthrough.reset(currentQuestion?.id), aiChat.reset(currentQuestion?.id);
     }, [ currentQuestionIndex ]), i.useEffect(() => {
-        if (currentQuestion && isAnswered) {
-            const e = currentAnswerOptions.find(e => e.answer_key === selectedAnswer);
-            aiChat.setContext({
-                questionId: currentQuestion.id,
-                questionText: currentQuestion.question_text,
-                choices: currentAnswerOptions.map(e => ({
-                    label: e.answer_key,
-                    text: e.answer_text,
-                    isCorrect: e.answer_key === currentQuestion.correct_answer
-                })),
-                correctAnswer: currentQuestion.correct_answer,
-                userAnswer: selectedAnswer || "",
-                selectedAnswerText: e?.answer_text,
-                isCorrect: selectedAnswer === currentQuestion.correct_answer,
-                explanation: currentQuestion.explanation,
-                hasImage: currentQuestion.question_text?.includes("<img"),
-                discipline: currentQuestion.discipline,
-                system: currentQuestion.system,
-                topic: currentQuestion.topic
-            });
-        }
+        aiContext && aiChat.setContext(aiContext);
     }, [ currentQuestion?.id, isAnswered ]);
     const handleAiWalkthroughToggle = i.useCallback(() => {
         aiWalkthrough.showWalkthrough ? aiWalkthrough.dismiss() : currentQuestion && (aiWalkthrough.hasSavedWalkthrough ? aiWalkthrough.openSavedWalkthrough(currentQuestion.id) : aiWalkthrough.triggerAI({
