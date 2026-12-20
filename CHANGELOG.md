@@ -4,7 +4,7 @@ All notable changes to MingMing will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
+## [0.15.1] - 2026-12-20
 
 ### Added
 - **Two theme families in Settings → Appearance.** Modern and Modern Dark (flat cool neutrals with an indigo accent) plus Khyber Light and Khyber (warm porcelain and oxblood maroon with a rose accent). The picker now previews each theme with a four-colour swatch, grouped by family.
@@ -19,6 +19,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Changed
 - **Slimmer tab headers.** The shared header band lost its oversized padding, icon chip and title scale. On phones the header action labels (Refresh, Import) and the per-category storage chip names collapse to their icons instead of wrapping the row.
 - **Search moved into the tab header.** Libraries, Qbanks, Flashcards and Notebook now put their search field in the page header band, matching Settings, instead of a row below it. On narrow screens the header row wraps and the field takes the full width.
+
+### Downloads
+
+| Platform | File | Download |
+|---|---|---|
+| Android | `MingMing-0.15.1.apk` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.15.1/MingMing-0.15.1.apk) |
+| Windows | `MingMing_0.15.1_x64-setup.exe` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.15.1/MingMing_0.15.1_x64-setup.exe) |
+| Linux (deb) | `MingMing_0.15.1_amd64.deb` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.15.1/MingMing_0.15.1_amd64.deb) |
+| Linux (rpm) | `MingMing-0.15.1-1.x86_64.rpm` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.15.1/MingMing-0.15.1-1.x86_64.rpm) |
+| PWA (iOS / macOS / any browser) | `MingMing PWA` | [Open PWA](https://grung-khan.github.io/MingMing-pwa/) |
 
 ## [0.15.0] - 2026-12-17
 
