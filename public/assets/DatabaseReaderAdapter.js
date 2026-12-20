@@ -6370,10 +6370,51 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
     // text (read from the mounted section element and memoized, so unrelated
     // renders never re-read the article) and the breadcrumb built from levels.
     const activeNavItem = r.useMemo(() => articleNavItems.find(item => item.id === activeNavId) || null, [ articleNavItems, activeNavId ]);
+    // Section text is resolved through a bounded fallback chain: the mounted
+    // section element usually wins, but a sanitized/stripped id, a collapsed
+    // section or an anchor that never mounted must not send an empty section.
+    // Every step is whitespace-collapsed and capped at 4000 characters (the
+    // same cap ai-reader-context.js applies). Only the DOM reads happen here,
+    // memoized by article + active nav id, never per render.
     const aiSectionText = r.useMemo(() => {
-        if (!activeNavId || typeof document === "undefined") return "";
-        const el = document.getElementById(activeNavId);
-        return el ? (el.textContent || "").replace(/\s+/g, " ").trim() : "";
+        const MAX = 4000;
+        const collapse = value => String(value || "").replace(/\s+/g, " ").trim().slice(0, MAX);
+        // 1) The active nav element (current behaviour).
+        if (activeNavId && typeof document !== "undefined") {
+            const el = document.getElementById(activeNavId);
+            const text = collapse(el ? el.textContent : "");
+            if (text) return text;
+        }
+        const sections = article && Array.isArray(article.sections) ? article.sections : [];
+        // 2) The section whose heading matches the active nav label.
+        const label = activeNavItem ? String(activeNavItem.label || "").trim().toLowerCase() : "";
+        if (label) {
+            const match = sections.find(sec => String((sec && sec.heading) || "").trim().toLowerCase() === label);
+            const text = collapse(match ? xt(match.content || "") : "");
+            if (text) return text;
+        }
+        // 3) The section indexed under the active nav id (section or subsection).
+        if (activeNavId) {
+            for (const sec of sections) {
+                if (String(sec && sec.id) === String(activeNavId)) {
+                    const text = collapse(xt(sec.content || ""));
+                    if (text) return text;
+                }
+                const subs = sec && Array.isArray(sec.subsections) ? sec.subsections : [];
+                const sub = subs.find(entry => String(entry && entry.id) === String(activeNavId));
+                if (sub) {
+                    const text = collapse(xt(sub.content || ""));
+                    if (text) return text;
+                }
+            }
+        }
+        // 4) Last resort: the article body itself, clearly capped.
+        if (typeof document !== "undefined") {
+            const container = document.querySelector("main.article-reader-container");
+            const text = collapse(container ? container.textContent : "");
+            if (text) return text;
+        }
+        return "";
     }, [ article?.id, activeNavId ]);
     const aiTocPath = r.useMemo(() => {
         if (!activeNavItem) return [];

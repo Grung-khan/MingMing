@@ -193,6 +193,30 @@ test('the hook receives the article, the active section, the TOC breadcrumb and 
     assert.match(ADAPTER, /\}, \[ article\?\.id, activeNavId \]\);/);
 });
 
+test('section text falls back through element, heading, indexed id, then the article body', () => {
+    const block = between(ADAPTER, 'const aiSectionText = r.useMemo(() => {', '}, [ article?.id, activeNavId ]);');
+    // Every step is whitespace-collapsed and capped at the same 4000 chars the
+    // context builder uses, so a huge article can never bloat the prompt.
+    assert.match(block, /const MAX = 4000;/);
+    assert.match(block, /replace\(\/\\s\+\/g, " "\)\.trim\(\)\.slice\(0, MAX\)/);
+    // The four steps, in order.
+    const element = block.indexOf('document.getElementById(activeNavId)');
+    const heading = block.indexOf('String((sec && sec.heading) || "").trim().toLowerCase() === label');
+    const byId = block.indexOf('String(sec && sec.id) === String(activeNavId)');
+    const container = block.indexOf('document.querySelector("main.article-reader-container")');
+    assert.ok(element >= 0, 'missing the mounted element step');
+    assert.ok(heading > element, 'the heading match must follow the element');
+    assert.ok(byId > heading, 'the indexed-id match must follow the heading');
+    assert.ok(container > byId, 'the article body is the last resort');
+    // Section HTML is stripped with the existing helper, never sent raw.
+    assert.match(block, /xt\(match\.content \|\| ""\)/);
+    assert.match(block, /xt\(sec\.content \|\| ""\)/);
+    assert.match(block, /xt\(sub\.content \|\| ""\)/);
+    // An empty string is only returned after the article body was tried, so a
+    // readable article never sends an empty section.
+    assert.ok(container < block.indexOf('return "";'), 'the empty return must come after the last fallback');
+});
+
 // ---- pane props ----------------------------------------------------------
 
 test('ReaderAiPane receives every domain action and state', () => {
