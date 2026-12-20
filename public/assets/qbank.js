@@ -126,6 +126,7 @@ import { useDraggableWindow } from "./ui-hooks.js";
 import { geminiClient as geminiClient } from "./geminiService.js";
 import { buildAiContext } from "./ai-context.js";
 import { PROMPT_IDS, getPromptTemplate, renderPromptTemplate, promptHash } from "./ai-prompt-registry.js";
+import { chatModeSnippet, composeChatSystemPrompt } from "./ai-prompt-registry.js";
 import { cacheKey, getCachedExplanation, putCachedExplanation, loadBankCache, persistExplanation, clearBankCache } from "./ai-explanation-cache.js";
 import { isBankPrefetchEnabled, setBankAiSettings } from "./qbank-ai-map.js";
 import { getBankLibraryKey } from "./qbank-ai-map.js";
@@ -1104,6 +1105,22 @@ function walkthroughIntentInstruction(e) {
     }
 }
 
+// The local intent classifier predates the registry's mode vocabulary; this
+// maps its intents onto the internal chat mode snippets.
+const CHAT_MODES_BY_INTENT = Object.freeze({
+    explain_simple: "explain-simple",
+    why_correct_wrong: "explain",
+    compare_diagnoses: "compare",
+    image_interpretation: "image-interpretation",
+    next_step_reasoning: "next-step",
+    high_yield_memory_aid: "high-yield-recall",
+    general_tutoring: "explain"
+});
+
+function chatModeForIntent(e) {
+    return CHAT_MODES_BY_INTENT[e] ?? "explain";
+}
+
 function extractHtmlTableSummary(e) {
     const t = e.tableSummary ?? function(e) {
         if (!e.includes("<table")) return null;
@@ -1191,43 +1208,15 @@ function useAiTutorChat() {
                     unresolvedMisconceptions: i,
                     teachingGoal: walkthroughIntentInstruction(t)
                 };
-            }(o, s), a = geminiClient.getSavedWalkthrough(questionContextRef.current.questionId), n = a ? a.steps.slice(0, 4).map((e, t) => `${t + 1}. ${e.title}: ${e.content.replace(/\s+/g, " ").trim()}`).join("\n") : null, i = function(e, t) {
-                const s = extractHtmlTableSummary(e), r = htmlToPlainText(s.questionText), a = s.choices.map(e => `${e.label}. ${htmlToPlainText(e.text)}${e.isCorrect ? " ✓ (CORRECT)" : ""}`).join("\n"), n = s.explanation ? htmlToPlainText(s.explanation) : null, o = s.userAnswer || "Not answered", i = s.selectedAnswerText || "Not available", l = "boolean" == typeof s.isCorrect ? s.isCorrect ? "Student answered correctly." : "Student answered incorrectly." : "Student correctness state not specified.";
-                let c = `You are MingMing AI, my medical study guide and study partner.\n\nPrimary behavior:\n- Be concise by default, but adapt depth to the student's question.\n- Teach, do not merely paraphrase the explanation.\n- Use the official explanation as a factual reference, not as answer text to copy.\n- Prioritize decisive clues, differentiators, mechanisms, and exam-relevant reasoning.\n- If numbered sections improve clarity, use them. If not, respond naturally in short paragraphs or bullets.\n- No greeting, no filler, no hype. Start with the answer.\n- If the student asks something unrelated to medicine, redirect briefly.\n${s.hasImage ? "- The question may include image input. If visual context is attached, analyze it directly and do not claim you cannot see it." : ""}\n\nCurrent tutoring mode: ${t.intent}\nMode instructions:\n${function(e) {
-                    switch (e) {
-                      case "explain_simple":
-                        return "Focus on intuition first. Use simple language, short examples, and one clean mental model.\nAvoid dumping every detail unless the student asks for more depth.";
-
-                      case "why_correct_wrong":
-                        return "Lead with the decisive clue that makes the correct answer right.\nThen briefly explain the main trap answers and what rules each one out.";
-
-                      case "compare_diagnoses":
-                        return "Use direct comparison. Emphasize differentiating clues, classic buzzwords, and how to separate similar diagnoses on exams.";
-
-                      case "image_interpretation":
-                        return "Describe what is visually present first, then explain why that finding matters clinically.\nDo not say you cannot see the image if visual input is attached.";
-
-                      case "next_step_reasoning":
-                        return "Explain the management or diagnostic sequence.\nState why this is the next step now, and why tempting alternatives are premature or incorrect.";
-
-                      case "high_yield_memory_aid":
-                        return "Optimize for recall. Use compact, memorable, board-style teaching with buzzwords, trigger clues, and differentiation points.";
-
-                      default:
-                        return "Answer the student's exact question. Be concise by default, but adapt depth to the question.";
-                    }
-                }(t.intent)}\n\nQuestion context:\nSubject: ${s.discipline || "Not specified"}\nSystem: ${s.system || "Not specified"}\nTopic: ${s.topic || "Not specified"}\nQuestion summary: ${s.questionSummary || "Not available"}\n\nQuestion stem:\n${r}\n\nAnswer choices:\n${a}\n\nCorrect answer: ${s.correctAnswer}\nStudent selected: ${o}\nSelected answer text: ${i}\nStudent result: ${l}`;
-                return s.labData && (c += `\n\nLaboratory data:\n${htmlToPlainText(s.labData)}`), s.tableSummary && (c += `\n\nCleaned table summary:\n${s.tableSummary}`), 
-                n && (c += `\n\nReference explanation from source material:\n${n}\nUse this for factual grounding, but do not paraphrase it mechanically.`), 
-                t.walkthroughSummary && (c += `\n\nSaved walkthrough grounding:\n${t.walkthroughSummary}`), 
-                t.tutoringMemory && (c += `\n\nRolling tutoring memory:\n- What the student asked: ${t.tutoringMemory.studentAskSummary}\n- What has already been explained: ${t.tutoringMemory.explainedSummary}\n- Unresolved misconception: ${t.tutoringMemory.unresolvedMisconceptions}\n- Current teaching goal: ${t.tutoringMemory.teachingGoal}`), 
-                c += `\n\nLatest student message:\n${t.latestUserMessage}\n\nOutput rules:\n- Respond in plain text with optional markdown.\n- Use **bold** only for truly important terms.\n- Prefer short paragraphs or bullets. Use numbered sections only when comparison or stepwise reasoning benefits from structure.\n- Be accurate, specific, and exam-focused.\n- If discussing wrong answers, focus on the main distractors rather than every option unless the student asks for all of them.`, 
-                c;
-            }(questionContextRef.current, {
-                latestUserMessage: e.trim(),
-                intent: s,
-                tutoringMemory: r,
-                walkthroughSummary: n
+            }(o, s), savedWalkthrough = geminiClient.getSavedWalkthrough(questionContextRef.current.questionId), walkthroughSummary = savedWalkthrough ? savedWalkthrough.steps.slice(0, 4).map((e, t) => `${t + 1}. ${e.title}: ${e.content.replace(/\s+/g, " ").trim()}`).join("\n") : null, modeInstructions = [
+                chatModeSnippet(chatModeForIntent(s)),
+                walkthroughSummary ? `Saved walkthrough grounding:\n${walkthroughSummary}` : "",
+                r ? `Rolling tutoring memory:\n- What the student asked: ${r.studentAskSummary}\n- What has already been explained: ${r.explainedSummary}\n- Unresolved misconception: ${r.unresolvedMisconceptions}\n- Current teaching goal: ${r.teachingGoal}` : ""
+            ].filter(Boolean).join("\n\n"), i = composeChatSystemPrompt({
+                question_context: buildAiContext(questionContextRef.current).text,
+                mode_instructions: modeInstructions,
+                library_context: "",
+                latest_user_message: e.trim()
             }), l = await geminiClient.generateChatResponse(i, o, {
                 questionHtml: questionContextRef.current.questionText,
                 imageUrls: questionContextRef.current.imageUrls
