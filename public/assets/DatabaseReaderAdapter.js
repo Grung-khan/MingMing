@@ -2801,8 +2801,11 @@ const HIGHLIGHT_COLOR_PRESETS = HIGHLIGHT_COLORS.map(c => ({ ...c, textColor: "#
 // ----------------------------------------------------------------
 // HighlightMenu — floating toolbar for text highlights
 // ----------------------------------------------------------------
-function SelectionToolbar({position: e, selectedText: t, onHighlight: onHighlight, onAddToFlashcard: o, onAddToNotebook: a, onClose: s, settings: i}) {
+function SelectionToolbar({position: e, selectedText: t, onHighlight: onHighlight, onAddToFlashcard: o, onAddToNotebook: a, onClose: s, settings: i, onAskAi: askAi}) {
     const l = i.multicolorHighlighting, c = i.addToFlashcard, d = i.addToNotebook, u = Math.max(8, e.y);
+    // Ask AI is optional: the reader setting gates it and the caller must
+    // supply the handler. Without either, the toolbar is exactly as before.
+    const askAiEnabled = !!(i && i.aiChatbot) && "function" == typeof askAi;
     // The toolbar is centred with translateX(-50%). Clamp its anchor to its
     // measured half-width so the first (default Yellow) colour button never
     // lands off-screen for selections near the left edge — Lexi's article
@@ -2939,6 +2942,34 @@ function SelectionToolbar({position: e, selectedText: t, onHighlight: onHighligh
                         d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
                     })]
                 })
+            }), askAiEnabled && n.jsx("button", {
+                onClick: () => {
+                    // The caller captures the selection synchronously, before
+                    // this toolbar closes and the browser drops the ranges.
+                    askAi();
+                    s();
+                },
+                className: "mm-highlight-action p-2 rounded-lg transition-colors hover:opacity-80",
+                style: {
+                    color: "var(--text-primary)"
+                },
+                title: "Ask AI about selection",
+                "aria-label": "Ask AI about selection",
+                children: n.jsxs("svg", {
+                    width: 18,
+                    height: 18,
+                    viewBox: "0 0 24 24",
+                    fill: "none",
+                    stroke: "currentColor",
+                    strokeWidth: 2,
+                    strokeLinecap: "round",
+                    strokeLinejoin: "round",
+                    children: [ n.jsx("path", {
+                        d: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"
+                    }), n.jsx("path", {
+                        d: "M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"
+                    }) ]
+                })
             }), c && n.jsx("button", {
                 onClick: o,
                 className: "mm-highlight-action p-2 rounded-lg transition-colors hover:opacity-80",
@@ -2977,6 +3008,35 @@ function SelectionToolbar({position: e, selectedText: t, onHighlight: onHighligh
 }
 
 HIGHLIGHT_COLOR_PRESETS[0].color;
+
+// Pinned selection chip for the reader AI chat. It is portaled into the pane
+// (no slot exists in reader-ai-pane.js) and ordered by CSS just above the
+// composer. `Selection · N chars` is the whole label; the tooltip carries the
+// preview so a long selection never stretches the pane.
+function SelectionChip({selection: selection, onRemove: onRemove}) {
+    const text = selection && "string" == typeof selection.text ? selection.text : "";
+    if (!text) return null;
+    const count = text.length;
+    const preview = count > 240 ? `${text.slice(0, 240)}…` : text;
+    return n.jsx("div", {
+        className: "mm-reader-ai-selection-row",
+        children: n.jsxs("span", {
+            className: "mm-reader-ai-selection-chip",
+            title: preview,
+            children: [ n.jsx("span", {
+                className: "mm-reader-ai-selection-label",
+                children: `Selection · ${count} chars`
+            }), n.jsx("button", {
+                type: "button",
+                className: "mm-reader-ai-selection-remove",
+                onClick: onRemove,
+                title: "Remove selection",
+                "aria-label": "Remove selection",
+                children: "×"
+            }) ]
+        })
+    });
+}
 
 const INLINE_BLOCK_TYPES = new Set([ "topic", "graphic", "image", "table", "drug", "drugInfo", "section", "reference", "abstract", "video", "calculator", "external" ]);
 
@@ -3030,7 +3090,7 @@ function applyInlineImageGroups(root) {
 // ----------------------------------------------------------------
 // ArticleContent — article rendering & highlight integration
 // ----------------------------------------------------------------
-function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsVisible, settings: settings, onAddToFlashcard: onAddToFlashcard, onAddToNotebook: onAddToNotebook, databaseConfig: databaseConfig, onArticleSelect: onArticleSelect, readerProfile: readerProfile = null, sectionsCollapsed: sectionsCollapsed = !1, sectionCollapseAvailable: sectionCollapseAvailable = !1, markupState: markupState = {}, onSectionProbe: onSectionProbe, navItems: navItems, activeNavId: activeNavId, onNavJump: onNavJump, noteViewer: noteViewer = !1}) {
+function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsVisible, settings: settings, onAddToFlashcard: onAddToFlashcard, onAddToNotebook: onAddToNotebook, onAskAi: onAskAi, databaseConfig: databaseConfig, onArticleSelect: onArticleSelect, readerProfile: readerProfile = null, sectionsCollapsed: sectionsCollapsed = !1, sectionCollapseAvailable: sectionCollapseAvailable = !1, markupState: markupState = {}, onSectionProbe: onSectionProbe, navItems: navItems, activeNavId: activeNavId, onNavJump: onNavJump, noteViewer: noteViewer = !1}) {
     const [showSelectionToolbar, setShowSelectionToolbar] = r.useState(!1), [toolbarPosition, setToolbarPosition] = r.useState({
         x: 0,
         y: 0
@@ -3230,9 +3290,19 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
             t.removeEventListener("click", e);
         };
     }, [ appliedHighlights ]), r.useEffect(() => {
+        // The AI pane is a separate reading surface: selecting its messages or
+        // typing in its composer must never open the article highlight toolbar.
+        const insideAiChat = node => {
+            const el = node && (node.nodeType === 1 ? node : node.parentElement);
+            return !!(el && el.closest && el.closest("#reader-ai-chat"));
+        };
         const e = () => {
             setTimeout(() => {
                 const e = window.getSelection(), t = e?.toString().trim();
+                if (e && e.rangeCount > 0) {
+                    const range = e.getRangeAt(0);
+                    if (insideAiChat(range.commonAncestorContainer) || insideAiChat(range.startContainer) || insideAiChat(range.endContainer)) return;
+                }
                 if (t && t.length > 0 && e.rangeCount > 0) {
                     const r = e.getRangeAt(0), n = document.querySelector(".article-content-area"), o = n?.contains(r.commonAncestorContainer);
                     if (o) {
@@ -3277,6 +3347,7 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
                 const r = document.querySelector(".article-content-area");
                 if (!e?.rangeCount || !r) return;
                 const n = e.getRangeAt(0);
+                if (insideAiChat(n.commonAncestorContainer) || insideAiChat(n.startContainer) || insideAiChat(n.endContainer)) return;
                 r.contains(n.commonAncestorContainer) && pendingHighlightRef.current && (justSelectedRef.current = !0, setSelectedRange({
                     ...pendingHighlightRef.current
                 }));
@@ -4104,6 +4175,19 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
         const r = prepareSectionHtml(e);
         return sectionHtmlCache.set(e, r), r;
     }, [ sectionHtmlCache, prepareSectionHtml ]);
+    // Ask AI hands the selection upward; the toolbar closes itself right after
+    // this returns, so the range data must be read here, not in an effect.
+    const askAiAboutSelection = r.useCallback(() => {
+        if ("function" != typeof onAskAi) return;
+        const range = selectedRange;
+        const text = String((range && range.text) || selectedText || "").trim();
+        if (!text) return;
+        onAskAi({
+            text: text,
+            sectionId: (range && range.sectionId) || "",
+            subsectionId: (range && range.subsectionId) || ""
+        });
+    }, [ onAskAi, selectedRange, selectedText ]);
     return n.jsxs("main", {
         className: `flex-1 overflow-y-auto overflow-x-hidden article-reader-container ${readerCaps.has(READER_CAPABILITY.EMBEDDED_SHELL) ? "mm-reader-embedded" : ""} ${sectionCollapseAvailable ? (sectionsCollapsed ? "mm-sections-collapsed" : "mm-sections-expanded") : ""}`,
         onMouseMove: navItems && navItems.length > 1 ? showNavRail : void 0,
@@ -4197,6 +4281,7 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
             onAddToNotebook: html => {
                 onAddToNotebook && (onAddToNotebook(html), setShowSelectionToolbar(!1));
             },
+            onAskAi: "function" == typeof onAskAi ? askAiAboutSelection : void 0,
             onClose: () => setShowSelectionToolbar(!1),
             settings: settings
         }), document.body), graphicViewer && _.createPortal(n.jsx("div", {
@@ -6071,6 +6156,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
             return base;
         }
     });
+    const [pinnedSelection, setPinnedSelection] = r.useState(null);
     r.useEffect(() => onOpenSettings(() => setReaderSettingsOpen(v => !v)), []);
     // The chat width lives in the same MM_reader_settings object as every other
     // reader preference; only a completed resize writes it.
@@ -6085,10 +6171,38 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         });
     };
     commitAiChatWidthRef.current = commitAiChatWidth;
+    // One pinned selection feeds the chat: the hook syncs its own copy from
+    // this prop and clears it when the prop goes back to "".
+    const pinSelectionForChat = selection => {
+        const text = String((selection && selection.text) || "").trim();
+        if (!text) return;
+        setPinnedSelection({
+            text: text,
+            sectionId: (selection && selection.sectionId) || "",
+            subsectionId: (selection && selection.subsectionId) || ""
+        });
+        setAiChatOpen(!0);
+    };
+    const clearPinnedSelection = () => setPinnedSelection(null);
+    const closeAiChat = () => {
+        setAiChatOpen(!1);
+        setPinnedSelection(null);
+    };
+    const toggleAiChat = () => {
+        if (aiChatOpen) {
+            closeAiChat();
+            return;
+        }
+        setAiChatOpen(!0);
+    };
     r.useEffect(() => {
         // The settings toggle is the feature gate: turning it off closes the pane.
-        if (!readerSettings.aiChatbot) setAiChatOpen(!1);
+        if (!readerSettings.aiChatbot) closeAiChat();
     }, [ readerSettings.aiChatbot ]);
+    r.useEffect(() => {
+        // A pinned selection belongs to the article it was taken from.
+        setPinnedSelection(null);
+    }, [ article?.id ]);
     const [notebookOpen, setNotebookOpen] = r.useState(!1), [notebookMinimized, setNotebookMinimized] = r.useState(!1), {openNotebook: openNotebook, isOpen: notebookPanelOpen, closeNotebook: closeNotebook, pendingContent: notebookPendingContent} = useNotebookStore(), [notebookPrefill, setNotebookPrefill] = r.useState({
         active: !1,
         side: "front"
@@ -6176,7 +6290,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
             if (handled) return;
 
             // The AI overlay is the topmost surface: back closes it first.
-            if (aiChatOpenRef.current) { setAiChatOpen(!1); return; }
+            if (aiChatOpenRef.current) { closeAiChat(); return; }
             if (settingsOpenRef.current) { setReaderSettingsOpen(!1); return; }
             if (!sidebarOpenRef.current || !isMobileRef.current) {
                 if (canGoBackInHistory && onHistoryBack) {
@@ -6291,8 +6405,15 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         sectionLabel: activeNavItem ? activeNavItem.label : "",
         sectionText: aiSectionText,
         tocPath: aiTocPath,
-        selectedText: ""
+        selectedText: pinnedSelection ? pinnedSelection.text : ""
     });
+    // Sending consumes the pinned selection: the hook's selectedText prop goes
+    // back to "" and its sync effect drops the copy it was using.
+    const sendAiMessage = text => {
+        const result = aiChat.sendMessage(text);
+        setPinnedSelection(null);
+        return result;
+    };
     const aiSettings = Qe.getSettings();
     const aiChatSplit = aiChatOpen && !isMobile && contentWidth >= 760;
     const aiChatSheet = aiChatOpen && !isMobile && contentWidth < 760;
@@ -6323,16 +6444,31 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         toolActivity: aiChat.toolActivity,
         isAIAvailable: aiChat.isAIAvailable,
         suggestedQuestions: aiChat.suggestedQuestions,
-        onSendMessage: aiChat.sendMessage,
+        onSendMessage: sendAiMessage,
         onStop: aiChat.stop,
         onRetry: aiChat.retry,
         onClearChat: aiChat.clearChat,
-        onClose: () => setAiChatOpen(!1),
+        onClose: closeAiChat,
         onOpenSettings: () => dispatchOpenSettings(),
         onOpenCitation: openAiCitation,
-        onPromptChip: question => aiChat.sendMessage(question),
+        onPromptChip: question => sendAiMessage(question),
         width: width
     });
+    // ReaderAiPane has no chip slot, so the pinned selection is portaled into
+    // the pane and CSS orders it directly above the composer.
+    const [aiPaneHost, setAiPaneHost] = r.useState(null);
+    r.useEffect(() => {
+        if (!aiChatOpen) {
+            setAiPaneHost(null);
+            return;
+        }
+        const host = typeof document !== "undefined" ? document.getElementById("reader-ai-chat") : null;
+        setAiPaneHost(host || null);
+    }, [ aiChatOpen, aiChatSplit, aiChatSheet, isMobile ]);
+    const selectionChip = aiChatOpen && pinnedSelection && aiPaneHost && aiChat.isAIAvailable ? _.createPortal(n.jsx(SelectionChip, {
+        selection: pinnedSelection,
+        onRemove: clearPinnedSelection
+    }), aiPaneHost) : null;
     r.useEffect(() => {
         if (!isMobile) return;
         let e = null, t = 0;
@@ -6405,7 +6541,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                 },
                 aiChatEnabled: readerSettings.aiChatbot,
                 aiChatOpen: aiChatOpen,
-                onToggleAiChat: () => setAiChatOpen(v => !v)
+                onToggleAiChat: toggleAiChat
             })
         }), isMobile && sidebarOpen && !embeddedShell && !noteViewer && n.jsx("div", {
             className: "fixed inset-0 bg-black bg-opacity-50 z-40",
@@ -6514,6 +6650,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                         onAddToNotebook: e => {
                             openNotebookWithContent(e);
                         },
+                        onAskAi: pinSelectionForChat,
                         databaseConfig: databaseConfig,
                         onArticleSelect: selectArticle,
                         readerProfile: readerProfile,
@@ -6573,7 +6710,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
             // theme tokens are re-applied here.
             style: getPageThemeCssVars(pageThemeColors),
             children: readerAiPane("100%")
-        }), document.body), n.jsx(ReaderSettingsModal, {
+        }), document.body), selectionChip, n.jsx(ReaderSettingsModal, {
             isOpen: readerSettingsOpen,
             onClose: () => setReaderSettingsOpen(!1),
             settings: readerSettings,

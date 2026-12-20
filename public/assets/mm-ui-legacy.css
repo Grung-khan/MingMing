@@ -5385,3 +5385,58 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 .mm-reader-ai-fullscreen .mm-reader-ai-header {
   min-height: 48px;
 }
+
+/* Pinned selection chip. It is portaled into the AI pane because the pane has
+   no chip slot; flex order places it directly above the composer without
+   touching the pane's own DOM contract. */
+#reader-ai-chat > .mm-ai-composer {
+  order: 20;
+}
+.mm-reader-ai-selection-row {
+  order: 15;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 0;
+  background: var(--mm-exp-surface);
+}
+.mm-reader-ai-selection-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid var(--mm-exp-border);
+  border-radius: 999px;
+  padding: 2px 4px 2px 8px;
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--mm-exp-muted);
+  background: var(--mm-exp-surface);
+}
+.mm-reader-ai-selection-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mm-reader-ai-selection-remove {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 999px;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--mm-exp-muted);
+  background: transparent;
+}
+.mm-reader-ai-selection-remove:hover {
+  color: var(--mm-exp-fg);
+  background: var(--mm-exp-border);
+}
