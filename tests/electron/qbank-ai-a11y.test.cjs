@@ -115,7 +115,11 @@ test('session roots use the dynamic viewport and the composer respects the safe 
   const pinnedRoot = src.slice(src.indexOf('className: "h-screen flex flex-col"'));
   assert.match(pinnedRoot.slice(0, 900), /height: "100dvh"/);
   assert.match(src, /paddingBottom: "calc\(0\.375rem \+ env\(safe-area-inset-bottom, 0px\)\)"/);
-  assert.match(readIndex(), /interactive-widget=resizes-content/);
+  const index = readIndex();
+  assert.match(index, /width=device-width/);
+  assert.match(index, /viewport-fit=cover/);
+  // Chromium rejects interactive-widget; 100dvh handles the mobile keyboard.
+  assert.doesNotMatch(index, /interactive-widget=/);
 });
 
 test('tab action buttons keep a 32px touch target', () => {
