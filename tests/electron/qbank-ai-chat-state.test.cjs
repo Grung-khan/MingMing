@@ -43,6 +43,10 @@ function resetThreadBody() {
     return sliceBetween(AI_SESSION, 'const resetThread = React.useCallback', '// Imperative thread update');
 }
 
+function dropLibrarySessionBody() {
+    return sliceBetween(AI_SESSION, 'const dropLibrarySession = React.useCallback', 'const openLibrarySession = React.useCallback');
+}
+
 function wrapperResetBody() {
     return sliceBetween(QBNK, 'const reset = i.useCallback', 'return {');
 }
@@ -251,7 +255,67 @@ test('the seeded AI explanation is not rendered twice', () => {
     assert.match(resetThreadBody(), /messagesRef\.current = \[\]/, 'clear chat also drops the seeded history');
 });
 
+// ---- tool counters ------------------------------------------------------
+
+test('a send counts its tool calls and dedupes retrieved doc ids', () => {
+    const run = runTurnBody();
+    assert.match(run, /const toolCounters = \{ calls: 0, docIds: new Set\(\) \}/, 'one counter per send');
+    assert.match(run, /toolCounters\.calls \+= 1/, 'every executed call is counted');
+    assert.match(run, /const docId = String\(doc\?\.docId \?\? ""\)/, 'docs are keyed by id');
+    assert.match(run, /if \(docId && !knownDocIds\.has\(docId\)\) toolCounters\.docIds\.add\(docId\)/, 'a Set dedupes ids, and a reused session does not recount old ones');
+    assert.match(run, /docs: toolCounters\.docIds\.size/, 'the exposed count is the unique id count');
+    assert.match(run, /setToolStats\(emptyToolStats\(\)\)/, 'each send starts from zero');
+    assert.match(run, /setToolStats\(\{\s*calls: toolCounters\.calls,\s*docs: toolCounters\.docIds\.size\s*\}\)/, 'the counter is published per call');
+    assert.match(AI_SESSION, /toolStats: toolStats/, 'the counter is exposed for inspection');
+    assert.match(AI_SESSION, /export function emptyToolStats\(\) \{\s*return \{ calls: 0, docs: 0 \};/, 'the zero shape is explicit');
+    assert.doesNotMatch(run, /setToolStats\([^)]*text/, 'no article text reaches the counter');
+});
+
+test('clear and reset zero the tool counters', () => {
+    assert.match(dropLibrarySessionBody(), /setToolStats\(emptyToolStats\(\)\)/, 'dropping the session zeroes the counters');
+    assert.match(clearChatBody(), /dropLibrarySession\(\)/, 'clear goes through the drop');
+    assert.match(resetThreadBody(), /dropLibrarySession\(\)/, 'reset goes through the drop');
+});
+
 // ---- diagnostics -------------------------------------------------------
+
+test('the diagnostics render tool rows in all three screens', () => {
+    const start = QBNK.indexOf('function AiTabContent(');
+    assert.ok(start >= 0);
+    const end = QBNK.indexOf('// ---- Question Display & Chat Panel ----', start);
+    assert.ok(end > start);
+    const ui = QBNK.slice(start, end);
+
+    for (const label of [ 'Tool calls', 'Retrieved docs', 'Tool session' ]) {
+        assert.ok(ui.includes(`[ "${label}"`), `the ${label} row is rendered`);
+    }
+    assert.match(ui, /String\(aiDiagnostics\.toolStats\.calls\)/);
+    assert.match(ui, /String\(aiDiagnostics\.toolStats\.docs\)/);
+    assert.match(ui, /aiDiagnostics\.toolSessionActive \? "active" : "inactive"/);
+    // The rows are never omitted: the block exists whenever aiDiagnostics does.
+    for (const label of [ 'References', 'References ready', 'Library', 'Tools declared', 'Tool calls', 'Retrieved docs', 'Tool session', 'Explanation', 'Prefetch', 'Last AI error' ]) {
+        assert.ok(ui.includes(`[ "${label}"`), `${label} stays in the same rows array`);
+    }
+    assert.equal(
+        (QBNK.match(/toolStats: mergeToolStats\(aiChat\.toolStats, aiExplanation\.toolStats\)/g) || []).length,
+        3,
+        'every session screen feeds the rows from both AI consumers'
+    );
+});
+
+test('the tool session row follows selection, resolution and grounding', () => {
+    const start = QBNK.indexOf('const isLibraryToolSessionUsable =');
+    assert.ok(start >= 0, 'the usability predicate is present');
+    const end = QBNK.indexOf('const buildAiDiagnostics =', start);
+    assert.ok(end > start);
+    const helper = QBNK.slice(start, end);
+
+    assert.match(helper, /!!selected\?\.dbId/, 'a resolved selection is required');
+    assert.match(helper, /!library\?\.busy/, 'a switch in progress is not usable');
+    assert.match(helper, /selected\.key === library\?\.libraryKey/, 'the resolved library must be the selected one');
+    assert.match(helper, /geminiClient\.getSettings\(\)\.libraryGrounding/, 'grounding must be on');
+    assert.match(QBNK, /toolSessionActive: isLibraryToolSessionUsable\(library\)/, 'the row is derived from that predicate');
+});
 
 test('the AI tab renders one diagnostics block built by the screens', () => {
     const start = QBNK.indexOf('function AiTabContent(');

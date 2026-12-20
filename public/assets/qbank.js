@@ -136,7 +136,7 @@ import { isAiLibraryAvailable, libraryOptionsFromResources, resolveSavedLibrary 
 import { buildLibraryGroundingHint, wrapLibraryToolData, buildCitationChips, describeToolEvent } from "./ai-library-grounding.js";
 import { createLibraryToolSession, buildLibraryToolDeclarations } from "./ai-library-tools.js";
 import { dbInvoke } from "./db-invoke.js";
-import { useAiChatSession, isAbortLikeError } from "./ai-chat-session.js";
+import { useAiChatSession, isAbortLikeError, emptyToolStats } from "./ai-chat-session.js";
 
 import { interceptImagesInElement as interceptImagesInElement, processImagesInHtml as processImagesInHtml, imageLoader as imageLoader, loadMediaFromLocal as loadMediaFromLocal } from "./imageInterceptor.js";
 
@@ -1426,6 +1426,7 @@ function useAiTutorChat({ library: library, chatScope: chatScope, questionId: qu
         hasSavedChat: chat.hasSavedChat,
         suggestedQuestions: chat.suggestedQuestions,
         toolActivity: chat.toolActivity,
+        toolStats: chat.toolStats,
         toolsDropped: toolsDropped,
         sendMessage: sendMessage,
         clearChat: clearChat,
@@ -1611,6 +1612,8 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
     // merged into memory once per bank before a prefetch can run.
     const [persistenceEnabled] = i.useState(() => geminiClient.getSettings().persistExplanations === !0);
     const [cacheReady, setCacheReady] = i.useState(() => !persistenceEnabled);
+    // Per-request tool counters: calls made and distinct docs retrieved.
+    const [toolStats, setToolStats] = i.useState(emptyToolStats);
     const abortRef = i.useRef(null);
     const contextRef = i.useRef(context);
     const bankKeyRef = i.useRef(bankKey);
@@ -1628,12 +1631,14 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
     const reset = i.useCallback(() => {
         abortRef.current && abortRef.current.abort();
         abortRef.current = null;
+        setToolStats(emptyToolStats());
         setState(aiExplanationIdleState());
     }, []);
     // A new question aborts the in-flight request and clears the card.
     i.useEffect(() => {
         abortRef.current && abortRef.current.abort();
         abortRef.current = null;
+        setToolStats(emptyToolStats());
         setState(aiExplanationIdleState());
     }, [ context?.questionId ]);
     i.useEffect(() => () => {
@@ -1681,6 +1686,11 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
             ...aiExplanationIdleState(),
             status: "loading"
         });
+        // One counter per request: every executed tool call and every distinct
+        // document id the confined session retrieved. Kept after the request
+        // settles, zeroed by reset/clear and at the next request.
+        const toolCounters = { calls: 0, docIds: new Set() };
+        setToolStats(emptyToolStats());
         let librarySession = null;
         try {
             const choices = Array.isArray(questionContext.choices) ? questionContext.choices : [];
@@ -1782,10 +1792,21 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                 at.info("AI library tool call", {
                     tool: name,
                     dbId: librarySession.dbId,
-                    query: "string" == typeof args?.query ? args.query.slice(0, 200) : void 0,
+                    query: "string" == typeof args?.query ? args.query.slice(0, 200) : "find_articles" === name && "string" == typeof args?.question ? args.question.slice(0, 200) : void 0,
                     docId: args?.doc_id
                 }, "AI");
                 const outcome = await librarySession.execute(name, args);
+                toolCounters.calls += 1;
+                if (outcome?.ok) {
+                    for (const doc of librarySession.getRetrievedDocs()) {
+                        const docId = String(doc?.docId ?? "");
+                        if (docId) toolCounters.docIds.add(docId);
+                    }
+                }
+                if (!controller.signal.aborted) setToolStats({
+                    calls: toolCounters.calls,
+                    docs: toolCounters.docIds.size
+                });
                 if (outcome?.ok) return wrapLibraryToolData(name, outcome.data);
                 return {
                     ok: !1,
@@ -1805,7 +1826,7 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                 imageUrls: questionContext.imageUrls || [],
                 signal: controller.signal,
                 tools: tools,
-                maxToolRounds: 2,
+                maxToolRounds: 3,
                 executeTool: executeTool,
                 onToolCall: onToolCall,
                 onToolResult: onToolResult
@@ -1914,6 +1935,7 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
     const clearSaved = i.useCallback(async () => {
         abortRef.current && abortRef.current.abort();
         abortRef.current = null;
+        setToolStats(emptyToolStats());
         await clearBankCache(dbIdRef.current, bankKeyRef.current);
         setState(aiExplanationIdleState());
     }, []);
@@ -1923,6 +1945,7 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
         regenerate: regenerate,
         reset: reset,
         clearSaved: clearSaved,
+        toolStats: toolStats,
         persistenceEnabled: persistenceEnabled
     };
 }
@@ -2810,16 +2833,27 @@ const aiDiagnosticsReferenceLabel = references => {
     if (error) return `${count} · error: ${error}`;
     return 0 === count ? "0 (bank has none for this question)" : `${count}${references?.ready ? "" : " (loading)"}`;
 };
-const declaredLibraryToolCount = library => {
+// A tool session is usable only when the resolved library is the one the
+// select shows, it is not mid-switch, and library grounding is on.
+const isLibraryToolSessionUsable = library => {
     const selected = library?.selected;
-    if (!selected?.dbId || library?.busy || selected.key !== library?.libraryKey || !geminiClient.getSettings().libraryGrounding) return 0;
+    return !!selected?.dbId && !library?.busy && selected.key === library?.libraryKey && !!geminiClient.getSettings().libraryGrounding;
+};
+const declaredLibraryToolCount = library => {
+    if (!isLibraryToolSessionUsable(library)) return 0;
     try {
         return buildLibraryToolDeclarations().length;
     } catch (_) {
         return 0;
     }
 };
-const buildAiDiagnostics = ({ references: references, library: library, explanation: explanation, prefetch: prefetch, lastError: lastError } = {}) => ({
+// Each hook reports distinct doc ids for its own library session; the row
+// shows the total across the chat send and the explanation request.
+const mergeToolStats = (...entries) => entries.reduce((total, entry) => ({
+    calls: total.calls + (Number(entry?.calls) > 0 ? Number(entry.calls) : 0),
+    docs: total.docs + (Number(entry?.docs) > 0 ? Number(entry.docs) : 0)
+}), emptyToolStats());
+const buildAiDiagnostics = ({ references: references, library: library, explanation: explanation, prefetch: prefetch, lastError: lastError, toolStats: toolStats } = {}) => ({
     references: {
         count: Number(references?.count) > 0 ? Number(references.count) : 0,
         ready: !!references?.ready,
@@ -2832,6 +2866,11 @@ const buildAiDiagnostics = ({ references: references, library: library, explanat
         busy: !!library?.busy
     },
     toolsCount: declaredLibraryToolCount(library),
+    toolSessionActive: isLibraryToolSessionUsable(library),
+    toolStats: {
+        calls: Number(toolStats?.calls) > 0 ? Number(toolStats.calls) : 0,
+        docs: Number(toolStats?.docs) > 0 ? Number(toolStats.docs) : 0
+    },
     explanation: {
         status: explanation?.status || "idle",
         error: explanation?.error ? String(explanation.error) : null
@@ -2933,6 +2972,9 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
             aiDiagnostics.library.busy ? "busy" : ""
         ].filter(Boolean).join(" · ") || "not selected" ],
         [ "Tools declared", String(aiDiagnostics.toolsCount) ],
+        [ "Tool calls", String(aiDiagnostics.toolStats.calls) ],
+        [ "Retrieved docs", String(aiDiagnostics.toolStats.docs) ],
+        [ "Tool session", aiDiagnostics.toolSessionActive ? "active" : "inactive" ],
         [ "Explanation", `${aiDiagnostics.explanation.status}${aiDiagnostics.explanation.error ? ` · ${aiDiagnostics.explanation.error}` : ""}` ],
         [ "Prefetch", aiDiagnostics.prefetch.enabled ? `on · ${aiDiagnostics.prefetch.status}` : "off" ],
         [ "Independent review", independentReview ? "on" : "off" ],
@@ -5769,6 +5811,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
             library: aiLibrary,
             explanation: aiExplanation,
             prefetch: { enabled: !!prefetchEnabledForTab, status: aiExplanation.status },
+            toolStats: mergeToolStats(aiChat.toolStats, aiExplanation.toolStats),
             lastError: aiChat.error || aiExplanation.error
         }),
         messages: aiChat.messages,
@@ -13079,6 +13122,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             library: aiLibrary,
             explanation: aiExplanation,
             prefetch: { enabled: !!prefetchEnabledForTab, status: aiExplanation.status },
+            toolStats: mergeToolStats(aiChat.toolStats, aiExplanation.toolStats),
             lastError: aiChat.error || aiExplanation.error || referencesError
         }),
         messages: aiChat.messages,
@@ -19228,6 +19272,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             library: aiLibrary,
             explanation: aiExplanation,
             prefetch: { enabled: !!prefetchEnabledForTab, status: aiExplanation.status },
+            toolStats: mergeToolStats(aiChat.toolStats, aiExplanation.toolStats),
             lastError: aiChat.error || aiExplanation.error || referencesError
         }),
         messages: aiChat.messages,
