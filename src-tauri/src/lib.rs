@@ -1,3 +1,4 @@
+mod ai_cache;
 mod ai_library;
 mod anki;
 pub mod backup;
@@ -203,6 +204,10 @@ pub fn run() {
             ai_library::db_ai_toc_search,
             ai_library::db_ai_toc_children,
             ai_library::db_ai_read_document,
+            ai_cache::db_ai_cache_read,
+            ai_cache::db_ai_cache_append,
+            ai_cache::db_ai_cache_clear,
+            ai_cache::db_ai_cache_compact,
             notes::notes_list_topics,
             notes::notes_create_topic,
             notes::notes_rename_topic,
