@@ -482,7 +482,7 @@ const AiPrivacyCard = () => {
 function AiSettingsPanel() {
     // Write-only key field: `i` is the unsaved draft, never the stored key.
     // `keyConfigured` only records that the saved AI settings already hold one.
-    const t = Ae.getSettings(), [a, s] = r.useState(t.enabled), [i, n] = r.useState(""), [keyConfigured, setKeyConfigured] = r.useState(!!t.apiKey), [l, h] = r.useState(t.additionalApiKeys ?? []), [v, g] = r.useState(!1), [b, y] = r.useState(!1), [f, j] = r.useState(!1), [w, N] = r.useState(!1), [persistExplanations, setPersistExplanations] = r.useState(!!t.persistExplanations), [libraryGrounding, setLibraryGrounding] = r.useState(t.libraryGrounding !== !1), [sendImages, setSendImages] = r.useState(t.sendImages !== !1), k = r.useCallback(e => {
+    const t = Ae.getSettings(), [a, s] = r.useState(t.enabled), [i, n] = r.useState(""), [keyConfigured, setKeyConfigured] = r.useState(!!t.apiKey), [l, h] = r.useState(t.additionalApiKeys ?? []), [v, g] = r.useState(!1), [b, y] = r.useState(!1), [f, j] = r.useState(!1), [w, N] = r.useState(!1), [persistExplanations, setPersistExplanations] = r.useState(!!t.persistExplanations), [libraryGrounding, setLibraryGrounding] = r.useState(t.libraryGrounding !== !1), [sendImages, setSendImages] = r.useState(t.sendImages !== !1), [independentReview, setIndependentReview] = r.useState(!!t.independentReview), [preferredModel, setPreferredModel] = r.useState(t.preferredModel || ""), k = r.useCallback(e => {
         s(e), Ae.saveSettings({
             enabled: e,
             apiKey: Ae.getSettings().apiKey,
@@ -639,6 +639,43 @@ function AiSettingsPanel() {
                     children: [ e.jsxs("div", {
                         children: [ e.jsx("div", {
                             className: "text-[var(--text-primary)] font-medium",
+                            children: "AI model"
+                        }), e.jsx("p", {
+                            className: "text-[11px] leading-relaxed mt-0.5",
+                            style: {
+                                color: "var(--text-secondary)"
+                            },
+                            children: "Auto uses the fastest available model and falls back if one is rate-limited."
+                        }) ]
+                    }), e.jsx("div", {
+                        className: "shrink-0 ml-4",
+                        children: e.jsxs("select", {
+                            value: preferredModel,
+                            onChange: event => {
+                                const next = event.target.value;
+                                setPreferredModel(next), Ae.saveSettings({
+                                    preferredModel: next
+                                });
+                            },
+                            className: "mm-themed-select rounded-lg px-2 py-1.5 text-xs",
+                            "aria-label": "AI model",
+                            children: [ e.jsx("option", {
+                                value: "",
+                                children: "Auto (recommended)"
+                            }), Ae.getModelOptions().map(model => e.jsx("option", {
+                                value: model,
+                                children: model
+                            }, model)) ]
+                        })
+                    }) ]
+                }), e.jsxs("div", {
+                    className: "flex items-center justify-between gap-4 pt-3",
+                    style: {
+                        borderTop: "1px solid var(--border-color)"
+                    },
+                    children: [ e.jsxs("div", {
+                        children: [ e.jsx("div", {
+                            className: "text-[var(--text-primary)] font-medium",
                             children: "Save AI explanations"
                         }), e.jsx("div", {
                             className: "text-[var(--text-secondary)] text-sm",
@@ -722,6 +759,37 @@ function AiSettingsPanel() {
                                 });
                             },
                             "aria-label": "Send question images"
+                        })
+                    }) ]
+                }), e.jsxs("div", {
+                    className: "flex items-center justify-between gap-4 pt-3",
+                    style: {
+                        borderTop: "1px solid var(--border-color)"
+                    },
+                    children: [ e.jsxs("div", {
+                        children: [ e.jsx("div", {
+                            className: "text-[var(--text-primary)] font-medium",
+                            children: "Independent review"
+                        }), e.jsx("div", {
+                            className: "text-[var(--text-secondary)] text-sm",
+                            children: independentReview ? "On" : "Off"
+                        }), e.jsx("p", {
+                            className: "text-[11px] leading-relaxed mt-0.5",
+                            style: {
+                                color: "var(--text-secondary)"
+                            },
+                            children: "The AI answers without seeing the marked correct answer, your answer, or the official explanation. It relies on the question and the library you select. Applies to AI explanations and chat."
+                        }) ]
+                    }), e.jsx("div", {
+                        className: "shrink-0 ml-4",
+                        children: e.jsx(Ce, {
+                            checked: independentReview,
+                            onCheckedChange: next => {
+                                setIndependentReview(next), Ae.saveSettings({
+                                    independentReview: next
+                                });
+                            },
+                            "aria-label": "Independent review"
                         })
                     }) ]
                 }) ]
