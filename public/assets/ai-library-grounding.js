@@ -107,9 +107,23 @@ function wrapText(text, meta) {
     return typeof text === "string" ? wrapUntrustedSource(text, meta) : text;
 }
 
+const TITLE_MAX_CHARS = 200;
+
+// One safe line for a title used both as a field and as a wrapper attribute:
+// control characters flattened, whitespace collapsed, bounded.
+function sanitizeTitle(value) {
+    if (value === null || value === undefined) return "";
+    return String(value)
+        .replace(/[\u0000-\u001F\u007F-\u009F]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, TITLE_MAX_CHARS);
+}
+
 // Wrap the model-visible content of a tool result as untrusted data:
 // - read_article: the article text, tagged with its doc id and title.
 // - search_library: every result snippet, tagged with its doc id and title.
+// - find_articles: every candidate snippet, tagged with its doc id and title.
 // - TOC tools: navigation metadata, returned untouched.
 // - anything else: returned untouched.
 export function wrapLibraryToolData(toolName, data) {
@@ -130,6 +144,26 @@ export function wrapLibraryToolData(toolName, data) {
                     if (!row || typeof row !== "object" || typeof row.snippet !== "string") return row;
                     const meta = { docId: row.docId ?? row.id, title: row.title };
                     return { ...row, snippet: wrapText(row.snippet, meta) };
+                }),
+            };
+        }
+
+        if (toolName === "find_articles") {
+            if (!Array.isArray(data.candidates) || data.candidates.length === 0) return data;
+            return {
+                ...data,
+                candidates: data.candidates.map((candidate) => {
+                    if (!candidate || typeof candidate !== "object") return candidate;
+                    const title = sanitizeTitle(candidate.title);
+                    const next = { ...candidate };
+                    if (candidate.title !== undefined) next.title = title;
+                    if (typeof candidate.snippet === "string") {
+                        next.snippet = wrapText(candidate.snippet, {
+                            docId: candidate.docId ?? candidate.id,
+                            title,
+                        });
+                    }
+                    return next;
                 }),
             };
         }
@@ -212,6 +246,11 @@ const TOOL_EVENT_TEXT = Object.freeze({
         success: "Article read",
         failure: "Article read failed",
     }),
+    find_articles: Object.freeze({
+        call: "Finding articles...",
+        success: "Found candidate articles",
+        failure: "Library lookup failed",
+    }),
     default: Object.freeze({
         call: "Using library tool...",
         success: "Library tool finished",
@@ -239,6 +278,16 @@ function eventReason(outcome) {
     return sanitizeReason(outcome);
 }
 
+// How many candidates a find_articles result reports. The executor returns
+// { ok, data: { candidates } }; a direct { candidates } shape is accepted too.
+function candidateCount(outcome) {
+    if (!outcome || typeof outcome !== "object") return 0;
+    const direct = Array.isArray(outcome.candidates) ? outcome.candidates : null;
+    if (direct) return direct.length;
+    const nested = outcome.data && Array.isArray(outcome.data.candidates) ? outcome.data.candidates : [];
+    return nested.length;
+}
+
 // The activity line for one tool call or its result. It carries a label and a
 // tone only: never article text, and never more than 120 characters.
 export function describeToolEvent(toolName, phase, outcome) {
@@ -251,7 +300,16 @@ export function describeToolEvent(toolName, phase, outcome) {
         outcome instanceof Error ||
         (outcome && typeof outcome === "object" && (outcome.ok === false || Boolean(outcome.error)));
 
-    if (!failed) return { label: tool.success, tone: "success" };
+    if (!failed) {
+        if (toolName === "find_articles") {
+            const count = candidateCount(outcome);
+            return {
+                label: `Found ${count} candidate article${count === 1 ? "" : "s"}`,
+                tone: "success",
+            };
+        }
+        return { label: tool.success, tone: "success" };
+    }
 
     const reason = eventReason(outcome);
     const label = reason ? `${tool.failure}: ${reason}` : tool.failure;

@@ -49,7 +49,7 @@ const readOk = () => ({ id: 10, title: 'Heart', content: '<p>Hello <b>world</b><
 
 // ---- declarations ---------------------------------------------------------
 
-test('declarations: exactly four tools and no database, path or SQL field', async () => {
+test('declarations: exactly five tools and no database, path or SQL field', async () => {
     const { buildLibraryToolDeclarations } = await load();
     const declarations = buildLibraryToolDeclarations();
 
@@ -58,6 +58,7 @@ test('declarations: exactly four tools and no database, path or SQL field', asyn
         'search_toc',
         'browse_toc',
         'read_article',
+        'find_articles',
     ]);
 
     const forbidden = ['db_id', 'dbId', 'library_id', 'libraryId', 'path', 'sql', 'file', 'database'];
@@ -79,6 +80,11 @@ test('declarations: exactly four tools and no database, path or SQL field', asyn
         }
     }
 
+    const findArticles = declarations.find((d) => d.name === 'find_articles');
+    assert.deepEqual(Object.keys(findArticles.parameters.properties), ['question', 'limit']);
+    assert.match(findArticles.description, /read_article/);
+    assert.match(findArticles.description, /search_library/);
+
     const required = Object.fromEntries(
         declarations.map((d) => [d.name, d.parameters.required]),
     );
@@ -87,6 +93,7 @@ test('declarations: exactly four tools and no database, path or SQL field', asyn
         search_toc: ['query'],
         browse_toc: ['parent_id'],
         read_article: ['doc_id'],
+        find_articles: ['question'],
     });
 });
 
@@ -174,6 +181,8 @@ test('required arguments are validated', async () => {
     assert.equal((await session.execute('browse_toc', {})).code, 'invalid_args');
     assert.equal((await session.execute('read_article', { doc_id: '' })).code, 'invalid_args');
     assert.equal((await session.execute('search_library', {})).code, 'invalid_args');
+    assert.equal((await session.execute('find_articles', {})).code, 'invalid_args');
+    assert.equal((await session.execute('find_articles', { question: '   ' })).code, 'invalid_args');
     assert.equal((await session.execute('nope', {})).code, 'unknown_tool');
 
     assert.equal(invoke.calls.length, 0);
@@ -526,4 +535,253 @@ test('citation filtering drops ids that were never retrieved', async () => {
 
     // A plain string list is accepted too.
     assert.deepEqual(filterCitations(text, ['12']), { valid: ['12'], dropped: ['34', '56'] });
+});
+
+// ---- find_articles --------------------------------------------------------
+
+// Search rows: `id`, `title`, `content`. TOC rows: `id`, `name`, `docId`.
+function findHandlers({ search = () => ({ available: true, results: [] }), toc = () => [] } = {}) {
+    return {
+        db_ai_search: (args) => search(args.req.query),
+        db_ai_toc_search: (args) => toc(args.req.query),
+    };
+}
+
+test('find_articles lowercases, dedupes and drops stopwords and short tokens', async () => {
+    const question =
+        'Which of the following is the MOST likely cause of HEART-FAILURE in a patient with edema, fever? Edema';
+    const { session, invoke } = await sessionWith(findHandlers());
+
+    const result = await session.execute('find_articles', { question });
+    assert.equal(result.ok, true);
+
+    const queries = invoke.calls.map((call) => call.args.req.query);
+    assert.equal(queries[0], 'heart failure edema');
+    for (const query of queries) {
+        for (const word of ['which', 'following', 'most', 'likely', 'cause', 'patient', 'with']) {
+            assert.ok(!query.split(' ').includes(word), `${word} survived extraction in ${query}`);
+        }
+        assert.equal(query, query.toLowerCase());
+    }
+
+    // The repeated "Edema" appears once.
+    assert.equal(queries.filter((query) => query.includes('edema')).length, 1);
+});
+
+test('find_articles runs its variants in order and at most four internal queries', async () => {
+    const question = 'Which of the following is the most likely cause of heart failure in a patient with edema?';
+
+    // A thin first page retries the two strongest terms, then searches the TOC.
+    const thin = await sessionWith(
+        findHandlers({
+            search: () => ({ available: true, results: [{ id: 1, title: 'One', content: 'one' }] }),
+        }),
+    );
+    const result = await thin.session.execute('find_articles', { question });
+    assert.equal(result.ok, true);
+    assert.deepEqual(thin.invoke.calls.map((call) => call.command), [
+        'db_ai_search',
+        'db_ai_search',
+        'db_ai_search',
+        'db_ai_toc_search',
+    ]);
+    assert.deepEqual(thin.invoke.calls.map((call) => call.args.req.query), [
+        'heart failure edema',
+        'heart',
+        'failure',
+        'heart failure',
+    ]);
+    assert.deepEqual(result.data.queriesTried, [
+        'heart failure edema',
+        'heart',
+        'failure',
+        'heart failure',
+    ]);
+    assert.ok(thin.invoke.calls.length <= 4);
+
+    // Three hits on the first page skip the single-term retries.
+    const rich = await sessionWith(
+        findHandlers({
+            search: () => ({
+                available: true,
+                results: [
+                    { id: 1, title: 'One', content: '' },
+                    { id: 2, title: 'Two', content: '' },
+                    { id: 3, title: 'Three', content: '' },
+                ],
+            }),
+        }),
+    );
+    await rich.session.execute('find_articles', { question });
+    assert.deepEqual(rich.invoke.calls.map((call) => call.command), [
+        'db_ai_search',
+        'db_ai_toc_search',
+    ]);
+});
+
+test('find_articles merges search and TOC hits by doc id', async () => {
+    const { session, invoke } = await sessionWith(
+        findHandlers({
+            search: () => ({
+                available: true,
+                results: [
+                    { id: 10, title: 'Heart Failure', content: 'heart failure snippet' },
+                    { id: 11, title: 'Edema', content: 'edema snippet' },
+                    { id: 12, title: 'Fever', content: 'fever snippet' },
+                ],
+            }),
+            toc: () => [
+                { id: 1, name: 'Heart Failure TOC', docId: 10, parentId: 0, leaf: 1 },
+                { id: 2, name: 'Edema TOC', docId: 13, parentId: 0, leaf: 1 },
+                { id: 3, name: 'No document', docId: null, parentId: 0, leaf: 0 },
+            ],
+        }),
+    );
+
+    const result = await session.execute('find_articles', { question: 'heart failure edema' });
+    assert.equal(result.ok, true);
+
+    const ten = result.data.candidates.filter((candidate) => candidate.docId === '10');
+    assert.equal(ten.length, 1);
+    assert.deepEqual(ten[0].sources, ['search', 'toc']);
+    assert.equal(ten[0].title, 'Heart Failure');
+    assert.equal(ten[0].snippet, 'heart failure snippet');
+
+    const thirteen = result.data.candidates.find((candidate) => candidate.docId === '13');
+    assert.deepEqual(thirteen.sources, ['toc']);
+    assert.equal(thirteen.title, 'Edema TOC');
+    assert.equal(thirteen.snippet, '');
+
+    // A TOC row without a document id is not a candidate.
+    assert.ok(!result.data.candidates.some((candidate) => candidate.title === 'No document'));
+
+    for (const call of invoke.calls) {
+        assert.deepEqual(Object.keys(call.args), ['req']);
+        assert.equal(call.args.req.db_id, 'lib-1');
+    }
+});
+
+test('find_articles ranks title matches first and breaks ties by title', async () => {
+    const { session } = await sessionWith(
+        findHandlers({
+            search: () => ({
+                available: true,
+                results: [
+                    { id: 1, title: 'Beta', content: '' },
+                    { id: 2, title: 'Alpha', content: '' },
+                    { id: 3, title: 'Heart Failure', content: '' },
+                ],
+            }),
+        }),
+    );
+
+    const result = await session.execute('find_articles', { question: 'heart failure' });
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.data.candidates.map((candidate) => candidate.docId), ['3', '2', '1']);
+    assert.deepEqual(result.data.candidates[0].matchedTerms, ['heart', 'failure']);
+    assert.ok(result.data.candidates[0].score > result.data.candidates[1].score);
+});
+
+test('find_articles is unavailable only when every search is unavailable', async () => {
+    const { session } = await sessionWith(
+        findHandlers({
+            search: () => ({ available: false, results: [], reason: 'search index not available' }),
+        }),
+    );
+
+    const result = await session.execute('find_articles', { question: 'heart failure' });
+    assert.equal(result.ok, true);
+    assert.equal(result.data.available, false);
+    assert.deepEqual(result.data.candidates, []);
+    assert.equal(result.data.truncated, false);
+    assert.ok(result.data.queriesTried.length > 0);
+    assert.equal(session.calls, 1);
+});
+
+test('find_articles caps candidates at the limit and snippets at 400 chars', async () => {
+    const rows = Array.from({ length: 8 }, (_, index) => ({
+        id: index + 1,
+        title: `Doc ${index + 1}`,
+        content: 'x'.repeat(1000),
+    }));
+    const handlers = findHandlers({ search: () => ({ available: true, results: rows }) });
+
+    const byDefault = await sessionWith(handlers);
+    const result = await byDefault.session.execute('find_articles', { question: 'heart failure' });
+    assert.equal(result.data.candidates.length, 5);
+    for (const candidate of result.data.candidates) {
+        assert.ok(candidate.snippet.length <= 400);
+    }
+    assert.equal(result.data.truncated, true);
+    assert.equal(byDefault.session.chars, 2000);
+
+    const two = await sessionWith(handlers);
+    const limited = await two.session.execute('find_articles', { question: 'heart failure', limit: 2 });
+    assert.equal(limited.data.candidates.length, 2);
+
+    const clampedHigh = await sessionWith(handlers);
+    const high = await clampedHigh.session.execute('find_articles', {
+        question: 'heart failure',
+        limit: 99,
+    });
+    assert.equal(high.data.candidates.length, 5);
+
+    const clampedLow = await sessionWith(handlers);
+    const low = await clampedLow.session.execute('find_articles', {
+        question: 'heart failure',
+        limit: 0,
+    });
+    assert.equal(low.data.candidates.length, 1);
+});
+
+test('find_articles charges returned snippet lengths to the character budget', async () => {
+    const { session } = await sessionWith(
+        findHandlers({
+            search: () => ({
+                available: true,
+                results: [
+                    { id: 1, title: 'One', content: 'y'.repeat(300) },
+                    { id: 2, title: 'Two', content: 'y'.repeat(300) },
+                    { id: 3, title: 'Three', content: 'y'.repeat(300) },
+                ],
+            }),
+        }),
+        { maxTotalChars: 100 },
+    );
+
+    const result = await session.execute('find_articles', { question: 'heart failure' });
+    assert.equal(result.ok, true);
+    assert.equal(session.chars, 100);
+    assert.equal(
+        result.data.candidates.reduce((total, candidate) => total + candidate.snippet.length, 0),
+        100,
+    );
+    assert.equal(result.data.candidates[0].snippet.length, 100);
+    assert.equal(result.data.candidates[1].snippet.length, 0);
+    assert.equal(result.data.truncated, true);
+});
+
+test('find_articles rejects a db id or other smuggled key in args', async () => {
+    const { session, invoke } = await sessionWith({
+        db_ai_search: () => {
+            throw new Error('must not run');
+        },
+        db_ai_toc_search: () => {
+            throw new Error('must not run');
+        },
+    });
+
+    const attempts = [
+        { question: 'heart failure', db_id: 'other' },
+        { question: 'heart failure', library_id: 'other' },
+        { question: 'heart failure', path: '/etc/passwd' },
+        { question: 'heart failure', sql: 'SELECT 1' },
+    ];
+    for (const args of attempts) {
+        const rejected = await session.execute('find_articles', args);
+        assert.equal(rejected.ok, false);
+        assert.equal(rejected.code, 'invalid_args');
+    }
+    assert.equal(invoke.calls.length, 0);
+    assert.equal(session.calls, 0);
 });

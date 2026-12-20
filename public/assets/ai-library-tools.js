@@ -25,8 +25,14 @@ export const LIBRARY_TOOL_LIMITS = Object.freeze({
     maxArticleChars: 20000,
 });
 
-// The four allowlisted tools. A spec is the whole contract: the only argument
-// keys accepted, the required ones, and the one Rust command it maps to.
+// find_articles returns at most five ranked candidates. The model-facing
+// `limit` clamps to the same range.
+const FIND_LIMITS = Object.freeze({ def: 5, min: 1, max: 5 });
+
+// The five allowlisted tools. A spec is the whole contract: the only argument
+// keys accepted, the required ones, and the Rust command(s) they map to.
+// find_articles has no single command - it fans out to a fixed set of bounded
+// search calls - so it carries its own limit range instead.
 const TOOL_SPECS = Object.freeze({
     search_library: Object.freeze({
         command: "db_ai_search",
@@ -48,11 +54,70 @@ const TOOL_SPECS = Object.freeze({
         allowed: Object.freeze(["doc_id"]),
         required: Object.freeze(["doc_id"]),
     }),
+    find_articles: Object.freeze({
+        allowed: Object.freeze(["question", "limit"]),
+        required: Object.freeze(["question"]),
+        limitRange: FIND_LIMITS,
+    }),
 });
 
 const SEARCH_LIMITS = Object.freeze({ def: 10, min: 1, max: 20 });
 const TOC_SEARCH_LIMITS = Object.freeze({ def: 20, min: 1, max: 50 });
 const TOC_CHILD_LIMITS = Object.freeze({ def: 500, min: 1, max: 500 });
+
+// find_articles internals. One model-facing call fans out to at most four
+// fixed queries: three full-text variants and one TOC variant.
+const FIND_MAX_TERMS = 6;
+const FIND_MIN_CANDIDATES = 3; // below this, single-term variants run
+const FIND_SEARCH_LIMIT = 10;
+const FIND_TOC_LIMIT = 20;
+const FIND_SNIPPET_MAX = 400;
+
+// Question filler. Dropped during term extraction along with any token shorter
+// than three characters. General English stopwords plus the words every
+// vignette shares ("which of the following", "most likely", "patient").
+const QUESTION_STOPWORDS = new Set([
+    "a", "about", "after", "again", "against", "all", "also", "an", "and", "any",
+    "are", "as", "at", "be", "because", "been", "before", "being", "below", "best",
+    "between", "both", "but", "by", "can", "cause", "could", "did", "do", "does",
+    "doing", "done", "down", "during", "each", "even", "ever", "every", "few",
+    "following", "for", "from", "further", "had", "has", "have", "having", "he",
+    "her", "here", "hers", "him", "his", "how", "if", "in", "into", "is", "it",
+    "its", "just", "least", "less", "likely", "like", "made", "make", "many",
+    "may", "might", "more", "most", "much", "must", "need", "next", "no", "nor",
+    "not", "now", "of", "off", "on", "once", "one", "only", "or", "other", "our",
+    "out", "over", "own", "patient", "same", "she", "should", "since", "so",
+    "some", "such", "than", "that", "the", "their", "them", "then", "there",
+    "these", "they", "this", "those", "through", "to", "too", "under", "until",
+    "up", "very", "was", "we", "were", "what", "when", "where", "which", "while",
+    "who", "whom", "why", "will", "with", "would", "you", "your",
+]);
+
+// Lowercase and split on anything that is not a letter or a digit.
+function questionTokens(text) {
+    return String(text ?? "")
+        .toLowerCase()
+        .split(/[^\p{L}\p{N}]+/u)
+        .filter(Boolean);
+}
+
+// Unique content terms in first-appearance order, capped at six. The earliest
+// term is treated as the strongest: a vignette introduces its subject first.
+function extractQuestionTerms(question) {
+    const seen = new Set();
+    const terms = [];
+    for (const token of questionTokens(question)) {
+        if (token.length < 3 || QUESTION_STOPWORDS.has(token) || seen.has(token)) continue;
+        seen.add(token);
+        terms.push(token);
+        if (terms.length >= FIND_MAX_TERMS) break;
+    }
+    return terms;
+}
+
+function normalizePhrase(text) {
+    return questionTokens(text).join(" ");
+}
 
 // A wrapped source is bounded independently of the session budget.
 const UNTRUSTED_SOURCE_MAX_CHARS = 20000;
@@ -152,6 +217,19 @@ export function buildLibraryToolDeclarations() {
                 required: ["doc_id"],
             },
         },
+        {
+            name: "find_articles",
+            description:
+                "Find the on-disk articles that best answer a natural-language question. Use this first: it searches the library several ways, merges and ranks the candidates, and returns the best ones to read. Then call read_article on the best candidate. Use search_library only when you already know an exact term to match.",
+            parameters: {
+                type: "OBJECT",
+                properties: {
+                    question: { type: "STRING", description: "The natural-language question or clinical need to find articles for." },
+                    limit: { type: "INTEGER", description: "Maximum candidates to return, 1-5 (optional)." },
+                },
+                required: ["question"],
+            },
+        },
     ];
 }
 
@@ -196,6 +274,12 @@ function normalizeArgs(spec, args) {
         out.query = query;
     }
 
+    if (spec.allowed.includes("question")) {
+        const question = typeof raw.question === "string" ? raw.question.trim() : "";
+        if (!question) return { error: "question must be a non-empty string" };
+        out.question = question;
+    }
+
     if (spec.allowed.includes("parent_id")) {
         const parentId = toStrictInteger(raw.parent_id);
         if (parentId === null) return { error: "parent_id must be an integer" };
@@ -212,11 +296,12 @@ function normalizeArgs(spec, args) {
         const limit = raw.limit === undefined ? null : toWholeNumber(raw.limit);
         if (raw.limit !== undefined && limit === null) return { error: "limit must be a number" };
         const range =
-            spec.command === "db_ai_search"
+            spec.limitRange ??
+            (spec.command === "db_ai_search"
                 ? SEARCH_LIMITS
                 : spec.command === "db_ai_toc_search"
                   ? TOC_SEARCH_LIMITS
-                  : TOC_CHILD_LIMITS;
+                  : TOC_CHILD_LIMITS);
         out.limit = limit === null ? range.def : clamp(limit, range.min, range.max);
     }
 
@@ -383,6 +468,166 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
         return { ok: true, data: { docId: id, title, text, charCount: text.length, truncated } };
     }
 
+    // Merge one row into the find_articles candidate index. One entry per doc
+    // id: the first non-empty title and snippet win, sources accumulate.
+    function mergeCandidate(index, idValue, title, snippet, source) {
+        const id = String(idValue ?? "");
+        if (!id) return;
+        let entry = index.get(id);
+        if (!entry) {
+            entry = { docId: id, title: "", snippet: "", sources: new Set() };
+            index.set(id, entry);
+        }
+        if (!entry.title && title) entry.title = String(title);
+        if (!entry.snippet && snippet) entry.snippet = String(snippet);
+        entry.sources.add(source);
+    }
+
+    // Candidate generation: several bounded queries, merged by doc id, ranked
+    // by how well the question's own terms hit the title and snippet. The one
+    // model-facing call is the outer execute(); the internal queries below are
+    // fixed and bounded by the query plan, not by maxCalls.
+    async function runFindArticles(args) {
+        const terms = extractQuestionTerms(args.question);
+        const limit = clamp(args.limit, FIND_LIMITS.min, FIND_LIMITS.max);
+        const queriesTried = [];
+        const index = new Map();
+        const searchIds = new Set();
+
+        let searchAttempted = false;
+        let searchAvailable = false;
+        let searchFailure = null;
+
+        async function searchVariant(query) {
+            if (!query) return;
+            queriesTried.push(query);
+            searchAttempted = true;
+            const outcome = await call("db_ai_search", { query, limit: FIND_SEARCH_LIMIT });
+            if (outcome.error) {
+                if (!searchFailure) searchFailure = outcome.error;
+                return;
+            }
+            const result = outcome.value || {};
+            // available:false is not "no matches": the library has no usable
+            // index, so this variant contributes nothing and says so.
+            if (result.available === false) return;
+            searchAvailable = true;
+            for (const row of Array.isArray(result.results) ? result.results : []) {
+                const id = String(row?.id ?? "");
+                if (!id) continue;
+                searchIds.add(id);
+                mergeCandidate(index, id, row?.title, row?.content, "search");
+            }
+        }
+
+        async function tocVariant(query) {
+            if (!query) return;
+            queriesTried.push(query);
+            const outcome = await call("db_ai_toc_search", {
+                query,
+                limit: FIND_TOC_LIMIT,
+                offset: 0,
+            });
+            // The TOC is supplementary: a missing TOC must not hide search hits.
+            if (outcome.error) return;
+            for (const row of Array.isArray(outcome.value) ? outcome.value : []) {
+                mergeCandidate(index, row?.docId, row?.name, "", "toc");
+            }
+        }
+
+        const topThree = terms.slice(0, 3).join(" ");
+        const strongest = terms[0] ?? "";
+        const second = terms[1] ?? "";
+        const topTwo = terms.slice(0, 2).join(" ");
+
+        // 1. the three strongest terms together (prefix-AND covers the rest).
+        await searchVariant(topThree);
+        // 2/3. a thin first page gets single-term retries. Same condition for
+        // both, evaluated once, and never a duplicate of the first query.
+        if (searchIds.size < FIND_MIN_CANDIDATES) {
+            if (strongest && strongest !== topThree) await searchVariant(strongest);
+            if (second) await searchVariant(second);
+        }
+        // 4. the two strongest terms against the TOC names.
+        await tocVariant(topTwo);
+
+        // available:false only when every full-text search said unavailable.
+        if (searchAttempted && !searchAvailable) {
+            if (searchFailure && index.size === 0) {
+                return { ok: false, code: "invoke_failed", reason: searchFailure };
+            }
+            return {
+                ok: true,
+                data: { available: false, candidates: [], queriesTried, truncated: false },
+            };
+        }
+
+        const normalizedQuestion = normalizePhrase(args.question);
+        const ranked = [];
+        for (const entry of index.values()) {
+            const titleText = entry.title.toLowerCase();
+            const snippetText = entry.snippet.toLowerCase();
+            const titleMatches = terms.filter((term) => titleText.includes(term));
+            const snippetMatches = terms.filter((term) => snippetText.includes(term));
+            const matchedTerms = terms.filter(
+                (term) => titleMatches.includes(term) || snippetMatches.includes(term),
+            );
+
+            let score = titleMatches.length * 3 + snippetMatches.length;
+            // The exact question phrase in the title is the strongest signal.
+            if (normalizedQuestion && normalizePhrase(entry.title).includes(normalizedQuestion)) {
+                score += 4;
+            }
+            if (entry.sources.has("toc")) score += 2;
+            // A small bonus for covering more distinct terms.
+            if (matchedTerms.length > 1) score += matchedTerms.length - 1;
+
+            ranked.push({
+                docId: entry.docId,
+                title: entry.title,
+                snippet: entry.snippet,
+                score,
+                matchedTerms,
+                sources: Array.from(entry.sources),
+            });
+        }
+        ranked.sort((a, b) => {
+            if (b.score !== a.score) return b.score - a.score;
+            return a.title < b.title ? -1 : a.title > b.title ? 1 : 0;
+        });
+
+        // Only the snippets that actually reach the model are charged: capped
+        // at 400 each, then cut to the remaining session budget.
+        let remaining = budget.maxTotalChars - chars;
+        let cut = false;
+        const candidates = [];
+        for (const candidate of ranked.slice(0, limit)) {
+            let snippet = candidate.snippet;
+            if (snippet.length > FIND_SNIPPET_MAX) {
+                snippet = snippet.slice(0, FIND_SNIPPET_MAX);
+                cut = true;
+            }
+            if (snippet.length > remaining) {
+                snippet = snippet.slice(0, Math.max(0, remaining));
+                cut = true;
+            }
+            remaining -= snippet.length;
+            chars += snippet.length;
+            recordDoc(candidate.docId, candidate.title, snippet, { tool: "find_articles" });
+            candidates.push({ ...candidate, snippet });
+        }
+
+        return {
+            ok: true,
+            data: {
+                available: true,
+                candidates,
+                queriesTried,
+                truncated: cut || ranked.length > candidates.length,
+            },
+        };
+    }
+
     async function execute(name, args) {
         if (!isKnownTool(name)) {
             return { ok: false, code: "unknown_tool", reason: "unknown tool" };
@@ -408,6 +653,8 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
                 return runBrowseToc(values);
             case "read_article":
                 return runReadArticle(values);
+            case "find_articles":
+                return runFindArticles(values);
             default:
                 // Unreachable: isKnownTool already matched the same table.
                 return { ok: false, code: "unknown_tool", reason: "unknown tool" };
