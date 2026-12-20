@@ -131,6 +131,9 @@ import { cacheKey, getCachedExplanation, putCachedExplanation, loadBankCache, pe
 import { isBankPrefetchEnabled, setBankAiSettings } from "./qbank-ai-map.js";
 import { getBankLibraryKey } from "./qbank-ai-map.js";
 import { isAiLibraryAvailable, libraryOptionsFromResources, resolveSavedLibrary } from "./ai-library-grounding.js";
+import { buildLibraryGroundingHint, wrapLibraryToolData, buildCitationChips, describeToolEvent } from "./ai-library-grounding.js";
+import { createLibraryToolSession, buildLibraryToolDeclarations } from "./ai-library-tools.js";
+import { dbInvoke } from "./db-invoke.js";
 
 import { interceptImagesInElement as interceptImagesInElement, processImagesInHtml as processImagesInHtml, imageLoader as imageLoader, loadMediaFromLocal as loadMediaFromLocal } from "./imageInterceptor.js";
 
@@ -1160,8 +1163,29 @@ function extractHtmlTableSummary(e) {
     };
 }
 
-function useAiTutorChat() {
-    const [messages, setMessages] = i.useState([]), [isLoading, setIsLoading] = i.useState(!1), [error, setError] = i.useState(null), [isOpen, setIsOpen] = i.useState(!1), [isAIAvailable, setIsAIAvailable] = i.useState(!1), [hasSavedChat, setHasSavedChat] = i.useState(!1), [suggestedQuestions, setSuggestedQuestions] = i.useState([]), questionContextRef = i.useRef(null), chatIdRef = i.useRef(""), messagesHistoryRef = i.useRef([]);
+// Short text for the chat bubble: the full reason is logged, never shown.
+function aiChatErrorText(error) {
+    if (!error) return "Failed to get AI response";
+    if (error.toolLoopExhausted) return "The AI couldn't finish after using the library. Try a narrower question.";
+    const code = typeof error.code === "string" ? error.code : "";
+    const message = error instanceof Error ? error.message : String(error);
+    if (code === "search_unavailable" || /search_unavailable/.test(message)) return "Search index unavailable for this library; you can still browse its table of contents.";
+    if (code === "budget_exhausted" || /budget|tool limit|too many tool/i.test(message)) return "Library lookup limit reached.";
+    if (code === "invoke_failed" || /invoke_failed/.test(message)) return "Couldn't read the library.";
+    return message || "Failed to get AI response";
+}
+
+// Citations are UI-only: saved history keeps the plain role/content/timestamp shape.
+function stripChatDecorations(messages) {
+    return (Array.isArray(messages) ? messages : []).map(message => {
+        const { citations: citations, toolActivity: toolActivity, ...rest } = message;
+        return rest;
+    });
+}
+
+function useAiTutorChat({ library: library } = {}) {
+    const [messages, setMessages] = i.useState([]), [isLoading, setIsLoading] = i.useState(!1), [error, setError] = i.useState(null), [isOpen, setIsOpen] = i.useState(!1), [isAIAvailable, setIsAIAvailable] = i.useState(!1), [hasSavedChat, setHasSavedChat] = i.useState(!1), [suggestedQuestions, setSuggestedQuestions] = i.useState([]), [toolActivity, setToolActivity] = i.useState(null), questionContextRef = i.useRef(null), chatIdRef = i.useRef(""), messagesHistoryRef = i.useRef([]), libraryRef = i.useRef(null), sessionRef = i.useRef(null), retrievedDocsRef = i.useRef([]), abortRef = i.useRef(null);
+    libraryRef.current = library || null;
     i.useEffect(() => {
         messagesHistoryRef.current = messages;
     }, [ messages ]), i.useEffect(() => {
@@ -1171,6 +1195,28 @@ function useAiTutorChat() {
         }, 3e3);
         return () => clearInterval(e);
     }, []);
+    // One confined tool session per chat, bound to the user-selected library.
+    // The session closes over its db id; no other library is ever reachable.
+    const abortInFlight = i.useCallback(() => {
+        const controller = abortRef.current;
+        abortRef.current = null;
+        controller && controller.abort();
+    }, []), dropLibrarySession = i.useCallback(() => {
+        abortInFlight(), sessionRef.current = null, retrievedDocsRef.current = [], setToolActivity(null);
+    }, [ abortInFlight ]), openLibrarySession = i.useCallback(() => {
+        if (sessionRef.current) return sessionRef.current;
+        const dbId = libraryRef.current?.selected?.dbId;
+        if (!dbId) return null;
+        const session = createLibraryToolSession({
+            dbId: String(dbId),
+            invoke: (cmd, args) => dbInvoke(cmd, args?.req ?? args)
+        });
+        return sessionRef.current = session, session;
+    }, []), libraryDbId = library?.selected?.dbId ? String(library.selected.dbId) : "";
+    i.useEffect(() => {
+        dropLibrarySession(), openLibrarySession();
+        return () => dropLibrarySession();
+    }, [ libraryDbId, dropLibrarySession, openLibrarySession ]);
     const setContext = i.useCallback(e => {
         const t = extractHtmlTableSummary(e);
         questionContextRef.current = t, setSuggestedQuestions(function(e) {
@@ -1194,6 +1240,35 @@ function useAiTutorChat() {
             timestamp: Date.now()
         }, o = [ ...messagesHistoryRef.current, a ];
         setMessages(o), messagesHistoryRef.current = o, setIsLoading(!0), setError(null);
+        const controller = new AbortController();
+        abortRef.current = controller;
+        const session = openLibrarySession(), tools = session && geminiClient.getSettings().libraryGrounding ? buildLibraryToolDeclarations() : undefined;
+        // Audit metadata only: tool, selected db id, query prefix, doc id.
+        // Results and article text never reach the log.
+        const executeTool = async (name, args) => {
+            const active = sessionRef.current;
+            if (!active) return {
+                ok: !1,
+                code: "no_session",
+                reason: "library session not open"
+            };
+            at.info("AI library tool call", {
+                tool: name,
+                dbId: active.dbId,
+                query: "string" == typeof args?.query ? args.query.slice(0, 200) : void 0,
+                docId: args?.doc_id
+            }, "AiTutorChat");
+            const outcome = await active.execute(name, args);
+            if (outcome?.ok) {
+                retrievedDocsRef.current = active.getRetrievedDocs();
+                return wrapLibraryToolData(name, outcome.data);
+            }
+            return {
+                ok: !1,
+                code: outcome?.code || "tool_failed",
+                reason: outcome?.reason || "tool failed"
+            };
+        }, onToolCall = name => setToolActivity(describeToolEvent(name, "call")), onToolResult = (name, outcome) => setToolActivity(describeToolEvent(name, "result", outcome));
         try {
             const s = function(e, t) {
                 const s = e.toLowerCase(), r = `${t?.topic || ""} ${t?.system || ""} ${t?.discipline || ""}`.toLowerCase();
@@ -1215,33 +1290,48 @@ function useAiTutorChat() {
             ].filter(Boolean).join("\n\n"), i = composeChatSystemPrompt({
                 question_context: buildAiContext(questionContextRef.current).text,
                 mode_instructions: modeInstructions,
-                library_context: "",
+                library_context: tools && libraryRef.current?.selected?.name ? buildLibraryGroundingHint(libraryRef.current.selected.name) : "",
                 latest_user_message: e.trim()
-            }), l = await geminiClient.generateChatResponse(i, o, {
+            }), l = await geminiClient.generateChatResponseDetailed(i, o, {
                 questionHtml: questionContextRef.current.questionText,
-                imageUrls: questionContextRef.current.imageUrls
-            }), c = {
+                imageUrls: questionContextRef.current.imageUrls,
+                signal: controller.signal,
+                tools: tools,
+                maxToolRounds: 3,
+                executeTool: executeTool,
+                onToolCall: onToolCall,
+                onToolResult: onToolResult
+            }), citations = buildCitationChips(l.text, session?.getRetrievedDocs() || []).valid, c = {
                 id: makeMessageId(),
                 role: "assistant",
-                content: l,
+                content: l.text,
+                citations: citations,
                 timestamp: Date.now()
             }, d = [ ...o, c ];
-            setMessages(d), messagesHistoryRef.current = d, setHasSavedChat(!0), chatIdRef.current && geminiClient.saveChatHistory(chatIdRef.current, d);
-        } catch (i) {
-            setError(i instanceof Error ? i.message : "Failed to get AI response");
+            setMessages(d), messagesHistoryRef.current = d, setHasSavedChat(!0), chatIdRef.current && geminiClient.saveChatHistory(chatIdRef.current, stripChatDecorations(d));
+        } catch (err) {
+            if (controller.signal.aborted || isAbortLikeError(err)) return;
+            at.warn("AI chat failed", {
+                message: err instanceof Error ? err.message : String(err),
+                code: err?.code,
+                toolLoopExhausted: !!err?.toolLoopExhausted
+            }, "AiTutorChat");
+            setError(aiChatErrorText(err));
         } finally {
-            setIsLoading(!1);
+            const current = abortRef.current;
+            (current === controller || current === null) && (current === controller && (abortRef.current = null), setToolActivity(null), setIsLoading(!1));
         }
-    }, [ isLoading ]), clearChat = i.useCallback(() => {
-        setMessages([]), messagesHistoryRef.current = [], setError(null), chatIdRef.current && geminiClient.deleteChatHistory(chatIdRef.current), setHasSavedChat(!1);
-    }, []), reset = i.useCallback(e => {
-        if (chatIdRef.current && messagesHistoryRef.current.length > 0 && geminiClient.saveChatHistory(chatIdRef.current, messagesHistoryRef.current), 
-        setMessages([]), messagesHistoryRef.current = [], setIsLoading(!1), setError(null), setIsOpen(!1), questionContextRef.current = null, setSuggestedQuestions([]), e) {
+    }, [ isLoading, openLibrarySession ]), clearChat = i.useCallback(() => {
+        dropLibrarySession(), setMessages([]), messagesHistoryRef.current = [], setError(null), chatIdRef.current && geminiClient.deleteChatHistory(chatIdRef.current), setHasSavedChat(!1);
+    }, [ dropLibrarySession ]), reset = i.useCallback(e => {
+        chatIdRef.current && messagesHistoryRef.current.length > 0 && geminiClient.saveChatHistory(chatIdRef.current, stripChatDecorations(messagesHistoryRef.current));
+        dropLibrarySession(), setMessages([]), messagesHistoryRef.current = [], setIsLoading(!1), setError(null), setIsOpen(!1), questionContextRef.current = null, setSuggestedQuestions([]);
+        if (e) {
             chatIdRef.current = e;
             const s = geminiClient.loadChatHistory(e);
             s.length > 0 ? (setMessages(s), messagesHistoryRef.current = s, setHasSavedChat(!0)) : setHasSavedChat(!1);
         } else chatIdRef.current = "", setHasSavedChat(!1);
-    }, []);
+    }, [ dropLibrarySession ]);
     return {
         messages: messages,
         isLoading: isLoading,
@@ -1250,6 +1340,7 @@ function useAiTutorChat() {
         isAIAvailable: isAIAvailable,
         hasSavedChat: hasSavedChat,
         suggestedQuestions: suggestedQuestions,
+        toolActivity: toolActivity,
         open: open,
         close: close,
         toggle: toggle,
@@ -2218,7 +2309,7 @@ function ExplanationTabs({activeTab: activeTab, onTabChange: onTabChange, explan
     });
 }
 
-function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error: error = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveNote: onSaveNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], aiExplanation: aiExplanation = null, onGenerateExplanation: onGenerateExplanation, onRegenerateExplanation: onRegenerateExplanation, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, libraryOptions: libraryOptions = [], libraryKey: libraryKey = null, libraryEnabled: libraryEnabled = !1, libraryBusy: libraryBusy = !1, libraryMissingKey: libraryMissingKey = null, libraryError: libraryError = null, onSelectLibrary: onSelectLibrary, onToggleLibrary: onToggleLibrary, className: className = "", style: style}) {
+function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error: error = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveNote: onSaveNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], toolActivity: toolActivity = null, aiExplanation: aiExplanation = null, onGenerateExplanation: onGenerateExplanation, onRegenerateExplanation: onRegenerateExplanation, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, libraryOptions: libraryOptions = [], libraryKey: libraryKey = null, libraryEnabled: libraryEnabled = !1, libraryBusy: libraryBusy = !1, libraryMissingKey: libraryMissingKey = null, libraryError: libraryError = null, onSelectLibrary: onSelectLibrary, onToggleLibrary: onToggleLibrary, className: className = "", style: style}) {
     const [draft, setDraft] = i.useState(""), messageListRef = i.useRef(null), textareaRef = i.useRef(null), nearBottomRef = i.useRef(!0), lastUserMessage = [ ...messages ].reverse().find(e => "user" === e.role)?.content || "", explanationStatus = aiExplanation?.status || "idle", explanationText = aiExplanation?.text || "", explanationError = aiExplanation?.error || "", explanationTruncated = !!aiExplanation?.truncated, [explanationCopied, setExplanationCopied] = i.useState(!1), copyExplanation = i.useCallback(async () => {
         if (!explanationText) return;
         try {
@@ -2242,6 +2333,7 @@ function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error
         const el = messageListRef.current;
         el && (el.scrollTop = el.scrollHeight);
     }, [ messages, isLoading ]);
+    const toolTone = toolActivity?.tone === "error" ? "var(--incorrect)" : toolActivity?.tone === "success" ? "#22c55e" : "var(--text-tertiary)";
     return s.jsxs("div", {
         className: `flex flex-col h-full min-h-0 ${className}`.trim(),
         style: style,
@@ -2608,7 +2700,19 @@ function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error
                         borderColor: "var(--border-color)",
                         color: "var(--text-primary)"
                     },
-                    children: RenderAIMessageMarkdown(message.content)
+                    children: [ RenderAIMessageMarkdown(message.content), Array.isArray(message.citations) && message.citations.length > 0 && s.jsx("div", {
+                        className: "mt-1.5 flex flex-wrap gap-1",
+                        children: message.citations.map(citation => s.jsx("span", {
+                            className: "rounded-full border px-1.5 py-0.5 text-[10px] leading-snug",
+                            title: citation.title ? `Retrieved document: ${citation.title}` : `Retrieved document ${citation.docId}`,
+                            style: {
+                                color: "var(--text-tertiary)",
+                                borderColor: "var(--border-color)",
+                                background: "var(--bg-tertiary)"
+                            },
+                            children: citation.title ? `Docs #${citation.docId} · ${citation.title}` : `Docs #${citation.docId}`
+                        }, citation.docId))
+                    }) ]
                 }) ]
             }, message.id)), isLoading && s.jsxs("div", {
                 className: "flex items-center gap-2 text-xs",
@@ -2653,6 +2757,21 @@ function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error
                     className: "mt-1 font-semibold underline disabled:opacity-50",
                     children: "Retry"
                 }) ]
+            }) ]
+        }), toolActivity && s.jsxs("div", {
+            className: "flex items-center gap-2 px-3 py-1 text-[10px] flex-shrink-0",
+            style: {
+                color: toolTone
+            },
+            children: [ s.jsx("span", {
+                className: "w-3 h-3 rounded-full border-2 animate-spin flex-shrink-0",
+                style: {
+                    borderColor: "var(--border-color)",
+                    borderTopColor: toolTone
+                }
+            }), s.jsx("span", {
+                className: "truncate",
+                children: toolActivity.label
             }) ]
         }), s.jsxs("div", {
             className: "flex items-end gap-2 px-3 py-2.5 border-t flex-shrink-0",
@@ -4832,7 +4951,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         enabled: prefetchEnabledForTab
     }), perOptionExplanationCount = currentAnswerOptions.reduce((e, t) => e + ((t.explanation || "").trim() ? 1 : 0), 0), matchesSelection = i.useCallback((e, t) => e === t.id || !!e && (e === t.answer_key || e === t.label), []), aiQuestionContainerRef = i.useRef(null), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: aiQuestionContainerRef
-    }), aiChat = useAiTutorChat(), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, plainExplanationEligible = ("study" === mode || isReviewMode) && isAnswered && !perOptionExplanationCount && !!currentQuestion?.explanation, aiTabProps = {
+    }), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiChat = useAiTutorChat({ library: aiLibrary }), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, plainExplanationEligible = ("study" === mode || isReviewMode) && isAnswered && !perOptionExplanationCount && !!currentQuestion?.explanation, aiTabProps = {
         messages: aiChat.messages,
         isLoading: aiChat.isLoading,
         error: aiChat.error,
@@ -4841,6 +4960,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         suggestedQuestions: aiChat.suggestedQuestions,
         onSendMessage: aiChat.sendMessage,
         onClearChat: aiChat.clearChat,
+        toolActivity: aiChat.toolActivity,
         aiExplanation: aiExplanation,
         onGenerateExplanation: aiExplanation.generate,
         onRegenerateExplanation: aiExplanation.regenerate,
@@ -11999,7 +12119,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         enabled: prefetchEnabledForTab
     }), questionTextRef = i.useRef(null), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: questionTextRef
-    }), aiChat = useAiTutorChat(), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiSettings.aiChatbot && !showResults, aiTabProps = {
+    }), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiChat = useAiTutorChat({ library: aiLibrary }), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiSettings.aiChatbot && !showResults, aiTabProps = {
         messages: aiChat.messages,
         isLoading: aiChat.isLoading,
         error: aiChat.error,
@@ -12008,6 +12128,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         suggestedQuestions: aiChat.suggestedQuestions,
         onSendMessage: aiChat.sendMessage,
         onClearChat: aiChat.clearChat,
+        toolActivity: aiChat.toolActivity,
         aiExplanation: aiExplanation,
         onGenerateExplanation: aiExplanation.generate,
         onRegenerateExplanation: aiExplanation.regenerate,
@@ -18037,7 +18158,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         enabled: prefetchEnabledForTab
     }), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: aiQuestionContainerRef
-    }), aiChat = useAiTutorChat(), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, aiTabProps = {
+    }), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiChat = useAiTutorChat({ library: aiLibrary }), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, aiTabProps = {
         messages: aiChat.messages,
         isLoading: aiChat.isLoading,
         error: aiChat.error,
@@ -18046,6 +18167,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         suggestedQuestions: aiChat.suggestedQuestions,
         onSendMessage: aiChat.sendMessage,
         onClearChat: aiChat.clearChat,
+        toolActivity: aiChat.toolActivity,
         aiExplanation: aiExplanation,
         onGenerateExplanation: aiExplanation.generate,
         onRegenerateExplanation: aiExplanation.regenerate,
