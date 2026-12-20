@@ -6390,7 +6390,36 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
     const aiLibraryKey = databaseConfig?.id || "";
     const aiLibraryName = libraryName || databaseConfig?.name || "";
     const aiLibraryDbId = databaseConfig?.id || "";
-    const aiLibrary = aiChatOpen && aiLibraryKey && aiLibraryName && aiLibraryDbId ? {
+    // The read-only AI tools resolve the library through the Rust pool, which
+    // only knows a path after db_register. Normal article reads have path
+    // heuristics; the AI commands do not. Register the same local id when the
+    // chat opens and expose the library only once that registration landed.
+    const [libraryRegisteredFor, setLibraryRegisteredFor] = r.useState("");
+    r.useEffect(() => {
+        const id = databaseConfig?.id || "";
+        if (!aiChatOpen || !/^local:/i.test(id)) {
+            setLibraryRegisteredFor(previous => previous ? "" : previous);
+            return;
+        }
+        let cancelled = !1;
+        const name = id.replace(/^local:/i, "");
+        (async () => {
+            try {
+                const {unifiedDatabaseService: service} = await c(async () => {
+                    const {unifiedDatabaseService} = await import("./index.js");
+                    return { unifiedDatabaseService };
+                }, __vite__mapDeps([ 0, 1, 2 ]), import.meta.url);
+                await service.registerLocalDatabase(name);
+                cancelled || setLibraryRegisteredFor(id);
+            } catch {
+                cancelled || Se.warn("AI chat library registration failed", { id }, "MedicalLibraryViewer");
+            }
+        })();
+        return () => {
+            cancelled = !0;
+        };
+    }, [ aiChatOpen, databaseConfig?.id ]);
+    const aiLibrary = aiChatOpen && aiLibraryKey && aiLibraryName && aiLibraryDbId && libraryRegisteredFor === aiLibraryDbId ? {
         libraryKey: aiLibraryKey,
         selected: {
             key: aiLibraryKey,
@@ -6415,8 +6444,11 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         return result;
     };
     const aiSettings = Qe.getSettings();
-    const aiChatSplit = aiChatOpen && !isMobile && contentWidth >= 760;
-    const aiChatSheet = aiChatOpen && !isMobile && contentWidth < 760;
+    // Minimum viable split: article 360 + divider 4 + chat 300 = 664, so 680
+    // is the first width that fits the column layout; below it the chat is a
+    // bottom sheet.
+    const aiChatSplit = aiChatOpen && !isMobile && contentWidth >= 680;
+    const aiChatSheet = aiChatOpen && !isMobile && contentWidth < 680;
     const aiChatEffectiveWidth = Math.min(aiChatMax, Math.max(300, aiChatWidth));
     // A citation for the open document scrolls it; any other document opens
     // through the same path the table of contents uses.
@@ -6433,26 +6465,53 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         }
         selectArticle(docId);
     };
-    const readerAiPane = width => n.jsx(ReaderAiPane, {
-        title: "AI chat",
-        libraryName: aiLibraryName,
-        libraryGrounding: aiSettings.libraryGrounding === !0 && !!aiLibrary,
-        independentReview: aiSettings.independentReview === !0,
-        messages: aiChat.messages,
-        isLoading: aiChat.isLoading,
-        error: aiChat.error,
-        toolActivity: aiChat.toolActivity,
-        isAIAvailable: aiChat.isAIAvailable,
-        suggestedQuestions: aiChat.suggestedQuestions,
-        onSendMessage: sendAiMessage,
-        onStop: aiChat.stop,
-        onRetry: aiChat.retry,
-        onClearChat: aiChat.clearChat,
-        onClose: closeAiChat,
-        onOpenSettings: () => dispatchOpenSettings(),
-        onOpenCitation: openAiCitation,
-        onPromptChip: question => sendAiMessage(question),
-        width: width
+    // The chat reads like the article: same content font, size, line height and
+    // reader palette. --mm-exp-* is the contract the shared AI markdown CSS
+    // reads; the direct font properties cover descendants that do not read a
+    // variable. display:contents keeps the pane the flex item it always was in
+    // all three mounts (split column, sheet, full screen).
+    const readerAiFontFamily = 'var(--mm-content-font-family, var(--font-sans, "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", sans-serif))';
+    const readerAiPaneStyle = {
+        display: "contents",
+        // The thread and composer read this; the pane itself must not add
+        // padding to its scroll container.
+        "--mm-exp-pad": "16px",
+        "--mm-exp-font": readerAiFontFamily,
+        "--mm-exp-size": `${readerSettings.fontSize}px`,
+        // .article-content-area in DatabaseReaderAdapter.css uses 1.7.
+        "--mm-exp-line": "1.7",
+        "--mm-exp-fg": "var(--reader-text-primary, var(--text-primary))",
+        "--mm-exp-muted": "var(--reader-text-secondary, var(--text-secondary))",
+        "--mm-exp-border": "var(--reader-border-color, var(--border-color))",
+        "--mm-exp-surface": "var(--reader-bg-secondary, var(--bg-secondary))",
+        "--mm-exp-accent": "var(--reader-accent-primary, var(--accent-primary))",
+        fontFamily: readerAiFontFamily,
+        fontSize: `${readerSettings.fontSize}px`
+    };
+    const readerAiPane = width => n.jsx("div", {
+        className: "mm-reader-ai-typography",
+        style: readerAiPaneStyle,
+        children: n.jsx(ReaderAiPane, {
+            title: "AI chat",
+            libraryName: aiLibraryName,
+            libraryGrounding: aiSettings.libraryGrounding === !0 && !!aiLibrary,
+            independentReview: aiSettings.independentReview === !0,
+            messages: aiChat.messages,
+            isLoading: aiChat.isLoading,
+            error: aiChat.error,
+            toolActivity: aiChat.toolActivity,
+            isAIAvailable: aiChat.isAIAvailable,
+            suggestedQuestions: aiChat.suggestedQuestions,
+            onSendMessage: sendAiMessage,
+            onStop: aiChat.stop,
+            onRetry: aiChat.retry,
+            onClearChat: aiChat.clearChat,
+            onClose: closeAiChat,
+            onOpenSettings: () => dispatchOpenSettings(),
+            onOpenCitation: openAiCitation,
+            onPromptChip: question => sendAiMessage(question),
+            width: width
+        })
     });
     // ReaderAiPane has no chip slot, so the pinned selection is portaled into
     // the pane and CSS orders it directly above the composer.
