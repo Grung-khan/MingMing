@@ -1249,19 +1249,23 @@ function useAiTutorChat({ library: library, chatScope: chatScope } = {}) {
     }, []), dropLibrarySession = i.useCallback(() => {
         abortInFlight(), setIsLoading(!1), sessionRef.current = null, retrievedDocsRef.current = [], setToolActivity(null);
     }, [ abortInFlight ]), openLibrarySession = i.useCallback(() => {
+        // The resolved library must be the one the select shows. While a switch
+        // registers the new library, `selected` still holds the previous one;
+        // opening a session then would ground the answer in the wrong library.
+        // Checked before the cached session: a just-changed key must not reuse it.
+        const selection = libraryRef.current, dbId = selection?.selected?.dbId;
+        if (!dbId || !selection?.libraryKey || selection.selected.key !== selection.libraryKey) return null;
         if (sessionRef.current) return sessionRef.current;
-        const dbId = libraryRef.current?.selected?.dbId;
-        if (!dbId) return null;
         const session = createLibraryToolSession({
             dbId: String(dbId),
             invoke: (cmd, args) => dbInvoke(cmd, args?.req ?? args)
         });
         return sessionRef.current = session, session;
-    }, []), libraryDbId = library?.selected?.dbId ? String(library.selected.dbId) : "";
+    }, []), libraryDbId = library?.selected?.dbId ? String(library.selected.dbId) : "", librarySelectionKey = library?.libraryKey || "", librarySelectedKey = library?.selected?.key || "";
     i.useEffect(() => {
         dropLibrarySession(), openLibrarySession();
         return () => dropLibrarySession();
-    }, [ libraryDbId, dropLibrarySession, openLibrarySession ]);
+    }, [ libraryDbId, librarySelectionKey, librarySelectedKey, dropLibrarySession, openLibrarySession ]);
     const setContext = i.useCallback(e => {
         const t = extractHtmlTableSummary(e);
         questionContextRef.current = t, setSuggestedQuestions(function(e) {
@@ -1275,7 +1279,9 @@ function useAiTutorChat({ library: library, chatScope: chatScope } = {}) {
             a.push("Give me the high-yield takeaways I should remember"), Array.from(new Set(a)).slice(0, 4);
         }(t));
     }, []), open = i.useCallback(() => setIsOpen(!0), []), close = i.useCallback(() => setIsOpen(!1), []), toggle = i.useCallback(() => setIsOpen(e => !e), []), makeMessageId = () => `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, sendMessage = i.useCallback(async e => {
-        if (!e.trim() || isLoading) return;
+        // A library switch in progress means the selection no longer matches
+        // what is registered; sending then could ground in the previous one.
+        if (!e.trim() || isLoading || libraryRef.current?.busy) return;
         if (!geminiClient.isAvailable()) return void setError("AI features not configured. Please add your Gemini API key in Settings.");
         if (!questionContextRef.current) return void setError("Question context not available.");
         const a = {
@@ -1290,6 +1296,14 @@ function useAiTutorChat({ library: library, chatScope: chatScope } = {}) {
         abortRef.current = controller;
         const myRequestId = requestIdRef.current, isStaleRequest = () => controller.signal.aborted || requestIdRef.current !== myRequestId;
         const session = openLibrarySession(), tools = session && geminiClient.getSettings().libraryGrounding ? buildLibraryToolDeclarations() : undefined;
+        // Attribution is fixed when the request starts. Reading the live ref
+        // when the reply lands would relabel old-session doc ids with the key
+        // and name of a library switched in meanwhile, and openCitation would
+        // then accept them in the new library.
+        const libraryAtSend = {
+            libraryKey: libraryRef.current?.selected?.key,
+            libraryName: libraryRef.current?.selected?.name
+        };
         // Audit metadata only: tool, selected db id, query prefix, doc id.
         // Results and article text never reach the log.
         // Bound to the session captured at send time: a library switch or an
@@ -1351,8 +1365,8 @@ function useAiTutorChat({ library: library, chatScope: chatScope } = {}) {
                 onToolCall: onToolCall,
                 onToolResult: onToolResult
             }), citations = buildCitationChips(l.text, session?.getRetrievedDocs() || [], {
-                libraryKey: libraryRef.current?.selected?.key,
-                libraryName: libraryRef.current?.selected?.name
+                libraryKey: libraryAtSend.libraryKey,
+                libraryName: libraryAtSend.libraryName
             }).valid, c = {
                 id: makeMessageId(),
                 role: "assistant",
@@ -2198,13 +2212,16 @@ function RenderInlineMarkdown(e) {
             children: hit.match[1]
         }, key++)); else {
             // Only real schemes become links: model output is untrusted, so
-            // javascript:/data: URLs degrade to a plain anchor.
-            const href = /^(https?:|mailto:)/i.test(hit.match[2]) ? hit.match[2] : "#";
-            nodes.push(s.jsx("a", {
+            // javascript:/data: URLs degrade to plain text (an href="#" would
+            // jump the reader to the top of the page).
+            const href = /^(https?:|mailto:)/i.test(hit.match[2]) ? hit.match[2] : null;
+            nodes.push(href ? s.jsx("a", {
                 className: "mm-ai-link",
                 href: href,
                 target: "_blank",
                 rel: "noreferrer noopener",
+                children: hit.match[1]
+            }, key++) : s.jsx(j.Fragment, {
                 children: hit.match[1]
             }, key++));
         }
@@ -2638,8 +2655,10 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
         "function" == typeof onOpenSettings ? onOpenSettings() : openPreferenceSettings("ai");
     }, [ onOpenSettings ]), sendMessage = i.useCallback(() => {
         const text = draft.trim();
-        !text || isLoading || !isAIAvailable || (onSendMessage(text), setDraft(""), textareaRef.current && (textareaRef.current.style.height = "auto"));
-    }, [ draft, isLoading, isAIAvailable, onSendMessage ]), handleKeyDown = e => {
+        // While the selected library is still registering, the answer could
+        // otherwise be grounded in the previous one.
+        !text || isLoading || libraryBusy || !isAIAvailable || (onSendMessage(text), setDraft(""), textareaRef.current && (textareaRef.current.style.height = "auto"));
+    }, [ draft, isLoading, libraryBusy, isAIAvailable, onSendMessage ]), handleKeyDown = e => {
         "Enter" === e.key && !e.shiftKey && (e.preventDefault(), sendMessage());
     }, handleScroll = () => {
         const el = messageListRef.current;
@@ -2845,7 +2864,7 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                     children: suggestedQuestions.map((question, index) => s.jsx("button", {
                         type: "button",
                         onClick: () => onSendMessage(question),
-                        disabled: isLoading,
+                        disabled: isLoading || libraryBusy,
                         className: "mm-ai-suggestion px-2.5 py-1.5 rounded-full text-[11px] leading-snug text-left border transition-colors disabled:opacity-50",
                         style: {
                             color: "var(--mm-exp-muted)",
@@ -3008,7 +3027,7 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                 }), lastUserMessage && s.jsx("button", {
                     type: "button",
                     onClick: () => onSendMessage(lastUserMessage),
-                    disabled: isLoading,
+                    disabled: isLoading || libraryBusy,
                     className: "mt-1 font-semibold underline disabled:opacity-50",
                     children: "Retry"
                 }) ]
@@ -3146,12 +3165,12 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                 }), s.jsx("button", {
                     type: "button",
                     onClick: sendMessage,
-                    disabled: !draft.trim() || isLoading || !isAIAvailable,
+                    disabled: !draft.trim() || isLoading || libraryBusy || !isAIAvailable,
                     className: "flex items-center justify-center w-7 h-7 rounded-lg transition-all duration-200 flex-shrink-0",
                     style: {
-                        background: draft.trim() && !isLoading && isAIAvailable ? "var(--mm-exp-accent)" : "var(--mm-exp-surface)",
-                        color: draft.trim() && !isLoading && isAIAvailable ? "var(--primary-foreground, #fff)" : "var(--mm-exp-muted)",
-                        cursor: draft.trim() && !isLoading && isAIAvailable ? "pointer" : "default"
+                        background: draft.trim() && !isLoading && !libraryBusy && isAIAvailable ? "var(--mm-exp-accent)" : "var(--mm-exp-surface)",
+                        color: draft.trim() && !isLoading && !libraryBusy && isAIAvailable ? "var(--primary-foreground, #fff)" : "var(--mm-exp-muted)",
+                        cursor: draft.trim() && !isLoading && !libraryBusy && isAIAvailable ? "pointer" : "default"
                     },
                     title: "Send message",
                     "aria-label": "Send message",
