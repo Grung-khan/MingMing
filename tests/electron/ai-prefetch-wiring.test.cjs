@@ -69,14 +69,28 @@ test('submitting auto-focuses the AI tab only when prefetch is enabled', () => {
   );
 });
 
-test('prefetch stays inside the existing AI tab gate (no exam, no results)', () => {
+test('prefetch stays inside the existing AI tab gate (no exam, no results, no preview)', () => {
   const src = readQbank();
 
   const gates = count(
     src,
-    /prefetchEnabledForTab = prefetchEnabled && \("study" === mode \|\| isReviewMode\) && (?:uiPreferences|uiSettings)\.aiChatbot && !showResults/g
+    /prefetchEnabledForTab = prefetchEnabled && \("study" === mode \|\| isReviewMode\) && (?:uiPreferences|uiSettings)\.aiChatbot && !showResults && !previewMode/g
   );
-  assert.equal(gates, 3, 'study/review only, AI tab on, results hidden');
+  assert.equal(gates, 3, 'study/review only, AI tab on, results hidden, dashboard preview excluded');
+
+  // The dashboard preview mounts a real session screen in study mode, so the
+  // preview flag is the only thing that stops it from prefetching every
+  // previewed question (correct answer + official explanation) to Gemini.
+  assert.equal(
+    count(src, /previewMode: previewMode = !1/g),
+    3,
+    'all three session screens receive the preview flag'
+  );
+  assert.match(
+    src,
+    /mode: "study",[\s\S]{0,400}previewMode: !0/,
+    'the dashboard preview really mounts a session in study mode with the flag set'
+  );
   assert.equal(count(src, /enabled: prefetchEnabledForTab/g), 3, 'the hook receives the gated setting');
 
   // The gate is unchanged and still controls the tab itself.
@@ -135,6 +149,26 @@ test('prefetch effect is opt-in, answer-gated, availability-gated and aborts', (
     1,
     'the prefetch effect is the only automatic explanation call'
   );
+});
+
+test('the explanation cache key covers the fully rendered prompt', () => {
+  const hook = explanationHook(readQbank());
+
+  // The rendered prompt is the key input: template, references, user message.
+  assert.match(hook, /const prompt = renderPromptTemplate\(template, \{/);
+  assert.match(hook, /references: formatAiReferences\(referencesRef\.current\)/);
+  assert.match(hook, /user_message: ""/);
+  assert.match(hook, /contextHash: fnv1aHash\(prompt\)/);
+  assert.doesNotMatch(
+    hook,
+    /fnv1aHash\(builtContext\.text\)/,
+    'the raw context text no longer decides the key'
+  );
+
+  // A cached entry reports the model that actually generated it, never the
+  // model that happens to be current.
+  assert.match(hook, /model: cached\.model \?\? null/);
+  assert.match(hook, /model: result\.model \?\? ""/);
 });
 
 test('the explanation context is answer-independent so the prefetched entry survives submit', async () => {

@@ -44,8 +44,9 @@ test('AI explanation hook is manual, bounded, prompt-driven and cached', () => {
   assert.match(hook, /if \(!questionContext\) return void setState/);
   assert.match(hook, /if \(!geminiClient\.isAvailable\(\)\) return void setState/);
 
-  // Bounded context, editable template, exact variables.
-  assert.match(hook, /buildAiContext\(questionContext\)/);
+  // Bounded context, editable template, exact variables. The hook reads the
+  // stable (answer-independent) context and renders the prompt from it.
+  assert.match(hook, /const questionContext = contextRef\.current;/);
   assert.match(hook, /getPromptTemplate\(PROMPT_IDS\.EXPLANATION_STYLE\)/);
   assert.match(hook, /renderPromptTemplate\(template, \{/);
   assert.match(hook, /question: questionContext\.questionText/);
@@ -56,7 +57,7 @@ test('AI explanation hook is manual, bounded, prompt-driven and cached', () => {
 
   // Cache key and detailed request.
   assert.match(hook, /model: "auto"/);
-  assert.match(hook, /contextHash: fnv1aHash\(builtContext\.text\)/);
+  assert.match(hook, /contextHash: fnv1aHash\(prompt\)/);
   assert.match(hook, /getCachedExplanation\(key\)/);
   assert.match(hook, /generateChatResponseDetailed\(prompt, \[\], \{/);
   assert.match(hook, /maxOutputTokens: 4096/);

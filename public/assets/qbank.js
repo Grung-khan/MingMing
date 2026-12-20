@@ -1588,7 +1588,6 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
             status: "loading"
         });
         try {
-            const builtContext = buildAiContext(questionContext);
             const choices = Array.isArray(questionContext.choices) ? questionContext.choices : [];
             const optionsText = choices.map(choice => `${choice?.label ?? ""}. ${choice?.text ?? ""}${choice?.isCorrect ? " (correct)" : ""}`).join("\n");
             const template = getPromptTemplate(PROMPT_IDS.EXPLANATION_STYLE);
@@ -1600,12 +1599,21 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                 user_message: ""
             });
             const hash = promptHash(PROMPT_IDS.EXPLANATION_STYLE);
+            // The key covers the WHOLE rendered prompt (template, references and
+            // user message), not just the context text: a prefetched answer made
+            // without references must never be served for a references-bearing
+            // prompt, or the reverse, and regenerate must not overwrite across
+            // them. The context itself stays answer-independent (no userAnswer /
+            // isCorrect), so submitting reuses this key while references are
+            // unchanged. If references only become available after submit, no
+            // second automatic call is made: the prefetched card stays, and
+            // Regenerate renders the richer prompt under its own key.
             const key = cacheKey({
                 bankKey: bankKeyRef.current,
                 questionId: questionContext.questionId,
                 promptHash: hash,
                 model: "auto",
-                contextHash: fnv1aHash(builtContext.text)
+                contextHash: fnv1aHash(prompt)
             });
             const cached = !force && key ? getCachedExplanation(key) : null;
             if (cached) {
@@ -4947,7 +4955,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
     }() : null, [prefetchEnabled, setPrefetchEnabled] = i.useState(() => isBankPrefetchEnabled(progressKey)), prefetchEnabledRef = i.useRef(prefetchEnabled), togglePrefetch = i.useCallback(() => {
         const next = !prefetchEnabledRef.current;
         setBankAiSettings(progressKey, { prefetch: next }), prefetchEnabledRef.current = next, setPrefetchEnabled(next);
-    }, [ progressKey ]), prefetchEnabledForTab = prefetchEnabled && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, aiExplanation = useAiExplanation({
+    }, [ progressKey ]), prefetchEnabledForTab = prefetchEnabled && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults && !previewMode, aiExplanation = useAiExplanation({
         context: aiExplanationContext,
         bankKey: progressKey,
         dbId: contentDbIdForPath(dbPath),
@@ -12206,7 +12214,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
     } : null, [prefetchEnabled, setPrefetchEnabled] = i.useState(() => isBankPrefetchEnabled(progressKey)), prefetchEnabledRef = i.useRef(prefetchEnabled), togglePrefetch = i.useCallback(() => {
         const next = !prefetchEnabledRef.current;
         setBankAiSettings(progressKey, { prefetch: next }), prefetchEnabledRef.current = next, setPrefetchEnabled(next);
-    }, [ progressKey ]), prefetchEnabledForTab = prefetchEnabled && ("study" === mode || isReviewMode) && uiSettings.aiChatbot && !showResults, aiExplanation = useAiExplanation({
+    }, [ progressKey ]), prefetchEnabledForTab = prefetchEnabled && ("study" === mode || isReviewMode) && uiSettings.aiChatbot && !showResults && !previewMode, aiExplanation = useAiExplanation({
         context: aiExplanationContext,
         bankKey: progressKey,
         dbId: contentDbIdForPath(dbPath),
@@ -18271,7 +18279,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
     } : null, [prefetchEnabled, setPrefetchEnabled] = i.useState(() => isBankPrefetchEnabled(progressKey)), prefetchEnabledRef = i.useRef(prefetchEnabled), togglePrefetch = i.useCallback(() => {
         const next = !prefetchEnabledRef.current;
         setBankAiSettings(progressKey, { prefetch: next }), prefetchEnabledRef.current = next, setPrefetchEnabled(next);
-    }, [ progressKey ]), prefetchEnabledForTab = prefetchEnabled && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, aiExplanation = useAiExplanation({
+    }, [ progressKey ]), prefetchEnabledForTab = prefetchEnabled && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults && !previewMode, aiExplanation = useAiExplanation({
         context: aiExplanationContext,
         bankKey: progressKey,
         dbId: contentDbIdForPath(dbPath),
