@@ -136,6 +136,14 @@ public/assets/*-[A-Z0-9]*.js
 !public/assets/session-services.js
 !public/assets/shared-components.js
 !public/assets/update-checker.js
+!public/assets/qbank-ai-map.js
+!public/assets/ai-prompt-registry.js
+!public/assets/ai-context.js
+!public/assets/ai-chat-controller.js
+!public/assets/ai-explanation-cache.js
+!public/assets/ai-prefetch-queue.js
+!public/assets/ai-library-tools.js
+!public/assets/gemini-stream.js
 .vendor-build/
 
 # Personal/machine-specific config
