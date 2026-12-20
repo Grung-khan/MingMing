@@ -103,6 +103,24 @@ test('prefetch stays inside the existing AI tab gate (no exam, no results, no pr
   );
 });
 
+test('references load on question load and the prefetch waits for them', () => {
+  const src = readQbank();
+
+  // Both session screens that own the reference fetch expose a ready key and
+  // no longer wait for the answer (or an open library article).
+  assert.equal(count(src, /\[referencesReadyKey, setReferencesReadyKey\] = i\.useState\(""\)/g), 2);
+  assert.equal(count(src, /at\.debug\("AI references", \{/g), 2);
+  assert.ok(count(src, /setReferencesReadyKey\(readyKey\)/g) >= 4);
+  assert.ok(!src.includes('(isAnswered || isLibraryArticleOpen) && currentQuestionKey'));
+  assert.ok(!src.includes('[ currentQuestion, currentQuestionKey, isAnswered, isLibraryArticleOpen, resolveDbId ]'));
+
+  // The hook receives the ready key in every screen and the rendered prompt
+  // still carries the references.
+  assert.equal(count(src, /referencesReadyKey: referencesReadyKey,/g), 2);
+  assert.match(src, /referencesReadyKey: currentQuestion \? String\(currentQuestion\.id \?\? ""\) : ""/);
+  assert.match(src, /references: formatAiReferences\(referencesRef\.current\)/);
+});
+
 test('the AI tab header exposes Auto and Clear saved', () => {
   const ui = aiTabUi(readQbank());
 
@@ -131,16 +149,17 @@ test('every AI tab mount receives the prefetch and persistence wiring', () => {
   }
 });
 
-test('prefetch effect is opt-in, answer-gated, availability-gated and aborts', () => {
+test('prefetch effect is opt-in, references-gated, availability-gated and aborts', () => {
   const hook = explanationHook(readQbank());
 
   assert.match(
     hook,
-    /function useAiExplanation\(\{ context: context, bankKey: bankKey, dbId: dbId, references: references, enabled: enabled = !1 \} = \{\}\)/
+    /function useAiExplanation\(\{ context: context, bankKey: bankKey, dbId: dbId, references: references, referencesReadyKey: referencesReadyKey = null, library: library = null, libraryGrounding: libraryGrounding = !0, enabled: enabled = !1 \} = \{\}\)/
   );
-  assert.match(hook, /if \(!enabled \|\| !cacheReady\) return;/);
-  assert.match(hook, /if \(!context\?\.questionId\) return;/);
-  assert.match(hook, /if \(!geminiClient\.isAvailable\(\)\) return;/);
+  assert.match(hook, /if \(!enabled \|\| !cacheReady\) return/);
+  assert.match(hook, /if \(!context\?\.questionId\) return/);
+  assert.match(hook, /if \(referencesReadyKey !== null && referencesReadyKey !== questionId\)/);
+  assert.match(hook, /if \(!geminiClient\.isAvailable\(\)\) return void at\.debug\("AI explanation prefetch skipped"/);
   assert.match(hook, /const controller = new AbortController\(\);/);
   assert.match(hook, /run\(!1, controller\.signal\);/);
   assert.match(hook, /return \(\) => controller\.abort\(\);/);
@@ -149,16 +168,22 @@ test('prefetch effect is opt-in, answer-gated, availability-gated and aborts', (
     1,
     'the prefetch effect is the only automatic explanation call'
   );
+  // The prefetch marker reports how many references the request will carry.
+  assert.match(hook, /at\.debug\("AI explanation prefetch", \{/);
+  assert.match(
+    hook,
+    /references: Array\.isArray\(referencesRef\.current\) \? referencesRef\.current\.length : 0/
+  );
 });
 
 test('the explanation cache key covers the fully rendered prompt', () => {
   const hook = explanationHook(readQbank());
 
   // The rendered prompt is the key input: template, references, user message.
-  assert.match(hook, /const prompt = renderPromptTemplate\(template, \{/);
+  assert.match(hook, /const renderedPrompt = renderPromptTemplate\(template, \{/);
   assert.match(hook, /references: formatAiReferences\(referencesRef\.current\)/);
   assert.match(hook, /user_message: ""/);
-  assert.match(hook, /contextHash: fnv1aHash\(prompt\)/);
+  assert.match(hook, /contextHash: fnv1aHash\(prompt \+ "\\u0000" \+ \(libraryKey \|\| ""\)\)/);
   assert.doesNotMatch(
     hook,
     /fnv1aHash\(builtContext\.text\)/,
@@ -191,7 +216,7 @@ test('the explanation context is answer-independent so the prefetched entry surv
   // Prefetch starts on question load, before submit, and only the question id
   // or the enabled flag restart it.
   const hook = explanationHook(src);
-  assert.match(hook, /\}, \[ enabled, cacheReady, context\?\.questionId, run \]\);/);
+  assert.match(hook, /\}, \[ enabled, cacheReady, context\?\.questionId, referencesReadyKey, run \]\);/);
 
   // The stable context really has no user-answer section to hash.
   const { buildAiContext } = await import(

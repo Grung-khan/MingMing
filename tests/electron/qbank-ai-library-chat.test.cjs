@@ -30,6 +30,14 @@ function aiTabBody() {
     return QBNK.slice(start, end);
 }
 
+function citationSourcesBody() {
+    const start = QBNK.indexOf('function CitationSources(');
+    assert.ok(start >= 0, 'CitationSources is present');
+    const end = QBNK.indexOf('// ---- AI message actions', start);
+    assert.ok(end > start, 'the chip list ends before the message actions section');
+    return QBNK.slice(start, end);
+}
+
 // ---- selection into the hook ----------------------------------------------
 
 test('all three session screens pass the selected library into the chat hook', () => {
@@ -166,15 +174,30 @@ test('the AI tab renders tool activity and citation sources', () => {
     assert.ok(tab.includes('toolActivity.label'), 'the line shows the described label');
     assert.ok(tab.includes('animate-spin'), 'a spinner marks the running round');
     assert.ok(tab.includes('message.citations'), 'assistant messages render their sources');
-    assert.ok(tab.includes('children: "Sources"'), 'the source list has a compact label');
-    assert.ok(tab.includes('citationChipLabel(citation)'), 'chips label the document');
-    assert.ok(tab.includes('title: citationChipTitle(citation)'), 'chips carry a provenance tooltip');
-    assert.ok(tab.includes('onClick: onOpenCitation ? () => onOpenCitation(citation) : void 0'), 'the whole citation is passed');
+    assert.ok(tab.includes('citations: explanationCitations'), 'the explanation card renders its sources too');
+    const chips = citationSourcesBody();
+    assert.ok(chips.includes('children: "Sources"'), 'the source list has a compact label');
+    assert.ok(chips.includes('citationChipLabel(citation)'), 'chips label the document');
+    assert.ok(chips.includes('title: citationChipTitle(citation)'), 'chips carry a provenance tooltip');
+    assert.ok(chips.includes('onClick: onOpenCitation ? () => onOpenCitation(citation) : void 0'), 'the whole citation is passed');
     assert.ok(QBNK.includes('function citationChipLabel('), 'the label helper exists');
     assert.ok(QBNK.includes('function citationChipTitle('), 'the tooltip helper exists');
     assert.ok(QBNK.includes('Docs #'), 'chips read Docs #<id>');
     const props = QBNK.match(/toolActivity: aiChat\.toolActivity/g) || [];
     assert.equal(props.length, 3, 'every session screen passes the activity state');
+});
+
+test('the AI explanation seeds the chat once per explanation id', () => {
+    const body = tutorChatBody();
+    assert.ok(body.includes('seedExplanation = i.useCallback(explanation => {'));
+    assert.ok(body.includes('const seedId = explanation?.seedId || (questionId && explanation?.promptHash ? `ai-explanation:${questionId}:${explanation.promptHash}` : "");'));
+    assert.ok(body.includes('kind: "ai-explanation"'));
+    assert.ok(body.includes('const firstUser = withoutPrevious.findIndex(message => "user" === message?.role);'));
+    assert.ok(body.includes('at.debug("AI explanation seeded", { questionId: questionId, chars: text.length }, "AI");'));
+    assert.ok(body.includes('seedExplanation: seedExplanation'));
+    assert.ok(QBNK.includes('if (String(aiExplanation.questionId) !== String(currentQuestion.id)) return;'), 'a stale explanation never seeds the next question');
+    const seeds = QBNK.match(/aiChat\.seedExplanation\(aiExplanation\);/g) || [];
+    assert.equal(seeds.length, 3, 'each session screen seeds its chat from the explanation state');
 });
 
 // ---- error mapping --------------------------------------------------------
