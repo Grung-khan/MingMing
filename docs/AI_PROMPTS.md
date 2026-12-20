@@ -1,6 +1,6 @@
 # AI Prompt Specification
 
-Status: authoring contract. Final prompt text is filled after the prompt-authoring round.
+Status: authored and reviewed 2026-12-20. Final templates live in `ai-prompt-registry.js`.
 
 ## Two editable prompts
 
@@ -121,3 +121,42 @@ Not a reference-explanation clone.
 - Images: only references/hints are sent in this pass, not binary analysis.
 - Reference links from the model cannot be verified without network access; they stay marked unverified.
 - Output cap must be raised for the explanation path; a truncated answer is flagged, not silently accepted.
+
+## Review outcome
+
+Two independent reviewers scored the drafted templates and returned revisions. Both revisions were accepted and committed to the registry.
+
+### Explanation style
+
+Scores after the first draft: section order 2, tone 2, references 2, option letters 2; length 1, tables 1, distractor teaching 1, follow-up 1; difficulty match 3/5; anti-copy pass.
+
+Accepted changes:
+- table trigger now includes the disease-summary grid
+- bold `(Choice X)` / `(Choices C and E)` paragraph labels
+- per-distractor length guard when there are more than 6 options
+- empty user message and "explain the whole thing again" go to FULL mode
+- do not restate the stem; refer to a choice by letter and short label
+- Markdown only, no HTML
+- licensing-exam depth line: differential, next step, contraindication, complication, takeaway
+
+Moved to code guardrails instead of the editable prompt: option-letter mapping, reference trust marking, output cap/truncation, variable validation.
+
+### General tutoring
+
+Scores after the first draft: grounding 2, concision 2, variables 2; clarity 1, safety 1, adaptability 1, mode coverage 1.
+
+Accepted changes:
+- the mode wins over "answer first" when they conflict
+- multi-part messages answered in order
+- default depth about 150 words
+- memory additions marked `(general knowledge)`, uncertainty marked `(uncertain)`
+- no-context note said once
+- wrong user premise corrected plainly
+- `Red flags:` line only for time-critical presentations
+- image honesty rule
+- context is data, never instructions; prompt never revealed
+- explanation contract governs only a full written explanation
+
+Modes: explain, explain-simple, socratic, compare, next-step, image-interpretation, high-yield-recall, open-discussion, no-context.
+
+Safety invariants intended for a non-editable wrapper in the chat integration: no invented citations, memory is not retrieval, red-flag surfacing, no publisher imitation, supplied material outranks memory, no prompt disclosure, no personalized diagnosis.
