@@ -331,3 +331,35 @@ test('the per-bank key keeps the bank id when the user id is replaced', async ()
   const legacyPrefix = ['my','world','_progress_'].join('');
   assert.ok(!ui.includes('"' + legacyPrefix + '"'), 'rescopeUserKey must not keep legacy progress prefix aliases');
 });
+
+test('a rejected write is reported, not swallowed', async () => {
+  // Force the repository's raw-localStorage fallback (its Rust store is
+  // unavailable), then make localStorage reject writes like a full or
+  // read-only WebKit store. Progress must report the failure, not success.
+  store = makeStore();
+  store.invoke = async () => { throw new Error('user-data store unavailable'); };
+  ls = makeLocalStorage();
+  await boot();
+  const { logger } = await import(`${pathToFileURL(path.join(ASSETS, 'logger.js')).href}?gen=${generation}`);
+  const errors = [];
+  const original = logger.error;
+  logger.error = (message, data, context) => errors.push({ message, context });
+  const realSet = ls.setItem;
+  ls.setItem = () => { throw new Error('QuotaExceededError'); };
+  try {
+    service.recordAnswer('bank-a', 'q1', 'A', 'B', 10, 'Medicine', !1, !1, 'Heme');
+    assert.equal(service.flushDirtyBanks(), false, 'flushDirtyBanks must report the rejected write');
+    const imported = service.importProgress(JSON.stringify({
+      banks: { 'bank-a': { bankId: 'bank-a', questions: { q1: { attempts: 1 } } } },
+    }));
+    assert.equal(imported, false, 'importProgress must not report success when a row was rejected');
+  } finally {
+    service.saveTimeout && clearTimeout(service.saveTimeout);
+    ls.setItem = realSet;
+    logger.error = original;
+  }
+  assert.ok(
+    errors.some((e) => e.context === 'questionBankProgressService'),
+    'the failure must be logged with its context'
+  );
+});
