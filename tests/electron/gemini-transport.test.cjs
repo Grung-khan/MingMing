@@ -1,0 +1,272 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+const ASSETS = path.join(process.cwd(), 'public', 'assets');
+const MODULE_PATH = path.join(ASSETS, 'geminiService.js');
+const CONSTANTS_PATH = path.join(ASSETS, 'constants.js');
+const API_KEY = 'AIzaSy_test_key_1234567890';
+
+const loggerStub = { info() {}, warn() {}, error() {}, action() {}, debug() {} };
+
+let cachedKeys = null;
+async function loadKeys() {
+  if (!cachedKeys) cachedKeys = (await import(pathToFileURL(CONSTANTS_PATH).href)).LS_KEYS;
+  return cachedKeys;
+}
+
+function setGlobal(name, value) {
+  Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+}
+
+function installLocalStorage() {
+  const store = new Map();
+  setGlobal('localStorage', {
+    getItem: key => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => store.set(key, String(value)),
+    removeItem: key => store.delete(key),
+    clear: () => store.clear(),
+    key: index => [...store.keys()][index] ?? null,
+    get length() {
+      return store.size;
+    },
+  });
+  return store;
+}
+
+// geminiService.js is an ES module with three runtime imports. Load a copy with
+// those imports stripped and the real LS_KEYS injected, so the class runs in
+// Node with stubbed fetch/localStorage exactly like the browser build.
+async function loadClient() {
+  const LS_KEYS = await loadKeys();
+  installLocalStorage();
+  localStorage.setItem(LS_KEYS.AI_SETTINGS, JSON.stringify({ enabled: true, apiKey: API_KEY }));
+  let source = fs.readFileSync(MODULE_PATH, 'utf8');
+  source = source.replace(/^import .*;\s*$/gm, '');
+  source = source.replace(/^export \{[^}]*\};?\s*$/m, '');
+  const factory = new Function('n', 'i', 'notifyStorageWriteFailure', `${source}\nreturn geminiClient;`);
+  return factory(LS_KEYS, loggerStub, () => {});
+}
+
+const realFetch = globalThis.fetch;
+test.after(() => setGlobal('fetch', realFetch));
+
+function jsonResponse(payload, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => payload,
+    text: async () => JSON.stringify(payload),
+  };
+}
+
+function sseResponse(chunks) {
+  const encoder = new TextEncoder();
+  return {
+    ok: true,
+    status: 200,
+    body: new ReadableStream({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+        controller.close();
+      },
+    }),
+    json: async () => {
+      throw new Error('SSE responses are not JSON');
+    },
+    text: async () => '',
+  };
+}
+
+// Emits the given chunks, then errors the stream on the next read.
+function brokenSseResponse(chunks = []) {
+  const encoder = new TextEncoder();
+  return {
+    ok: true,
+    status: 200,
+    body: new ReadableStream({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+      },
+      pull(controller) {
+        controller.error(new Error('stream dropped'));
+      },
+    }),
+    json: async () => ({}),
+    text: async () => '',
+  };
+}
+
+function stubFetch(responses) {
+  const calls = [];
+  setGlobal('fetch', async (url, init = {}) => {
+    calls.push({ url: String(url), init, body: init.body ? JSON.parse(init.body) : null });
+    if (responses.length === 0) throw new Error(`Unexpected fetch: ${url}`);
+    const next = responses.shift();
+    return typeof next === 'function' ? next(url, init) : next;
+  });
+  return calls;
+}
+
+const okPayload = (text, extra = {}) => ({
+  candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP', ...extra.candidate }],
+  ...(extra.usageMetadata ? { usageMetadata: extra.usageMetadata } : {}),
+});
+
+test('non-streaming detailed call returns text, usage and finishReason', async () => {
+  const client = await loadClient();
+  const calls = stubFetch([
+    jsonResponse({
+      candidates: [{ content: { parts: [{ text: 'Hello ' }, { text: 'world' }] }, finishReason: 'STOP' }],
+      usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 2, totalTokenCount: 6 },
+    }),
+  ]);
+  const result = await client.generateChatResponseDetailed('Say hi', [{ role: 'user', content: 'hi' }], {});
+  assert.equal(result.text, 'Hello world');
+  assert.deepEqual(result.usage, { promptTokenCount: 4, candidatesTokenCount: 2, totalTokenCount: 6 });
+  assert.equal(result.finishReason, 'STOP');
+  assert.equal(result.truncated, false);
+  assert.match(calls[0].url, /:generateContent\?key=/);
+  assert.equal(result.model, calls[0].url.match(/models\/([^:]+):/)[1]);
+  assert.equal(calls[0].body.generationConfig.maxOutputTokens, 2048, 'detailed default cap is 2048');
+});
+
+test('SSE stream emits tokens in order and returns the full text', async () => {
+  const client = await loadClient();
+  const calls = stubFetch([
+    sseResponse([
+      'data: {"candidates":[{"content":{"parts":[{"text":"Hel"}]}}]}\n\n',
+      'data: {"candidates":[{"content":{"parts":[{"text":"lo"}]},"finishReason":"STOP"}],"usageMetadata":{"totalTokenCount":9}}\n\n',
+      'data: [DONE]\n\n',
+    ]),
+  ]);
+  const tokens = [];
+  const result = await client.generateChatResponseDetailed('Say hi', [{ role: 'user', content: 'hi' }], {
+    stream: true,
+    onToken: text => tokens.push(text),
+  });
+  assert.deepEqual(tokens, ['Hel', 'lo']);
+  assert.equal(result.text, 'Hello');
+  assert.equal(result.finishReason, 'STOP');
+  assert.deepEqual(result.usage, { totalTokenCount: 9 });
+  assert.equal(result.truncated, false);
+  assert.match(calls[0].url, /:streamGenerateContent\?alt=sse&key=/);
+});
+
+test('malformed SSE lines are ignored', async () => {
+  const client = await loadClient();
+  stubFetch([
+    sseResponse([
+      'event: ping\n\n',
+      'data: not-json\n\n',
+      'data: \n\n',
+      ': comment\n\n',
+      'data: {"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}\n\n',
+      'data: {"candidates":null}\n\n',
+      'data: [DONE]\n\n',
+    ]),
+  ]);
+  const tokens = [];
+  const result = await client.generateChatResponseDetailed('p', [], { stream: true, onToken: t => tokens.push(t) });
+  assert.equal(result.text, 'ok');
+  assert.deepEqual(tokens, ['ok']);
+});
+
+test('MAX_TOKENS marks the result truncated', async () => {
+  const client = await loadClient();
+  stubFetch([jsonResponse({ candidates: [{ content: { parts: [{ text: 'partial answer' }] }, finishReason: 'MAX_TOKENS' }] })]);
+  const result = await client.generateChatResponseDetailed('p', [], {});
+  assert.equal(result.text, 'partial answer');
+  assert.equal(result.finishReason, 'MAX_TOKENS');
+  assert.equal(result.truncated, true);
+});
+
+test('SAFETY finish reason is returned, not retried', async () => {
+  const client = await loadClient();
+  const calls = stubFetch([jsonResponse({ candidates: [{ content: { parts: [] }, finishReason: 'SAFETY' }] })]);
+  const result = await client.generateChatResponseDetailed('p', [], {});
+  assert.equal(result.text, '');
+  assert.equal(result.finishReason, 'SAFETY');
+  assert.equal(result.truncated, false);
+  assert.equal(calls.length, 1);
+});
+
+test('abort rejects with name AbortError and does not retry', async () => {
+  const client = await loadClient();
+  const controller = new AbortController();
+  controller.abort();
+  let calls = 0;
+  setGlobal('fetch', async (url, init = {}) => {
+    calls += 1;
+    assert.equal(init.signal, controller.signal, 'the signal must reach fetch');
+    if (init.signal?.aborted) {
+      const error = new Error('aborted');
+      error.name = 'AbortError';
+      throw error;
+    }
+    return jsonResponse(okPayload('unexpected'));
+  });
+  await assert.rejects(
+    client.generateChatResponseDetailed('p', [], { signal: controller.signal }),
+    error => error.name === 'AbortError'
+  );
+  assert.equal(calls, 1, 'an abort must never fall through to the next model');
+});
+
+test('model fallback still works on an HTTP error', async () => {
+  const client = await loadClient();
+  const calls = stubFetch([
+    jsonResponse({ error: 'boom' }, 500),
+    jsonResponse(okPayload('fallback answer')),
+  ]);
+  const result = await client.generateChatResponseDetailed('p', [], {});
+  assert.equal(result.text, 'fallback answer');
+  assert.equal(calls.length, 2);
+  assert.notEqual(calls[0].url, calls[1].url, 'the retry uses the next model in the chain');
+  assert.match(calls[1].url, /:generateContent\?key=/);
+});
+
+test('maxOutputTokens defaults to 2048 and an override is sent', async () => {
+  const client = await loadClient();
+  const calls = stubFetch([
+    jsonResponse(okPayload('a')),
+    jsonResponse(okPayload('b')),
+    jsonResponse(okPayload('c')),
+  ]);
+  await client.generateChatResponse('p', [], {});
+  await client.generateChatResponse('p', [], { maxOutputTokens: 1024 });
+  await client.generateChatResponseDetailed('p', [], { maxOutputTokens: 512 });
+  assert.equal(calls[0].body.generationConfig.maxOutputTokens, 2048);
+  assert.equal(calls[1].body.generationConfig.maxOutputTokens, 1024);
+  assert.equal(calls[2].body.generationConfig.maxOutputTokens, 512);
+  assert.equal(calls[0].body.generationConfig.temperature, 0.4, 'other generation params are unchanged');
+});
+
+test('mid-stream failure after a token is fatal and is not replayed', async () => {
+  const client = await loadClient();
+  const tokens = [];
+  const calls = stubFetch([
+    brokenSseResponse(['data: {"candidates":[{"content":{"parts":[{"text":"partial"}]}}]}\n\n']),
+  ]);
+  await assert.rejects(
+    client.generateChatResponseDetailed('p', [], { stream: true, onToken: t => tokens.push(t) }),
+    /stream dropped/
+  );
+  assert.deepEqual(tokens, ['partial']);
+  assert.equal(calls.length, 1, 'already-emitted tokens must not be duplicated by a retry');
+});
+
+test('mid-stream failure before any token retries once non-streamed on the next candidate', async () => {
+  const client = await loadClient();
+  const calls = stubFetch([
+    brokenSseResponse([]),
+    jsonResponse(okPayload('fallback answer')),
+  ]);
+  const result = await client.generateChatResponseDetailed('p', [], { stream: true, onToken: () => {} });
+  assert.equal(result.text, 'fallback answer');
+  assert.equal(calls.length, 2);
+  assert.match(calls[0].url, /:streamGenerateContent\?alt=sse&key=/);
+  assert.match(calls[1].url, /:generateContent\?key=/);
+});

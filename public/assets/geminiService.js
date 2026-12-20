@@ -31,6 +31,71 @@ function stripHtmlToText(e) {
     return t.innerHTML = e, t.textContent || t.innerText || "";
 }
 
+const DEFAULT_MAX_OUTPUT_TOKENS = 2048, TRUNCATING_FINISH_REASON = "MAX_TOKENS",
+    NON_RETRYABLE_FINISH_REASONS = new Set([ "SAFETY", "RECITATION", "OTHER" ]);
+
+function isAbortError(e) {
+    return !!e && ("AbortError" === e.name || "ABORT_ERR" === e.code);
+}
+
+function createAbortError(e) {
+    const t = new Error("The AI request was aborted.");
+    return t.name = "AbortError", e && (t.cause = e), t;
+}
+
+// Parses an SSE body from :streamGenerateContent?alt=sse. Non-`data:` lines,
+// `[DONE]`, empty payloads and malformed JSON are ignored on purpose.
+async function readSseStream(body, onToken, state) {
+    if (!body || "function" != typeof body.getReader) throw new Error("Streaming response body is not readable.");
+    const reader = body.getReader(), decoder = new TextDecoder();
+    let buffer = "";
+    const handleLine = line => {
+        const trimmed = line.trim();
+        if (!trimmed || !trimmed.startsWith("data:")) return;
+        const payload = trimmed.slice(5).trim();
+        if (!payload || "[DONE]" === payload) return;
+        let event;
+        try {
+            event = JSON.parse(payload);
+        } catch {
+            return;
+        }
+        if (!event || "object" != typeof event) return;
+        const candidate = event.candidates?.[0];
+        if (candidate) {
+            const parts = candidate.content?.parts;
+            if (Array.isArray(parts)) for (const part of parts) if (part && "string" == typeof part.text && part.text) {
+                state.text += part.text;
+                state.emitted += 1;
+                onToken(part.text);
+            }
+            candidate.finishReason && (state.finishReason = candidate.finishReason);
+        }
+        event.usageMetadata && (state.usage = event.usageMetadata);
+    };
+    try {
+        for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: !0 });
+            let newline;
+            while ((newline = buffer.indexOf("\n")) >= 0) {
+                let line = buffer.slice(0, newline);
+                buffer = buffer.slice(newline + 1);
+                line.endsWith("\r") && (line = line.slice(0, -1));
+                handleLine(line);
+            }
+        }
+        buffer += decoder.decode();
+        for (const line of buffer.split("\n")) handleLine(line.endsWith("\r") ? line.slice(0, -1) : line);
+    } finally {
+        try {
+            reader.releaseLock?.();
+        } catch {}
+    }
+    return state;
+}
+
 const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash", "gemini-2.5-flash-lite" ], GeminiClientClass = class e {
     constructor() {
         t(this, "cache", new Map), t(this, "rateLimitedUntil", new Map), t(this, "generatingPromises", new Map), 
@@ -453,8 +518,8 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
             delete this.loadChatHistoryMap()[e];
         } catch {}
     }
-    async callModelChat(e, t, n, a, s) {
-        const o = n.map((e, t) => {
+    async callModelChat(e, t, n, a, s, o = {}) {
+        const contents = n.map((e, t) => {
             const n = [ {
                 text: e.content
             } ];
@@ -479,11 +544,11 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
                         text: t
                     } ]
                 },
-                contents: o,
+                contents: contents,
                 generationConfig: {
                     temperature: .4,
                     topP: .95,
-                    maxOutputTokens: 2048
+                    maxOutputTokens: o.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS
                 }
             })
         });
@@ -518,8 +583,105 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
             text: c || void 0
         };
     }
+    // Detailed chat transport: same request/fallback rules as callModelChat, plus
+    // streaming, usage metadata, finishReason and a configurable output cap.
+    async callModelChatDetailed(e, t, n, a, s, o = {}) {
+        const contents = n.map((e, t) => {
+            const parts = [ {
+                text: e.content
+            } ];
+            if (0 === t && "user" === e.role && s && s.length > 0) for (const image of s) parts.push({
+                inlineData: {
+                    mimeType: image.mimeType,
+                    data: image.data
+                }
+            });
+            return {
+                role: "assistant" === e.role ? "model" : "user",
+                parts: parts
+            };
+        }), url = o.stream ? `https://generativelanguage.googleapis.com/v1beta/models/${e}:streamGenerateContent?alt=sse&key=${a}` : `https://generativelanguage.googleapis.com/v1beta/models/${e}:generateContent?key=${a}`;
+        const response = await fetch(url, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                systemInstruction: {
+                    parts: [ {
+                        text: t
+                    } ]
+                },
+                contents: contents,
+                generationConfig: {
+                    temperature: .4,
+                    topP: .95,
+                    maxOutputTokens: o.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS
+                }
+            }),
+            signal: o.signal
+        });
+        if (429 === response.status) return {
+            ok: !1,
+            status: 429,
+            rateLimited: !0
+        };
+        if (!response.ok) {
+            const body = await response.text().catch(() => "");
+            if (400 === response.status && body.includes("API_KEY_INVALID")) throw new Error("Invalid Gemini API key. Please check your key in Settings → AI Features.");
+            if (404 === response.status) return {
+                ok: !1,
+                status: 404,
+                rateLimited: !1,
+                modelNotFound: !0
+            };
+            if (403 === response.status) return {
+                ok: !1,
+                status: 403,
+                rateLimited: !0
+            };
+            throw i.error("Gemini API error", {
+                status: response.status,
+                body: body.slice(0, 200)
+            }, "GeminiService"), new Error("AI service temporarily unavailable. Please try again later.");
+        }
+        if (o.stream) {
+            const state = {
+                text: "",
+                usage: null,
+                finishReason: null,
+                emitted: 0
+            };
+            try {
+                await readSseStream(response.body, o.onToken || (() => {}), state);
+            } catch (error) {
+                if (isAbortError(error) || o.signal?.aborted) throw createAbortError(error);
+                const wrapped = error instanceof Error ? error : new Error(String(error));
+                throw wrapped.emittedTokens = state.emitted, wrapped;
+            }
+            if (o.signal?.aborted) throw createAbortError();
+            return {
+                ok: !0,
+                status: 200,
+                text: state.text || void 0,
+                usage: state.usage,
+                finishReason: state.finishReason,
+                model: e
+            };
+        }
+        const payload = await response.json(), candidate = payload?.candidates?.[0], parts = candidate?.content?.parts,
+            text = Array.isArray(parts) ? parts.map(e => "string" == typeof e?.text ? e.text : "").join("") : "";
+        return {
+            ok: !0,
+            status: 200,
+            text: text || void 0,
+            usage: payload?.usageMetadata ?? null,
+            finishReason: candidate?.finishReason ?? null,
+            model: e
+        };
+    }
     async generateChatResponse(e, t, n) {
-        const i = this.getAllApiKeys();
+        const i = this.getAllApiKeys(), maxOutputTokens = n?.maxOutputTokens;
         if (0 === i.length) throw new Error("No Gemini API key configured. Please add your API key in Settings → AI Features.");
         let a = [];
         if (n?.questionHtml || n?.imageUrls?.length) {
@@ -532,7 +694,7 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
         for (const l of s) for (const n of i) {
             const i = this.rateLimitedKeys.get(n);
             if (!(i && Date.now() < i)) try {
-                const i = await this.callModelChat(l, e, t, n, a.length > 0 ? a : void 0);
+                const i = await this.callModelChat(l, e, t, n, a.length > 0 ? a : void 0, { maxOutputTokens: maxOutputTokens });
                 if (i.modelNotFound) {
                     this.markRateLimited(l), o = new Error(`Model ${l} not available`);
                     break;
@@ -549,6 +711,70 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
             }
         }
         throw o ?? new Error("All AI models are rate-limited. Please wait a minute and try again.");
+    }
+    async generateChatResponseDetailed(e, t, n) {
+        const opts = n || {}, keys = this.getAllApiKeys();
+        if (0 === keys.length) throw new Error("No Gemini API key configured. Please add your API key in Settings → AI Features.");
+        let images = [];
+        if (opts.questionHtml || opts.imageUrls?.length) {
+            const urls = opts.imageUrls?.length ? opts.imageUrls : this.extractImageUrls(opts.questionHtml || "");
+            urls.length > 0 && (images = (await Promise.all(urls.slice(0, 3).map(e => this.fetchImageAsBase64(e)))).filter(e => null !== e));
+        }
+        const models = this.getAvailableModels();
+        0 === models.length && (this.rateLimitedUntil.clear(), models.push(...GEMINI_MODEL_CHAIN));
+        let lastError = null, streamMode = !!opts.stream;
+        for (const model of models) for (const key of keys) {
+            const limitedUntil = this.rateLimitedKeys.get(key);
+            if (limitedUntil && Date.now() < limitedUntil) continue;
+            try {
+                let result;
+                try {
+                    result = await this.callModelChatDetailed(model, e, t, key, images.length > 0 ? images : void 0, {
+                        stream: streamMode,
+                        signal: opts.signal,
+                        onToken: opts.onToken,
+                        maxOutputTokens: opts.maxOutputTokens
+                    });
+                } catch (streamError) {
+                    if (isAbortError(streamError) || opts.signal?.aborted) throw createAbortError(streamError);
+                    // Mid-stream failure policy: tokens already handed to onToken cannot
+                    // be recalled, so replaying a retry would silently duplicate them.
+                    // If anything was emitted the failure is fatal; if the stream died
+                    // before the first token, retry ONCE non-streamed on the next
+                    // candidate (streamMode stays off for the rest of the call).
+                    if (streamMode && "number" == typeof streamError.emittedTokens) {
+                        if (streamError.emittedTokens > 0) throw streamError;
+                        streamMode = !1, lastError = streamError;
+                        continue;
+                    }
+                    throw streamError;
+                }
+                if (result.modelNotFound) {
+                    this.markRateLimited(model), lastError = new Error(`Model ${model} not available`);
+                    break;
+                }
+                if (result.rateLimited) {
+                    this.markKeyRateLimited(key), this.markRateLimited(model), lastError = new Error(`Rate limited on ${model}`);
+                    continue;
+                }
+                const finishReason = result.finishReason ?? null, truncated = finishReason === TRUNCATING_FINISH_REASON,
+                    terminal = truncated || NON_RETRYABLE_FINISH_REASONS.has(finishReason);
+                if (!result.text && !terminal) throw new Error("Empty response from AI. Please try again.");
+                return {
+                    text: result.text || "",
+                    usage: result.usage ?? null,
+                    finishReason: finishReason,
+                    truncated: truncated,
+                    model: model
+                };
+            } catch (error) {
+                if (isAbortError(error) || opts.signal?.aborted) throw createAbortError(error);
+                if ("number" == typeof error.emittedTokens && error.emittedTokens > 0) throw error;
+                if (lastError = error instanceof Error ? error : new Error(String(error)), lastError.message.includes("API key")) throw lastError;
+                continue;
+            }
+        }
+        throw lastError ?? new Error("All AI models are rate-limited. Please wait a minute and try again.");
     }
     async testApiKey(e) {
         try {
