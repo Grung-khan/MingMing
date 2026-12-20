@@ -261,14 +261,14 @@ const METADATA_CACHE_KEY = "mingming_qbank_metadata_cache";
 
 function parseMetadataCache(e) {
     try {
-        localStorage.setItem(METADATA_CACHE_KEY, JSON.stringify(e));
+        localStorage.setItem(METADATA_CACHE_KEY, JSON.stringify(e)); // best-effort cache
     } catch {}
 }
 
 function invalidateMetadataCache() {
     cachedMetadataSnapshot = null;
     try {
-        localStorage.removeItem(METADATA_CACHE_KEY);
+        localStorage.removeItem(METADATA_CACHE_KEY); // best-effort cache
     } catch {}
 }
 
@@ -695,7 +695,10 @@ const Zs = new class {
                 ...e,
                 updatedAt: (new Date).toISOString()
             };
-            safeLocalStorage.setItem(t, JSON.stringify(s));
+            safeLocalStorage.setItem(t, JSON.stringify(s)) || at.error("Highlight NOT saved (storage rejected the write)", {
+                platform: e.platform,
+                questionId: e.questionId
+            });
         } catch (t) {
             at.error("Failed to save highlights", {
                 platform: e.platform,
@@ -752,7 +755,10 @@ const Zs = new class {
     clearHighlights(e, t, s, r) {
         try {
             const a = this.getStorageKey(e, t, s, r);
-            safeLocalStorage.removeItem(a);
+            safeLocalStorage.removeItem(a) || at.error("Failed to clear highlights (storage rejected the delete)", {
+                platform: t,
+                questionId: r
+            });
         } catch (a) {
             at.error("Failed to clear highlights", {
                 platform: t,
@@ -778,7 +784,15 @@ const Zs = new class {
     clearHighlightsForBank(e, t, s) {
         try {
             const r = `${this.STORAGE_PREFIX}${this.STORAGE_VERSION}_${e}_${t}_${s}_`, a = Object.keys(UdRepo.snapshot("highlights", r));
-            a.forEach(e => safeLocalStorage.removeItem(e)), at.info("Bank highlights cleared", {
+            let o = !0;
+            a.forEach(e => {
+                o = safeLocalStorage.removeItem(e) && o;
+            }), o ? at.info("Bank highlights cleared", {
+                userId: e,
+                platform: t,
+                bankId: s,
+                count: a.length
+            }) : at.error("Bank highlights NOT fully cleared (storage rejected a delete)", {
                 userId: e,
                 platform: t,
                 bankId: s,
@@ -796,7 +810,13 @@ const Zs = new class {
     clearAllHighlights(e) {
         try {
             const t = `${this.STORAGE_PREFIX}${this.STORAGE_VERSION}_${e}_`, s = Object.keys(UdRepo.snapshot("highlights", t));
-            s.forEach(e => safeLocalStorage.removeItem(e)), at.info("All highlights cleared", {
+            let r = !0;
+            s.forEach(e => {
+                r = safeLocalStorage.removeItem(e) && r;
+            }), r ? at.info("All highlights cleared", {
+                userId: e,
+                count: s.length
+            }) : at.error("Highlights NOT fully cleared (storage rejected a delete)", {
                 userId: e,
                 count: s.length
             });
@@ -1449,8 +1469,11 @@ function saveUiPreferences(e) {
         if (void 0 !== e?.mingmingPageTheme) {
             merged.mingmingPageTheme = writePageTheme(e.mingmingPageTheme);
         }
-        localStorage.setItem(QUIZ_SETTINGS_STORAGE_KEY, JSON.stringify(merged));
-    } catch {}
+        localStorage.setItem(QUIZ_SETTINGS_STORAGE_KEY, JSON.stringify(merged)); // failure is logged in the catch
+        return !0;
+    } catch (error) {
+        return at.error("Failed to save UI preferences", error, "qbank"), !1;
+    }
 }
 
 // ---- Resizable question/explanation split ----
@@ -1543,7 +1566,7 @@ function SplitPaneDivider({dividerProps: dividerProps}) {
 
 function writeTransientCache(e, t) {
     try {
-        localStorage.setItem(APPEARANCE_SWITCH_STORAGE_KEY + e, JSON.stringify(t));
+        localStorage.setItem(APPEARANCE_SWITCH_STORAGE_KEY + e, JSON.stringify(t)); // best-effort cache
     } catch {}
 }
 
@@ -1552,7 +1575,7 @@ function readTransientCache(e) {
         const t = APPEARANCE_SWITCH_STORAGE_KEY + e, s = localStorage.getItem(t);
         if (!s) return null;
         const r = JSON.parse(s);
-        return Date.now() - r.savedAt > 3e4 ? (localStorage.removeItem(t), null) : r;
+        return Date.now() - r.savedAt > 3e4 ? (localStorage.removeItem(t), null) : r; // best-effort cache
     } catch {
         return null;
     }
@@ -1560,7 +1583,7 @@ function readTransientCache(e) {
 
 function removeTransientCache(e) {
     try {
-        localStorage.removeItem(APPEARANCE_SWITCH_STORAGE_KEY + e);
+        localStorage.removeItem(APPEARANCE_SWITCH_STORAGE_KEY + e); // best-effort cache
     } catch {}
 }
 
@@ -3828,7 +3851,9 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                     if (s) {
                         setActiveSessionId(s);
                         try {
-                            safeLocalStorage.setItem(`qbank_quiz_sid_${sessionId}`, s);
+                            safeLocalStorage.setItem(`qbank_quiz_sid_${sessionId}`, s) || at.error("Failed to save session id", {
+                                sessionId
+                            });
                         } catch {}
                     }
                 } catch (s) {
@@ -11674,7 +11699,9 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     if (s) {
                         setActiveSessionId(s);
                         try {
-                            safeLocalStorage.setItem(`qbank_quiz_sid_${sessionId}`, s);
+                            safeLocalStorage.setItem(`qbank_quiz_sid_${sessionId}`, s) || at.error("Failed to save session id", {
+                                sessionId
+                            });
                         } catch {}
                     }
                 } catch (s) {
@@ -13296,7 +13323,7 @@ const PercentageRing = ({percentage: percentage, label: label, color: color}) =>
             error: l,
             refresh: i.useCallback(() => {
                 if (e && t) try {
-                    safeLocalStorage.removeItem(PercentileStorageKey(e, t));
+                    safeLocalStorage.removeItem(PercentileStorageKey(e, t)); // best-effort cache
                 } catch {}
                 d();
             }, [ d, e, t ])
@@ -14760,7 +14787,9 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                 const r = CoerceFilterValue(t, s);
                 if (!r) return;
                 const a = safeLocalStorage.getJSON(Ze.FILTER_PRESETS, {});
-                a[r] = e, safeLocalStorage.setJSON(Ze.FILTER_PRESETS, a);
+                a[r] = e, safeLocalStorage.setJSON(Ze.FILTER_PRESETS, a) || at.error("Failed to save filter preset", {
+                    preset: r
+                });
             }({
                 disciplines: selectedDisciplines,
                 systems: selectedSystems,
@@ -15423,7 +15452,9 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                                 const s = CoerceFilterValue(e, t);
                                 if (!s) return;
                                 const r = safeLocalStorage.getJSON(Ze.FILTER_PRESETS, {});
-                                delete r[s], safeLocalStorage.setJSON(Ze.FILTER_PRESETS, r);
+                                delete r[s], safeLocalStorage.setJSON(Ze.FILTER_PRESETS, r) || at.error("Failed to remove filter preset", {
+                                    preset: s
+                                });
                             }(bankId, dbPath);
                         },
                         className: "flex items-center gap-2 text-sm text-blue-700 hover:text-blue-800 font-medium",
@@ -15511,8 +15542,10 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                             try {
                                 const seqMap = JSON.parse(localStorage.getItem(Ze.SESSION_SEQUENCE) || "{}");
                                 seqMap[sessionSeqBankKey] = (Number(seqMap[sessionSeqBankKey]) || 0) + 1;
-                                localStorage.setItem(Ze.SESSION_SEQUENCE, JSON.stringify(seqMap));
-                            } catch (_) {}
+                                localStorage.setItem(Ze.SESSION_SEQUENCE, JSON.stringify(seqMap)); // failure is logged in the catch
+                            } catch (error) {
+                                at.warn("Failed to persist session sequence", error, "qbank");
+                            }
                             onStart({
                                 title: sessionTitle,
                                 mode: sessionMode,
@@ -16887,7 +16920,9 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                     if (s) {
                         setActiveSessionId(s);
                         try {
-                            safeLocalStorage.setItem(`qbank_quiz_sid_${sessionId}`, s);
+                            safeLocalStorage.setItem(`qbank_quiz_sid_${sessionId}`, s) || at.error("Failed to save session id", {
+                                sessionId
+                            });
                         } catch {}
                     }
                 } catch (s) {
