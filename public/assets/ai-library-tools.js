@@ -16,9 +16,9 @@
 import { stripHtmlForAi } from "./ai-context.js";
 
 // Hard budgets for one conversation. `maxCalls` counts every dispatched tool
-// call, `maxTotalChars` counts retrieved content text (search snippets and
-// article text; TOC names are navigation metadata), and `maxArticleChars` caps
-// one article.
+// call, `maxTotalChars` counts every retrieved character that reaches the model
+// context (search snippets, article text, and serialized TOC rows), and
+// `maxArticleChars` caps one article.
 export const LIBRARY_TOOL_LIMITS = Object.freeze({
     maxCalls: 6,
     maxTotalChars: 30000,
@@ -258,10 +258,11 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
         retrieved.set(id, entry);
     }
 
-    // One invoke, always shaped { req: { db_id: selectedDbId, ...data } }.
+    // One invoke, always shaped { req: { ...data, db_id: selectedDbId } }. The
+    // fixed db id is written last so no future spec key can override it.
     async function call(command, data) {
         try {
-            return { value: await invoke(command, { req: { db_id: selectedDbId, ...data } }) };
+            return { value: await invoke(command, { req: { ...data, db_id: selectedDbId } }) };
         } catch (error) {
             return { error: shortReason(error) };
         }
@@ -272,6 +273,28 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
         const value = String(text ?? "");
         if (remaining <= 0) return "";
         return value.slice(0, remaining);
+    }
+
+    // Charge whole TOC rows against the character budget. TOC rows are
+    // navigation metadata but they still reach the model context, so the
+    // serialized output is budgeted like any other retrieved text: keep the
+    // prefix of whole rows that fits, charge exactly what is returned, and
+    // report truncation. Returns null when not even one row fits.
+    function chargeRows(rows) {
+        if (rows.length === 0) return { rows: [], truncated: false };
+        const remaining = budget.maxTotalChars - chars;
+        const kept = [];
+        let size = 2; // "[]"
+        for (const row of rows) {
+            const rowSize = JSON.stringify(row).length;
+            const next = kept.length === 0 ? size + rowSize : size + 1 + rowSize;
+            if (next > remaining) break;
+            kept.push(row);
+            size = next;
+        }
+        if (kept.length === 0) return null;
+        chars += size;
+        return { rows: kept, truncated: kept.length < rows.length };
     }
 
     async function runSearchLibrary(args) {
@@ -311,15 +334,23 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
             offset: args.offset,
         });
         if (outcome.error) return { ok: false, code: "invoke_failed", reason: outcome.error };
-        const rows = Array.isArray(outcome.value) ? outcome.value : [];
-        return { ok: true, data: { entries: rows.map((row) => ({ ...row })) } };
+        const rows = Array.isArray(outcome.value) ? outcome.value.map((row) => ({ ...row })) : [];
+        const charged = chargeRows(rows);
+        if (!charged) return { ok: false, code: "budget_exhausted", reason: "tool budget exhausted" };
+        const data = { entries: charged.rows };
+        if (charged.truncated) data.truncated = true;
+        return { ok: true, data };
     }
 
     async function runBrowseToc(args) {
         const outcome = await call("db_ai_toc_children", { parent_id: args.parent_id, limit: args.limit });
         if (outcome.error) return { ok: false, code: "invoke_failed", reason: outcome.error };
-        const rows = Array.isArray(outcome.value) ? outcome.value : [];
-        return { ok: true, data: { nodes: rows.map((row) => ({ ...row })) } };
+        const rows = Array.isArray(outcome.value) ? outcome.value.map((row) => ({ ...row })) : [];
+        const charged = chargeRows(rows);
+        if (!charged) return { ok: false, code: "budget_exhausted", reason: "tool budget exhausted" };
+        const data = { nodes: charged.rows };
+        if (charged.truncated) data.truncated = true;
+        return { ok: true, data };
     }
 
     async function runReadArticle(args) {

@@ -92,7 +92,7 @@ test('declarations: exactly four tools and no database, path or SQL field', asyn
 
 // ---- invoke shape ---------------------------------------------------------
 
-test('every invoke uses the fixed command and { req: { db_id: dbId, ... } }', async () => {
+test('every invoke uses the fixed command and { req: { ...args, db_id: dbId } }', async () => {
     const { session, invoke } = await sessionWith({
         db_ai_search: searchOk,
         db_ai_toc_search: tocSearchOk,
@@ -142,6 +142,29 @@ test('args cannot override the db id or smuggle a path, SQL or file key', async 
 
     assert.equal(invoke.calls.length, 0);
     assert.equal(session.calls, 0);
+});
+
+test('the fixed db id is written last and cannot be overridden', async () => {
+    const { session, invoke } = await sessionWith({
+        db_ai_search: searchOk,
+        db_ai_toc_children: tocChildrenOk,
+    });
+
+    await session.execute('search_library', { query: 'heart' });
+    await session.execute('browse_toc', { parent_id: 1 });
+
+    // The constructed object: data keys first, the fixed db id last.
+    assert.deepEqual(invoke.calls[0].args.req, { query: 'heart', limit: 10, db_id: 'lib-1' });
+    assert.deepEqual(Object.keys(invoke.calls[0].args.req), ['query', 'limit', 'db_id']);
+    assert.deepEqual(invoke.calls[1].args.req, { parent_id: 1, limit: 500, db_id: 'lib-1' });
+    assert.deepEqual(Object.keys(invoke.calls[1].args.req), ['parent_id', 'limit', 'db_id']);
+
+    // A model-supplied db id is rejected before any invoke is made.
+    const before = invoke.calls.length;
+    const rejected = await session.execute('search_library', { query: 'x', db_id: 'lib-2' });
+    assert.equal(rejected.ok, false);
+    assert.equal(rejected.code, 'invalid_args');
+    assert.equal(invoke.calls.length, before);
 });
 
 test('required arguments are validated', async () => {
@@ -263,6 +286,72 @@ test('character budget: a read is truncated to what is left, then calls stop', a
 
     const third = await session.execute('read_article', { doc_id: 5 });
     assert.equal(third.code, 'budget_exhausted');
+});
+
+test('TOC rows consume the character budget', async () => {
+    const entries = [
+        { id: 1, name: 'Root', docId: null, parentId: null, leaf: 0 },
+        { id: 2, name: 'Heart', docId: 10, parentId: 1, leaf: 1 },
+    ];
+    const nodes = [{ id: 3, name: 'Lung', docId: 11, parentId: 1, leaf: 1 }];
+    const { session } = await sessionWith({
+        db_ai_toc_search: () => entries,
+        db_ai_toc_children: () => nodes,
+    });
+
+    const searched = await session.execute('search_toc', { query: 'heart' });
+    assert.equal(searched.ok, true);
+    assert.equal(searched.data.truncated, undefined);
+    assert.deepEqual(searched.data.entries, entries);
+    assert.equal(session.chars, JSON.stringify(entries).length);
+
+    const browsed = await session.execute('browse_toc', { parent_id: 1 });
+    assert.equal(browsed.ok, true);
+    assert.deepEqual(browsed.data.nodes, nodes);
+    assert.equal(
+        session.chars,
+        JSON.stringify(entries).length + JSON.stringify(nodes).length,
+    );
+});
+
+test('a huge TOC result is truncated to the remaining budget', async () => {
+    const rows = Array.from({ length: 100 }, (_, index) => ({
+        id: index + 1,
+        name: `Topic ${index + 1}`,
+        docId: index + 1,
+        parentId: 0,
+        leaf: 1,
+    }));
+    const { session } = await sessionWith(
+        { db_ai_toc_search: () => rows },
+        { maxTotalChars: 200 },
+    );
+
+    const result = await session.execute('search_toc', { query: 'topic' });
+    assert.equal(result.ok, true);
+    assert.equal(result.data.truncated, true);
+    assert.ok(result.data.entries.length > 0);
+    assert.ok(result.data.entries.length < rows.length);
+
+    // Whole rows only, in order, and exactly what was returned is charged.
+    assert.deepEqual(result.data.entries, rows.slice(0, result.data.entries.length));
+    assert.equal(session.chars, JSON.stringify(result.data.entries).length);
+    assert.ok(session.chars <= 200);
+});
+
+test('TOC budget exhausted returns the error code', async () => {
+    const { session } = await sessionWith(
+        { db_ai_toc_search: tocSearchOk },
+        { maxTotalChars: 10 },
+    );
+
+    const result = await session.execute('search_toc', { query: 'root' });
+    assert.deepEqual(result, {
+        ok: false,
+        code: 'budget_exhausted',
+        reason: 'tool budget exhausted',
+    });
+    assert.equal(session.chars, 0);
 });
 
 // ---- retrieved docs -------------------------------------------------------
