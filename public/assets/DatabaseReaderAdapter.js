@@ -5172,7 +5172,8 @@ function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settin
         onOpenChange: e => !e && onClose(),
         children: n.jsxs(qe, {
             side: "right",
-            className: "w-full sm:w-[400px] p-0 gap-0",
+            "data-side": "right",
+            className: "mm-settings-sheet w-full sm:w-[400px] p-0 gap-0",
             hideClose: !0,
             ref: el => {
                 if (el) {
