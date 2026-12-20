@@ -393,6 +393,14 @@ function AiSettingsPanel() {
                     }) ]
                 }) ]
             }) ]
+        }), e.jsx("div", {
+            className: "max-w-lg rounded-lg border p-3 text-xs leading-relaxed",
+            style: {
+                borderColor: "var(--border-color)",
+                backgroundColor: "var(--bg-secondary)",
+                color: "var(--text-secondary)"
+            },
+            children: "AI-generated content can be wrong, incomplete, or outdated. It is for medical education and study only, not medical advice, diagnosis, or treatment. Always verify against the official explanation, the source article, or a clinician."
         }), e.jsx(ApiKeysDialog, {
             open: w,
             initialKeys: l,
