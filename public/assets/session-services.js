@@ -426,14 +426,28 @@ export class QuestionBankAdapter extends BaseSessionAdapter {
             // refType). A bank with no Refs table has no columns and no refs.
             const cols = await this.getColumns(e, "Refs");
             const wanted = [ "refTitle", "refLink", "refType" ], select = wanted.filter(c => cols.includes(c));
-            if (!select.length) return [];
+            if (!select.length) {
+                // A bank with no Refs table has no columns and no refs. Log it once
+                // per call so the AI diagnostics can say why nothing was supplied.
+                Xe.debug("Refs table has no reference columns", {
+                    dbId: e?.id,
+                    columns: cols
+                }, "QuestionBankAdapter");
+                return [];
+            }
             const s = `SELECT ${select.join(", ")} FROM Refs WHERE qId = ? ORDER BY id`, a = await engineQuery(r, s, [ t ]);
             return a.length && a[0].values.length ? a[0].values.map(e => ({
                 title: cols.includes("refTitle") ? e[select.indexOf("refTitle")] || "" : "",
                 link: cols.includes("refLink") ? e[select.indexOf("refLink")] || "" : "",
                 type: cols.includes("refType") ? e[select.indexOf("refType")] || 0 : 0
             })) : [];
-        } catch {
+        } catch (t) {
+            // Never breaks the session, but no longer silent: the AI diagnostics
+            // and the console can tell an empty bank from a failed read.
+            Xe.warn("Failed to read question references", {
+                dbId: e?.id,
+                error: t instanceof Error ? t.message : String(t)
+            }, "QuestionBankAdapter");
             return [];
         }
     }
