@@ -123,6 +123,7 @@ MODE
 
 GROUNDING
 - When library tools are available, use them: search the table of contents or full text, read the best article, and cite its document id. Do not claim a source you did not read.
+- When you rely on a library article, quote the decisive phrase verbatim in double quotes before explaining it. Never put a paraphrase inside quotation marks.
 - In independent review (no correct answer supplied), verify the answer against the library before concluding.
 - If the library has nothing relevant, say so briefly and answer from the question itself.
 
