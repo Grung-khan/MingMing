@@ -41,9 +41,9 @@ function citationSourcesBody() {
 // ---- selection into the hook ----------------------------------------------
 
 test('all three session screens pass the selected library into the chat hook', () => {
-    const mounts = QBNK.match(/useAiTutorChat\(\{ library: aiLibrary, chatScope: progressKey \}\)/g) || [];
+    const mounts = QBNK.match(/useAiTutorChat\(\{ library: aiLibrary, chatScope: progressKey, questionId: currentQuestion\?\.id \}\)/g) || [];
     assert.equal(mounts.length, 3, 'one library-aware hook per session screen');
-    assert.match(QBNK, /function useAiTutorChat\(\{ library: library, chatScope: chatScope \} = \{\}\)/);
+    assert.match(QBNK, /function useAiTutorChat\(\{ library: library, chatScope: chatScope, questionId: questionId = null \} = \{\}\)/);
     assert.ok(
         !QBNK.includes('aiChat = useAiTutorChat()'),
         'no session screen mounts the hook without the selection'
@@ -193,7 +193,7 @@ test('the AI explanation seeds the chat once per explanation id', () => {
     assert.ok(body.includes('const seedId = explanation?.seedId || (questionId && explanation?.promptHash ? `ai-explanation:${questionId}:${explanation.promptHash}` : "");'));
     assert.ok(body.includes('kind: "ai-explanation"'));
     assert.ok(body.includes('const firstUser = withoutPrevious.findIndex(message => "user" === message?.role);'));
-    assert.ok(body.includes('at.debug("AI explanation seeded", { questionId: questionId, chars: text.length }, "AI");'));
+    assert.ok(body.includes('at.info("AI explanation seeded", { questionId: questionId, chars: text.length }, "AI");'));
     assert.ok(body.includes('seedExplanation: seedExplanation'));
     assert.ok(QBNK.includes('if (String(aiExplanation.questionId) !== String(currentQuestion.id)) return;'), 'a stale explanation never seeds the next question');
     const seeds = QBNK.match(/aiChat\.seedExplanation\(aiExplanation\);/g) || [];

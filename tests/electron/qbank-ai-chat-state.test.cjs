@@ -109,9 +109,9 @@ test('chat history is keyed by the bank scope, not a bare question id', () => {
     assert.match(reset, /geminiClient\.loadChatHistory\(chatIdRef\.current\)/, 'the lookup uses the scoped id');
 });
 
-test('all three session screens pass the bank scope', () => {
-    const mounts = QBNK.match(/useAiTutorChat\(\{ library: aiLibrary, chatScope: progressKey \}\)/g) || [];
-    assert.equal(mounts.length, 3, 'every session screen scopes the chat to its bank');
+test('all three session screens pass the bank scope and the question id', () => {
+    const mounts = QBNK.match(/useAiTutorChat\(\{ library: aiLibrary, chatScope: progressKey, questionId: currentQuestion\?\.id \}\)/g) || [];
+    assert.equal(mounts.length, 3, 'every session screen scopes the chat to its bank and mirrors the question');
 });
 
 // ---- captured tool session ---------------------------------------------
@@ -123,4 +123,144 @@ test('executeTool closes over the session captured at send time', () => {
     assert.ok(!send.includes('const active = sessionRef.current;'), 'never the mutable ref');
     assert.match(send, /sessionRef\.current !== active/, 'a library switch fails the tool closed');
     assert.match(send, /code: "no_session"/);
+});
+
+// ---- question identity guard -------------------------------------------
+
+test('a send captures the question id and a question change is stale', () => {
+    const body = tutorChatBody();
+    assert.match(body, /questionId: questionId = null/, 'the hook accepts the live question id');
+    assert.match(body, /questionIdRef = i\.useRef\(null\)/, 'a ref mirrors it');
+    assert.match(
+        body,
+        /questionIdRef\.current = null == questionId \? "" : String\(questionId\)/,
+        'the ref is updated during render, before any effect runs'
+    );
+
+    const send = sendMessageBody();
+    assert.match(send, /myQuestionId = questionIdRef\.current/, 'the id is captured at send');
+    assert.match(
+        send,
+        /controller\.signal\.aborted \|\| requestIdRef\.current !== myRequestId \|\| questionIdRef\.current !== myQuestionId/,
+        'the stale guard also compares the question id'
+    );
+});
+
+test('late tool activity cannot land on the next question', () => {
+    const send = sendMessageBody();
+    assert.match(
+        send,
+        /onToolCall = name => \{\s*if \(isStaleRequest\(\)\) return;\s*setToolActivity\(describeToolEvent\(name, "call"\)\);/,
+        'tool call is guarded'
+    );
+    assert.match(
+        send,
+        /onToolResult = \(name, outcome\) => \{\s*if \(isStaleRequest\(\)\) return;\s*setToolActivity\(describeToolEvent\(name, "result", outcome\)\);/,
+        'tool result is guarded'
+    );
+});
+
+test('the finally block settles loading and tool activity only for the current request', () => {
+    const send = sendMessageBody();
+    assert.match(
+        send,
+        /abortRef\.current === controller && requestIdRef\.current === myRequestId && questionIdRef\.current === myQuestionId && \(abortRef\.current = null, setToolActivity\(null\), setIsLoading\(!1\)\)/,
+        'a superseded reply never clears the next request state'
+    );
+});
+
+// ---- hidden panel scroll ------------------------------------------------
+
+test('auto-scroll is skipped while the AI panel has no height', () => {
+    const start = QBNK.indexOf('function AiTabContent(');
+    assert.ok(start >= 0, 'AiTabContent is present');
+    const end = QBNK.indexOf('// ---- Question Display & Chat Panel ----', start);
+    assert.ok(end > start);
+    const ui = QBNK.slice(start, end);
+
+    assert.match(ui, /if \(!el \|\| el\.clientHeight === 0\) return;/, 'a hidden panel is never scrolled');
+    assert.ok(
+        ui.indexOf('el.clientHeight === 0') < ui.indexOf('el.scrollTop = el.scrollHeight'),
+        'the guard runs before the scroll write'
+    );
+});
+
+// ---- attempt history summary -------------------------------------------
+
+test('the attempt summary keeps the real count and prefers the last attempt time', () => {
+    const start = QBNK.indexOf('const ATTEMPT_HISTORY_LIMIT = 5;');
+    assert.ok(start >= 0);
+    const end = QBNK.indexOf('// Qbank capabilities for a registered bank', start);
+    assert.ok(end > start);
+    const helper = QBNK.slice(start, end);
+
+    assert.match(
+        helper,
+        /const attempts = Number\(record\.attempts\) > 0 \? Number\(record\.attempts\) : void 0;/,
+        'record.attempts is the count'
+    );
+    assert.doesNotMatch(helper, /:\s*history\.length/, 'the five-entry cap never becomes the count');
+
+    const time = helper.slice(helper.indexOf('const timeSpent ='));
+    const lastIndex = time.indexOf('Number(last?.timeSpent)');
+    const totalIndex = time.indexOf('Number(record.timeSpent)');
+    assert.ok(lastIndex >= 0, 'the last attempt time is read');
+    assert.ok(totalIndex > lastIndex, 'the cumulative total is only the fallback');
+});
+
+// ---- one visible explanation -------------------------------------------
+
+test('the seeded AI explanation is not rendered twice', () => {
+    const start = QBNK.indexOf('function AiTabContent(');
+    assert.ok(start >= 0);
+    const end = QBNK.indexOf('// ---- Question Display & Chat Panel ----', start);
+    assert.ok(end > start);
+    const ui = QBNK.slice(start, end);
+
+    assert.match(
+        ui,
+        /\}, message\.id\) : "ai-explanation" === message\?\.kind \? null :/,
+        'the seeded assistant message is skipped in the rendered thread'
+    );
+
+    const hook = tutorChatBody();
+    assert.match(hook, /messagesHistoryRef\.current = next/, 'the seed stays in the history sent to the model');
+
+    const reset = resetBody();
+    assert.match(reset, /setMessages\(\[\]\)/, 'clear chat drops the visible thread');
+    assert.match(reset, /messagesHistoryRef\.current = \[\]/, 'clear chat also drops the seeded history');
+});
+
+// ---- diagnostics -------------------------------------------------------
+
+test('the AI tab renders one diagnostics block built by the screens', () => {
+    const start = QBNK.indexOf('function AiTabContent(');
+    assert.ok(start >= 0);
+    const end = QBNK.indexOf('// ---- Question Display & Chat Panel ----', start);
+    assert.ok(end > start);
+    const ui = QBNK.slice(start, end);
+
+    assert.match(ui, /aiDiagnostics: aiDiagnostics = null/, 'one prop carries every value');
+    assert.match(ui, /className: "mm-ai-diagnostics/, 'the block is collapsible details, not a chat message');
+    assert.match(ui, /children: "AI diagnostics"/);
+    for (const label of [ 'References', 'References ready', 'Library', 'Tools declared', 'Explanation', 'Prefetch', 'Last AI error' ]) {
+        assert.ok(ui.includes(`[ "${label}"`), `the ${label} row is rendered`);
+    }
+    assert.equal(
+        (QBNK.match(/aiDiagnostics: buildAiDiagnostics\(\{/g) || []).length,
+        3,
+        'every session screen builds the values'
+    );
+
+    const helperStart = QBNK.indexOf('const buildAiDiagnostics =');
+    assert.ok(helperStart >= 0);
+    const helper = QBNK.slice(helperStart, start);
+    for (const banned of [ 'apiKey', 'questionText', 'articleText' ]) {
+        assert.ok(!helper.includes(banned), `diagnostics never carry ${banned}`);
+    }
+    assert.match(
+        QBNK,
+        /0 === count \? "0 \(bank has none for this question\)" :/,
+        'zero references are labelled as none, not as an error'
+    );
 });
