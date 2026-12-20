@@ -1723,6 +1723,13 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         animation-duration: 150ms !important;
         transition-duration: 150ms !important;
       }
+      /* The reader settings sheet is always anchored to the right edge, the
+         same side as its toggle. Explicit so no later utility can move it. */
+      [data-slot="sheet-content"][data-side="right"],
+      .mm-settings-sheet {
+        left: auto !important;
+        right: 0 !important;
+      }
       .article-reader-container,
       .article-content-area {
         background-color: var(--bg-primary) !important;
