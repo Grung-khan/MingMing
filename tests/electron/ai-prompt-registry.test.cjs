@@ -231,3 +231,25 @@ test('a failed storage write is reported, not thrown', async () => {
   assert.equal(result.ok, false);
   assert.equal(typeof result.error, 'string');
 });
+
+test('chat mode snippets are internal, complete and frozen', async () => {
+  const { CHAT_MODE_SNIPPETS, chatModeSnippet } = await load();
+  assert.ok(Object.isFrozen(CHAT_MODE_SNIPPETS));
+  const modes = [
+    'explain',
+    'explain-simple',
+    'socratic',
+    'compare',
+    'next-step',
+    'image-interpretation',
+    'high-yield-recall',
+    'open-discussion',
+    'no-context',
+  ];
+  for (const id of modes) {
+    assert.equal(typeof CHAT_MODE_SNIPPETS[id], 'string', id);
+    assert.ok(CHAT_MODE_SNIPPETS[id].length > 0, id);
+  }
+  assert.equal(chatModeSnippet('socratic'), CHAT_MODE_SNIPPETS.socratic);
+  assert.equal(chatModeSnippet('not-a-mode'), '');
+});
