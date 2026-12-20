@@ -5086,6 +5086,11 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   min-width: 0;
   flex-shrink: 0;
   margin-left: auto;
+  /* The actions sit above the tab bar: keep them hit-testable even if a skin
+     disables pointer events on a decorative sibling. */
+  pointer-events: auto;
+  position: relative;
+  z-index: 1;
 }
 .mm-ai-tab-action,
 .mm-ai-library-power {
@@ -5111,6 +5116,49 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 .mm-ai-composer-input::placeholder {
   color: var(--mm-exp-muted);
   opacity: 0.8;
+}
+/* The composer is one row: the compact library chip and its power toggle sit
+   left of the textarea. They only wrap above it when there is no room. */
+.mm-ai-composer {
+  padding-block: 6px;
+}
+.mm-ai-composer-row {
+  min-width: 0;
+  row-gap: 6px;
+}
+.mm-ai-library-control {
+  flex: 0 0 auto;
+  max-width: 150px;
+  min-width: 0;
+}
+.mm-ai-library-select {
+  max-width: 150px;
+  background-color: var(--mm-exp-surface);
+  color: var(--mm-exp-fg);
+  border: 1px solid var(--mm-exp-border);
+}
+/* The option list of a native select is painted by the platform, not the
+   page: give it the opaque nav background or it flashes white in dark themes. */
+.mm-ai-library-select option,
+.mm-ai-library-select optgroup {
+  background-color: var(--nav-bg, var(--bg-secondary));
+  color: var(--text-primary);
+}
+.mm-ai-library-power[aria-pressed='true'] {
+  color: var(--mm-exp-accent);
+}
+.mm-ai-library-power[aria-pressed='false'] {
+  color: var(--mm-exp-muted);
+}
+/* No extra gap between the tab header, the thread and the composer. */
+.mm-ai-thread {
+  padding-block: 8px;
+}
+.mm-ai-explanation-card {
+  margin-block: 0;
+}
+.mm-ai-explanation-card > :first-child {
+  margin-top: 0;
 }
 /* ---- AI answer and chat typography ----------------------------------------
    AI text is read like the DB explanation but is React-rendered, so it is a
