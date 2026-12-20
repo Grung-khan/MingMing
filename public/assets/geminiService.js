@@ -34,6 +34,37 @@ function stripHtmlToText(e) {
 const DEFAULT_MAX_OUTPUT_TOKENS = 2048, TRUNCATING_FINISH_REASON = "MAX_TOKENS",
     NON_RETRYABLE_FINISH_REASONS = new Set([ "SAFETY", "RECITATION", "OTHER" ]);
 
+// The full shape of MM_ai_settings. Anything stored is merged over these, so a
+// caller saving only { enabled, apiKey } can never erase the other fields.
+const DEFAULT_AI_SETTINGS = Object.freeze({
+    enabled: !1,
+    apiKey: "",
+    additionalApiKeys: Object.freeze([]),
+    persistExplanations: !1,
+    libraryGrounding: !0,
+    sendImages: !0
+});
+
+function isPlainObject(e) {
+    if (!e || "object" != typeof e) return !1;
+    const t = Object.getPrototypeOf(e);
+    return t === Object.prototype || null === t;
+}
+
+// Stored settings are user-editable JSON: reading must never throw, unknown
+// shapes fall back to the defaults, and each field keeps its default's type.
+function sanitizeAiSettings(e) {
+    const t = e && "object" == typeof e && !Array.isArray(e) ? e : {}, n = {};
+    for (const i of Object.keys(DEFAULT_AI_SETTINGS)) {
+        const a = DEFAULT_AI_SETTINGS[i], s = t[i];
+        if ("boolean" == typeof a) n[i] = "boolean" == typeof s ? s : a;
+        else if ("string" == typeof a) n[i] = "string" == typeof s ? s : a;
+        else if (Array.isArray(a)) n[i] = Array.isArray(s) ? s.filter(e => "string" == typeof e) : a.slice();
+        else n[i] = s;
+    }
+    return n;
+}
+
 function isAbortError(e) {
     return !!e && ("AbortError" === e.name || "ABORT_ERR" === e.code);
 }
@@ -160,19 +191,21 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
         } catch {}
     }
     getSettings() {
+        let e = null;
         try {
-            const e = localStorage.getItem(n.AI_SETTINGS);
-            if (e) return JSON.parse(e);
+            const t = localStorage.getItem(n.AI_SETTINGS);
+            t && (e = JSON.parse(t));
         } catch {}
-        return {
-            enabled: !1,
-            apiKey: ""
-        };
+        return sanitizeAiSettings(e);
     }
     // SEC-8 (remaining half): the API key is still stored as plaintext in
     // MM_ai_settings. Moving it to the OS keychain/Keystore (Tauri) is the
     // outstanding work; the getters below stay synchronous until then.
-    saveSettings(e) {
+    // A patch is merged over the current settings, so callers that only know
+    // about { enabled, apiKey, additionalApiKeys } no longer erase other fields.
+    saveSettings(patch) {
+        if (!isPlainObject(patch)) return !1;
+        const e = sanitizeAiSettings({ ...this.getSettings(), ...patch });
         try {
             return localStorage.setItem(n.AI_SETTINGS, JSON.stringify(e)), !0;
         } catch (t) {
