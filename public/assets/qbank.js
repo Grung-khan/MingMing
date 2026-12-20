@@ -1232,7 +1232,7 @@ function stripChatDecorations(messages) {
 }
 
 function useAiTutorChat({ library: library, chatScope: chatScope, questionId: questionId = null } = {}) {
-    const [messages, setMessages] = i.useState([]), [isLoading, setIsLoading] = i.useState(!1), [error, setError] = i.useState(null), [isOpen, setIsOpen] = i.useState(!1), [isAIAvailable, setIsAIAvailable] = i.useState(() => geminiClient.isAvailable()), [hasSavedChat, setHasSavedChat] = i.useState(!1), [suggestedQuestions, setSuggestedQuestions] = i.useState([]), [toolActivity, setToolActivity] = i.useState(null), questionContextRef = i.useRef(null), chatIdRef = i.useRef(""), messagesHistoryRef = i.useRef([]), libraryRef = i.useRef(null), sessionRef = i.useRef(null), retrievedDocsRef = i.useRef([]), abortRef = i.useRef(null), requestIdRef = i.useRef(0), questionIdRef = i.useRef(null);
+    const [messages, setMessages] = i.useState([]), [isLoading, setIsLoading] = i.useState(!1), [error, setError] = i.useState(null), [isOpen, setIsOpen] = i.useState(!1), [isAIAvailable, setIsAIAvailable] = i.useState(() => geminiClient.isAvailable()), [hasSavedChat, setHasSavedChat] = i.useState(!1), [suggestedQuestions, setSuggestedQuestions] = i.useState([]), [toolActivity, setToolActivity] = i.useState(null), [toolsDropped, setToolsDropped] = i.useState(!1), questionContextRef = i.useRef(null), chatIdRef = i.useRef(""), messagesHistoryRef = i.useRef([]), libraryRef = i.useRef(null), sessionRef = i.useRef(null), retrievedDocsRef = i.useRef([]), abortRef = i.useRef(null), requestIdRef = i.useRef(0), questionIdRef = i.useRef(null);
     libraryRef.current = library || null;
     // Mirrored during render: a reply that lands after the next question has
     // rendered is already stale, even before the reset effect runs.
@@ -1299,7 +1299,7 @@ function useAiTutorChat({ library: library, chatScope: chatScope, questionId: qu
             content: e.trim(),
             timestamp: Date.now()
         }, o = [ ...messagesHistoryRef.current, a ];
-        setMessages(o), messagesHistoryRef.current = o, setIsLoading(!0), setError(null);
+        setMessages(o), messagesHistoryRef.current = o, setIsLoading(!0), setError(null), setToolsDropped(!1);
         abortInFlight();
         const controller = new AbortController();
         abortRef.current = controller;
@@ -1390,7 +1390,7 @@ function useAiTutorChat({ library: library, chatScope: chatScope, questionId: qu
                 timestamp: Date.now()
             }, d = [ ...o, c ];
             if (isStaleRequest()) return;
-            setMessages(d), messagesHistoryRef.current = d, setHasSavedChat(!0), chatIdRef.current && geminiClient.saveChatHistory(chatIdRef.current, stripChatDecorations(d));
+            l?.toolsDropped === !0 && setToolsDropped(!0), setMessages(d), messagesHistoryRef.current = d, setHasSavedChat(!0), chatIdRef.current && geminiClient.saveChatHistory(chatIdRef.current, stripChatDecorations(d));
         } catch (err) {
             if (isStaleRequest() || isAbortLikeError(err)) return;
             at.warn("AI chat failed", {
@@ -1403,7 +1403,7 @@ function useAiTutorChat({ library: library, chatScope: chatScope, questionId: qu
             abortRef.current === controller && requestIdRef.current === myRequestId && questionIdRef.current === myQuestionId && (abortRef.current = null, setToolActivity(null), setIsLoading(!1));
         }
     }, [ isLoading, openLibrarySession, abortInFlight ]), clearChat = i.useCallback(() => {
-        dropLibrarySession(), setMessages([]), messagesHistoryRef.current = [], setError(null), chatIdRef.current && geminiClient.deleteChatHistory(chatIdRef.current), setHasSavedChat(!1);
+        dropLibrarySession(), setMessages([]), messagesHistoryRef.current = [], setError(null), setToolsDropped(!1), chatIdRef.current && geminiClient.deleteChatHistory(chatIdRef.current), setHasSavedChat(!1);
     }, [ dropLibrarySession ]), seedExplanation = i.useCallback(explanation => {
         const questionId = explanation?.questionId ? String(explanation.questionId) : "";
         const text = typeof explanation?.text === "string" ? explanation.text : "";
@@ -1433,7 +1433,7 @@ function useAiTutorChat({ library: library, chatScope: chatScope, questionId: qu
         return id && chatScope ? `${chatScope}::${id}` : id;
     }, [ chatScope ]), reset = i.useCallback(e => {
         chatIdRef.current && messagesHistoryRef.current.length > 0 && geminiClient.saveChatHistory(chatIdRef.current, stripChatDecorations(messagesHistoryRef.current));
-        dropLibrarySession(), setMessages([]), messagesHistoryRef.current = [], setIsLoading(!1), setError(null), setIsOpen(!1), questionContextRef.current = null, setSuggestedQuestions([]);
+        dropLibrarySession(), setMessages([]), messagesHistoryRef.current = [], setIsLoading(!1), setError(null), setToolsDropped(!1), setIsOpen(!1), questionContextRef.current = null, setSuggestedQuestions([]);
         if (e) {
             chatIdRef.current = chatIdFor(e);
             const s = geminiClient.loadChatHistory(chatIdRef.current);
@@ -1449,6 +1449,7 @@ function useAiTutorChat({ library: library, chatScope: chatScope, questionId: qu
         hasSavedChat: hasSavedChat,
         suggestedQuestions: suggestedQuestions,
         toolActivity: toolActivity,
+        toolsDropped: toolsDropped,
         open: open,
         close: close,
         toggle: toggle,
@@ -1595,6 +1596,7 @@ function aiExplanationIdleState() {
         text: "",
         error: null,
         truncated: !1,
+        toolsDropped: !1,
         usage: null,
         model: null,
         citations: [],
@@ -1604,6 +1606,10 @@ function aiExplanationIdleState() {
         seedId: ""
     };
 }
+
+// Independent review hides the official answer from the AI, so the prompt
+// carries this sentinel instead of the real one.
+const INDEPENDENT_REVIEW_CORRECT_ANSWER = "Not provided (independent review). Reason from the question, options and any supplied sources.";
 
 // Stable local hash (FNV-1a) for the context part of the cache key.
 function fnv1aHash(value) {
@@ -1708,7 +1714,10 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
         let librarySession = null;
         try {
             const choices = Array.isArray(questionContext.choices) ? questionContext.choices : [];
-            const optionsText = choices.map(choice => `${choice?.label ?? ""}. ${choice?.text ?? ""}${choice?.isCorrect ? " (correct)" : ""}`).join("\n");
+            // Read at request time, like the persistence setting: a toggle in
+            // Settings applies without a session remount.
+            const independentReview = geminiClient.getSettings().independentReview === !0;
+            const optionsText = choices.map(choice => `${choice?.label ?? ""}. ${choice?.text ?? ""}${!independentReview && choice?.isCorrect ? " (correct)" : ""}`).join("\n");
             // One confined session per request, bound to the library the
             // select shows. A pending switch (`busy`) or a mismatched
             // selection means the registered database is not the chosen one,
@@ -1742,7 +1751,7 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
             const renderedPrompt = renderPromptTemplate(template, {
                 question: questionContext.questionText ?? "",
                 options: optionsText,
-                correct_answer: questionContext.correctAnswer ?? "",
+                ...(independentReview ? { correct_answer: INDEPENDENT_REVIEW_CORRECT_ANSWER } : { correct_answer: questionContext.correctAnswer ?? "" }),
                 references: formatAiReferences(referencesRef.current),
                 user_message: ""
             });
@@ -1779,6 +1788,7 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                     text: cached.text,
                     error: null,
                     truncated: !1,
+                    toolsDropped: !1,
                     usage: "number" == typeof cached.tokens ? { totalTokenCount: cached.tokens } : cached.tokens ?? null,
                     model: cached.model ?? null,
                     citations: [],
@@ -1847,6 +1857,7 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                 text: result.text ?? "",
                 error: null,
                 truncated: !!result.truncated,
+                toolsDropped: result?.toolsDropped === !0,
                 usage: result.usage ?? null,
                 model: result.model ?? null,
                 citations: citations,
@@ -2862,12 +2873,12 @@ const buildAiDiagnostics = ({ references: references, library: library, explanat
     lastError: lastError ? String(lastError) : null
 });
 
-function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, error: error = null, questionId: questionId = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveToNote: onSaveToNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], toolActivity: toolActivity = null, aiExplanation: aiExplanation = null, onGenerateExplanation: onGenerateExplanation, onRegenerateExplanation: onRegenerateExplanation, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, libraryOptions: libraryOptions = [], libraryKey: libraryKey = null, libraryEnabled: libraryEnabled = !1, libraryBusy: libraryBusy = !1, libraryMissingKey: libraryMissingKey = null, libraryError: libraryError = null, onSelectLibrary: onSelectLibrary, onToggleLibrary: onToggleLibrary, onOpenCitation: onOpenCitation, className: className = "", style: style, mode: mode = "pane", aiDiagnostics: aiDiagnostics = null}) {
+function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, error: error = null, questionId: questionId = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveToNote: onSaveToNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], toolActivity: toolActivity = null, toolsDropped: toolsDropped = !1, aiExplanation: aiExplanation = null, onGenerateExplanation: onGenerateExplanation, onRegenerateExplanation: onRegenerateExplanation, independentReview: independentReview = !1, onTabChange: onTabChange, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, libraryOptions: libraryOptions = [], libraryKey: libraryKey = null, libraryEnabled: libraryEnabled = !1, libraryBusy: libraryBusy = !1, libraryMissingKey: libraryMissingKey = null, libraryError: libraryError = null, onSelectLibrary: onSelectLibrary, onToggleLibrary: onToggleLibrary, onOpenCitation: onOpenCitation, className: className = "", style: style, mode: mode = "pane", aiDiagnostics: aiDiagnostics = null}) {
     // The explanation card is the single visible copy of the seeded AI
     // explanation. The seeded assistant message stays in the hook's history
     // (it is part of the conversation sent to the model) but is filtered out
     // of the rendered thread.
-    const [draft, setDraft] = i.useState(""), messages = isAIAvailable ? chatMessages : [], messageListRef = i.useRef(null), textareaRef = i.useRef(null), nearBottomRef = i.useRef(!1), previousMessageCountRef = i.useRef(messages.length), lastUserMessage = [ ...messages ].reverse().find(e => "user" === e.role)?.content || "", explanationStatus = aiExplanation?.status || "idle", explanationText = isAIAvailable ? aiExplanation?.text || "" : "", explanationError = aiExplanation?.error || "", explanationTruncated = !!aiExplanation?.truncated, explanationCitations = Array.isArray(aiExplanation?.citations) ? aiExplanation.citations : [], explanationToolActivity = aiExplanation?.toolActivity || null, [explanationCopied, setExplanationCopied] = i.useState(!1), copyExplanation = i.useCallback(async () => {
+    const [draft, setDraft] = i.useState(""), messages = isAIAvailable ? chatMessages : [], messageListRef = i.useRef(null), textareaRef = i.useRef(null), nearBottomRef = i.useRef(!1), previousMessageCountRef = i.useRef(messages.length), lastUserMessage = [ ...messages ].reverse().find(e => "user" === e.role)?.content || "", explanationStatus = aiExplanation?.status || "idle", explanationText = isAIAvailable ? aiExplanation?.text || "" : "", explanationError = aiExplanation?.error || "", explanationTruncated = !!aiExplanation?.truncated, explanationCitations = Array.isArray(aiExplanation?.citations) ? aiExplanation.citations : [], explanationToolActivity = aiExplanation?.toolActivity || null, explanationToolsDropped = !!aiExplanation?.toolsDropped, [explanationCopied, setExplanationCopied] = i.useState(!1), copyExplanation = i.useCallback(async () => {
         if (!explanationText) return;
         try {
             await navigator.clipboard.writeText(explanationText), setExplanationCopied(!0), setTimeout(() => setExplanationCopied(!1), 1500);
@@ -2954,6 +2965,8 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
         [ "Tools declared", String(aiDiagnostics.toolsCount) ],
         [ "Explanation", `${aiDiagnostics.explanation.status}${aiDiagnostics.explanation.error ? ` · ${aiDiagnostics.explanation.error}` : ""}` ],
         [ "Prefetch", aiDiagnostics.prefetch.enabled ? `on · ${aiDiagnostics.prefetch.status}` : "off" ],
+        [ "Independent review", independentReview ? "on" : "off" ],
+        [ "Official context", independentReview ? "hidden" : "shown" ],
         [ "Last AI error", aiDiagnostics.lastError || "none" ]
     ] : [];
     const toolTone = toolActivity?.tone === "error" ? "var(--incorrect)" : toolActivity?.tone === "success" ? "#22c55e" : "var(--mm-exp-muted)", isPane = "pane" === mode;
@@ -3048,6 +3061,13 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                                 background: "var(--mm-exp-surface)"
                             },
                             children: "Truncated"
+                        }), independentReview && s.jsx("span", {
+                            className: "rounded-full px-1.5 py-0.5 text-[10px] font-semibold",
+                            style: {
+                                color: "var(--mm-exp-muted)",
+                                background: "var(--mm-exp-surface)"
+                            },
+                            children: "Independent review"
                         }) ]
                     }), "ready" === explanationStatus && s.jsxs("div", {
                         className: "flex items-center gap-1",
@@ -3071,6 +3091,28 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                             children: "Regenerate"
                         }) ]
                     }) ]
+                }), independentReview && s.jsxs("div", {
+                    className: "flex flex-wrap items-center gap-2 text-[10px] leading-snug",
+                    style: {
+                        color: "var(--mm-exp-muted)"
+                    },
+                    children: [ s.jsx("span", {
+                        children: "Official answer and explanation are hidden from the AI."
+                    }), "function" == typeof onTabChange && s.jsx("button", {
+                        type: "button",
+                        onClick: () => onTabChange("explanation"),
+                        className: "font-semibold underline",
+                        style: {
+                            color: "var(--mm-exp-accent)"
+                        },
+                        children: "View official explanation"
+                    }) ]
+                }), independentReview && !libraryKey && s.jsx("p", {
+                    className: "text-[10px] leading-snug",
+                    style: {
+                        color: "var(--mm-exp-muted)"
+                    },
+                    children: "Select a library for independent review; otherwise the AI uses only its own knowledge."
                 }), "idle" === explanationStatus && s.jsxs("div", {
                     className: "flex items-center justify-between gap-2",
                     children: [ s.jsx("p", {
@@ -3111,6 +3153,12 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                         citations: explanationCitations,
                         onOpenCitation: onOpenCitation
                     }) ]
+                }), explanationToolsDropped && s.jsx("p", {
+                    className: "text-[10px] leading-snug",
+                    style: {
+                        color: "var(--mm-exp-muted)"
+                    },
+                    children: "Library tools were rejected for this model; answered without them."
                 }), "error" === explanationStatus && s.jsxs("div", {
                     children: [ s.jsx("p", {
                         className: "text-xs",
@@ -3327,7 +3375,13 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                         }) ]
                     }) ]
                 }) ]
-            }, message.id)), isAIAvailable && error && s.jsxs("div", {
+            }, message.id)), toolsDropped && s.jsx("p", {
+                className: "text-[10px] leading-snug",
+                style: {
+                    color: "var(--mm-exp-muted)"
+                },
+                children: "Library tools were rejected for this model; answered without them."
+            }), isAIAvailable && error && s.jsxs("div", {
                 className: "rounded-xl border px-3 py-2 text-xs",
                 style: {
                     color: "var(--incorrect)",
@@ -5657,7 +5711,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         dbId: contentDbIdForPath(dbPath),
         platform: platform,
         questionId: currentQuestion?.id
-    }), [ currentQuestion?.id, selectedAnswerId, isAnswered, progressKey, bankId, platform, dbPath ]), aiContext = currentQuestion && isAnswered && ("study" === mode || isReviewMode) ? function() {
+    }), [ currentQuestion?.id, selectedAnswerId, isAnswered, progressKey, bankId, platform, dbPath ]), independentReview = i.useMemo(() => geminiClient.getSettings().independentReview === !0, [ currentQuestion?.id, isAnswered ]), aiContext = currentQuestion && isAnswered && ("study" === mode || isReviewMode) ? function() {
         const correctOption = currentAnswerOptions.find(e => e.is_correct), selectedOption = currentAnswerOptions.find(e => e.id === selectedAnswerId);
         return {
             questionId: currentQuestion.id,
@@ -5665,13 +5719,15 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
             choices: currentAnswerOptions.map(e => ({
                 label: e.label,
                 text: e.text || e.answer_text,
-                isCorrect: e.is_correct
+                ...(independentReview ? {} : { isCorrect: e.is_correct })
             })),
-            correctAnswer: correctOption?.label || "",
-            userAnswer: selectedOption?.label || "",
-            selectedAnswerText: selectedOption?.text || selectedOption?.answer_text,
-            isCorrect: !!selectedOption?.is_correct,
-            explanation: currentQuestion.explanation,
+            ...(independentReview ? {} : {
+                correctAnswer: correctOption?.label || "",
+                userAnswer: selectedOption?.label || "",
+                selectedAnswerText: selectedOption?.text || selectedOption?.answer_text,
+                isCorrect: !!selectedOption?.is_correct,
+                explanation: currentQuestion.explanation
+            }),
             labData: currentQuestion.labs,
             hasImage: currentQuestion.has_image,
             discipline: currentQuestion.discipline,
@@ -5690,8 +5746,10 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                 label: e.label,
                 text: e.text || e.answer_text
             })),
-            correctAnswer: correctOption?.label || "",
-            explanation: currentQuestion.explanation,
+            ...(independentReview ? {} : {
+                correctAnswer: correctOption?.label || "",
+                explanation: currentQuestion.explanation
+            }),
             labData: currentQuestion.labs,
             hasImage: currentQuestion.has_image,
             discipline: currentQuestion.discipline,
@@ -5773,7 +5831,10 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         onToggleLibrary: () => toggleAiLibrarySelection(aiLibrary),
         onOpenCitation: openCitation,
         onMakeFlashcard: aiMessageActions.onMakeFlashcard,
-        onSaveToNote: aiMessageActions.onSaveToNote
+        onSaveToNote: aiMessageActions.onSaveToNote,
+        independentReview: independentReview,
+        onTabChange: setExplanationTab,
+        toolsDropped: aiChat.toolsDropped
     };
     i.useEffect(() => {
         aiWalkthrough.reset(currentQuestion?.id), aiChat.reset(currentQuestion?.id);
@@ -5785,7 +5846,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         aiChat.seedExplanation(aiExplanation);
     }, [ aiExplanation.seedId, aiExplanation.questionId, aiExplanation.text, currentQuestion, aiChat.seedExplanation ]), i.useEffect(() => {
         aiContext && aiChat.setContext(aiContext);
-    }, [ currentQuestion?.id, isAnswered ]), i.useEffect(() => {
+    }, [ currentQuestion?.id, isAnswered, independentReview ]), i.useEffect(() => {
         // A library change clears the chat; an open citation must not survive it.
         setCitationTarget(null);
     }, [ aiLibrary.libraryKey ]);
@@ -12961,7 +13022,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         dbId: contentDbIdForPath(dbPath),
         platform: platform,
         questionId: currentQuestion?.id
-    }), [ currentQuestion?.id, selectedAnswer, isAnswered, progressKey, bankId, platform, dbPath ]), aiContext = currentQuestion && isAnswered && ("exam" !== mode || isReviewMode) ? function() {
+    }), [ currentQuestion?.id, selectedAnswer, isAnswered, progressKey, bankId, platform, dbPath ]), independentReview = i.useMemo(() => geminiClient.getSettings().independentReview === !0, [ currentQuestion?.id, isAnswered ]), aiContext = currentQuestion && isAnswered && ("exam" !== mode || isReviewMode) ? function() {
         const selectedOption = currentAnswerOptions.find(e => e.answer_key === selectedAnswer);
         return {
             questionId: currentQuestion.id,
@@ -12969,13 +13030,15 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             choices: currentAnswerOptions.map(e => ({
                 label: e.answer_key,
                 text: e.answer_text,
-                isCorrect: e.answer_key === currentQuestion.correct_answer
+                ...(independentReview ? {} : { isCorrect: e.answer_key === currentQuestion.correct_answer })
             })),
-            correctAnswer: currentQuestion.correct_answer,
-            userAnswer: selectedAnswer || "",
-            selectedAnswerText: selectedOption?.answer_text,
-            isCorrect: selectedAnswer === currentQuestion.correct_answer,
-            explanation: currentQuestion.explanation,
+            ...(independentReview ? {} : {
+                correctAnswer: currentQuestion.correct_answer,
+                userAnswer: selectedAnswer || "",
+                selectedAnswerText: selectedOption?.answer_text,
+                isCorrect: selectedAnswer === currentQuestion.correct_answer,
+                explanation: currentQuestion.explanation
+            }),
             hasImage: currentQuestion.question_text?.includes("<img"),
             discipline: currentQuestion.discipline,
             system: currentQuestion.system,
@@ -12991,8 +13054,10 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             label: e.answer_key,
             text: e.answer_text
         })),
-        correctAnswer: currentQuestion.correct_answer,
-        explanation: currentQuestion.explanation,
+        ...(independentReview ? {} : {
+            correctAnswer: currentQuestion.correct_answer,
+            explanation: currentQuestion.explanation
+        }),
         hasImage: currentQuestion.question_text?.includes("<img"),
         discipline: currentQuestion.discipline,
         system: currentQuestion.system,
@@ -13076,7 +13141,10 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         onToggleLibrary: () => toggleAiLibrarySelection(aiLibrary),
         onOpenCitation: openCitation,
         onMakeFlashcard: aiMessageActions.onMakeFlashcard,
-        onSaveToNote: aiMessageActions.onSaveToNote
+        onSaveToNote: aiMessageActions.onSaveToNote,
+        independentReview: independentReview,
+        onTabChange: setExplanationTab,
+        toolsDropped: aiChat.toolsDropped
     };
     i.useEffect(() => {
         aiWalkthrough.reset(currentQuestion?.id), aiChat.reset(currentQuestion?.id);
@@ -13088,7 +13156,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         aiChat.seedExplanation(aiExplanation);
     }, [ aiExplanation.seedId, aiExplanation.questionId, aiExplanation.text, currentQuestion, aiChat.seedExplanation ]), i.useEffect(() => {
         aiContext && aiChat.setContext(aiContext);
-    }, [ currentQuestion?.id, isAnswered ]), i.useEffect(() => {
+    }, [ currentQuestion?.id, isAnswered, independentReview ]), i.useEffect(() => {
         // A library change clears the chat; an open citation must not survive it.
         setCitationTarget(null);
     }, [ aiLibrary.libraryKey ]);
@@ -19103,7 +19171,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         dbId: contentDbIdForPath(dbPath),
         platform: platform,
         questionId: currentQuestion?.id
-    }), [ currentQuestion?.id, selectedAnswer, isAnswered, progressKey, bankId, platform, dbPath ]), aiContext = currentQuestion && isAnswered ? function() {
+    }), [ currentQuestion?.id, selectedAnswer, isAnswered, progressKey, bankId, platform, dbPath ]), independentReview = i.useMemo(() => geminiClient.getSettings().independentReview === !0, [ currentQuestion?.id, isAnswered ]), aiContext = currentQuestion && isAnswered ? function() {
         const selectedOption = currentAnswerOptions.find(e => e.answer_key === selectedAnswer);
         return {
             questionId: currentQuestion.id,
@@ -19111,13 +19179,15 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             choices: currentAnswerOptions.map(e => ({
                 label: e.answer_key,
                 text: e.answer_text,
-                isCorrect: e.answer_key === currentQuestion.correct_answer
+                ...(independentReview ? {} : { isCorrect: e.answer_key === currentQuestion.correct_answer })
             })),
-            correctAnswer: currentQuestion.correct_answer,
-            userAnswer: selectedAnswer || "",
-            selectedAnswerText: selectedOption?.answer_text,
-            isCorrect: selectedAnswer === currentQuestion.correct_answer,
-            explanation: currentQuestion.explanation,
+            ...(independentReview ? {} : {
+                correctAnswer: currentQuestion.correct_answer,
+                userAnswer: selectedAnswer || "",
+                selectedAnswerText: selectedOption?.answer_text,
+                isCorrect: selectedAnswer === currentQuestion.correct_answer,
+                explanation: currentQuestion.explanation
+            }),
             hasImage: currentQuestion.question_text?.includes("<img"),
             discipline: currentQuestion.discipline,
             system: currentQuestion.system,
@@ -19133,8 +19203,10 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             label: e.answer_key,
             text: e.answer_text
         })),
-        correctAnswer: currentQuestion.correct_answer,
-        explanation: currentQuestion.explanation,
+        ...(independentReview ? {} : {
+            correctAnswer: currentQuestion.correct_answer,
+            explanation: currentQuestion.explanation
+        }),
         hasImage: currentQuestion.question_text?.includes("<img"),
         discipline: currentQuestion.discipline,
         system: currentQuestion.system,
@@ -19218,7 +19290,10 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         onToggleLibrary: () => toggleAiLibrarySelection(aiLibrary),
         onOpenCitation: openCitation,
         onMakeFlashcard: aiMessageActions.onMakeFlashcard,
-        onSaveToNote: aiMessageActions.onSaveToNote
+        onSaveToNote: aiMessageActions.onSaveToNote,
+        independentReview: independentReview,
+        onTabChange: setExplanationTab,
+        toolsDropped: aiChat.toolsDropped
     };
     i.useEffect(() => {
         aiWalkthrough.reset(currentQuestion?.id), aiChat.reset(currentQuestion?.id);
@@ -19230,7 +19305,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         aiChat.seedExplanation(aiExplanation);
     }, [ aiExplanation.seedId, aiExplanation.questionId, aiExplanation.text, currentQuestion, aiChat.seedExplanation ]), i.useEffect(() => {
         aiContext && aiChat.setContext(aiContext);
-    }, [ currentQuestion?.id, isAnswered ]), i.useEffect(() => {
+    }, [ currentQuestion?.id, isAnswered, independentReview ]), i.useEffect(() => {
         // A library change clears the chat; an open citation must not survive it.
         setCitationTarget(null);
     }, [ aiLibrary.libraryKey ]);
