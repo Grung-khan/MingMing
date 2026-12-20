@@ -904,14 +904,73 @@ fn effective_db_path(
     (path.to_path_buf(), None)
 }
 
+/// Resolve a `db_register` path against the local-databases root.
+///
+/// The renderer builds relative paths as `local-databases/<name>/<primaryDb>`
+/// (settings-config.js), which already carries the root folder's own name.
+/// Joining that verbatim under the root doubled the segment
+/// (`.../local-databases/local-databases/<name>/...`), so a relative path is
+/// normalized first: a leading `./` and one leading `local-databases`
+/// component are stripped before the join.
+///
+/// Absolute paths are returned unchanged - a caller may name a file outside
+/// the root, and that is existing behaviour.
+///
+/// A relative path that climbs out of the root with `..` is rejected: the pool
+/// would otherwise open a database the content root does not own.
+pub(crate) fn normalize_register_path(
+    base: &std::path::Path,
+    raw: &std::path::Path,
+) -> Result<std::path::PathBuf, String> {
+    use std::path::Component;
+
+    if raw.is_absolute() {
+        return Ok(raw.to_path_buf());
+    }
+
+    let mut components = raw.components().peekable();
+    // A leading "./" says nothing about where the file is.
+    while matches!(components.peek(), Some(Component::CurDir)) {
+        components.next();
+    }
+    // The renderer prefixes a relative path with the root folder's own name.
+    if matches!(components.peek(), Some(Component::Normal(c)) if c.to_str() == Some("local-databases"))
+    {
+        components.next();
+    }
+
+    // Normalize lexically: `..` pops one component, and popping past the start
+    // means the result would land outside the root.
+    let mut normalized = std::path::PathBuf::new();
+    for component in components {
+        match component {
+            Component::ParentDir => {
+                if !normalized.pop() {
+                    return Err(format!(
+                        "database path escapes the local-databases root: {}",
+                        raw.display()
+                    ));
+                }
+            }
+            Component::Normal(part) => normalized.push(part),
+            Component::CurDir => {}
+            Component::RootDir | Component::Prefix(_) => {
+                // Not reachable for a relative path; reject rather than drop it.
+                return Err(format!(
+                    "database path is not relative to the local-databases root: {}",
+                    raw.display()
+                ));
+            }
+        }
+    }
+
+    Ok(base.join(normalized))
+}
+
 fn register_database(pool: &DbPool, req: &RegisterRequest) -> Result<String, String> {
     // Accept an absolute path, or a path relative to the local-databases root.
-    let raw = std::path::Path::new(&req.path);
-    let path = if raw.is_absolute() {
-        raw.to_path_buf()
-    } else {
-        local_databases_dir().join(&req.path)
-    };
+    let path =
+        normalize_register_path(&local_databases_dir(), std::path::Path::new(&req.path))?;
     if !path.is_file() {
         return Err(format!("database file not found: {}", path.display()));
     }
@@ -1384,6 +1443,75 @@ mod register_path_tests {
         assert_ne!(pool.known_path(&registered).unwrap(), main);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod register_normalize_tests {
+    use super::normalize_register_path;
+    use std::path::{Path, PathBuf};
+
+    fn root() -> &'static Path {
+        // A fake root: the helper is lexical, it never touches the filesystem.
+        Path::new("ROOT")
+    }
+
+    #[test]
+    fn strips_the_duplicated_root_segment() {
+        let p = normalize_register_path(root(), Path::new("local-databases/foo/foo.db")).unwrap();
+        assert_eq!(p, root().join("foo").join("foo.db"));
+    }
+
+    #[test]
+    fn plain_relative_path_is_joined_once() {
+        let p = normalize_register_path(root(), Path::new("foo/foo.db")).unwrap();
+        assert_eq!(p, root().join("foo").join("foo.db"));
+    }
+
+    #[test]
+    fn leading_dot_slash_is_ignored() {
+        let p =
+            normalize_register_path(root(), Path::new("./local-databases/foo/foo.db")).unwrap();
+        assert_eq!(p, root().join("foo").join("foo.db"));
+    }
+
+    #[test]
+    fn only_the_first_root_segment_is_stripped() {
+        // A folder that happens to be named local-databases inside the root
+        // keeps its place: only the leading component is the root's name.
+        let p = normalize_register_path(
+            root(),
+            Path::new("local-databases/local-databases/foo.db"),
+        )
+        .unwrap();
+        assert_eq!(p, root().join("local-databases").join("foo.db"));
+    }
+
+    #[test]
+    fn escape_is_rejected() {
+        let err = normalize_register_path(root(), Path::new("../outside.db")).unwrap_err();
+        assert!(err.contains("escapes"), "{err}");
+        let err = normalize_register_path(root(), Path::new("foo/../../outside.db")).unwrap_err();
+        assert!(err.contains("escapes"), "{err}");
+        // The root prefix does not launder an escape either.
+        let err =
+            normalize_register_path(root(), Path::new("local-databases/../../outside.db"))
+                .unwrap_err();
+        assert!(err.contains("escapes"), "{err}");
+    }
+
+    #[test]
+    fn parent_dir_that_stays_inside_is_normalized() {
+        let p = normalize_register_path(root(), Path::new("foo/../bar/bar.db")).unwrap();
+        assert_eq!(p, root().join("bar").join("bar.db"));
+    }
+
+    #[test]
+    fn absolute_path_is_unchanged() {
+        let abs: PathBuf = std::env::temp_dir().join("some").join("absolute").join("path.db");
+        assert!(abs.is_absolute());
+        let p = normalize_register_path(root(), &abs).unwrap();
+        assert_eq!(p, abs);
     }
 }
 
