@@ -282,6 +282,26 @@ test('the chat template variables validate and compose leaves no declared token 
   assert.doesNotMatch(composed, /\{\{\s*(question_context|mode_instructions|library_context|latest_user_message)\s*\}\}/);
 });
 
+test('the explanation style asks for library citations by title, library and doc id', async () => {
+  freshStorage();
+  const { PROMPT_IDS, PROMPT_DEFINITIONS, validatePromptTemplate } = await load();
+  const id = PROMPT_IDS.EXPLANATION_STYLE;
+  const template = PROMPT_DEFINITIONS[id].defaultTemplate;
+
+  assert.match(template, /Title - <library name from the grounding hint> \(Doc ID: N\)/);
+  assert.deepEqual(validatePromptTemplate(id, template), {
+    ok: true,
+    errors: [],
+    unknownVariables: [],
+    missingVariables: [],
+  });
+  assert.deepEqual(
+    PROMPT_DEFINITIONS[id].variables.map((variable) => variable.name),
+    ['question', 'options', 'correct_answer', 'references', 'user_message'],
+    'no new template variable was added'
+  );
+});
+
 test('chat mode snippets are internal, complete and frozen', async () => {
   const { CHAT_MODE_SNIPPETS, chatModeSnippet } = await load();
   assert.ok(Object.isFrozen(CHAT_MODE_SNIPPETS));

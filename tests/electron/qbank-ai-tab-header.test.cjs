@@ -46,6 +46,11 @@ test('explanation actions are a sibling of the tablist, not a tablist child', ()
   );
   assert.match(
     tabs,
+    /mm-explanation-tab-actions[\s\S]*?pointerEvents: "auto"[\s\S]*?position: "relative"[\s\S]*?zIndex: 1[\s\S]*?flexWrap: "wrap"[\s\S]*?justifyContent: "flex-end"/,
+    'expected the actions container to wrap instead of clipping on narrow widths'
+  );
+  assert.match(
+    tabs,
     /mm-explanation-tab-actions[\s\S]*?pointerEvents: "auto"[\s\S]*?position: "relative"[\s\S]*?zIndex: 1/,
     'expected the actions container to stay hit-testable above the bar'
   );
@@ -95,12 +100,19 @@ test('every AI tab mount receives the action handlers and state', () => {
 
   const requiredKeys = [
     'messages:',
+    'isLoading:',
     'isAIAvailable:',
     'prefetchEnabled:',
     'onTogglePrefetch:',
     'persistenceEnabled:',
     'onClearSaved:',
-    'onClearChat:'
+    'onClearChat:',
+    'libraryOptions:',
+    'libraryKey:',
+    'libraryEnabled:',
+    'libraryBusy:',
+    'onSelectLibrary:',
+    'onToggleLibrary:'
   ];
 
   let index = 0;
@@ -155,10 +167,54 @@ test('disabled AI tab actions explain why they are disabled', () => {
   assert.match(actions, /"aria-label": "Clear saved AI explanations for this bank"/);
   assert.match(actions, /"aria-label": "Clear chat"/);
 
-  const disabledCount = (actions.match(/disabled:/g) || []).length;
+  const disabledCount = (actions.match(/disabled:\s/g) || []).length;
   const titleCount = (actions.match(/\btitle:/g) || []).length;
   assert.ok(
     titleCount >= disabledCount,
     'expected every disabled action to carry an explanatory title'
+  );
+});
+
+test('the library select and power toggle live in the top action row', () => {
+  const src = readRepoFile('public', 'assets', 'qbank.js');
+  const actions = sliceBetween(
+    src,
+    'function AiTabActions(',
+    '// ---- Question Display & Chat Panel ----'
+  );
+
+  assert.match(actions, /"aria-label": "Reference library for AI grounding"/);
+  assert.match(actions, /"aria-label": "Ground AI answers in the selected library"/);
+  assert.match(actions, /mm-themed-select mm-ai-library-select min-w-0/);
+  assert.match(actions, /"aria-checked": !!libraryEnabled/);
+  assert.match(actions, /"aria-pressed": !!libraryEnabled/);
+  assert.match(
+    actions,
+    /isAIAvailable && \(libraryOptions\.length > 0 \|\| libraryMissingKey \|\| libraryError\)/,
+    'the no-key state shows no library control'
+  );
+});
+
+test('the AI explanation header is de-duplicated', () => {
+  const src = readRepoFile('public', 'assets', 'qbank.js');
+  const ui = sliceBetween(src, 'function AiTabContent(', 'function AiTabActions(');
+  const card = sliceBetween(ui, 'mm-ai-explanation-card', 'isAIAvailable && 0 === messages.length');
+
+  assert.match(card, /children: "Independent review"/, 'the badge stays');
+  assert.equal(
+    (card.match(/children: "View official explanation"/g) || []).length,
+    1,
+    'exactly one compact reveal button'
+  );
+  assert.match(
+    card,
+    /onClick: \(\) => onTabChange\("explanation"\)/,
+    'the reveal button opens the official Explanation tab'
+  );
+  assert.doesNotMatch(card, /children: "AI-generated"/, 'the redundant AI-generated label is gone');
+  assert.doesNotMatch(
+    card,
+    /Official answer and explanation are hidden from the AI\./,
+    'the descriptive sentence is gone'
   );
 });

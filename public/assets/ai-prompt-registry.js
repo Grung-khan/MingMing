@@ -165,6 +165,7 @@ LABS
 
 REFERENCES
 - Preserve supplied references exactly: same title, same link, unchanged. Put a topic label first if one is given.
+- When citing a library source, write "Title - <library name from the grounding hint> (Doc ID: N)".
 - Never invent a title, PMID, DOI, or URL. No inline citation numbers unless the supplied references are numbered. Do not add to the supplied list.
 - If no references are supplied: either cite at most 1-3 well-known standard texts as plain text with no links, or write "No references supplied." Never fabricate one to fill the section.
 

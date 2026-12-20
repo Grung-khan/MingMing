@@ -111,10 +111,9 @@ test('every AI tab mount receives the independent review state and the tab switc
 
 test('the AI tab shows the badge, the reveal button and the no-library note', () => {
   assert.match(SRC, /children: "Independent review"/, 'badge label');
-  assert.match(
-    SRC,
-    /children: "Official answer and explanation are hidden from the AI\."/,
-    'one-line notice'
+  assert.ok(
+    !SRC.includes('Official answer and explanation are hidden from the AI.'),
+    'the duplicate one-line notice is gone'
   );
   assert.match(SRC, /children: "View official explanation"/, 'reveal button');
   assert.match(

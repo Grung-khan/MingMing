@@ -124,15 +124,16 @@ test('the AI ASSISTANT header row is gone and its actions live in the tab bar', 
   assert.match(actions, /className: "mm-ai-tab-action inline-flex items-center justify-center w-8 h-8/);
 });
 
-test('the library control is folded into the composer instead of a full-width row', () => {
+test('the library control lives in the top action row, not a full-width row', () => {
   const ui = aiTabUi(readQbank());
 
   assert.ok(
     !ui.includes('className: "flex items-center gap-2 px-3 py-1.5 border-b flex-shrink-0"'),
     'the standalone library row is gone'
   );
-  assert.ok(ui.indexOf('mm-ai-composer') < ui.indexOf('mm-ai-library-select'), 'the chip lives in the composer');
-  assert.match(ui, /mm-themed-select mm-ai-library-select min-w-0 flex-1/);
+  assert.ok(ui.indexOf('function AiTabActions') < ui.indexOf('mm-ai-library-select'), 'the select is in AiTabActions');
+  assert.match(ui, /mm-themed-select mm-ai-library-select min-w-0"/);
+  assert.ok(!/mm-ai-library-select[^"]*flex-1/.test(ui), 'the select no longer stretches a composer row');
   assert.match(ui, /height: "24px"/);
   assert.match(ui, /mm-ai-library-power inline-flex h-6 w-6/);
   assert.match(ui, /Saved library "\$\{libraryMissingKey\}" is not installed/);
@@ -140,8 +141,10 @@ test('the library control is folded into the composer instead of a full-width ro
 
 test('the composer stays compact and pinned', () => {
   const ui = aiTabUi(readQbank());
+  const composer = ui.match(/className: "mm-ai-composer[^"]*"/)?.[0] || "";
 
-  assert.match(ui, /className: "mm-ai-composer flex flex-col gap-1 py-1\.5 border-t flex-shrink-0"/);
+  assert.equal(composer, 'className: "mm-ai-composer flex flex-col gap-1 py-1.5 flex-shrink-0"');
+  assert.ok(!composer.includes('border-t'), 'no rule above the entry field');
   assert.match(ui, /mm-ai-composer-input flex-1 resize-none rounded-lg border px-2\.5 py-1\.5 text-\[13px\]/);
   assert.match(ui, /flex items-center justify-center w-7 h-7 rounded-lg/);
   assert.match(ui, /maxHeight: "96px"/);
@@ -161,5 +164,5 @@ test('AI sections use the pane padding token instead of extra px-3/px-4', () => 
   const ui = aiTabUi(readQbank());
 
   assert.ok(count(ui, /paddingInline: "var\(--mm-exp-pad\)"/g) >= 3, 'thread, tool line and composer share the pad');
-  assert.match(ui, /style: \{\s*borderColor: "var\(--mm-exp-border\)",\s*backgroundColor: "var\(--mm-exp-surface\)",\s*paddingInline: "var\(--mm-exp-pad\)"/);
+  assert.match(ui, /style: \{\s*backgroundColor: "var\(--mm-exp-surface\)",\s*paddingInline: "var\(--mm-exp-pad\)"/);
 });
