@@ -59,8 +59,9 @@ function readLegacyValue() {
 
 function writeLegacyValue(value) {
     try {
-        safeLocalStorage.setItem(NOTES_LEGACY_KEY, JSON.stringify(value));
-        return true;
+        if (safeLocalStorage.setItem(NOTES_LEGACY_KEY, JSON.stringify(value))) return true;
+        logger.error("Failed to write legacy notebook: storage rejected the write", null, "NotesService");
+        return false;
     } catch (e) {
         logger.error("Failed to write legacy notebook", e, "NotesService");
         return false;
@@ -140,7 +141,7 @@ export async function renameTopic(id, name) {
         }
     };
     walk(value.notes);
-    writeLegacyValue(value);
+    return writeLegacyValue(value);
 }
 
 export async function deleteTopic(id) {
@@ -157,7 +158,7 @@ export async function deleteTopic(id) {
         }
     };
     walk(value.notes);
-    writeLegacyValue(value);
+    return writeLegacyValue(value);
 }
 
 // ---- Notes -----------------------------------------------------
@@ -224,7 +225,7 @@ export async function createNote(fields) {
         updatedAt: now
     };
     value.notes.push(note);
-    writeLegacyValue(value);
+    if (!writeLegacyValue(value)) throw new Error("note could not be saved: storage rejected the write");
     return getNote(note.id);
 }
 
@@ -252,7 +253,7 @@ export async function updateNote(id, fields) {
         return false;
     };
     walk(value.notes);
-    writeLegacyValue(value);
+    if (!writeLegacyValue(value)) throw new Error("note could not be updated: storage rejected the write");
     return getNote(id);
 }
 
@@ -275,7 +276,7 @@ export async function deleteNote(id) {
         return kept;
     };
     value.notes = walk(value.notes);
-    writeLegacyValue(value);
+    return writeLegacyValue(value);
 }
 
 export async function moveNote(id, parentId) {
@@ -296,7 +297,7 @@ export async function moveNote(id, parentId) {
         return false;
     };
     walk(value.notes);
-    writeLegacyValue(value);
+    return writeLegacyValue(value);
 }
 
 // ---- Legacy migration -----------------------------------------
@@ -316,7 +317,11 @@ function countLegacyNotes(value) {
 function markMigrated() {
     try {
         window.localStorage.setItem(LS_KEYS.NOTES_MIGRATED, "1");
-    } catch {}
+    } catch (e) {
+        // A lost marker only means the (verified, idempotent) migration runs
+        // again next boot; the legacy notes are still the source until then.
+        logger.warn("Could not persist the notes migration marker", e, "NotesService");
+    }
 }
 
 export async function migrateLegacyNotesOnce() {
@@ -342,7 +347,7 @@ export async function migrateLegacyNotesOnce() {
             throw new Error(`legacy import incomplete: ${imported}/${expected}`);
         }
         // Only after a verified import: the DB is now the source of truth.
-        safeLocalStorage.removeItem(NOTES_LEGACY_KEY);
+        safeLocalStorage.removeItem(NOTES_LEGACY_KEY); // best-effort cleanup: the marker stops a re-import
         markMigrated();
         logger.info(`Migrated ${imported} notes into notes.db`, null, "NotesService");
         return { migrated: Number(imported) };
@@ -401,7 +406,7 @@ export function writeDraft(id, draft) {
 
 export function clearDraft(id) {
     try {
-        window.localStorage.removeItem(LS_KEYS.NOTE_DRAFT(id));
+        window.localStorage.removeItem(LS_KEYS.NOTE_DRAFT(id)); // best-effort cache
     } catch {}
 }
 
@@ -438,6 +443,6 @@ export async function restoreNotes(value) {
         refreshNotesCache();
         return count;
     }
-    writeLegacyValue(value);
+    if (!writeLegacyValue(value)) return 0;
     return countLegacyNotes(value);
 }
