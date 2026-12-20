@@ -1,10 +1,11 @@
 // qbank-ai-chat-state.test.cjs -- source anchors for the tutor chat's request
 // lifecycle and history identity.
 //
-// qbank.js imports the real vendor facade at load time, so useAiTutorChat
-// cannot be instantiated in Node. These tests pin the three correctness rules:
-// a late reply from an aborted request is discarded, the saved chat id is
-// scoped to the bank, and a running request keeps the session it started with.
+// qbank.js imports the real vendor facade at load time, so neither the neutral
+// chat machine (ai-chat-session.js) nor the qbank wrapper can be instantiated
+// in Node. These tests pin the three correctness rules: a late reply from an
+// aborted request is discarded, the saved chat id is scoped to the bank, and a
+// running request keeps the session it started with.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -12,60 +13,49 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const QBNK = fs.readFileSync(path.join(process.cwd(), 'public', 'assets', 'qbank.js'), 'utf8');
+const AI_SESSION = fs.readFileSync(path.join(process.cwd(), 'public', 'assets', 'ai-chat-session.js'), 'utf8');
+
+function sliceBetween(source, startAnchor, endAnchor) {
+    const start = source.indexOf(startAnchor);
+    assert.ok(start >= 0, `${startAnchor} is present`);
+    const end = source.indexOf(endAnchor, start);
+    assert.ok(end > start, `${startAnchor} ends before ${endAnchor}`);
+    return source.slice(start, end);
+}
 
 function tutorChatBody() {
-    const start = QBNK.indexOf('function useAiTutorChat(');
-    assert.ok(start >= 0, 'useAiTutorChat is present');
-    const end = QBNK.indexOf('// ---- AI library selection (per bank) ----', start);
-    assert.ok(end > start, 'the hook ends before the library selection section');
-    return QBNK.slice(start, end);
+    return sliceBetween(QBNK, 'function useAiTutorChat(', '// ---- AI library selection (per bank) ----');
 }
 
-function sendMessageBody() {
-    const body = tutorChatBody();
-    const start = body.indexOf('sendMessage = i.useCallback');
-    assert.ok(start >= 0, 'sendMessage is present');
-    const end = body.indexOf('clearChat = i.useCallback', start);
-    assert.ok(end > start, 'sendMessage ends before clearChat');
-    return body.slice(start, end);
-}
-
-function resetBody() {
-    const body = tutorChatBody();
-    const start = body.indexOf('reset = i.useCallback');
-    assert.ok(start >= 0, 'reset is present');
-    const end = body.indexOf('return {', start);
-    assert.ok(end > start, 'reset ends before the hook return');
-    return body.slice(start, end);
-}
-
-function clearChatBody() {
-    const body = tutorChatBody();
-    const start = body.indexOf('clearChat = i.useCallback');
-    assert.ok(start >= 0, 'clearChat is present');
-    const end = body.indexOf('chatIdFor = i.useCallback', start);
-    assert.ok(end > start, 'clearChat ends before chatIdFor');
-    return body.slice(start, end);
+function runTurnBody() {
+    return sliceBetween(AI_SESSION, 'const runTurn = React.useCallback', 'const sendMessage = React.useCallback');
 }
 
 function abortInFlightBody() {
-    const body = tutorChatBody();
-    const start = body.indexOf('abortInFlight = i.useCallback');
-    assert.ok(start >= 0, 'abortInFlight is present');
-    const end = body.indexOf('openLibrarySession = i.useCallback', start);
-    assert.ok(end > start, 'abortInFlight and dropLibrarySession end before openLibrarySession');
-    return body.slice(start, end);
+    return sliceBetween(AI_SESSION, 'const abortInFlight = React.useCallback', 'const openLibrarySession = React.useCallback');
+}
+
+function clearChatBody() {
+    return sliceBetween(AI_SESSION, 'const clearChat = React.useCallback', 'const resetThread = React.useCallback');
+}
+
+function resetThreadBody() {
+    return sliceBetween(AI_SESSION, 'const resetThread = React.useCallback', '// Imperative thread update');
+}
+
+function wrapperResetBody() {
+    return sliceBetween(QBNK, 'const reset = i.useCallback', 'return {');
 }
 
 // ---- request generation guard -------------------------------------------
 
 test('a send owns a generation and a controller', () => {
-    const send = sendMessageBody();
-    assert.match(send, /const myRequestId = requestIdRef\.current/);
-    assert.match(send, /requestIdRef\.current !== myRequestId/);
-    assert.match(send, /controller\.signal\.aborted/);
+    const run = runTurnBody();
+    assert.match(run, /const myRequestId = requestIdRef\.current/);
+    assert.match(run, /requestIdRef\.current !== myRequestId/);
+    assert.match(run, /controller\.signal\.aborted/);
     assert.ok(
-        send.indexOf('abortInFlight();') < send.indexOf('const controller = new AbortController();'),
+        run.indexOf('abortInFlight();') < run.indexOf('const controller = new AbortController();'),
         'the previous controller is aborted before the new send starts'
     );
 });
@@ -74,24 +64,24 @@ test('every abort bumps the generation, and reset/clear/db change abort', () => 
     const abort = abortInFlightBody();
     assert.match(abort, /requestIdRef\.current \+= 1/, 'aborting invalidates the old generation');
     assert.match(abort, /controller\.abort\(\)/, 'the in-flight controller is aborted');
-    assert.match(abort, /dropLibrarySession = i\.useCallback\(\(\) => \{\s*abortInFlight\(\)/, 'dropping the session aborts first');
+    assert.match(abort, /dropLibrarySession = React\.useCallback\(\(\) => \{\s*abortInFlight\(\)/, 'dropping the session aborts first');
 
     assert.match(clearChatBody(), /dropLibrarySession\(\)/, 'clearChat aborts and bumps');
-    assert.match(resetBody(), /dropLibrarySession\(\)/, 'reset aborts and bumps');
+    assert.match(resetThreadBody(), /dropLibrarySession\(\)/, 'resetThread aborts and bumps');
     // The db-change effect and its cleanup run the same drop path.
-    assert.equal((tutorChatBody().match(/dropLibrarySession\(\)/g) || []).length >= 4, true);
+    assert.equal((AI_SESSION.match(/dropLibrarySession\(\)/g) || []).length >= 4, true);
 });
 
 test('the generation check runs before every message write', () => {
-    const send = sendMessageBody();
-    const guard = send.indexOf('if (isStaleRequest()) return;');
-    const write = send.indexOf('setMessages(d), messagesHistoryRef.current = d');
+    const run = runTurnBody();
+    const guard = run.indexOf('if (isStaleRequest()) return;');
+    const write = run.indexOf('setMessages(next);');
     assert.ok(guard >= 0, 'the success path has an aborted/generation guard');
     assert.ok(write >= 0, 'the success path still writes the reply');
     assert.ok(guard < write, 'a stale reply is discarded before setMessages/save');
 
-    const errorGuard = send.indexOf('if (isStaleRequest() || isAbortLikeError(err)) return;');
-    const errorWrite = send.indexOf('setError(aiChatErrorText(err))');
+    const errorGuard = run.indexOf('if (isStaleRequest() || isAbortLikeError(err)) return;');
+    const errorWrite = run.indexOf('setError(chatErrorText(err))');
     assert.ok(errorGuard >= 0, 'the error path has the same guard');
     assert.ok(errorGuard < errorWrite, 'a discarded request shows no error');
 });
@@ -104,9 +94,14 @@ test('chat history is keyed by the bank scope, not a bare question id', () => {
     assert.match(body, /`\$\{chatScope\}::\$\{id\}`/, 'the scope is composed into the chat id');
     assert.match(body, /const id = null == questionId \? "" : String\(questionId\)/);
 
-    const reset = resetBody();
-    assert.match(reset, /chatIdRef\.current = chatIdFor\(e\)/, 'reset stores the scoped id');
-    assert.match(reset, /geminiClient\.loadChatHistory\(chatIdRef\.current\)/, 'the lookup uses the scoped id');
+    const history = sliceBetween(body, 'const history = i.useMemo', 'const chat = useAiChatSession');
+    assert.match(history, /load: id => geminiClient\.loadChatHistory\(chatIdFor\(id\)\)/, 'the lookup uses the scoped id');
+    assert.match(history, /save: \(id, messages\) => geminiClient\.saveChatHistory\(chatIdFor\(id\), stripChatDecorations\(messages\)\)/);
+    assert.match(history, /clear: id => geminiClient\.deleteChatHistory\(chatIdFor\(id\)\)/);
+
+    assert.match(wrapperResetBody(), /chat\.resetThread\(questionId\)/, 'reset hands the scoped id to the machine');
+    assert.match(resetThreadBody(), /activeScopeRef\.current = nextScope/, 'the machine remembers the active scope');
+    assert.match(resetThreadBody(), /const saved = history\?\.load\?\.\(nextScope\) \|\| \[\]/, 'the lookup uses that scope');
 });
 
 test('all three session screens pass the bank scope and the question id', () => {
@@ -117,56 +112,79 @@ test('all three session screens pass the bank scope and the question id', () => 
 // ---- captured tool session ---------------------------------------------
 
 test('executeTool closes over the session captured at send time', () => {
-    const send = sendMessageBody();
-    assert.match(send, /const session = openLibrarySession\(\)/, 'the session is captured once per send');
-    assert.match(send, /const active = session;/, 'the tool executor uses the captured session');
-    assert.ok(!send.includes('const active = sessionRef.current;'), 'never the mutable ref');
-    assert.match(send, /sessionRef\.current !== active/, 'a library switch fails the tool closed');
-    assert.match(send, /code: "no_session"/);
+    const run = runTurnBody();
+    assert.match(run, /const session = openLibrarySession\(\)/, 'the session is captured once per send');
+    assert.match(run, /const active = session;/, 'the tool executor uses the captured session');
+    assert.ok(!run.includes('const active = sessionRef.current;'), 'never the mutable ref');
+    assert.match(run, /sessionRef\.current !== active/, 'a library switch fails the tool closed');
+    assert.match(run, /code: "no_session"/);
 });
 
 // ---- question identity guard -------------------------------------------
 
 test('a send captures the question id and a question change is stale', () => {
-    const body = tutorChatBody();
-    assert.match(body, /questionId: questionId = null/, 'the hook accepts the live question id');
-    assert.match(body, /questionIdRef = i\.useRef\(null\)/, 'a ref mirrors it');
+    assert.match(tutorChatBody(), /scopeId: questionId/, 'the wrapper mirrors the live question id into the machine');
+    assert.match(AI_SESSION, /scopeIdRef = React\.useRef\(null\)/, 'a ref mirrors it');
     assert.match(
-        body,
-        /questionIdRef\.current = null == questionId \? "" : String\(questionId\)/,
+        AI_SESSION,
+        /scopeIdRef\.current = null == scopeId \? "" : String\(scopeId\)/,
         'the ref is updated during render, before any effect runs'
     );
 
-    const send = sendMessageBody();
-    assert.match(send, /myQuestionId = questionIdRef\.current/, 'the id is captured at send');
+    const run = runTurnBody();
+    assert.match(run, /const myScopeId = scopeIdRef\.current/, 'the id is captured at send');
     assert.match(
-        send,
-        /controller\.signal\.aborted \|\| requestIdRef\.current !== myRequestId \|\| questionIdRef\.current !== myQuestionId/,
+        run,
+        /controller\.signal\.aborted \|\| requestIdRef\.current !== myRequestId \|\| scopeIdRef\.current !== myScopeId/,
         'the stale guard also compares the question id'
     );
 });
 
 test('late tool activity cannot land on the next question', () => {
-    const send = sendMessageBody();
+    const run = runTurnBody();
     assert.match(
-        send,
+        run,
         /onToolCall = name => \{\s*if \(isStaleRequest\(\)\) return;\s*setToolActivity\(describeToolEvent\(name, "call"\)\);/,
         'tool call is guarded'
     );
     assert.match(
-        send,
+        run,
         /onToolResult = \(name, outcome\) => \{\s*if \(isStaleRequest\(\)\) return;\s*setToolActivity\(describeToolEvent\(name, "result", outcome\)\);/,
         'tool result is guarded'
     );
 });
 
 test('the finally block settles loading and tool activity only for the current request', () => {
-    const send = sendMessageBody();
+    const run = runTurnBody();
     assert.match(
-        send,
-        /abortRef\.current === controller && requestIdRef\.current === myRequestId && questionIdRef\.current === myQuestionId && \(abortRef\.current = null, setToolActivity\(null\), setIsLoading\(!1\)\)/,
+        run,
+        /abortRef\.current === controller && requestIdRef\.current === myRequestId && scopeIdRef\.current === myScopeId && \(abortRef\.current = null, setToolActivity\(null\), setIsLoading\(false\)\)/,
         'a superseded reply never clears the next request state'
     );
+});
+
+// ---- module boundary ----------------------------------------------------
+
+test('the chat machine is reader-facing and the qbank wrapper is a thin adapter', () => {
+    assert.doesNotMatch(AI_SESSION, /from "\.\/qbank\.js"/, 'the core cannot import the qbank module');
+    assert.doesNotMatch(AI_SESSION, /from "\.\/DatabaseReaderAdapter\.js"/, 'the core cannot import the reader adapter');
+    assert.match(AI_SESSION, /export function useAiChatSession\(/);
+
+    const wrapper = tutorChatBody();
+    assert.match(wrapper, /useAiChatSession\(\{/, 'the wrapper delegates to the machine');
+    for (const ownedByCore of [
+        'createLibraryToolSession',
+        'generateChatResponseDetailed',
+        'buildCitationChips',
+        'wrapLibraryToolData',
+        'describeToolEvent',
+        'new AbortController'
+    ]) {
+        assert.ok(!wrapper.includes(ownedByCore), `the wrapper leaves ${ownedByCore} to the core`);
+    }
+    for (const keptByWrapper of [ 'buildQbankTurn', 'setContext', 'seedExplanation', 'chat.resetThread', 'stripChatDecorations' ]) {
+        assert.ok(wrapper.includes(keptByWrapper), `the wrapper keeps ${keptByWrapper}`);
+    }
 });
 
 // ---- hidden panel scroll ------------------------------------------------
@@ -223,12 +241,14 @@ test('the seeded AI explanation is not rendered twice', () => {
         'the seeded assistant message is skipped in the rendered thread'
     );
 
-    const hook = tutorChatBody();
-    assert.match(hook, /messagesHistoryRef\.current = next/, 'the seed stays in the history sent to the model');
+    const wrapper = tutorChatBody();
+    assert.match(wrapper, /chat\.updateThread\(current => \{/, 'the seed writes through the machine thread');
+    assert.match(wrapper, /const firstUser = withoutPrevious\.findIndex\(previous => "user" === previous\?\.role\);/, 'the seed keeps its ordering rule');
+    assert.match(AI_SESSION, /messagesRef\.current = next/, 'the seed stays in the history sent to the model');
 
-    const reset = resetBody();
-    assert.match(reset, /setMessages\(\[\]\)/, 'clear chat drops the visible thread');
-    assert.match(reset, /messagesHistoryRef\.current = \[\]/, 'clear chat also drops the seeded history');
+    const reset = wrapperResetBody();
+    assert.match(reset, /chat\.resetThread\(questionId\)/, 'clear chat drops the visible thread through the machine');
+    assert.match(resetThreadBody(), /messagesRef\.current = \[\]/, 'clear chat also drops the seeded history');
 });
 
 // ---- diagnostics -------------------------------------------------------

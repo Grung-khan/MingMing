@@ -136,6 +136,7 @@ import { isAiLibraryAvailable, libraryOptionsFromResources, resolveSavedLibrary 
 import { buildLibraryGroundingHint, wrapLibraryToolData, buildCitationChips, describeToolEvent } from "./ai-library-grounding.js";
 import { createLibraryToolSession, buildLibraryToolDeclarations } from "./ai-library-tools.js";
 import { dbInvoke } from "./db-invoke.js";
+import { useAiChatSession, isAbortLikeError } from "./ai-chat-session.js";
 
 import { interceptImagesInElement as interceptImagesInElement, processImagesInHtml as processImagesInHtml, imageLoader as imageLoader, loadMediaFromLocal as loadMediaFromLocal } from "./imageInterceptor.js";
 
@@ -1211,18 +1212,6 @@ function extractHtmlTableSummary(e) {
     };
 }
 
-// Short text for the chat bubble: the full reason is logged, never shown.
-function aiChatErrorText(error) {
-    if (!error) return "Failed to get AI response";
-    if (error.toolLoopExhausted) return "The AI couldn't finish after using the library. Try a narrower question.";
-    const code = typeof error.code === "string" ? error.code : "";
-    const message = error instanceof Error ? error.message : String(error);
-    if (code === "search_unavailable" || /search_unavailable/.test(message)) return "Search index unavailable for this library; you can still browse its table of contents.";
-    if (code === "budget_exhausted" || /budget|tool limit|too many tool/i.test(message)) return "Library lookup limit reached.";
-    if (code === "invoke_failed" || /invoke_failed/.test(message)) return "Couldn't read the library.";
-    return message || "Failed to get AI response";
-}
-
 // Citations are UI-only: saved history keeps the plain role/content/timestamp shape.
 function stripChatDecorations(messages) {
     return (Array.isArray(messages) ? messages : []).map(message => {
@@ -1231,228 +1220,213 @@ function stripChatDecorations(messages) {
     });
 }
 
+// ---- Tutor chat: the question-bank half of the neutral chat machine ----
+// useAiChatSession (ai-chat-session.js) owns the request lifecycle. Everything
+// below is what makes a turn a question-bank tutoring turn: the intent
+// classifier, the rolling tutoring memory, saved-walkthrough grounding, prompt
+// assembly and the per-bank history identity.
+
+function classifyChatIntent(message, context) {
+    const text = message.toLowerCase();
+    const meta = `${context?.topic || ""} ${context?.system || ""} ${context?.discipline || ""}`.toLowerCase();
+    return /image|x-ray|ct|mri|histology|histo|slide|ecg|ekg|rash|visual|see|finding/.test(text)
+        ? "image_interpretation"
+        : /compare|difference|vs\.?|versus|distinguish|differentiate/.test(text)
+          ? "compare_diagnoses"
+          : /next step|best next|next best|management|treatment|what should.*do/.test(text)
+            ? "next_step_reasoning"
+            : /memory|memor|high yield|buzzword|flashcard|mnemonic|recall/.test(text)
+              ? "high_yield_memory_aid"
+              : /why.*correct|why.*wrong|why not|rule out|distractor|trap/.test(text)
+                ? "why_correct_wrong"
+                : /simple|simpler|plain english|easy way|break.*down|explain/.test(text)
+                  ? "explain_simple"
+                  : /pharm|drug|mechanism/.test(meta) || /mechanism/.test(text)
+                    ? "high_yield_memory_aid"
+                    : "general_tutoring";
+}
+
+function buildTutoringMemory(messages, intent) {
+    const userMessages = messages.filter(message => "user" === message.role).slice(-3);
+    const assistantMessages = messages.filter(message => "assistant" === message.role).slice(-2);
+    const latestUser = userMessages[userMessages.length - 1]?.content || "";
+    const studentAskSummary = userMessages.length > 0
+        ? userMessages.map(message => truncateSentence(message.content, 110)).join(" | ")
+        : "No prior user questions yet.";
+    const explainedSummary = assistantMessages.length > 0
+        ? assistantMessages.map(message => truncateSentence(message.content, 120)).join(" | ")
+        : "No prior explanations given yet.";
+    let unresolvedMisconceptions = "No explicit unresolved misconception identified yet.";
+    if (/why not|difference|vs\.?|still|confus|rule out|how is this not|i thought/i.test(latestUser)) {
+        unresolvedMisconceptions = truncateSentence(latestUser, 150);
+    }
+    return {
+        studentAskSummary: studentAskSummary,
+        explainedSummary: explainedSummary,
+        unresolvedMisconceptions: unresolvedMisconceptions,
+        teachingGoal: walkthroughIntentInstruction(intent)
+    };
+}
+
+function suggestedQuestionsForContext(context) {
+    if (!context) return [];
+    const text = htmlToPlainText(context.questionText).toLowerCase();
+    const topic = (context.topic || "").toLowerCase();
+    const system = (context.system || "").toLowerCase();
+    const suggestions = [];
+    context.hasImage && suggestions.push("Describe the key visual finding and why it matters");
+    (/murmur|systolic|diastolic/.test(text) || /cardio|cardiac|cardiology/.test(system)) && suggestions.push("What clue rules out the main distractor?");
+    (/pharm|drug|mechanism/.test(topic) || /mechanism/.test(text)) && suggestions.push("What mechanism explains this finding?");
+    (context.labData || context.tableSummary) && suggestions.push("Walk me through the labs or table step by step");
+    /next step|management|treatment/.test(text) && suggestions.push("Why is this the best next step right now?");
+    suggestions.push("Teach me this concept more simply");
+    suggestions.push("Why is this the correct answer?");
+    suggestions.push("Give me the high-yield takeaways I should remember");
+    return Array.from(new Set(suggestions)).slice(0, 4);
+}
+
+// Pure turn assembly: the adapter decides what goes to the model, the neutral
+// machine decides when and how the request runs.
+function buildQbankTurn({ messages, latestUserMessage, context, library }) {
+    if (!context) return { systemPrompt: "" };
+    const intent = classifyChatIntent(latestUserMessage, context);
+    const memory = buildTutoringMemory(messages, intent);
+    const savedWalkthrough = geminiClient.getSavedWalkthrough(context.questionId);
+    const walkthroughSummary = savedWalkthrough
+        ? savedWalkthrough.steps.slice(0, 4).map((step, index) => `${index + 1}. ${step.title}: ${step.content.replace(/\s+/g, " ").trim()}`).join("\n")
+        : null;
+    const modeInstructions = [
+        chatModeSnippet(chatModeForIntent(intent)),
+        walkthroughSummary ? `Saved walkthrough grounding:\n${walkthroughSummary}` : "",
+        memory ? `Rolling tutoring memory:\n- What the student asked: ${memory.studentAskSummary}\n- What has already been explained: ${memory.explainedSummary}\n- Unresolved misconception: ${memory.unresolvedMisconceptions}\n- Current teaching goal: ${memory.teachingGoal}` : ""
+    ].filter(Boolean).join("\n\n");
+    const selection = library || {};
+    const selected = selection.selected || null;
+    // Same guard the confined session applies: never hint at a library that
+    // cannot be opened for this turn (pending switch or mismatched selection).
+    const canUseLibrary = !!selected?.dbId && !selection.busy && selected.key === selection.libraryKey;
+    const tools = canUseLibrary && geminiClient.getSettings().libraryGrounding;
+    const systemPrompt = composeChatSystemPrompt({
+        question_context: buildAiContext(context).text,
+        mode_instructions: modeInstructions,
+        library_context: tools && selected?.name ? buildLibraryGroundingHint(selected.name) : "",
+        latest_user_message: latestUserMessage.trim()
+    });
+    return {
+        systemPrompt: systemPrompt,
+        images: {
+            questionHtml: context.questionText,
+            imageUrls: context.imageUrls
+        },
+        tools: tools,
+        maxToolRounds: 3
+    };
+}
+
 function useAiTutorChat({ library: library, chatScope: chatScope, questionId: questionId = null } = {}) {
-    const [messages, setMessages] = i.useState([]), [isLoading, setIsLoading] = i.useState(!1), [error, setError] = i.useState(null), [isOpen, setIsOpen] = i.useState(!1), [isAIAvailable, setIsAIAvailable] = i.useState(() => geminiClient.isAvailable()), [hasSavedChat, setHasSavedChat] = i.useState(!1), [suggestedQuestions, setSuggestedQuestions] = i.useState([]), [toolActivity, setToolActivity] = i.useState(null), [toolsDropped, setToolsDropped] = i.useState(!1), questionContextRef = i.useRef(null), chatIdRef = i.useRef(""), messagesHistoryRef = i.useRef([]), libraryRef = i.useRef(null), sessionRef = i.useRef(null), retrievedDocsRef = i.useRef([]), abortRef = i.useRef(null), requestIdRef = i.useRef(0), questionIdRef = i.useRef(null);
-    libraryRef.current = library || null;
-    // Mirrored during render: a reply that lands after the next question has
-    // rendered is already stale, even before the reset effect runs.
-    questionIdRef.current = null == questionId ? "" : String(questionId);
-    i.useEffect(() => {
-        messagesHistoryRef.current = messages;
-    }, [ messages ]), i.useEffect(() => {
-        setIsAIAvailable(geminiClient.isAvailable());
-        const e = setInterval(() => {
-            setIsAIAvailable(geminiClient.isAvailable());
-        }, 3e3);
-        return () => clearInterval(e);
+    const questionContextRef = i.useRef(null);
+    const suggestionsRef = i.useRef([]);
+    const [ , setContextVersion ] = i.useState(0);
+    const [toolsDropped, setToolsDropped] = i.useState(!1);
+
+    const setContext = i.useCallback(context => {
+        const summary = extractHtmlTableSummary(context);
+        questionContextRef.current = summary;
+        suggestionsRef.current = suggestedQuestionsForContext(summary);
+        setContextVersion(version => version + 1);
     }, []);
-    // One confined tool session per chat, bound to the user-selected library.
-    // The session closes over its db id; no other library is ever reachable.
-    // Aborting also bumps the request generation, so a late reply from the old
-    // request is discarded instead of landing under the next question.
-    const abortInFlight = i.useCallback(() => {
-        requestIdRef.current += 1;
-        const controller = abortRef.current;
-        abortRef.current = null;
-        controller && controller.abort();
-    }, []), dropLibrarySession = i.useCallback(() => {
-        abortInFlight(), setIsLoading(!1), sessionRef.current = null, retrievedDocsRef.current = [], setToolActivity(null);
-    }, [ abortInFlight ]), openLibrarySession = i.useCallback(() => {
-        // The resolved library must be the one the select shows. While a switch
-        // registers the new library, `selected` still holds the previous one;
-        // opening a session then would ground the answer in the wrong library.
-        // Checked before the cached session: a just-changed key must not reuse it.
-        const selection = libraryRef.current, dbId = selection?.selected?.dbId;
-        if (!dbId || !selection?.libraryKey || selection.selected.key !== selection.libraryKey) return null;
-        if (sessionRef.current) return sessionRef.current;
-        const session = createLibraryToolSession({
-            dbId: String(dbId),
-            invoke: (cmd, args) => dbInvoke(cmd, args?.req ?? args)
-        });
-        return sessionRef.current = session, session;
-    }, []), libraryDbId = library?.selected?.dbId ? String(library.selected.dbId) : "", librarySelectionKey = library?.libraryKey || "", librarySelectedKey = library?.selected?.key || "";
-    i.useEffect(() => {
-        dropLibrarySession(), openLibrarySession();
-        return () => dropLibrarySession();
-    }, [ libraryDbId, librarySelectionKey, librarySelectedKey, dropLibrarySession, openLibrarySession ]);
-    const setContext = i.useCallback(e => {
-        const t = extractHtmlTableSummary(e);
-        questionContextRef.current = t, setSuggestedQuestions(function(e) {
-            const t = htmlToPlainText(e.questionText).toLowerCase(), s = (e.topic || "").toLowerCase(), r = (e.system || "").toLowerCase(), a = [];
-            return e.hasImage && a.push("Describe the key visual finding and why it matters"), 
-            (/murmur|systolic|diastolic/.test(t) || /cardio|cardiac|cardiology/.test(r)) && a.push("What clue rules out the main distractor?"), 
-            (/pharm|drug|mechanism/.test(s) || /mechanism/.test(t)) && a.push("What mechanism explains this finding?"), 
-            (e.labData || e.tableSummary) && a.push("Walk me through the labs or table step by step"), 
-            /next step|management|treatment/.test(t) && a.push("Why is this the best next step right now?"), 
-            a.push("Teach me this concept more simply"), a.push("Why is this the correct answer?"), 
-            a.push("Give me the high-yield takeaways I should remember"), Array.from(new Set(a)).slice(0, 4);
-        }(t));
-    }, []), open = i.useCallback(() => setIsOpen(!0), []), close = i.useCallback(() => setIsOpen(!1), []), toggle = i.useCallback(() => setIsOpen(e => !e), []), makeMessageId = () => `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, sendMessage = i.useCallback(async e => {
-        // A library switch in progress means the selection no longer matches
-        // what is registered; sending then could ground in the previous one.
-        if (!e.trim() || isLoading || libraryRef.current?.busy) return;
-        if (!geminiClient.isAvailable()) return void setError("AI features not configured. Please add your Gemini API key in Settings.");
-        if (!questionContextRef.current) return void setError("Question context not available.");
-        const a = {
-            id: makeMessageId(),
-            role: "user",
-            content: e.trim(),
-            timestamp: Date.now()
-        }, o = [ ...messagesHistoryRef.current, a ];
-        setMessages(o), messagesHistoryRef.current = o, setIsLoading(!0), setError(null), setToolsDropped(!1);
-        abortInFlight();
-        const controller = new AbortController();
-        abortRef.current = controller;
-        const myRequestId = requestIdRef.current, myQuestionId = questionIdRef.current, isStaleRequest = () => controller.signal.aborted || requestIdRef.current !== myRequestId || questionIdRef.current !== myQuestionId;
-        const session = openLibrarySession(), tools = session && geminiClient.getSettings().libraryGrounding ? buildLibraryToolDeclarations() : undefined;
-        // Attribution is fixed when the request starts. Reading the live ref
-        // when the reply lands would relabel old-session doc ids with the key
-        // and name of a library switched in meanwhile, and openCitation would
-        // then accept them in the new library.
-        const libraryAtSend = {
-            libraryKey: libraryRef.current?.selected?.key,
-            libraryName: libraryRef.current?.selected?.name
-        };
-        // Audit metadata only: tool, selected db id, query prefix, doc id.
-        // Results and article text never reach the log.
-        // Bound to the session captured at send time: a library switch or an
-        // abort fails the tool closed instead of redirecting the running request.
-        const executeTool = async (name, args) => {
-            const active = session;
-            if (!active || sessionRef.current !== active || controller.signal.aborted) return {
-                ok: !1,
-                code: "no_session",
-                reason: controller.signal.aborted ? "request aborted" : "library session changed"
-            };
-            at.info("AI library tool call", {
-                tool: name,
-                dbId: active.dbId,
-                query: "string" == typeof args?.query ? args.query.slice(0, 200) : void 0,
-                docId: args?.doc_id
-            }, "AiTutorChat");
-            const outcome = await active.execute(name, args);
-            if (outcome?.ok) {
-                retrievedDocsRef.current = active.getRetrievedDocs();
-                return wrapLibraryToolData(name, outcome.data);
-            }
-            return {
-                ok: !1,
-                code: outcome?.code || "tool_failed",
-                reason: outcome?.reason || "tool failed"
-            };
-        }, onToolCall = name => {
-            if (isStaleRequest()) return;
-            setToolActivity(describeToolEvent(name, "call"));
-        }, onToolResult = (name, outcome) => {
-            if (isStaleRequest()) return;
-            setToolActivity(describeToolEvent(name, "result", outcome));
-        };
-        try {
-            const s = function(e, t) {
-                const s = e.toLowerCase(), r = `${t?.topic || ""} ${t?.system || ""} ${t?.discipline || ""}`.toLowerCase();
-                return /image|x-ray|ct|mri|histology|histo|slide|ecg|ekg|rash|visual|see|finding/.test(s) ? "image_interpretation" : /compare|difference|vs\.?|versus|distinguish|differentiate/.test(s) ? "compare_diagnoses" : /next step|best next|next best|management|treatment|what should.*do/.test(s) ? "next_step_reasoning" : /memory|memor|high yield|buzzword|flashcard|mnemonic|recall/.test(s) ? "high_yield_memory_aid" : /why.*correct|why.*wrong|why not|rule out|distractor|trap/.test(s) ? "why_correct_wrong" : /simple|simpler|plain english|easy way|break.*down|explain/.test(s) ? "explain_simple" : /pharm|drug|mechanism/.test(r) || /mechanism/.test(s) ? "high_yield_memory_aid" : "general_tutoring";
-            }(e, questionContextRef.current), r = function(e, t) {
-                const s = e.filter(e => "user" === e.role).slice(-3), r = e.filter(e => "assistant" === e.role).slice(-2), a = s[s.length - 1]?.content || "", n = s.length > 0 ? s.map(e => truncateSentence(e.content, 110)).join(" | ") : "No prior user questions yet.", o = r.length > 0 ? r.map(e => truncateSentence(e.content, 120)).join(" | ") : "No prior explanations given yet.";
-                let i = "No explicit unresolved misconception identified yet.";
-                return /why not|difference|vs\.?|still|confus|rule out|how is this not|i thought/i.test(a) && (i = truncateSentence(a, 150)), 
-                {
-                    studentAskSummary: n,
-                    explainedSummary: o,
-                    unresolvedMisconceptions: i,
-                    teachingGoal: walkthroughIntentInstruction(t)
-                };
-            }(o, s), savedWalkthrough = geminiClient.getSavedWalkthrough(questionContextRef.current.questionId), walkthroughSummary = savedWalkthrough ? savedWalkthrough.steps.slice(0, 4).map((e, t) => `${t + 1}. ${e.title}: ${e.content.replace(/\s+/g, " ").trim()}`).join("\n") : null, modeInstructions = [
-                chatModeSnippet(chatModeForIntent(s)),
-                walkthroughSummary ? `Saved walkthrough grounding:\n${walkthroughSummary}` : "",
-                r ? `Rolling tutoring memory:\n- What the student asked: ${r.studentAskSummary}\n- What has already been explained: ${r.explainedSummary}\n- Unresolved misconception: ${r.unresolvedMisconceptions}\n- Current teaching goal: ${r.teachingGoal}` : ""
-            ].filter(Boolean).join("\n\n"), i = composeChatSystemPrompt({
-                question_context: buildAiContext(questionContextRef.current).text,
-                mode_instructions: modeInstructions,
-                library_context: tools && libraryRef.current?.selected?.name ? buildLibraryGroundingHint(libraryRef.current.selected.name) : "",
-                latest_user_message: e.trim()
-            }), l = await geminiClient.generateChatResponseDetailed(i, o, {
-                questionHtml: questionContextRef.current.questionText,
-                imageUrls: questionContextRef.current.imageUrls,
-                signal: controller.signal,
-                tools: tools,
-                maxToolRounds: 3,
-                executeTool: executeTool,
-                onToolCall: onToolCall,
-                onToolResult: onToolResult
-            }), citations = buildCitationChips(l.text, session?.getRetrievedDocs() || [], {
-                libraryKey: libraryAtSend.libraryKey,
-                libraryName: libraryAtSend.libraryName
-            }).valid, c = {
-                id: makeMessageId(),
-                role: "assistant",
-                content: l.text,
-                citations: citations,
-                timestamp: Date.now()
-            }, d = [ ...o, c ];
-            if (isStaleRequest()) return;
-            l?.toolsDropped === !0 && setToolsDropped(!0), setMessages(d), messagesHistoryRef.current = d, setHasSavedChat(!0), chatIdRef.current && geminiClient.saveChatHistory(chatIdRef.current, stripChatDecorations(d));
-        } catch (err) {
-            if (isStaleRequest() || isAbortLikeError(err)) return;
-            at.warn("AI chat failed", {
-                message: err instanceof Error ? err.message : String(err),
-                code: err?.code,
-                toolLoopExhausted: !!err?.toolLoopExhausted
-            }, "AiTutorChat");
-            setError(aiChatErrorText(err));
-        } finally {
-            abortRef.current === controller && requestIdRef.current === myRequestId && questionIdRef.current === myQuestionId && (abortRef.current = null, setToolActivity(null), setIsLoading(!1));
+
+    // Per-bank history identity: one thread per question, scoped to the bank.
+    const chatIdFor = i.useCallback(questionId => {
+        const id = null == questionId ? "" : String(questionId);
+        return id && chatScope ? `${chatScope}::${id}` : id;
+    }, [ chatScope ]);
+
+    const history = i.useMemo(() => ({
+        load: id => geminiClient.loadChatHistory(chatIdFor(id)),
+        save: (id, messages) => geminiClient.saveChatHistory(chatIdFor(id), stripChatDecorations(messages)),
+        clear: id => geminiClient.deleteChatHistory(chatIdFor(id))
+    }), [ chatIdFor ]);
+
+    const chat = useAiChatSession({
+        scopeId: questionId,
+        library: library,
+        history: history,
+        turnAdapter: {
+            isReady: () => !!questionContextRef.current,
+            readinessError: () => "Question context not available.",
+            buildTurn: ({ messages, latestUserMessage }) => buildQbankTurn({
+                messages: messages,
+                latestUserMessage: latestUserMessage,
+                context: questionContextRef.current,
+                library: library
+            }),
+            suggestions: () => suggestionsRef.current,
+            citationMeta: () => ({
+                libraryKey: library?.selected?.key,
+                libraryName: library?.selected?.name
+            })
         }
-    }, [ isLoading, openLibrarySession, abortInFlight ]), clearChat = i.useCallback(() => {
-        dropLibrarySession(), setMessages([]), messagesHistoryRef.current = [], setError(null), setToolsDropped(!1), chatIdRef.current && geminiClient.deleteChatHistory(chatIdRef.current), setHasSavedChat(!1);
-    }, [ dropLibrarySession ]), seedExplanation = i.useCallback(explanation => {
+    });
+
+    const sendMessage = i.useCallback(async (...args) => {
+        setToolsDropped(!1);
+        const l = await chat.sendMessage(...args);
+        l?.toolsDropped === !0 && setToolsDropped(!0);
+        return l;
+    }, [ chat.sendMessage ]);
+
+    const clearChat = i.useCallback(() => {
+        setToolsDropped(!1);
+        chat.clearChat();
+    }, [ chat.clearChat ]);
+
+    const seedExplanation = i.useCallback(explanation => {
         const questionId = explanation?.questionId ? String(explanation.questionId) : "";
         const text = typeof explanation?.text === "string" ? explanation.text : "";
         const seedId = explanation?.seedId || (questionId && explanation?.promptHash ? `ai-explanation:${questionId}:${explanation.promptHash}` : "");
         if (!questionId || !text || !seedId) return;
-        const current = messagesHistoryRef.current;
-        const existing = current.find(message => message?.id === seedId);
-        if (existing && existing.content === text) return;
-        const seeded = {
-            id: seedId,
-            role: "assistant",
-            content: text,
-            citations: Array.isArray(explanation?.citations) ? explanation.citations : [],
-            kind: "ai-explanation",
-            timestamp: Date.now()
-        };
-        // One seeded explanation per question: a regenerate replaces the
-        // previous message instead of appending a second copy.
-        const withoutPrevious = current.filter(message => !(typeof message?.id === "string" && message.id.startsWith(`ai-explanation:${questionId}:`)));
-        const firstUser = withoutPrevious.findIndex(message => "user" === message?.role);
-        const next = firstUser < 0 ? [ ...withoutPrevious, seeded ] : [ ...withoutPrevious.slice(0, firstUser), seeded, ...withoutPrevious.slice(firstUser) ];
-        messagesHistoryRef.current = next;
-        setMessages(next);
-        at.info("AI explanation seeded", { questionId: questionId, chars: text.length }, "AI");
-    }, []), chatIdFor = i.useCallback(questionId => {
-        const id = null == questionId ? "" : String(questionId);
-        return id && chatScope ? `${chatScope}::${id}` : id;
-    }, [ chatScope ]), reset = i.useCallback(e => {
-        chatIdRef.current && messagesHistoryRef.current.length > 0 && geminiClient.saveChatHistory(chatIdRef.current, stripChatDecorations(messagesHistoryRef.current));
-        dropLibrarySession(), setMessages([]), messagesHistoryRef.current = [], setIsLoading(!1), setError(null), setToolsDropped(!1), setIsOpen(!1), questionContextRef.current = null, setSuggestedQuestions([]);
-        if (e) {
-            chatIdRef.current = chatIdFor(e);
-            const s = geminiClient.loadChatHistory(chatIdRef.current);
-            s.length > 0 ? (setMessages(s), messagesHistoryRef.current = s, setHasSavedChat(!0)) : setHasSavedChat(!1);
-        } else chatIdRef.current = "", setHasSavedChat(!1);
-    }, [ dropLibrarySession, chatIdFor ]);
+        let seeded = false;
+        chat.updateThread(current => {
+            const existing = current.find(message => message?.id === seedId);
+            if (existing && existing.content === text) return current;
+            const message = {
+                id: seedId,
+                role: "assistant",
+                content: text,
+                citations: Array.isArray(explanation?.citations) ? explanation.citations : [],
+                kind: "ai-explanation",
+                timestamp: Date.now()
+            };
+            // One seeded explanation per question: a regenerate replaces the
+            // previous message instead of appending a second copy.
+            const withoutPrevious = current.filter(previous => !(typeof previous?.id === "string" && previous.id.startsWith(`ai-explanation:${questionId}:`)));
+            const firstUser = withoutPrevious.findIndex(previous => "user" === previous?.role);
+            seeded = true;
+            return firstUser < 0
+                ? [ ...withoutPrevious, message ]
+                : [ ...withoutPrevious.slice(0, firstUser), message, ...withoutPrevious.slice(firstUser) ];
+        });
+        if (seeded) at.info("AI explanation seeded", { questionId: questionId, chars: text.length }, "AI");
+    }, [ chat.updateThread ]);
+
+    const reset = i.useCallback(questionId => {
+        questionContextRef.current = null;
+        suggestionsRef.current = [];
+        setToolsDropped(!1);
+        setContextVersion(version => version + 1);
+        chat.resetThread(questionId);
+    }, [ chat.resetThread ]);
+
     return {
-        messages: messages,
-        isLoading: isLoading,
-        error: error,
-        isOpen: isOpen,
-        isAIAvailable: isAIAvailable,
-        hasSavedChat: hasSavedChat,
-        suggestedQuestions: suggestedQuestions,
-        toolActivity: toolActivity,
+        messages: chat.messages,
+        isLoading: chat.isLoading,
+        error: chat.error,
+        isAIAvailable: chat.isAIAvailable,
+        hasSavedChat: chat.hasSavedChat,
+        suggestedQuestions: chat.suggestedQuestions,
+        toolActivity: chat.toolActivity,
         toolsDropped: toolsDropped,
-        open: open,
-        close: close,
-        toggle: toggle,
         sendMessage: sendMessage,
         clearChat: clearChat,
         reset: reset,
@@ -1629,10 +1603,6 @@ function formatAiReferences(references) {
         if (!title && !link) return "";
         return link ? `${title} - ${link}` : String(title);
     }).filter(Boolean).join("\n");
-}
-
-function isAbortLikeError(error) {
-    return !!error && ("AbortError" === error.name || "ABORT_ERR" === error.code);
 }
 
 function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, references: references, referencesReadyKey: referencesReadyKey = null, library: library = null, libraryGrounding: libraryGrounding = !0, enabled: enabled = !1 } = {}) {

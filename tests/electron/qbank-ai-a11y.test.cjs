@@ -10,6 +10,7 @@ const path = require('path');
 const root = process.cwd();
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 const readQbank = () => read('public/assets/qbank.js');
+const readAiSession = () => read('public/assets/ai-chat-session.js');
 const readCss = () => read('public/assets/mm-ui-legacy.css');
 const readIndex = () => read('public/index.html');
 
@@ -94,16 +95,27 @@ test('both tab panels stay mounted and only the active one is tabbable', () => {
 
 test('AI availability starts from the client and the poll refreshes it', () => {
   const src = readQbank();
+  const chat = readAiSession();
 
   assert.equal(
     (src.match(/i\.useState\(\(\) => geminiClient\.isAvailable\(\)\)/g) || []).length,
-    2,
-    'chat and walkthrough controllers'
+    1,
+    'the walkthrough controller'
+  );
+  assert.equal(
+    (chat.match(/React\.useState\(\(\) => client\.isAvailable\(\)\)/g) || []).length,
+    1,
+    'the chat machine'
   );
   assert.equal(
     (src.match(/setInterval\(\(\) => \{\s*setIsAIAvailable\(geminiClient\.isAvailable\(\)\);\s*\}, 3e3\)/g) || []).length,
-    2,
-    'the 3s refresh stays'
+    1,
+    'the walkthrough 3s refresh stays'
+  );
+  assert.equal(
+    (chat.match(/setInterval\(\(\) => \{\s*setIsAIAvailable\(client\.isAvailable\(\)\);\s*\}, 3e3\)/g) || []).length,
+    1,
+    'the chat 3s refresh stays'
   );
 });
 

@@ -1,8 +1,9 @@
 // qbank-ai-library-binding.test.cjs - source anchors for library attribution:
 // a citation is bound to the library the request started in, a tool session
 // only opens for the library the select shows, and no AI control sends while
-// the selected library is still registering. qbank.js cannot be instantiated
-// in Node (it imports the vendor facade), so the wiring contract is pinned.
+// the selected library is still registering. Neither qbank.js nor the neutral
+// chat machine can be instantiated in Node (qbank imports the vendor facade),
+// so the wiring contract is pinned.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -10,59 +11,65 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const QBNK = fs.readFileSync(path.join(process.cwd(), 'public', 'assets', 'qbank.js'), 'utf8');
+const AI_SESSION = fs.readFileSync(path.join(process.cwd(), 'public', 'assets', 'ai-chat-session.js'), 'utf8');
+
+function sliceBetween(source, startAnchor, endAnchor) {
+    const start = source.indexOf(startAnchor);
+    assert.ok(start >= 0, `${startAnchor} is present`);
+    const end = source.indexOf(endAnchor, start);
+    assert.ok(end > start, `${startAnchor} ends before ${endAnchor}`);
+    return source.slice(start, end);
+}
 
 function tutorChatBody() {
-    const start = QBNK.indexOf('function useAiTutorChat(');
-    assert.ok(start >= 0, 'useAiTutorChat is present');
-    const end = QBNK.indexOf('// ---- AI library selection (per bank) ----', start);
-    assert.ok(end > start, 'the hook ends before the library selection section');
-    return QBNK.slice(start, end);
+    return sliceBetween(QBNK, 'function useAiTutorChat(', '// ---- AI library selection (per bank) ----');
+}
+
+function runTurnBody() {
+    return sliceBetween(AI_SESSION, 'const runTurn = React.useCallback', 'const sendMessage = React.useCallback');
 }
 
 function aiTabBody() {
-    const start = QBNK.indexOf('function AiTabContent(');
-    assert.ok(start >= 0, 'AiTabContent is present');
-    const end = QBNK.indexOf('// ---- Question Display & Chat Panel ----', start);
-    assert.ok(end > start, 'the tab ends before the question display section');
-    return QBNK.slice(start, end);
+    return sliceBetween(QBNK, 'function AiTabContent(', '// ---- Question Display & Chat Panel ----');
 }
 
 test('citation chips carry the library captured when the request started', () => {
-    const body = tutorChatBody();
-    const snapshot = body.indexOf('const libraryAtSend = {');
-    const chips = body.indexOf('buildCitationChips(');
-    assert.ok(snapshot >= 0, 'sendMessage snapshots the library');
+    const run = runTurnBody();
+    const snapshot = run.indexOf('const citationMeta = adapter?.citationMeta?.() || {};');
+    const chips = run.indexOf('buildCitationChips(');
+    assert.ok(snapshot >= 0, 'sendMessage snapshots the adapter meta');
     assert.ok(chips > snapshot, 'the snapshot exists before the reply is decorated');
-    assert.ok(body.includes('libraryKey: libraryRef.current?.selected?.key'), 'the key is read once, at send');
-    assert.ok(body.includes('libraryName: libraryRef.current?.selected?.name'), 'the name is read once, at send');
 
-    const chipCall = body.slice(chips, body.indexOf('}).valid', chips));
-    assert.ok(chipCall.includes('libraryKey: libraryAtSend.libraryKey'), 'chips take the send-time key');
-    assert.ok(chipCall.includes('libraryName: libraryAtSend.libraryName'), 'chips take the send-time name');
+    const wrapper = tutorChatBody();
+    assert.ok(wrapper.includes('citationMeta: () => ({'), 'the wrapper supplies the meta');
+    assert.ok(wrapper.includes('libraryKey: library?.selected?.key'), 'the key is read once, at send');
+    assert.ok(wrapper.includes('libraryName: library?.selected?.name'), 'the name is read once, at send');
+
+    const chipCall = run.slice(chips, run.indexOf(').valid', chips));
+    assert.ok(chipCall.includes('citationMeta'), 'chips take the send-time snapshot');
     assert.ok(!chipCall.includes('libraryRef.current'), 'the chip meta never re-reads the live ref');
 });
 
 test('a tool session opens only for the library the select shows', () => {
-    const body = tutorChatBody();
+    const body = AI_SESSION;
 
-    const guard = body.indexOf('if (!dbId || !selection?.libraryKey || selection.selected.key !== selection.libraryKey) return null;');
+    const guard = body.indexOf('if (!dbId || selection?.busy || !selection?.libraryKey || selection.selected.key !== selection.libraryKey) return null;');
     const cached = body.indexOf('if (sessionRef.current) return sessionRef.current;');
-    assert.ok(body.includes('const selection = libraryRef.current, dbId = selection?.selected?.dbId;'));
+    assert.ok(body.includes('const selection = libraryRef.current;'));
     assert.ok(guard >= 0, 'a still-registering switch opens no session');
     assert.ok(cached > guard, 'the guard runs before a cached session can be reused');
-    assert.ok(body.includes('librarySelectionKey = library?.libraryKey || ""'), 'the saved key feeds the effect');
-    assert.ok(body.includes('librarySelectedKey = library?.selected?.key || ""'), 'the resolved key feeds the effect');
+    assert.ok(body.includes('const librarySelectionKey = library?.libraryKey || "";'), 'the saved key feeds the effect');
+    assert.ok(body.includes('const librarySelectedKey = library?.selected?.key || "";'), 'the resolved key feeds the effect');
     assert.ok(
-        body.includes('[ libraryDbId, librarySelectionKey, librarySelectedKey, dropLibrarySession, openLibrarySession ]'),
+        body.includes('[libraryDbId, librarySelectionKey, librarySelectedKey, dropLibrarySession, openLibrarySession]'),
         'a key change drops and reopens the session'
     );
 });
 
 test('send and suggestions are disabled while the library registers', () => {
-    const body = tutorChatBody();
     assert.ok(
-        body.includes('if (!e.trim() || isLoading || libraryRef.current?.busy) return;'),
-        'the hook refuses a send mid-switch'
+        AI_SESSION.includes('if (!e.trim() || isLoading || libraryRef.current?.busy) return;'),
+        'the machine refuses a send mid-switch'
     );
 
     const tab = aiTabBody();

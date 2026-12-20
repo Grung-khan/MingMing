@@ -2,7 +2,9 @@
 //
 // The chat system prompt must come from ai-prompt-registry.js
 // (composeChatSystemPrompt + chatModeSnippet) over the bounded context from
-// ai-context.js, not from an inline prompt string in qbank.js.
+// ai-context.js, not from an inline prompt string in qbank.js. The neutral
+// request machine lives in ai-chat-session.js; the prompt assembly is the
+// qbank turn adapter's job.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -11,11 +13,11 @@ const path = require('node:path');
 
 const QBNK = fs.readFileSync(path.join(process.cwd(), 'public', 'assets', 'qbank.js'), 'utf8');
 
-function tutorChatBody() {
-  const start = QBNK.search(/function useAiTutorChat\(\{ library: \w+, chatScope: \w+, questionId: \w+ = null \} = \{\}\)/);
-  assert.ok(start >= 0, 'useAiTutorChat is present');
-  const end = QBNK.indexOf('// ---- AI library selection (per bank) ----', start);
-  assert.ok(end > start, 'the hook ends before the library selection section');
+function buildTurnBody() {
+  const start = QBNK.indexOf('function buildQbankTurn(');
+  assert.ok(start >= 0, 'buildQbankTurn is present');
+  const end = QBNK.indexOf('function useAiTutorChat(', start);
+  assert.ok(end > start, 'the turn builder ends before the hook');
   return QBNK.slice(start, end);
 }
 
@@ -26,24 +28,26 @@ test('qbank imports the registry composer and mode snippets', () => {
 });
 
 test('sendMessage builds the system prompt from the bounded context', () => {
-  const body = tutorChatBody();
+  const body = buildTurnBody();
   assert.ok(body.includes('composeChatSystemPrompt({'));
-  assert.ok(body.includes('question_context: buildAiContext(questionContextRef.current).text'));
+  assert.ok(body.includes('question_context: buildAiContext(context).text'));
   assert.ok(body.includes('mode_instructions: modeInstructions'));
-  assert.ok(body.includes('chatModeSnippet(chatModeForIntent(s))'));
+  assert.ok(body.includes('chatModeSnippet(chatModeForIntent(intent))'));
   // Grounding is opt-in and needs a session: no tools means no library context.
-  assert.ok(body.includes('tools = session && geminiClient.getSettings().libraryGrounding ? buildLibraryToolDeclarations() : undefined'));
+  assert.ok(body.includes('const tools = canUseLibrary && geminiClient.getSettings().libraryGrounding;'));
   assert.ok(
-    body.includes('library_context: tools && libraryRef.current?.selected?.name ? buildLibraryGroundingHint(libraryRef.current.selected.name) : ""'),
+    body.includes('library_context: tools && selected?.name ? buildLibraryGroundingHint(selected.name) : ""'),
     'library context is empty without a tool session and carries the hint when one is grounded'
   );
-  assert.ok(body.includes('latest_user_message: e.trim()'));
+  assert.ok(body.includes('latest_user_message: latestUserMessage.trim()'));
 });
 
 test('the intent classifier and image options are kept', () => {
-  const body = tutorChatBody();
-  assert.ok(body.includes('"image_interpretation"'), 'intent classifier still runs');
-  assert.ok(body.includes('imageUrls: questionContextRef.current.imageUrls'), 'image options still passed');
+  const classifier = QBNK.slice(QBNK.indexOf('function classifyChatIntent('), QBNK.indexOf('function buildTutoringMemory('));
+  assert.ok(classifier.includes('"image_interpretation"'), 'intent classifier still runs');
+  const body = buildTurnBody();
+  assert.ok(body.includes('imageUrls: context.imageUrls'), 'image options still passed');
+  assert.ok(body.includes('questionHtml: context.questionText'), 'question html still passed');
 });
 
 test('the old inline prompt string is gone', () => {
