@@ -868,6 +868,9 @@ const GeminiClientClass = class e {
                 },
                 contents: contents,
                 ...(tools ? { tools: [ { functionDeclarations: tools } ] } : {}),
+                // Forced-text round: tools stay declared so the history stays
+                // valid, but the model may not call them again.
+                ...(o.forceText ? { toolConfig: { functionCallingConfig: { mode: "NONE" } } } : {}),
                 generationConfig: {
                     temperature: .4,
                     topP: .95,
@@ -1002,7 +1005,7 @@ const GeminiClientClass = class e {
             // documents, the session budget), so once one has run this attempt
             // is terminal: a retry would re-execute the same tools from the
             // reset history and could exhaust the budget.
-            let toolRounds = 0, toolsDropped = false;
+            let toolRounds = 0, toolsDropped = false, forceText = false;
             try {
                 // Tool turns are per attempt: a retry on another model/key starts
                 // again from the original history, never from a half-finished loop.
@@ -1018,6 +1021,7 @@ const GeminiClientClass = class e {
                             maxHistoryMessages: opts.maxHistoryMessages,
                             maxHistoryChars: opts.maxHistoryChars,
                             tools: activeTools,
+                            forceText: forceText,
                             extraContents: extraContents
                         });
                     } catch (streamError) {
@@ -1078,9 +1082,10 @@ const GeminiClientClass = class e {
                         // The model wants another tool but the cap is reached.
                         // Drop tools for the rest of this attempt and let it
                         // answer from the results already gathered instead of
-                        // failing the whole request.
-                        if (activeTools) {
-                            activeTools = null;
+                        // failing the whole request. Tools stay declared (the
+                        // history is valid) but mode NONE forbids another call.
+                        if (!forceText) {
+                            forceText = true;
                             continue;
                         }
                         const exhausted = new Error("AI did not produce an answer after tool use.");
