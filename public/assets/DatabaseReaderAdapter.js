@@ -48,6 +48,9 @@ import { resolveReaderProfile, applyReaderMarkup, clearReaderMarkup, defaultTogg
 import { resolveReaderCapabilities, READER_CAPABILITY, dataOriginalDir } from "./reader-capabilities.js";
 import { prepareArticleHtml, collectExternalGraphics, isExternalGraphicMediaIdx, scrollToGraphicReference, externalRedirectTarget, isTableReferenceLink, resolveTableReference, GraphicThumb, activationProps } from "./article-format-support.js";
 
+import { useReaderAiChat } from "./reader-ai-chat.js";
+import { ReaderAiPane } from "./reader-ai-pane.js";
+
 import { findNotesCategory as Xe, readNotebookCategories as Je, getSelectedDeckId as Ze, setSelectedDeckId as et, findCategoryById as tt, addNotebookCategory as rt, updateCategoryById as nt, addDeckCategory as ot, updateNotebookCategory as at, removeNotebookCategory as st, patchNotebookCategory as it, removeCategoryById as lt, readDeckCategories as ct, FlashcardViewer as dt } from "./FlashcardViewer.js";
 
 import { DropdownMenu as mt, DropdownMenuTrigger as ut, DropdownMenuContent as ht, DropdownMenuItem as pt } from "./dropdown-menu.js";
@@ -62,7 +65,7 @@ import { Switch as wt } from "./switch.js";
 
 import { MINGMING_PAGE_THEMES, getPageThemeCssVars, buildPageThemeOptions, normalizePageTheme, readPageTheme, writePageTheme } from "./page-themes.js";
 
-import { onOpenSettings as onOpenSettings } from "./app-shortcuts.js";
+import { onOpenSettings as onOpenSettings, dispatchOpenSettings as dispatchOpenSettings } from "./app-shortcuts.js";
 import { expandRangeToWord, readHighlightFullWords, readHighlightToolbarLayout, HIGHLIGHT_TOOLBAR_LAYOUT, recordHighlightColor, readHighlightToolbarColors, HIGHLIGHT_COLORS } from "./highlight-word.js";
 
 function useDebouncedValue(e, t = 300) {
@@ -4674,7 +4677,7 @@ function resizeKeyHandler(setter, min, max) {
     };
 }
 
-function extractArticleMedia({articleContent: articleContent, databaseConfig: databaseConfig, onMediaClick: onMediaClick, width: panelWidth, onResizeStart: onResizeStart, onResize: onResize}) {
+function extractArticleMedia({articleContent: articleContent, databaseConfig: databaseConfig, onMediaClick: onMediaClick, width: panelWidth, onResizeStart: onResizeStart, onResize: onResize, hidden: hidden = !1}) {
     const [mediaPaneOpen, setMediaPaneOpen] = r.useState(!0), {images: images, tables: tables, figures: figures} = r.useMemo(() => function(e, cfg) {
         if (!e || "undefined" == typeof window) return { images: [], tables: [], figures: [] };
         const t = (new DOMParser).parseFromString(e, "text/html"), r = [], n = [], o = [], a = new Set, u = [];
@@ -4711,13 +4714,13 @@ function extractArticleMedia({articleContent: articleContent, databaseConfig: da
     return 0 === totalMediaCount ? null : mediaPaneOpen ? n.jsx("button", {
         onClick: () => setMediaPaneOpen(!1),
         className: "group flex items-center justify-center w-4 hover:w-6 border-l flex-shrink-0 transition-all duration-150",
-        style: { borderColor: "var(--reader-border-color)", color: "var(--reader-text-secondary)", background: "transparent" },
+        style: { display: hidden ? "none" : void 0, borderColor: "var(--reader-border-color)", color: "var(--reader-text-secondary)", background: "transparent" },
         title: `Show media (${totalMediaCount})`,
         "aria-label": `Show media panel (${totalMediaCount} items)`,
         children: n.jsx("span", { className: "flex h-10 w-full items-center justify-center rounded-l opacity-30 group-hover:opacity-100 group-hover:bg-[var(--reader-bg-secondary)] transition-all", children: n.jsx(Q, { className: "w-3 h-3" }) })
     }) : n.jsxs("div", {
         className: "border-l flex flex-col overflow-hidden flex-shrink-0",
-        style: { width: (panelWidth || 256) + "px", backgroundColor: "var(--reader-bg-secondary)", borderColor: "var(--reader-border-color)", position: "relative" },
+        style: { display: hidden ? "none" : void 0, width: (panelWidth || 256) + "px", backgroundColor: "var(--reader-bg-secondary)", borderColor: "var(--reader-border-color)", position: "relative" },
         children: [ n.jsx("div", {
             role: "separator", "aria-orientation": "vertical", "aria-label": "Resize media panel",
             "aria-valuenow": panelWidth || 256, "aria-valuemin": 200, "aria-valuemax": 600,
@@ -4785,7 +4788,7 @@ const EXAM_EMPHASIS_OPTIONS = [ {
 // ----------------------------------------------------------------
 // Sidebar — navigation toolbar & key exam controls
 // ----------------------------------------------------------------
-function ReaderTopBar({onMenuClick: onMenuClick, canGoBackInHistory: canGoBackInHistory = !1, onHistoryBack: onHistoryBack, onFallbackBack: onFallbackBack, isHighlightsVisible: isHighlightsVisible, onToggleHighlights: onToggleHighlights, onSettingsClick: onSettingsClick, onBookmarkClick: onBookmarkClick, isBookmarked: isBookmarked = !1, sectionCollapseAvailable: sectionCollapseAvailable = !1, sectionsCollapsed: sectionsCollapsed = !1, onToggleSections: onToggleSections, readerProfile: readerProfile = null, markupState: markupState = {}, onMarkupChange: onMarkupChange, libraryName: libraryName, onNotebookClick: onNotebookClick, onFlashcardClick: onFlashcardClick, noteViewer: noteViewer = !1}) {
+function ReaderTopBar({onMenuClick: onMenuClick, canGoBackInHistory: canGoBackInHistory = !1, onHistoryBack: onHistoryBack, onFallbackBack: onFallbackBack, isHighlightsVisible: isHighlightsVisible, onToggleHighlights: onToggleHighlights, onSettingsClick: onSettingsClick, onBookmarkClick: onBookmarkClick, isBookmarked: isBookmarked = !1, sectionCollapseAvailable: sectionCollapseAvailable = !1, sectionsCollapsed: sectionsCollapsed = !1, onToggleSections: onToggleSections, readerProfile: readerProfile = null, markupState: markupState = {}, onMarkupChange: onMarkupChange, libraryName: libraryName, onNotebookClick: onNotebookClick, onFlashcardClick: onFlashcardClick, aiChatEnabled: aiChatEnabled = !1, aiChatOpen: aiChatOpen = !1, onToggleAiChat: onToggleAiChat, noteViewer: noteViewer = !1}) {
     const actionBase = "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border text-xs font-medium transition-all whitespace-nowrap",
         actionIcon = actionBase + " w-8 px-0",
         actionLabel = actionBase + " px-2 sm:px-2.5",
@@ -4977,6 +4980,15 @@ function ReaderTopBar({onMenuClick: onMenuClick, canGoBackInHistory: canGoBackIn
                         "aria-label": isBookmarked ? "Remove bookmark" : "Add bookmark",
                         title: isBookmarked ? "Remove bookmark" : "Add bookmark",
                         children: n.jsx(G, { size: 16, fill: isBookmarked ? "currentColor" : "none" })
+                    }), aiChatEnabled && n.jsx("button", {
+                        onClick: onToggleAiChat,
+                        className: actionIcon,
+                        style: actionStyle(aiChatOpen),
+                        "aria-label": "AI chat",
+                        "aria-pressed": !!aiChatOpen,
+                        "aria-controls": "reader-ai-chat",
+                        title: "AI chat",
+                        children: n.jsx(u, { size: 16 })
                     }), n.jsx("button", {
                         onClick: onSettingsClick,
                         className: actionIcon,
@@ -5910,9 +5922,21 @@ const DEFAULT_READER_SETTINGS = {
     addToFlashcard: !0,
     addToNotebook: !0,
     aiChatbot: !1,
+    aiChatWidth: 380,
     showQuestionStats: !0,
     showMediaSidebar: !0
 };
+
+// The AI chat width is a reader setting, but the resize effect is installed
+// before the settings state exists, so the initial value is read once here.
+function readAiChatWidth() {
+    try {
+        const raw = De.getItem(ze.READER_SETTINGS);
+        const value = raw ? Number(JSON.parse(raw).aiChatWidth) : NaN;
+        if (Number.isFinite(value) && value > 0) return Math.round(value);
+    } catch (_) {}
+    return DEFAULT_READER_SETTINGS.aiChatWidth;
+}
 
 // ----------------------------------------------------------------
 // ReaderLayout — main reader layout with sidebar & content
@@ -5928,7 +5952,24 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
     const sectionSetting = readerProfile?.sections?.collapsible ?? "auto";
     const [sectionProbeAvailable, setSectionProbeAvailable] = r.useState(!1);
     const sectionCollapseAvailable = "boolean" == typeof sectionSetting ? sectionSetting : sectionProbeAvailable;
-    const [sidebarOpen, setSidebarOpen] = r.useState(!isMobile), contentContainerRef = r.useRef(null), headerRef = r.useRef(null), [headerHeight, setHeaderHeight] = r.useState(57), sidebarOpenRef = r.useRef(sidebarOpen), isMobileRef = r.useRef(isMobile), [tocWidth, setTocWidth] = r.useState(320), tocResizeRef = r.useRef(null), [mediaWidth, setMediaWidth] = r.useState(256), mediaResizeRef = r.useRef(null);
+    const [sidebarOpen, setSidebarOpen] = r.useState(!isMobile), contentContainerRef = r.useRef(null), headerRef = r.useRef(null), [headerHeight, setHeaderHeight] = r.useState(57), [contentWidth, setContentWidth] = r.useState(() => typeof window !== "undefined" ? window.innerWidth : 1024), sidebarOpenRef = r.useRef(sidebarOpen), isMobileRef = r.useRef(isMobile), [tocWidth, setTocWidth] = r.useState(320), tocResizeRef = r.useRef(null), [mediaWidth, setMediaWidth] = r.useState(256), mediaResizeRef = r.useRef(null), [aiChatWidth, setAiChatWidth] = r.useState(readAiChatWidth), aiChatWidthRef = r.useRef(aiChatWidth), aiChatResizeRef = r.useRef(null), aiChatMaxRef = r.useRef(640), commitAiChatWidthRef = r.useRef(null);
+    const aiChatMax = Math.min(640, Math.round(contentWidth * 0.45));
+    r.useEffect(() => {
+        aiChatMaxRef.current = aiChatMax;
+    }, [ aiChatMax ]);
+    r.useEffect(() => {
+        const el = contentContainerRef.current;
+        if (!el) return;
+        const measure = () => setContentWidth(Math.round(el.getBoundingClientRect().width || el.clientWidth || 0));
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(el);
+        window.addEventListener("resize", measure);
+        return () => {
+            observer.disconnect();
+            window.removeEventListener("resize", measure);
+        };
+    }, []);
     r.useEffect(() => {
         const onMove = e => {
             if (tocResizeRef.current) {
@@ -5939,9 +5980,20 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                 const x = e.clientX;
                 if (null != x) setMediaWidth(Math.min(600, Math.max(200, Math.round(mediaResizeRef.current.startWidth + (mediaResizeRef.current.startX - x)))));
             }
+            if (aiChatResizeRef.current) {
+                const x = e.clientX;
+                if (null != x) {
+                    // The chat sits on the right edge: dragging left grows it.
+                    const next = Math.min(aiChatMaxRef.current, Math.max(300, Math.round(aiChatResizeRef.current.startWidth + (aiChatResizeRef.current.startX - x))));
+                    aiChatWidthRef.current = next, setAiChatWidth(next);
+                }
+            }
         }, onUp = () => {
-            if (!tocResizeRef.current && !mediaResizeRef.current) return;
-            tocResizeRef.current = null, mediaResizeRef.current = null, document.body.style.cursor = "", document.body.style.userSelect = "";
+            if (!tocResizeRef.current && !mediaResizeRef.current && !aiChatResizeRef.current) return;
+            const commitAiChat = !!aiChatResizeRef.current;
+            tocResizeRef.current = null, mediaResizeRef.current = null, aiChatResizeRef.current = null, document.body.style.cursor = "", document.body.style.userSelect = "";
+            // One storage write per drag, never one per pointermove.
+            commitAiChat && commitAiChatWidthRef.current?.(aiChatWidthRef.current);
         };
         window.addEventListener("pointermove", onMove), window.addEventListener("pointerup", onUp), window.addEventListener("pointercancel", onUp);
         return () => {
@@ -5955,6 +6007,20 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
             startX: e.clientX,
             startWidth: mediaWidth
         }, document.body.style.cursor = "col-resize", document.body.style.userSelect = "none";
+    }, startAiChatResize = e => {
+        e.preventDefault(), aiChatResizeRef.current = {
+            startX: e.clientX,
+            startWidth: Math.min(aiChatMaxRef.current, Math.max(300, aiChatWidthRef.current))
+        }, document.body.style.cursor = "col-resize", document.body.style.userSelect = "none";
+    }, resizeAiChatByKey = e => {
+        const delta = "ArrowLeft" === e.key ? 8 : "ArrowRight" === e.key ? -8 : 0;
+        if (!delta) return;
+        e.preventDefault();
+        const step = delta * (e.shiftKey ? 4 : 1);
+        const next = Math.min(aiChatMaxRef.current, Math.max(300, Math.round(aiChatWidthRef.current + step)));
+        aiChatWidthRef.current = next, setAiChatWidth(next);
+        // A keyboard step is a completed resize: persist it immediately.
+        commitAiChatWidthRef.current?.(next);
     };
     r.useEffect(() => {
         setSidebarOpen(!isMobile);
@@ -5987,7 +6053,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
             r.disconnect(), window.removeEventListener("resize", t);
         };
     }, [ isMobile ]);
-    const [highlightsVisible, setHighlightsVisible] = r.useState(!0), [sectionsCollapsed, setSectionsCollapsed] = r.useState(!1), [markupState, setMarkupState] = r.useState(() => defaultToggleState(readerProfile)), [readerSettingsOpen, setReaderSettingsOpen] = r.useState(!1), settingsOpenRef = r.useRef(readerSettingsOpen), [readerSettings, setReaderSettings] = r.useState(() => {
+    const [highlightsVisible, setHighlightsVisible] = r.useState(!0), [sectionsCollapsed, setSectionsCollapsed] = r.useState(!1), [markupState, setMarkupState] = r.useState(() => defaultToggleState(readerProfile)), [readerSettingsOpen, setReaderSettingsOpen] = r.useState(!1), settingsOpenRef = r.useRef(readerSettingsOpen), [aiChatOpen, setAiChatOpen] = r.useState(!1), aiChatOpenRef = r.useRef(aiChatOpen), [readerSettings, setReaderSettings] = r.useState(() => {
         try {
             const e = De.getItem(ze.READER_SETTINGS);
             const base = e ? {
@@ -6006,6 +6072,23 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         }
     });
     r.useEffect(() => onOpenSettings(() => setReaderSettingsOpen(v => !v)), []);
+    // The chat width lives in the same MM_reader_settings object as every other
+    // reader preference; only a completed resize writes it.
+    const commitAiChatWidth = w => {
+        setReaderSettings(s => {
+            if (s.aiChatWidth === w) return s;
+            const next = {
+                ...s,
+                aiChatWidth: w
+            };
+            return De.setItem(ze.READER_SETTINGS, JSON.stringify(next)), next;
+        });
+    };
+    commitAiChatWidthRef.current = commitAiChatWidth;
+    r.useEffect(() => {
+        // The settings toggle is the feature gate: turning it off closes the pane.
+        if (!readerSettings.aiChatbot) setAiChatOpen(!1);
+    }, [ readerSettings.aiChatbot ]);
     const [notebookOpen, setNotebookOpen] = r.useState(!1), [notebookMinimized, setNotebookMinimized] = r.useState(!1), {openNotebook: openNotebook, isOpen: notebookPanelOpen, closeNotebook: closeNotebook, pendingContent: notebookPendingContent} = useNotebookStore(), [notebookPrefill, setNotebookPrefill] = r.useState({
         active: !1,
         side: "front"
@@ -6084,12 +6167,16 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
     r.useEffect(() => {
         settingsOpenRef.current = readerSettingsOpen;
     }, [ readerSettingsOpen ]), r.useEffect(() => {
+        aiChatOpenRef.current = aiChatOpen;
+    }, [ aiChatOpen ]), r.useEffect(() => {
         const isAndroid = "android" === (de?.getPlatform ? de.getPlatform() : "") || (!!window.__TAURI__ && /android/i.test(navigator.userAgent));
         if (!isAndroid) return;
         let cleanup, handled = !1, unmounted = !1;
         const onBackPress = ({canGoBack: e} = {}) => {
             if (handled) return;
 
+            // The AI overlay is the topmost surface: back closes it first.
+            if (aiChatOpenRef.current) { setAiChatOpen(!1); return; }
             if (settingsOpenRef.current) { setReaderSettingsOpen(!1); return; }
             if (!sidebarOpenRef.current || !isMobileRef.current) {
                 if (canGoBackInHistory && onHistoryBack) {
@@ -6164,6 +6251,88 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
     }, []), openReaderSettings = () => {
         setReaderSettingsOpen(!0);
     };
+    // ---- Reader AI chat ------------------------------------------------
+    // The active nav item is the only section the chat sees: its label, its
+    // text (read from the mounted section element and memoized, so unrelated
+    // renders never re-read the article) and the breadcrumb built from levels.
+    const activeNavItem = r.useMemo(() => articleNavItems.find(item => item.id === activeNavId) || null, [ articleNavItems, activeNavId ]);
+    const aiSectionText = r.useMemo(() => {
+        if (!activeNavId || typeof document === "undefined") return "";
+        const el = document.getElementById(activeNavId);
+        return el ? (el.textContent || "").replace(/\s+/g, " ").trim() : "";
+    }, [ article?.id, activeNavId ]);
+    const aiTocPath = r.useMemo(() => {
+        if (!activeNavItem) return [];
+        const labels = [];
+        let level = activeNavItem.level + 1;
+        for (let i = articleNavItems.indexOf(activeNavItem); i >= 0; i--) {
+            const item = articleNavItems[i];
+            if (item.level < level) labels.unshift(item.label), level = item.level;
+        }
+        return labels;
+    }, [ articleNavItems, activeNavItem ]);
+    // Grounding is bound to this one database or to nothing: a missing id,
+    // name or db id passes null instead of quietly using another library.
+    const aiLibraryKey = databaseConfig?.id || "";
+    const aiLibraryName = libraryName || databaseConfig?.name || "";
+    const aiLibraryDbId = databaseConfig?.id || "";
+    const aiLibrary = aiChatOpen && aiLibraryKey && aiLibraryName && aiLibraryDbId ? {
+        libraryKey: aiLibraryKey,
+        selected: {
+            key: aiLibraryKey,
+            name: aiLibraryName,
+            dbId: aiLibraryDbId
+        },
+        busy: !1
+    } : null;
+    const aiChat = useReaderAiChat({
+        library: aiLibrary,
+        article: article,
+        sectionLabel: activeNavItem ? activeNavItem.label : "",
+        sectionText: aiSectionText,
+        tocPath: aiTocPath,
+        selectedText: ""
+    });
+    const aiSettings = Qe.getSettings();
+    const aiChatSplit = aiChatOpen && !isMobile && contentWidth >= 760;
+    const aiChatSheet = aiChatOpen && !isMobile && contentWidth < 760;
+    const aiChatEffectiveWidth = Math.min(aiChatMax, Math.max(300, aiChatWidth));
+    // A citation for the open document scrolls it; any other document opens
+    // through the same path the table of contents uses.
+    const openAiCitation = citation => {
+        const docId = citation && citation.docId !== null && citation.docId !== undefined ? citation.docId : citation && citation.id;
+        if (docId === null || docId === undefined || docId === "") return;
+        if (String(docId) === String(article?.id)) {
+            const container = contentContainerRef.current?.querySelector("main.article-reader-container.overflow-y-auto") || contentContainerRef.current?.querySelector(".overflow-y-auto");
+            container && container.scrollTo({
+                top: 0,
+                behavior: "smooth"
+            });
+            return;
+        }
+        selectArticle(docId);
+    };
+    const readerAiPane = width => n.jsx(ReaderAiPane, {
+        title: "AI chat",
+        libraryName: aiLibraryName,
+        libraryGrounding: aiSettings.libraryGrounding === !0 && !!aiLibrary,
+        independentReview: aiSettings.independentReview === !0,
+        messages: aiChat.messages,
+        isLoading: aiChat.isLoading,
+        error: aiChat.error,
+        toolActivity: aiChat.toolActivity,
+        isAIAvailable: aiChat.isAIAvailable,
+        suggestedQuestions: aiChat.suggestedQuestions,
+        onSendMessage: aiChat.sendMessage,
+        onStop: aiChat.stop,
+        onRetry: aiChat.retry,
+        onClearChat: aiChat.clearChat,
+        onClose: () => setAiChatOpen(!1),
+        onOpenSettings: () => dispatchOpenSettings(),
+        onOpenCitation: openAiCitation,
+        onPromptChip: question => aiChat.sendMessage(question),
+        width: width
+    });
     r.useEffect(() => {
         if (!isMobile) return;
         let e = null, t = 0;
@@ -6233,7 +6402,10 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                 noteViewer: noteViewer,
                 onFlashcardClick: () => {
                     setNotebookOpen(!0);
-                }
+                },
+                aiChatEnabled: readerSettings.aiChatbot,
+                aiChatOpen: aiChatOpen,
+                onToggleAiChat: () => setAiChatOpen(v => !v)
             })
         }), isMobile && sidebarOpen && !embeddedShell && !noteViewer && n.jsx("div", {
             className: "fixed inset-0 bg-black bg-opacity-50 z-40",
@@ -6312,7 +6484,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                 children: [ n.jsx("div", {
                     className: "flex-1 flex flex-col overflow-hidden",
                     style: {
-                        minWidth: 0
+                        minWidth: aiChatSplit ? 360 : 0
                     },
                     children: n.jsx(ArticleReaderPane, {
                         article: article,
@@ -6353,16 +6525,55 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                         activeNavId: activeNavId,
                         onNavJump: scrollToSection
                     })
+                }), aiChatSplit && n.jsxs(n.Fragment, {
+                    children: [ n.jsx("div", {
+                        role: "separator",
+                        "aria-orientation": "vertical",
+                        "aria-label": "Resize AI chat",
+                        "aria-valuenow": aiChatEffectiveWidth,
+                        "aria-valuemin": 300,
+                        "aria-valuemax": aiChatMax,
+                        tabIndex: 0,
+                        onPointerDown: startAiChatResize,
+                        onKeyDown: resizeAiChatByKey,
+                        className: "shrink-0 cursor-col-resize hover:bg-[var(--reader-accent-primary)]/30 active:bg-[var(--reader-accent-primary)]/40 focus-visible:bg-[var(--reader-accent-primary)]/30 transition-colors",
+                        style: {
+                            width: "4px",
+                            marginLeft: "-2px",
+                            marginRight: "-2px",
+                            zIndex: 10,
+                            touchAction: "none",
+                            backgroundColor: "transparent"
+                        }
+                    }), readerAiPane(aiChatEffectiveWidth) ]
                 }), !isMobile && readerSettings.showMediaSidebar && n.jsx(extractArticleMedia, {
                     articleContent: article.sections[0]?.content || "",
                     databaseConfig: databaseConfig,
                     onMediaClick: scrollToMedia,
                     width: mediaWidth,
                     onResizeStart: startMediaResize,
-                    onResize: setMediaWidth
+                    onResize: setMediaWidth,
+                    // The split chat takes the right edge; the media panel keeps
+                    // its own open/collapsed state while hidden and returns to it
+                    // when the chat closes.
+                    hidden: aiChatSplit
                 }) ]
             }) ]
-        }), n.jsx(ReaderSettingsModal, {
+        }), aiChatSheet && n.jsx("div", {
+            className: "mm-reader-ai-sheet",
+            role: "dialog",
+            "aria-label": "AI chat",
+            children: readerAiPane("100%")
+        }), aiChatOpen && isMobile && typeof document !== "undefined" && _.createPortal(n.jsx("div", {
+            className: "mm-reader-ai-fullscreen",
+            role: "dialog",
+            "aria-modal": "true",
+            "aria-label": "AI chat",
+            // The portal leaves the reader's --reader-* scope, so the page
+            // theme tokens are re-applied here.
+            style: getPageThemeCssVars(pageThemeColors),
+            children: readerAiPane("100%")
+        }), document.body), n.jsx(ReaderSettingsModal, {
             isOpen: readerSettingsOpen,
             onClose: () => setReaderSettingsOpen(!1),
             settings: readerSettings,
