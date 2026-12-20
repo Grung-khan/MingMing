@@ -136,10 +136,15 @@ export function putCachedExplanation(key, entry) {
 
 // `${bankKey}::${questionId}::${promptHash}::${model}::${contextHash}`.
 // Every part is required; a missing or empty part yields "".
+//
+// Each part is URI-encoded before the join so a value that itself contains the
+// `::` separator (e.g. a bank key `a::b`) cannot produce the same key as a
+// different split of the same string (`a` + `b`). Encoding is injective, so
+// two different part lists always produce two different keys.
 export function cacheKey({ bankKey, questionId, promptHash, model, contextHash } = {}) {
     const parts = [bankKey, questionId, promptHash, model, contextHash].map((value) => {
         if (value === undefined || value === null) return "";
-        return String(value);
+        return encodeURIComponent(String(value));
     });
     if (parts.some((part) => part.length === 0)) return "";
     return parts.join("::");
@@ -262,9 +267,13 @@ export async function clearBankCache(dbId, bankKey) {
     }
 
     if (nonEmptyString(bankKey)) {
-        const prefix = `${bankKey}::`;
+        // cacheKey encodes every part, so the bank segment on a stored key is
+        // the encoded bankKey. Matching the raw bankKey would let `a::b` clear
+        // the entries of `a` (and `a::b::c`).
+        const encodedBankKey = encodeURIComponent(bankKey);
+        const prefix = `${encodedBankKey}::`;
         for (const key of [...memory.keys()]) {
-            if (key === bankKey || key.startsWith(prefix)) memory.delete(key);
+            if (key === encodedBankKey || key.startsWith(prefix)) memory.delete(key);
         }
     }
     return result;

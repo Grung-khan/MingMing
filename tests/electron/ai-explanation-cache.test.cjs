@@ -311,3 +311,47 @@ test('compact passes the Rust counts through', async () => {
         removeWindow();
     }
 });
+
+test('cacheKey encodes separators so a bank key cannot collide with another', async () => {
+    removeWindow();
+    const cache = await freshModule();
+    const rest = { questionId: 1, promptHash: 'h', model: 'm', contextHash: 'c' };
+
+    const short = cache.cacheKey({ ...rest, bankKey: 'a' });
+    const middle = cache.cacheKey({ ...rest, bankKey: 'a::b' });
+    const long = cache.cacheKey({ ...rest, bankKey: 'a::b::c' });
+
+    assert.notEqual(short, middle);
+    assert.notEqual(middle, long);
+    assert.notEqual(short, long);
+    // An old, unencoded cached key is simply a miss for the encoded key.
+    assert.notEqual(middle, 'a::b::1::h::m::c');
+
+    cache.putCachedExplanation(short, entry('1'));
+    cache.putCachedExplanation(middle, entry('2'));
+    cache.putCachedExplanation(long, entry('3'));
+
+    assert.deepEqual(await cache.clearBankCache('local:bank', 'a::b'), { removed: false, supported: false });
+    assert.equal(cache.getCachedExplanation(middle), null, 'the cleared bank is gone');
+    assert.ok(cache.getCachedExplanation(short), 'a is untouched');
+    assert.ok(cache.getCachedExplanation(long), 'a::b::c is untouched');
+});
+
+test('a normal bank key still round-trips through cacheKey and clear', async () => {
+    removeWindow();
+    const cache = await freshModule();
+    const key = cache.cacheKey({
+        bankKey: 'uworld-step2-2025',
+        questionId: 7,
+        promptHash: 'h',
+        model: 'm',
+        contextHash: 'c'
+    });
+
+    assert.equal(key, 'uworld-step2-2025::7::h::m::c');
+    cache.putCachedExplanation(key, entry('7'));
+    assert.ok(cache.getCachedExplanation(key));
+
+    await cache.clearBankCache('local:bank', 'uworld-step2-2025');
+    assert.equal(cache.getCachedExplanation(key), null);
+});
