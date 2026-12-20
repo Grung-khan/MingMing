@@ -5182,6 +5182,8 @@ function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settin
                 }
             },
             style: {
+                left: "auto",
+                right: 0,
                 backgroundColor: activePalette.bg,
                 borderLeft: `1px solid ${activePalette.border}`,
                 color: activePalette.text
