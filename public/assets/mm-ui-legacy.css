@@ -5014,3 +5014,62 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 .mm-switch[data-state='unchecked'] {
   background: var(--bg-tertiary);
 }
+
+/* === Explanation pane tabs and AI tab ======================================
+   The same tab bar serves a split-pane column and an inline block inside the
+   page scroller. `--mm-exp-*` aliases the pane palette (the NBME tokens set by
+   the page theme) with the app tokens as fallback, so the AI tab never mixes
+   the two palettes. The mode class decides who owns the scrollbar: the pane
+   scrolls its thread, the inline mount lets the page scroll. */
+.mm-explanation-tabs {
+  --mm-exp-pad: 16px;
+  --mm-exp-fg: var(--nbme-fg, var(--text-primary));
+  --mm-exp-muted: var(--nbme-content-text, var(--text-secondary));
+  --mm-exp-border: var(--nbme-border, var(--border-color));
+  --mm-exp-surface: var(--nbme-content-bg, var(--bg-secondary));
+  --mm-exp-accent: var(--nbme-primary, var(--accent-primary));
+}
+.mm-explanation-tabs--inline {
+  --mm-exp-pad: 0px;
+}
+.mm-explanation-tabs--pane {
+  --mm-exp-pad: 24px;
+}
+.mm-explanation-tabs-bar {
+  flex-wrap: nowrap;
+  gap: 4px;
+  padding-inline: var(--mm-exp-pad);
+  border-bottom-width: 1px;
+}
+.mm-explanation-tab {
+  padding: 6px 10px;
+  margin-bottom: -1px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--mm-exp-muted);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.mm-explanation-tab:hover {
+  color: var(--mm-exp-fg);
+}
+.mm-explanation-tab[aria-selected='true'] {
+  color: var(--mm-exp-fg);
+}
+.mm-explanation-tab-actions {
+  min-width: 0;
+}
+.mm-ai-tab-action,
+.mm-ai-library-power {
+  background: transparent;
+}
+.mm-ai-tab-action:hover:not(:disabled),
+.mm-ai-library-power:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--mm-exp-fg) 10%, transparent);
+}
+.mm-ai-composer-input {
+  max-height: 6rem;
+}
