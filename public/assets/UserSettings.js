@@ -44,6 +44,8 @@ import { TabPageHeader, TabSearchBar, BackButton } from "./shared-components.js"
 
 import { geminiClient as Ae } from "./geminiService.js";
 
+import { PROMPT_IDS, PROMPT_DEFINITIONS, getPromptTemplate, validatePromptTemplate, savePromptTemplate } from "./ai-prompt-registry.js";
+
 import { getDeviceDisplayName as Se, getPlatformName as Ee, getPlatformIcon as Ie } from "./deviceDisplay.js";
 
 
@@ -240,6 +242,183 @@ function ApiKeysDialog({open: t, initialKeys: a, onSave: s, onClose: i}) {
     }), document.body) : null;
 }
 
+// One editable AI prompt. The registry owns storage and validation; this card
+// only edits a local draft and hands the final template to savePromptTemplate.
+function PromptEditorCard({ id }) {
+    const definition = PROMPT_DEFINITIONS[id];
+    const fieldId = `ai-prompt-${id.replace(".", "-")}`;
+    const hintId = `${fieldId}-hint`;
+    const errorId = `${fieldId}-errors`;
+    const [draft, setDraft] = r.useState(() => getPromptTemplate(id));
+    const [saved, setSaved] = r.useState(false);
+    const [saveError, setSaveError] = r.useState("");
+    const textareaRef = r.useRef(null);
+    const pendingSelection = r.useRef(null);
+    const validation = validatePromptTemplate(id, draft);
+    const isModified = draft !== definition.defaultTemplate;
+    // Restore the caret after a chip inserted text: the textarea is controlled,
+    // so the cursor can only be placed once the new value has rendered.
+    r.useEffect(() => {
+        if (pendingSelection.current == null) return;
+        const node = textareaRef.current, position = pendingSelection.current;
+        pendingSelection.current = null;
+        if (node) {
+            node.focus();
+            node.setSelectionRange(position, position);
+        }
+    }, [ draft ]);
+    const insertVariable = name => {
+        const token = "{{" + name + "}}";
+        const node = textareaRef.current;
+        if (!node) {
+            setDraft(current => current + token);
+            return;
+        }
+        const start = node.selectionStart == null ? draft.length : node.selectionStart;
+        const end = node.selectionEnd == null ? start : node.selectionEnd;
+        setDraft(draft.slice(0, start) + token + draft.slice(end));
+        pendingSelection.current = start + token.length;
+    };
+    const onChangeDraft = value => {
+        setDraft(value);
+        setSaved(false);
+        setSaveError("");
+    };
+    const onSave = () => {
+        const result = savePromptTemplate(id, draft);
+        if (!result.ok) {
+            setSaveError(result.error || "Could not save the prompt.");
+            return;
+        }
+        setSaveError("");
+        setSaved(true);
+        setTimeout(() => setSaved(false), 2e3);
+    };
+    const onReset = () => {
+        setDraft(definition.defaultTemplate);
+        setSaved(false);
+        setSaveError("");
+    };
+    return e.jsxs(SettingsCard, {
+        title: definition.label,
+        description: definition.description,
+        icon: e.jsx("svg", {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "16",
+            height: "16",
+            viewBox: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            strokeWidth: "2",
+            strokeLinecap: "round",
+            strokeLinejoin: "round",
+            "aria-hidden": "true",
+            children: e.jsx("path", { d: "M4 5h16M4 12h10M4 19h7" })
+        }),
+        children: e.jsxs("div", {
+            className: "space-y-3 max-w-lg",
+            children: [ e.jsx("label", {
+                htmlFor: fieldId,
+                className: "block text-xs font-medium text-[var(--text-primary)]",
+                children: "Prompt template"
+            }), e.jsx("div", {
+                className: "flex flex-wrap gap-1.5",
+                children: definition.variables.map(variable => e.jsxs("button", {
+                    type: "button",
+                    title: variable.description,
+                    "aria-label": `Insert {{${variable.name}}}${variable.required ? " (required)" : ""}: ${variable.description}`,
+                    onClick: () => insertVariable(variable.name),
+                    className: "text-[11px] px-2 py-0.5 rounded-full border transition-colors",
+                    style: {
+                        backgroundColor: "var(--bg-secondary)",
+                        borderColor: "var(--border-color)",
+                        color: variable.required ? "var(--accent-primary)" : "var(--text-primary)"
+                    },
+                    onMouseEnter: ev => { ev.currentTarget.style.borderColor = "var(--accent-primary)"; },
+                    onMouseLeave: ev => { ev.currentTarget.style.borderColor = "var(--border-color)"; },
+                    children: [ "{{", variable.name, "}}", variable.required ? " *" : "" ]
+                }, variable.name))
+            }), e.jsx("textarea", {
+                ref: textareaRef,
+                id: fieldId,
+                value: draft,
+                onChange: ev => onChangeDraft(ev.target.value),
+                rows: 10,
+                spellCheck: false,
+                "aria-describedby": validation.ok ? hintId : `${hintId} ${errorId}`,
+                "aria-invalid": validation.ok ? void 0 : true,
+                className: "w-full min-h-[180px] resize-y px-3 py-2 rounded-lg text-xs leading-relaxed font-mono outline-none transition-colors",
+                style: {
+                    backgroundColor: "var(--bg-secondary)",
+                    color: "var(--text-primary)",
+                    border: "1px solid var(--border-color)"
+                },
+                onFocus: ev => { ev.currentTarget.style.borderColor = "var(--accent-primary)"; },
+                onBlur: ev => { ev.currentTarget.style.borderColor = "var(--border-color)"; }
+            }), e.jsxs("div", {
+                className: "flex items-center justify-between gap-2 text-[11px]",
+                style: {
+                    color: "var(--text-secondary)"
+                },
+                children: [ e.jsxs("span", {
+                    children: [ draft.length, " characters" ]
+                }), isModified ? e.jsx("span", {
+                    className: "font-semibold px-2 py-0.5 rounded-full",
+                    style: {
+                        backgroundColor: "var(--accent-primary)",
+                        color: "#fff",
+                        opacity: 0.85
+                    },
+                    children: "Modified"
+                }) : e.jsx("span", { children: "Default" }) ]
+            }), e.jsx("p", {
+                id: hintId,
+                className: "text-[11px] leading-relaxed",
+                style: {
+                    color: "var(--text-secondary)"
+                },
+                children: "Click a variable to insert it at the cursor. Required variables are marked with *."
+            }), validation.ok ? null : e.jsx("ul", {
+                id: errorId,
+                role: "alert",
+                className: "text-[11px] leading-relaxed space-y-0.5 pl-4 list-disc",
+                style: {
+                    color: "var(--incorrect, #ef4444)"
+                },
+                children: validation.errors.map((error, index) => e.jsx("li", { children: error }, index))
+            }), saveError ? e.jsx("p", {
+                role: "alert",
+                className: "text-[11px]",
+                style: {
+                    color: "var(--incorrect, #ef4444)"
+                },
+                children: saveError
+            }) : null, e.jsxs("div", {
+                className: "flex items-center gap-2",
+                children: [ e.jsx("button", {
+                    type: "button",
+                    className: "mm-btn mm-btn--primary mm-btn--sm",
+                    disabled: !validation.ok,
+                    onClick: onSave,
+                    children: saved ? "Saved ✓" : "Save"
+                }), e.jsx("button", {
+                    type: "button",
+                    className: "mm-btn mm-btn--sm",
+                    disabled: draft === definition.defaultTemplate,
+                    onClick: onReset,
+                    children: "Reset"
+                }) ]
+            }), e.jsx("p", {
+                className: "text-[11px] leading-relaxed",
+                style: {
+                    color: "var(--text-secondary)"
+                },
+                children: "Reset only loads the default into the editor; press Save to apply it. Saving the default removes the stored override."
+            }) ]
+        })
+    });
+}
+
 function AiSettingsPanel() {
     // Write-only key field: `i` is the unsaved draft, never the stored key.
     // `keyConfigured` only records that MM_ai_settings already holds one.
@@ -272,7 +451,8 @@ function AiSettingsPanel() {
             additionalApiKeys: e
         });
     }, [ a ]), E = ((keyConfigured || i.trim().length > 10) ? 1 : 0) + l.filter(e => e.trim().length > 10).length;
-    return e.jsxs(SettingsCard, {
+    return e.jsxs(e.Fragment, {
+        children: [ e.jsxs(SettingsCard, {
         title: "AI features",
         description: "Gemini explanations and hints using your own API key.",
         icon: e.jsx(c, {
@@ -407,6 +587,15 @@ function AiSettingsPanel() {
             onSave: S,
             onClose: () => N(!1)
         }) ]
+    }), e.jsx(PromptEditorCard, { id: PROMPT_IDS.CHAT_SYSTEM }), e.jsx(PromptEditorCard, { id: PROMPT_IDS.EXPLANATION_STYLE }), e.jsx("div", {
+        className: "max-w-lg rounded-lg border p-3 text-xs leading-relaxed",
+        style: {
+            borderColor: "var(--border-color)",
+            backgroundColor: "var(--bg-secondary)",
+            color: "var(--text-secondary)"
+        },
+        children: "The walkthrough and flashcard prompts are internal and not editable."
+    }) ]
     });
 }
 
@@ -2133,7 +2322,7 @@ const UserSettingsScreen = O.memo(({gameLogic: t, onLogout: a, username: s, curr
             items: [ {
                 id: "ai",
                 title: "AI features",
-                keywords: "gemini api key ai hints explanations",
+                keywords: "gemini api key ai hints explanations prompt template chat system explanation style",
                 node: e.jsx(AiSettingsPanel, {})
             } ]
         } ]
