@@ -304,18 +304,20 @@ test('an executor returning { ok:false } also sends an error response', async ()
   assert.equal(result.text, 'recovered');
 });
 
-test('maxToolRounds exhaustion rejects with the documented error', async () => {
+test('maxToolRounds exhaustion answers without tools instead of failing', async () => {
   const client = await loadClient();
   const calls = stubFetch([
     toolCallResponse([{ name: 'search_library', args: {} }]),
     toolCallResponse([{ name: 'search_library', args: {} }]),
+    textResponse('final answer from gathered results'),
   ]);
 
-  await assert.rejects(
-    client.generateChatResponseDetailed('p', [], chatOpts({ maxToolRounds: 1 })),
-    error => error.message === 'AI did not produce an answer after tool use.'
-  );
-  assert.equal(calls.length, 2, 'the exhaustion error is terminal, not retried on another model');
+  const result = await client.generateChatResponseDetailed('p', [], chatOpts({ maxToolRounds: 1 }));
+
+  assert.equal(calls.length, 3, 'one final no-tools round after the cap');
+  assert.equal(calls[2].body.tools, undefined, 'tools are dropped for the synthesis round');
+  assert.equal(result.text, 'final answer from gathered results');
+  assert.equal(result.toolRounds, 1);
 });
 
 test('maxToolRounds defaults to 3', async () => {
@@ -325,13 +327,15 @@ test('maxToolRounds defaults to 3', async () => {
     toolCallResponse([{ name: 'search_library', args: {} }]),
     toolCallResponse([{ name: 'search_library', args: {} }]),
     toolCallResponse([{ name: 'search_library', args: {} }]),
+    textResponse('answer'),
   ]);
 
-  await assert.rejects(
-    client.generateChatResponseDetailed('p', [], chatOpts()),
-    error => error.message === 'AI did not produce an answer after tool use.'
-  );
-  assert.equal(calls.length, 4, 'three tool rounds plus the round that hits the limit');
+  const result = await client.generateChatResponseDetailed('p', [], chatOpts());
+
+  assert.equal(result.toolRounds, 3);
+  assert.equal(calls.length, 5, 'three tool rounds, the capped round, and the no-tools answer');
+  assert.equal(calls[4].body.tools, undefined);
+  assert.equal(result.text, 'answer');
 });
 
 test('without tools the non-streaming path is unchanged', async () => {
