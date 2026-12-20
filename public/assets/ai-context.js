@@ -348,7 +348,7 @@ function metadataBody(input) {
     return lines.join("\n");
 }
 
-function choicesBody(input) {
+function choicesBody(input, markCorrectChoice) {
     if (!Array.isArray(input.choices)) return "";
     const lines = [];
     for (const choice of input.choices) {
@@ -360,7 +360,7 @@ function choicesBody(input) {
         else if (label) line = label;
         else if (text) line = text;
         if (!line) continue;
-        if (choice.isCorrect === true) line += " (correct)";
+        if (markCorrectChoice && choice.isCorrect === true) line += " (correct)";
         lines.push(line);
     }
     return lines.join("\n");
@@ -381,11 +381,11 @@ function userAnswerBody(input) {
     return "";
 }
 
-function sectionBodies(input) {
+function sectionBodies(input, markCorrectChoice) {
     return {
         metadata: metadataBody(input),
         stem: stripHtmlForAi(textOf(input.questionText)),
-        choices: choicesBody(input),
+        choices: choicesBody(input, markCorrectChoice),
         correctAnswer: answerText(input.correctAnswer),
         userAnswer: userAnswerBody(input),
         labData: stripHtmlForAi(textOf(input.labData)),
@@ -427,9 +427,16 @@ function planContext(input, options) {
     // Metadata is assembled from topic/system/discipline and has no toggle.
     enabled.metadata = true;
 
-    const bodies = sectionBodies(source);
+    // Independent review: no correct-choice marker and no correct-answer
+    // section, even when the caller passes one. Defaults to today's behaviour.
+    const markCorrectChoice = settings.markCorrectChoice !== false;
+
+    const bodies = sectionBodies(source, markCorrectChoice);
     const candidates = new Set(
-        SECTION_ORDER.filter((key) => enabled[key] !== false && Boolean(bodies[key])),
+        SECTION_ORDER.filter((key) =>
+            enabled[key] !== false &&
+            Boolean(bodies[key]) &&
+            (key !== "correctAnswer" || markCorrectChoice)),
     );
 
     const selected = new Set();
@@ -498,6 +505,11 @@ function planContext(input, options) {
     for (const key of Object.keys(CONTEXT_FIELD_DEFAULTS)) {
         if (!enabled[key]) omittedSet.add(key);
     }
+    // A supplied correct answer is reported as omitted in independent review,
+    // even though it was never a candidate.
+    if (!markCorrectChoice && source.correctAnswer != null && source.correctAnswer !== "") {
+        omittedSet.add("correctAnswer");
+    }
     for (const key of droppedByBudget) {
         if (Object.prototype.hasOwnProperty.call(CONTEXT_FIELD_DEFAULTS, key)) omittedSet.add(key);
     }
@@ -528,7 +540,10 @@ function renderPlan(plan) {
 // input: { questionId, questionText, choices, correctAnswer, userAnswer,
 //          selectedAnswerText, isCorrect, explanation, labData, tableSummary,
 //          topic, system, discipline, imageUrls, attemptHistory, notes }
-// options: any subset of CONTEXT_FIELD_DEFAULTS.
+// options: any subset of CONTEXT_FIELD_DEFAULTS, plus `markCorrectChoice`
+//          (default true). Set it false for independent review: choices lose
+//          their correct marker and the Correct answer section is omitted even
+//          when correctAnswer is supplied.
 export function buildAiContext(input, options) {
     const plan = planContext(input, options);
     const text = renderPlan(plan);
