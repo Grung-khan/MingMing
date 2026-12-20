@@ -105,7 +105,7 @@ test('AI explanation grounds through the confined library session', () => {
   // Declarations come from the shared builder, never a hardcoded tool name.
   assert.match(hook, /const tools = librarySession \? buildLibraryToolDeclarations\(\) : void 0;/);
   assert.match(hook, /tools: tools,/);
-  assert.match(hook, /maxToolRounds: 2/);
+  assert.match(hook, /maxToolRounds: 3/);
   assert.match(hook, /executeTool: executeTool,/);
   assert.match(hook, /onToolCall: onToolCall,/);
   assert.match(hook, /onToolResult: onToolResult/);

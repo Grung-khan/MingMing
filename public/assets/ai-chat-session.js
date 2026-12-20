@@ -41,6 +41,12 @@ export function isAbortLikeError(error) {
     return !!error && ("AbortError" === error.name || "ABORT_ERR" === error.code);
 }
 
+// Honest per-send tool counters: how many tool calls ran and how many distinct
+// documents they retrieved. Counts only - never article text.
+export function emptyToolStats() {
+    return { calls: 0, docs: 0 };
+}
+
 // Short text for the chat bubble: the full reason is logged, never shown.
 function chatErrorText(error) {
     if (!error) return "Failed to get AI response";
@@ -60,6 +66,7 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
     const [isAIAvailable, setIsAIAvailable] = React.useState(() => client.isAvailable());
     const [hasSavedChat, setHasSavedChat] = React.useState(false);
     const [toolActivity, setToolActivity] = React.useState(null);
+    const [toolStats, setToolStats] = React.useState(emptyToolStats);
 
     const messagesRef = React.useRef([]);
     const libraryRef = React.useRef(null);
@@ -112,6 +119,7 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
         sessionRef.current = null;
         retrievedDocsRef.current = [];
         setToolActivity(null);
+        setToolStats(emptyToolStats());
     }, [abortInFlight]);
 
     const openLibrarySession = React.useCallback(() => {
@@ -153,6 +161,19 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
         const myScopeId = scopeIdRef.current;
         const isStaleRequest = () => controller.signal.aborted || requestIdRef.current !== myRequestId || scopeIdRef.current !== myScopeId;
         const session = openLibrarySession();
+        // Per-send tool counters. The library session is reused across sends,
+        // so ids it already held are not counted again. The values are kept
+        // after the send settles for inspection and zeroed by clear/reset.
+        const toolCounters = { calls: 0, docIds: new Set() };
+        const knownDocIds = new Set((session?.getRetrievedDocs() || []).map(doc => String(doc?.docId ?? "")));
+        const publishToolStats = () => {
+            if (isStaleRequest()) return;
+            setToolStats({
+                calls: toolCounters.calls,
+                docs: toolCounters.docIds.size
+            });
+        };
+        setToolStats(emptyToolStats());
         try {
             const adapter = turnAdapterRef.current;
             const turn = adapter?.buildTurn?.({ messages: baseMessages, latestUserMessage: text }) || {};
@@ -180,8 +201,16 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
                     docId: args?.doc_id
                 }, "AiTutorChat");
                 const outcome = await active.execute(name, args);
+                toolCounters.calls += 1;
                 if (outcome?.ok) {
                     retrievedDocsRef.current = active.getRetrievedDocs();
+                    for (const doc of retrievedDocsRef.current) {
+                        const docId = String(doc?.docId ?? "");
+                        if (docId && !knownDocIds.has(docId)) toolCounters.docIds.add(docId);
+                    }
+                }
+                publishToolStats();
+                if (outcome?.ok) {
                     return wrapLibraryToolData(name, outcome.data);
                 }
                 return {
@@ -332,6 +361,7 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
         hasSavedChat: hasSavedChat,
         suggestedQuestions: suggestedQuestions,
         toolActivity: toolActivity,
+        toolStats: toolStats,
         sendMessage: sendMessage,
         stop: stop,
         retry: retry,

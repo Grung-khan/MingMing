@@ -84,6 +84,36 @@ test('a superseded run can never reset the newer card', () => {
     assert.match(finallyBlock, /abortRef\.current === controller && \(abortRef\.current = null\)/);
 });
 
+// ---- explanation tool counters -----------------------------------------
+
+test('the explanation counts its tool calls and dedupes retrieved doc ids', () => {
+    const hook = explanationHook();
+    assert.match(hook, /const toolCounters = \{ calls: 0, docIds: new Set\(\) \}/, 'one counter per request');
+    assert.match(hook, /toolCounters\.calls \+= 1/, 'every executed call is counted');
+    assert.match(hook, /const docId = String\(doc\?\.docId \?\? ""\)/);
+    assert.match(hook, /toolCounters\.docIds\.add\(docId\)/, 'a Set dedupes ids');
+    assert.match(hook, /docs: toolCounters\.docIds\.size/, 'the exposed count is the unique id count');
+    assert.match(hook, /setToolStats\(emptyToolStats\(\)\)/, 'a request and a reset start from zero');
+    assert.match(hook, /toolStats: toolStats/, 'the counter is exposed on the hook result');
+    assert.doesNotMatch(hook, /setToolStats\([^)]*text/, 'no article text reaches the counter');
+});
+
+test('find_articles logs its question prefix as the query', () => {
+    const hook = explanationHook();
+    const start = hook.indexOf('at.info("AI library tool call"');
+    assert.ok(start >= 0, 'the audit line exists');
+    const end = hook.indexOf('}, "AI");', start);
+    assert.ok(end > start);
+    const audit = hook.slice(start, end);
+    assert.match(audit, /"find_articles" === name && "string" == typeof args\?\.question/);
+    assert.match(audit, /args\.question\.slice\(0, 200\)/, 'the question prefix is capped');
+    assert.match(audit, /docId: args\?\.doc_id/);
+});
+
+test('the explanation allows three tool rounds like the chat', () => {
+    assert.match(explanationHook(), /maxToolRounds: 3/, 'search, read a candidate, then answer');
+});
+
 // ---- diagnostics visibility --------------------------------------------
 
 test('the key AI markers log at info level', () => {
