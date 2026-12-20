@@ -52,7 +52,10 @@ test('one confined session is created only from a selected db id', () => {
         body.includes('invoke: (cmd, args) => dbInvoke(cmd, args?.req ?? args)'),
         'commands go through the shared invoke helper'
     );
-    assert.ok(body.includes('if (!dbId) return null;'), 'never create a session without a db id');
+    assert.ok(
+        body.includes('if (!dbId || !selection?.libraryKey || selection.selected.key !== selection.libraryKey) return null;'),
+        'never create a session without a db id, for a pending switch, or for a mismatched selection'
+    );
     assert.ok(body.includes('sessionRef.current'), 'the session is held in a ref');
     assert.ok(body.includes('libraryRef.current'), 'the library selection is held in a ref');
     assert.ok(body.includes('retrievedDocsRef'), 'retrieved docs are held in a ref');
@@ -129,12 +132,12 @@ test('citations are attached to the message but stripped from saved history', ()
         'only doc ids retrieved in this conversation survive'
     );
     assert.ok(
-        body.includes('libraryKey: libraryRef.current?.selected?.key'),
-        'each chip carries the key of the library it was read from'
+        body.includes('libraryKey: libraryAtSend.libraryKey'),
+        'each chip carries the key captured when the request started'
     );
     assert.ok(
-        body.includes('libraryName: libraryRef.current?.selected?.name'),
-        'each chip carries the name of the library it was read from'
+        body.includes('libraryName: libraryAtSend.libraryName'),
+        'each chip carries the name captured when the request started'
     );
     assert.ok(body.includes('citations: citations'), 'the assistant message carries its chips');
     const stripStart = QBNK.indexOf('function stripChatDecorations(');
