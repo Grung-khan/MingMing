@@ -10,6 +10,38 @@
 let _invoke = null;
 let _desktopUxInstalled = false;
 
+// Surfaces where the native context menu must stay available: editable fields
+// and text the user reads (explanations, AI answers, reader/article bodies).
+// The app-chrome guard below still suppresses the menu everywhere else.
+const CONTEXT_MENU_ALLOW_SELECTOR = [
+    'textarea',
+    'input',
+    '[contenteditable]',
+    '.nbme-explanation-content',
+    '.uworld-explanation-content',
+    '.amboss-explanation-content',
+    '.mm-ai-markdown',
+    '.mm-ai-msg',
+    '.mm-ai-explanation',
+    '.reader-content',
+    '.article-content',
+].join(', ');
+
+/**
+ * True when the context menu should be left to the browser/webview.
+ * `target` is an EventTarget and may be a text node (or null), so resolve to
+ * the nearest Element first; anything unresolvable falls back to the guard.
+ */
+export function shouldAllowContextMenu(target) {
+    if (!target) return false;
+    let el = target;
+    if (el.nodeType === 3 || typeof el.closest !== 'function') {
+        el = el.parentElement || el.parentNode;
+    }
+    if (!el || typeof el.closest !== 'function') return false;
+    return !!el.closest(CONTEXT_MENU_ALLOW_SELECTOR);
+}
+
 function ensureInvoke() {
     if (!_invoke) {
         _invoke = window.__TAURI__.core.invoke;
@@ -21,7 +53,9 @@ function installDesktopUx() {
     // Merged from legacy patch.js (2026-08-26): desktop-only UX guards.
     if (_desktopUxInstalled || typeof document === 'undefined') return;
     _desktopUxInstalled = true;
-    document.addEventListener('contextmenu', function(e) { e.preventDefault(); });
+    document.addEventListener('contextmenu', function(e) {
+        if (!shouldAllowContextMenu(e.target)) e.preventDefault();
+    });
     document.addEventListener('keydown', function(e) {
         if (e.key === 'F11') {
             e.preventDefault();
