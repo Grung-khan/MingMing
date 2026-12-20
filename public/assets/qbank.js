@@ -1319,7 +1319,10 @@ function useAiTutorChat({ library: library, chatScope: chatScope } = {}) {
                 executeTool: executeTool,
                 onToolCall: onToolCall,
                 onToolResult: onToolResult
-            }), citations = buildCitationChips(l.text, session?.getRetrievedDocs() || []).valid, c = {
+            }), citations = buildCitationChips(l.text, session?.getRetrievedDocs() || [], {
+                libraryKey: libraryRef.current?.selected?.key,
+                libraryName: libraryRef.current?.selected?.name
+            }).valid, c = {
                 id: makeMessageId(),
                 role: "assistant",
                 content: l.text,
@@ -2442,6 +2445,28 @@ function ExplanationTabs({activeTab: activeTab, onTabChange: onTabChange, explan
     });
 }
 
+// A citation chip names the document and, when the retrieval recorded it,
+// where it came from: the library plus the search query or the article read.
+// The provenance is UI metadata only - it is never persisted with the chat.
+function citationChipTitle(citation) {
+    const docLabel = `Docs #${citation?.docId}`;
+    const via = citation && typeof citation === "object" ? citation.via : null;
+    if (!via || typeof via.tool !== "string") return docLabel;
+    const libraryName = typeof citation.libraryName === "string" && citation.libraryName ? citation.libraryName : "Library";
+    if (via.tool === "search_library") {
+        const query = typeof via.query === "string" ? via.query.trim() : "";
+        return query ? `${libraryName} · searched "${query}"` : `${libraryName} · searched the library`;
+    }
+    if (via.tool === "read_article") return `${libraryName} · article read`;
+    return docLabel;
+}
+
+function citationChipLabel(citation) {
+    const docLabel = `Docs #${citation?.docId}`;
+    const title = citation?.title ? String(citation.title).trim() : "";
+    return title ? `${title} · ${docLabel}` : docLabel;
+}
+
 function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, error: error = null, questionId: questionId = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveNote: onSaveNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], toolActivity: toolActivity = null, aiExplanation: aiExplanation = null, onGenerateExplanation: onGenerateExplanation, onRegenerateExplanation: onRegenerateExplanation, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, libraryOptions: libraryOptions = [], libraryKey: libraryKey = null, libraryEnabled: libraryEnabled = !1, libraryBusy: libraryBusy = !1, libraryMissingKey: libraryMissingKey = null, libraryError: libraryError = null, onSelectLibrary: onSelectLibrary, onToggleLibrary: onToggleLibrary, onOpenCitation: onOpenCitation, className: className = "", style: style, mode: mode = "pane"}) {
     const [draft, setDraft] = i.useState(""), messages = isAIAvailable ? chatMessages : [], messageListRef = i.useRef(null), textareaRef = i.useRef(null), nearBottomRef = i.useRef(!1), previousMessageCountRef = i.useRef(messages.length), lastUserMessage = [ ...messages ].reverse().find(e => "user" === e.role)?.content || "", explanationStatus = aiExplanation?.status || "idle", explanationText = isAIAvailable ? aiExplanation?.text || "" : "", explanationError = aiExplanation?.error || "", explanationTruncated = !!aiExplanation?.truncated, [explanationCopied, setExplanationCopied] = i.useState(!1), copyExplanation = i.useCallback(async () => {
         if (!explanationText) return;
@@ -2731,22 +2756,31 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                     children: [ s.jsx("div", {
                         className: "mm-ai-markdown",
                         children: RenderAIMessageMarkdown(message.content)
-                    }), Array.isArray(message.citations) && message.citations.length > 0 && s.jsx("div", {
-                        className: "mt-1.5 flex flex-wrap gap-1",
-                        children: message.citations.map(citation => s.jsx("button", {
-                            type: "button",
-                            className: "rounded-full border px-1.5 py-0.5 text-[10px] leading-snug",
-                            title: citation.title ? `Retrieved document: ${citation.title}` : `Retrieved document ${citation.docId}`,
-                            disabled: !onOpenCitation,
-                            onClick: onOpenCitation ? () => onOpenCitation(citation.docId) : void 0,
+                    }), Array.isArray(message.citations) && message.citations.length > 0 && s.jsxs("div", {
+                        className: "mt-1.5",
+                        children: [ s.jsx("div", {
+                            className: "text-[10px] font-semibold uppercase tracking-wide",
                             style: {
-                                color: "var(--mm-exp-muted)",
-                                borderColor: "var(--mm-exp-border)",
-                                background: "var(--mm-exp-surface)",
-                                cursor: onOpenCitation ? "pointer" : "default"
+                                color: "var(--mm-exp-muted)"
                             },
-                            children: citation.title ? `Docs #${citation.docId} · ${citation.title}` : `Docs #${citation.docId}`
-                        }, citation.docId))
+                            children: "Sources"
+                        }), s.jsx("div", {
+                            className: "mt-1 flex flex-wrap gap-1",
+                            children: message.citations.map(citation => s.jsx("button", {
+                                type: "button",
+                                className: "rounded-full border px-1.5 py-0.5 text-[10px] leading-snug",
+                                title: citationChipTitle(citation),
+                                disabled: !onOpenCitation,
+                                onClick: onOpenCitation ? () => onOpenCitation(citation) : void 0,
+                                style: {
+                                    color: "var(--mm-exp-muted)",
+                                    borderColor: "var(--mm-exp-border)",
+                                    background: "var(--mm-exp-surface)",
+                                    cursor: onOpenCitation ? "pointer" : "default"
+                                },
+                                children: citationChipLabel(citation)
+                            }, citation.docId))
+                        }) ]
                     }) ]
                 }) ]
             }, message.id)), isAIAvailable && error && s.jsxs("div", {
@@ -5130,23 +5164,23 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         enabled: prefetchEnabledForTab
     }), perOptionExplanationCount = currentAnswerOptions.reduce((e, t) => e + ((t.explanation || "").trim() ? 1 : 0), 0), matchesSelection = i.useCallback((e, t) => e === t.id || !!e && (e === t.answer_key || e === t.label), []), aiQuestionContainerRef = i.useRef(null), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: aiQuestionContainerRef
-    }), [citationTarget, setCitationTarget] = i.useState(null), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey }), openCitation = i.useCallback(docId => {
+    }), [citationTarget, setCitationTarget] = i.useState(null), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey }), openCitation = i.useCallback(citation => {
         const config = aiLibrary.selected?.config;
-        if (!config || null == docId) return;
-        // Only a doc id that is already one of the confined session's citations
-        // is accepted; the library always comes from the selected library.
-        let match = null;
-        for (const message of aiChat.messages) {
-            match = (Array.isArray(message.citations) ? message.citations : []).find(citation => String(citation.docId) === String(docId)) || null;
-            if (match) break;
+        const selectedKey = aiLibrary.selected?.key || aiLibrary.libraryKey;
+        // A citation opens only inside the library it was read from: the doc id
+        // must be a string and the library key must still be the selected one.
+        // A stale message never opens its id in a different library.
+        if (!config || !selectedKey || !citation || typeof citation !== "object" || typeof citation.docId !== "string") return;
+        if (typeof citation.libraryKey !== "string" || citation.libraryKey !== selectedKey) {
+            it.error("Library changed; reopen the source");
+            return;
         }
-        if (!match) return;
         setCitationTarget({
             config: config,
-            docId: match.docId,
-            title: match.title || ""
+            docId: citation.docId,
+            title: citation.title || ""
         });
-    }, [ aiLibrary.selected, aiChat.messages ]), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, plainExplanationEligible = ("study" === mode || isReviewMode) && isAnswered && !perOptionExplanationCount && !!currentQuestion?.explanation, aiTabProps = {
+    }, [ aiLibrary.selected, aiLibrary.libraryKey ]), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, plainExplanationEligible = ("study" === mode || isReviewMode) && isAnswered && !perOptionExplanationCount && !!currentQuestion?.explanation, aiTabProps = {
         messages: aiChat.messages,
         isLoading: aiChat.isLoading,
         error: aiChat.error,
@@ -12394,23 +12428,23 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         enabled: prefetchEnabledForTab
     }), questionTextRef = i.useRef(null), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: questionTextRef
-    }), [citationTarget, setCitationTarget] = i.useState(null), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey }), openCitation = i.useCallback(docId => {
+    }), [citationTarget, setCitationTarget] = i.useState(null), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey }), openCitation = i.useCallback(citation => {
         const config = aiLibrary.selected?.config;
-        if (!config || null == docId) return;
-        // Only a doc id that is already one of the confined session's citations
-        // is accepted; the library always comes from the selected library.
-        let match = null;
-        for (const message of aiChat.messages) {
-            match = (Array.isArray(message.citations) ? message.citations : []).find(citation => String(citation.docId) === String(docId)) || null;
-            if (match) break;
+        const selectedKey = aiLibrary.selected?.key || aiLibrary.libraryKey;
+        // A citation opens only inside the library it was read from: the doc id
+        // must be a string and the library key must still be the selected one.
+        // A stale message never opens its id in a different library.
+        if (!config || !selectedKey || !citation || typeof citation !== "object" || typeof citation.docId !== "string") return;
+        if (typeof citation.libraryKey !== "string" || citation.libraryKey !== selectedKey) {
+            it.error("Library changed; reopen the source");
+            return;
         }
-        if (!match) return;
         setCitationTarget({
             config: config,
-            docId: match.docId,
-            title: match.title || ""
+            docId: citation.docId,
+            title: citation.title || ""
         });
-    }, [ aiLibrary.selected, aiChat.messages ]), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiSettings.aiChatbot && !showResults, aiTabProps = {
+    }, [ aiLibrary.selected, aiLibrary.libraryKey ]), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiSettings.aiChatbot && !showResults, aiTabProps = {
         messages: aiChat.messages,
         isLoading: aiChat.isLoading,
         error: aiChat.error,
@@ -18466,23 +18500,23 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         enabled: prefetchEnabledForTab
     }), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: aiQuestionContainerRef
-    }), [citationTarget, setCitationTarget] = i.useState(null), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey }), openCitation = i.useCallback(docId => {
+    }), [citationTarget, setCitationTarget] = i.useState(null), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey }), openCitation = i.useCallback(citation => {
         const config = aiLibrary.selected?.config;
-        if (!config || null == docId) return;
-        // Only a doc id that is already one of the confined session's citations
-        // is accepted; the library always comes from the selected library.
-        let match = null;
-        for (const message of aiChat.messages) {
-            match = (Array.isArray(message.citations) ? message.citations : []).find(citation => String(citation.docId) === String(docId)) || null;
-            if (match) break;
+        const selectedKey = aiLibrary.selected?.key || aiLibrary.libraryKey;
+        // A citation opens only inside the library it was read from: the doc id
+        // must be a string and the library key must still be the selected one.
+        // A stale message never opens its id in a different library.
+        if (!config || !selectedKey || !citation || typeof citation !== "object" || typeof citation.docId !== "string") return;
+        if (typeof citation.libraryKey !== "string" || citation.libraryKey !== selectedKey) {
+            it.error("Library changed; reopen the source");
+            return;
         }
-        if (!match) return;
         setCitationTarget({
             config: config,
-            docId: match.docId,
-            title: match.title || ""
+            docId: citation.docId,
+            title: citation.title || ""
         });
-    }, [ aiLibrary.selected, aiChat.messages ]), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, aiTabProps = {
+    }, [ aiLibrary.selected, aiLibrary.libraryKey ]), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, aiTabProps = {
         messages: aiChat.messages,
         isLoading: aiChat.isLoading,
         error: aiChat.error,
