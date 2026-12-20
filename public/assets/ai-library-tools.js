@@ -245,7 +245,11 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
     let chars = 0;
     const retrieved = new Map();
 
-    function recordDoc(docIdValue, title, snippet) {
+    // Record one retrieved document with its provenance. The first retrieval of
+    // a doc wins: a later search or read keeps the entry (and its via/query) as
+    // it was, and only fills a title that is still missing. `via` carries the
+    // tool and, for search, the query - never article text.
+    function recordDoc(docIdValue, title, snippet, via) {
         const id = String(docIdValue ?? "");
         if (!id) return;
         const existing = retrieved.get(id);
@@ -255,6 +259,11 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
         }
         const entry = { docId: id, title: title === null || title === undefined ? "" : String(title) };
         if (snippet) entry.snippet = snippet;
+        if (via && typeof via === "object" && typeof via.tool === "string") {
+            const provenance = { tool: via.tool };
+            if (typeof via.query === "string") provenance.query = via.query;
+            entry.via = provenance;
+        }
         retrieved.set(id, entry);
     }
 
@@ -322,7 +331,7 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
             const id = String(row?.id ?? "");
             const title = row?.title === null || row?.title === undefined ? "" : String(row.title);
             results.push({ docId: id, title, snippet });
-            recordDoc(id, title, snippet);
+            recordDoc(id, title, snippet, { tool: "search_library", query: args.query });
         }
         return { ok: true, data: { results } };
     }
@@ -369,7 +378,7 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
         const text = full.slice(0, cap);
         const truncated = text.length < full.length;
         chars += text.length;
-        recordDoc(id, title);
+        recordDoc(id, title, undefined, { tool: "read_article" });
 
         return { ok: true, data: { docId: id, title, text, charCount: text.length, truncated } };
     }
@@ -414,7 +423,11 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
     }
 
     function getRetrievedDocs() {
-        return Array.from(retrieved.values(), (entry) => ({ ...entry }));
+        return Array.from(retrieved.values(), (entry) => {
+            const copy = { ...entry };
+            if (entry.via) copy.via = { ...entry.via };
+            return copy;
+        });
     }
 
     function reset() {

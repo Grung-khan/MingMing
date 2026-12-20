@@ -244,7 +244,9 @@ test('read_article strips HTML, caps the article and records the doc', async () 
     assert.equal(result.data.text, 'Hello wo');
     assert.equal(result.data.charCount, 8);
     assert.equal(result.data.truncated, true);
-    assert.deepEqual(session.getRetrievedDocs(), [{ docId: '10', title: 'Heart' }]);
+    assert.deepEqual(session.getRetrievedDocs(), [
+        { docId: '10', title: 'Heart', via: { tool: 'read_article' } },
+    ]);
 });
 
 // ---- budgets --------------------------------------------------------------
@@ -386,12 +388,92 @@ test('reset clears the counters and the retrieved docs', async () => {
     await session.execute('search_library', { query: 'x' });
     assert.equal(session.calls, 1);
     assert.ok(session.chars > 0);
+    assert.equal(session.getRetrievedDocs()[0].via.tool, 'search_library');
 
     session.reset();
     assert.equal(session.calls, 0);
     assert.equal(session.chars, 0);
     assert.deepEqual(session.getRetrievedDocs(), []);
     assert.equal(session.canCall('search_library'), true);
+});
+
+test('search records via with the normalized query', async () => {
+    const { session } = await sessionWith({ db_ai_search: searchOk });
+
+    await session.execute('search_library', { query: '  heart  ' });
+    assert.deepEqual(session.getRetrievedDocs(), [
+        {
+            docId: '10',
+            title: 'Heart',
+            snippet: 'heart content',
+            via: { tool: 'search_library', query: 'heart' },
+        },
+    ]);
+});
+
+test('read records via read_article with no query', async () => {
+    const { session } = await sessionWith({ db_ai_read_document: readOk });
+
+    await session.execute('read_article', { doc_id: 10 });
+    assert.deepEqual(session.getRetrievedDocs(), [
+        { docId: '10', title: 'Heart', via: { tool: 'read_article' } },
+    ]);
+});
+
+test('the first retrieval of a doc wins over later ones', async () => {
+    let search = 0;
+    const { session } = await sessionWith({
+        db_ai_search: () => {
+            search += 1;
+            return {
+                available: true,
+                results: [
+                    {
+                        id: 10,
+                        title: search === 1 ? 'Heart' : 'Heart again',
+                        content: `snippet ${search}`,
+                    },
+                ],
+            };
+        },
+        db_ai_read_document: () => ({ id: 10, title: 'Read title', content: '<p>body</p>' }),
+    });
+
+    await session.execute('search_library', { query: 'first' });
+    await session.execute('search_library', { query: 'second' });
+    await session.execute('read_article', { doc_id: 10 });
+
+    assert.deepEqual(session.getRetrievedDocs(), [
+        {
+            docId: '10',
+            title: 'Heart',
+            snippet: 'snippet 1',
+            via: { tool: 'search_library', query: 'first' },
+        },
+    ]);
+});
+
+test('via carries no article text or snippet', async () => {
+    const { session } = await sessionWith({
+        db_ai_search: () => ({
+            available: true,
+            results: [{ id: 4, title: 'Lung', content: 'SECRET BODY TEXT' }],
+        }),
+        db_ai_read_document: () => ({ id: 5, title: 'Heart', content: '<p>SECRET ARTICLE</p>' }),
+    });
+
+    await session.execute('search_library', { query: 'lung' });
+    await session.execute('read_article', { doc_id: 5 });
+
+    const docs = session.getRetrievedDocs();
+    assert.deepEqual(docs.map((doc) => doc.via), [
+        { tool: 'search_library', query: 'lung' },
+        { tool: 'read_article' },
+    ]);
+    for (const doc of docs) {
+        assert.deepEqual(Object.keys(doc.via).sort(), doc.via.query ? ['query', 'tool'] : ['tool']);
+        assert.ok(!JSON.stringify(doc.via).includes('SECRET'));
+    }
 });
 
 // ---- untrusted source -----------------------------------------------------

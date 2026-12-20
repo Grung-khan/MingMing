@@ -274,6 +274,93 @@ test('citation chips are empty for bad input', async () => {
     assert.deepEqual(buildCitationChips(undefined, 'nope'), { valid: [], dropped: [] });
 });
 
+test('citation chips join the library meta when supplied', async () => {
+    const { buildCitationChips } = await load();
+
+    const chips = buildCitationChips(
+        'See [doc:12] and [doc:34]. Again [doc:12].',
+        [
+            { docId: '12', title: 'Twelve', via: { tool: 'search_library', query: 'heart' } },
+            { docId: '34', title: 'Thirty Four', via: { tool: 'read_article' } },
+        ],
+        { libraryKey: 'lib-a', libraryName: 'Alpha Library' },
+    );
+
+    assert.deepEqual(chips, {
+        valid: [
+            {
+                docId: '12',
+                title: 'Twelve',
+                via: { tool: 'search_library', query: 'heart' },
+                libraryKey: 'lib-a',
+                libraryName: 'Alpha Library',
+            },
+            {
+                docId: '34',
+                title: 'Thirty Four',
+                via: { tool: 'read_article' },
+                libraryKey: 'lib-a',
+                libraryName: 'Alpha Library',
+            },
+        ],
+        dropped: [],
+    });
+});
+
+test('a two-argument call keeps the old chip shape', async () => {
+    const { buildCitationChips } = await load();
+
+    // Old-shaped retrieved entries produce exactly the old fields.
+    assert.deepEqual(buildCitationChips('[doc:12]', [{ docId: '12', title: 'Twelve' }]), {
+        valid: [{ docId: '12', title: 'Twelve' }],
+        dropped: [],
+    });
+
+    // No meta means no library fields, even when provenance is present.
+    assert.deepEqual(
+        buildCitationChips('[doc:12]', [{ docId: '12', title: 'Twelve', via: { tool: 'read_article' } }]),
+        { valid: [{ docId: '12', title: 'Twelve', via: { tool: 'read_article' } }], dropped: [] },
+    );
+});
+
+test('citation chips drop unknown ids and fall back to an empty title', async () => {
+    const { buildCitationChips } = await load();
+
+    const chips = buildCitationChips('[doc:1] [doc:2] [doc:3]', [
+        { docId: '1', title: null },
+        { docId: '2' },
+    ]);
+    assert.deepEqual(chips, {
+        valid: [
+            { docId: '1', title: '' },
+            { docId: '2', title: '' },
+        ],
+        dropped: ['3'],
+    });
+});
+
+test('citation chips dedupe by doc id and keep text order', async () => {
+    const { buildCitationChips } = await load();
+
+    const chips = buildCitationChips('doc 2 then [doc:1] then [doc:2]', [
+        { docId: '1', title: 'One', via: { tool: 'read_article' } },
+        { docId: '2', title: 'First two', via: { tool: 'search_library', query: 'q1' } },
+        { docId: '2', title: 'Second two', via: { tool: 'search_library', query: 'q2' } },
+    ]);
+    assert.deepEqual(chips.valid.map((chip) => chip.docId), ['2', '1']);
+    assert.equal(chips.valid[0].title, 'First two');
+    assert.deepEqual(chips.valid[0].via, { tool: 'search_library', query: 'q1' });
+});
+
+test('the library is never derived from the model text', async () => {
+    const { buildCitationChips } = await load();
+
+    const chips = buildCitationChips('Read [doc:12] from library lib-secret', [
+        { docId: '12', title: 'Twelve' },
+    ]);
+    assert.deepEqual(chips.valid, [{ docId: '12', title: 'Twelve' }]);
+});
+
 // ---- tool activity --------------------------------------------------------
 
 test('call events use the neutral in-progress labels', async () => {

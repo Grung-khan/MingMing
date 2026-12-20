@@ -144,22 +144,45 @@ export function wrapLibraryToolData(toolName, data) {
 // Citations
 // ---------------------------------------------------------------------------
 
-// Keep only ids retrieved in this conversation and join each to its title.
-export function buildCitationChips(text, retrieved) {
+// Keep only ids retrieved in this conversation and join each to its title,
+// provenance and (when the caller supplies it) the library it was read from.
+// `meta` is optional: { libraryKey, libraryName }. Nothing here is derived from
+// the model text - an id or a library only ever comes from `retrieved`/`meta`.
+export function buildCitationChips(text, retrieved, meta) {
     const { valid, dropped } = filterCitations(text, retrieved);
 
-    const titles = new Map();
+    // First entry for a doc id wins, matching the retrieval record.
+    const docs = new Map();
     for (const item of Array.isArray(retrieved) ? retrieved : []) {
         if (!item || typeof item !== "object") continue;
         const id = item.docId ?? item.id;
         if (id === undefined || id === null || String(id) === "") continue;
         const key = String(id);
-        if (titles.has(key)) continue;
-        titles.set(key, item.title === null || item.title === undefined ? "" : String(item.title));
+        if (docs.has(key)) continue;
+
+        const doc = {
+            docId: key,
+            title: item.title === null || item.title === undefined ? "" : String(item.title),
+        };
+        if (item.via && typeof item.via === "object" && typeof item.via.tool === "string") {
+            const via = { tool: item.via.tool };
+            if (typeof item.via.query === "string") via.query = item.via.query;
+            doc.via = via;
+        }
+        docs.set(key, doc);
+    }
+
+    const library = {};
+    if (meta && typeof meta === "object") {
+        if (typeof meta.libraryKey === "string" && meta.libraryKey) library.libraryKey = meta.libraryKey;
+        if (typeof meta.libraryName === "string" && meta.libraryName) library.libraryName = meta.libraryName;
     }
 
     return {
-        valid: valid.map((docId) => ({ docId, title: titles.get(docId) || "" })),
+        valid: valid.map((docId) => {
+            const doc = docs.get(docId);
+            return { docId, title: doc ? doc.title : "", ...(doc && doc.via ? { via: doc.via } : {}), ...library };
+        }),
         dropped,
     };
 }
