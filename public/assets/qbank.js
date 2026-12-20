@@ -128,6 +128,8 @@ import { buildAiContext } from "./ai-context.js";
 import { PROMPT_IDS, getPromptTemplate, renderPromptTemplate, promptHash } from "./ai-prompt-registry.js";
 import { cacheKey, getCachedExplanation, putCachedExplanation, loadBankCache, persistExplanation, clearBankCache } from "./ai-explanation-cache.js";
 import { isBankPrefetchEnabled, setBankAiSettings } from "./qbank-ai-map.js";
+import { getBankLibraryKey } from "./qbank-ai-map.js";
+import { isAiLibraryAvailable, libraryOptionsFromResources, resolveSavedLibrary } from "./ai-library-grounding.js";
 
 import { interceptImagesInElement as interceptImagesInElement, processImagesInHtml as processImagesInHtml, imageLoader as imageLoader, loadMediaFromLocal as loadMediaFromLocal } from "./imageInterceptor.js";
 
@@ -1269,6 +1271,132 @@ function useAiTutorChat() {
     };
 }
 
+// ---- AI library selection (per bank) ----
+// Resolves the bank's saved AI library against the installed resource catalog,
+// registers it lazily and persists the choice through qbank-ai-map. The AI tool
+// session is wired by the caller; this hook owns selection state only.
+function useAiLibrarySelection({ progressKey: progressKey, bankId: bankId } = {}) {
+    const isSupported = isAiLibraryAvailable();
+    const [catalog, setCatalog] = i.useState([]);
+    const [catalogReady, setCatalogReady] = i.useState(false);
+    const [libraryKey, setLibraryKey] = i.useState(() => getBankLibraryKey(progressKey));
+    const [selected, setSelected] = i.useState(null);
+    const [busy, setBusy] = i.useState(false);
+    const [error, setError] = i.useState(null);
+
+    // Same catalog accessor as the linked-library UI (MedicalLibraryPanel).
+    i.useEffect(() => {
+        if (!isSupported) return;
+        let cancelled = false;
+        rt.getCatalog().then(resources => {
+            if (cancelled) return;
+            setCatalog(Array.isArray(resources) ? resources : []);
+            setCatalogReady(true);
+        }, () => {
+            if (!cancelled) setCatalogReady(true);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [ isSupported ]);
+
+    // One option per reader library. A publisher match only labels the option;
+    // it is never chosen automatically.
+    const options = i.useMemo(() => {
+        const base = isSupported ? libraryOptionsFromResources(catalog) : [];
+        if (!base.length) return base;
+        try {
+            const bankResourceId = String(bankId || "").replace(/^local:/i, "");
+            const bankResource = (bankId && ft.getConfig(bankId)) || catalog.find(resource => String(resource && resource.id) === bankResourceId) || {};
+            const identity = bankIdentity(bankResource);
+            const selection = resolveLibrarySelection(identity.key, listReaderLibraries(catalog), readLibraryMap());
+            const suggestedId = selection.source === "suggested" || selection.source === "only" ? String(selection.library?.id || "") : "";
+            if (!suggestedId) return base;
+            return base.map(option => option.key === suggestedId ? { ...option, suggested: true } : option);
+        } catch (_) {
+            return base;
+        }
+    }, [ isSupported, catalog, bankId ]);
+
+    const savedKey = isSupported ? libraryKey : null;
+    const { option, missingKey } = resolveSavedLibrary(isSupported ? options : [], savedKey);
+    const optionKey = option?.key || "";
+
+    // Lazy registration: only the selected library is opened. The catalog
+    // config is registered when the registry does not know the library yet.
+    i.useEffect(() => {
+        if (!isSupported || !optionKey) {
+            setSelected(null);
+            setError(null);
+            setBusy(false);
+            return;
+        }
+        const optionResource = option?.resource || null;
+        let cancelled = false;
+        setBusy(true);
+        setError(null);
+        (async () => {
+            try {
+                const dbId = await ft.registerLocalDatabase(optionKey);
+                let config = ft.getConfig(optionKey);
+                if (!config && optionResource) {
+                    ft.registerDatabase(buildReferenceLibraryConfig(optionResource, optionKey));
+                    config = ft.getConfig(optionKey);
+                }
+                if (cancelled) return;
+                setSelected({
+                    key: optionKey,
+                    name: option?.name || optionKey,
+                    publisher: option?.publisher || "",
+                    dbId: dbId,
+                    config: config || null
+                });
+            } catch (err) {
+                if (cancelled) return;
+                setSelected(null);
+                setError("Could not open the selected library.");
+                at.warn("Could not resolve the AI library", { libraryKey: optionKey, error: err }, "AiLibrarySelection");
+            } finally {
+                if (!cancelled) setBusy(false);
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [ isSupported, optionKey ]);
+
+    const chooseLibrary = i.useCallback(key => {
+        if (!isSupported) return;
+        const next = typeof key === "string" ? key.trim() : "";
+        const stored = setBankAiSettings(progressKey, { libraryKey: next || null });
+        setLibraryKey(stored.libraryKey);
+        if (!stored.libraryKey) {
+            setSelected(null);
+            setError(null);
+        }
+    }, [ isSupported, progressKey ]);
+
+    return {
+        isSupported: isSupported,
+        options: options,
+        libraryKey: savedKey,
+        selected: selected,
+        missingKey: catalogReady ? missingKey : null,
+        busy: busy,
+        error: error,
+        chooseLibrary: chooseLibrary
+    };
+}
+
+// The switch is on exactly when a library key is stored. Turning it on with
+// nothing selected picks the first installed library; turning it off clears.
+function toggleAiLibrarySelection(aiLibrary) {
+    if (!aiLibrary || !aiLibrary.isSupported) return;
+    if (aiLibrary.libraryKey != null) return void aiLibrary.chooseLibrary(null);
+    const first = aiLibrary.options[0];
+    if (first) aiLibrary.chooseLibrary(first.key);
+}
+
 // ---- AI explanation (manual) ----
 // One explanation request at a time, on demand. No prefetch, no streaming,
 // no persistence: the caller decides when to call generate().
@@ -2101,7 +2229,7 @@ function ExplanationTabs({activeTab: activeTab, onTabChange: onTabChange, explan
     });
 }
 
-function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error: error = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveNote: onSaveNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], aiExplanation: aiExplanation = null, onGenerateExplanation: onGenerateExplanation, onRegenerateExplanation: onRegenerateExplanation, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, className: className = "", style: style}) {
+function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error: error = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveNote: onSaveNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], aiExplanation: aiExplanation = null, onGenerateExplanation: onGenerateExplanation, onRegenerateExplanation: onRegenerateExplanation, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, libraryOptions: libraryOptions = [], libraryKey: libraryKey = null, libraryEnabled: libraryEnabled = !1, libraryBusy: libraryBusy = !1, libraryMissingKey: libraryMissingKey = null, libraryError: libraryError = null, onSelectLibrary: onSelectLibrary, onToggleLibrary: onToggleLibrary, className: className = "", style: style}) {
     const [draft, setDraft] = i.useState(""), messageListRef = i.useRef(null), textareaRef = i.useRef(null), nearBottomRef = i.useRef(!0), lastUserMessage = [ ...messages ].reverse().find(e => "user" === e.role)?.content || "", explanationStatus = aiExplanation?.status || "idle", explanationText = aiExplanation?.text || "", explanationError = aiExplanation?.error || "", explanationTruncated = !!aiExplanation?.truncated, [explanationCopied, setExplanationCopied] = i.useState(!1), copyExplanation = i.useCallback(async () => {
         if (!explanationText) return;
         try {
@@ -2198,6 +2326,76 @@ function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error
                     })
                 }) ]
             }) ]
+        }), (libraryOptions.length > 0 || libraryMissingKey || libraryError) && s.jsxs("div", {
+            className: "flex items-center gap-2 px-3 py-1.5 border-b flex-shrink-0",
+            style: {
+                borderColor: "var(--border-color)"
+            },
+            children: [ s.jsx("svg", {
+                className: "w-3.5 h-3.5 flex-shrink-0",
+                fill: "none",
+                viewBox: "0 0 24 24",
+                stroke: "currentColor",
+                strokeWidth: 1.5,
+                style: {
+                    color: "var(--text-tertiary)"
+                },
+                children: s.jsx("path", {
+                    strokeLinecap: "round",
+                    strokeLinejoin: "round",
+                    d: "M12 21v-8.25M15.75 21v-8.25M8.25 21v-8.25M3 9l9-6 9 6m-1.5 12V10.332A48.36 48.36 0 0012 9.75c-2.551 0-5.056.2-7.5.582V21M3 21h18M12 6.75h.008v.008H12V6.75z"
+                })
+            }), s.jsxs("select", {
+                value: libraryKey || "",
+                onChange: e => onSelectLibrary && onSelectLibrary(e.target.value),
+                disabled: isLoading || libraryBusy,
+                title: "Reference library for AI grounding",
+                className: "min-w-0 flex-1 rounded-lg border px-1.5 py-0.5 text-[10px] outline-none disabled:opacity-50",
+                style: {
+                    borderColor: "var(--border-color)",
+                    background: "var(--bg-tertiary)",
+                    color: "var(--text-primary)"
+                },
+                children: [ s.jsx("option", {
+                    value: "",
+                    children: "No library"
+                }), ...libraryOptions.map(option => s.jsx("option", {
+                    value: option.key,
+                    children: option.suggested ? `${option.name} (suggested)` : option.name
+                }, option.key)) ]
+            }), s.jsxs("button", {
+                type: "button",
+                role: "switch",
+                "aria-checked": !!libraryEnabled,
+                "aria-label": "Ground AI answers in the selected library",
+                onClick: onToggleLibrary,
+                disabled: isLoading || libraryBusy || (!libraryEnabled && 0 === libraryOptions.length),
+                className: "relative inline-flex h-4 w-7 flex-shrink-0 items-center rounded-full transition-colors disabled:opacity-40",
+                style: {
+                    backgroundColor: libraryEnabled ? "var(--accent-primary)" : "var(--border-color)"
+                },
+                children: [ s.jsx("span", {
+                    className: "inline-block h-3 w-3 rounded-full bg-white transition-transform",
+                    style: {
+                        transform: libraryEnabled ? "translateX(14px)" : "translateX(2px)"
+                    }
+                }), s.jsx("span", {
+                    className: "sr-only",
+                    children: libraryEnabled ? "On" : "Off"
+                }) ]
+            }) ]
+        }), libraryMissingKey && s.jsx("p", {
+            className: "px-3 pb-1.5 text-[10px] leading-snug flex-shrink-0",
+            style: {
+                color: "var(--text-tertiary)"
+            },
+            children: `Saved library "${libraryMissingKey}" is not installed. Choose another library.`
+        }), libraryError && s.jsx("p", {
+            className: "px-3 pb-1.5 text-[10px] leading-snug flex-shrink-0",
+            style: {
+                color: "var(--incorrect)"
+            },
+            children: libraryError
         }), s.jsxs("div", {
             ref: messageListRef,
             onScroll: handleScroll,
@@ -4645,7 +4843,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         enabled: prefetchEnabledForTab
     }), perOptionExplanationCount = currentAnswerOptions.reduce((e, t) => e + ((t.explanation || "").trim() ? 1 : 0), 0), matchesSelection = i.useCallback((e, t) => e === t.id || !!e && (e === t.answer_key || e === t.label), []), aiQuestionContainerRef = i.useRef(null), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: aiQuestionContainerRef
-    }), aiChat = useAiTutorChat(), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, plainExplanationEligible = ("study" === mode || isReviewMode) && isAnswered && !perOptionExplanationCount && !!currentQuestion?.explanation, aiTabProps = {
+    }), aiChat = useAiTutorChat(), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, plainExplanationEligible = ("study" === mode || isReviewMode) && isAnswered && !perOptionExplanationCount && !!currentQuestion?.explanation, aiTabProps = {
         messages: aiChat.messages,
         isLoading: aiChat.isLoading,
         error: aiChat.error,
@@ -4660,7 +4858,15 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         prefetchEnabled: prefetchEnabled,
         onTogglePrefetch: togglePrefetch,
         persistenceEnabled: aiExplanation.persistenceEnabled,
-        onClearSaved: aiExplanation.clearSaved
+        onClearSaved: aiExplanation.clearSaved,
+        libraryOptions: aiLibrary.options,
+        libraryKey: aiLibrary.libraryKey,
+        libraryEnabled: aiLibrary.libraryKey != null,
+        libraryBusy: aiLibrary.busy,
+        libraryMissingKey: aiLibrary.missingKey,
+        libraryError: aiLibrary.error,
+        onSelectLibrary: aiLibrary.chooseLibrary,
+        onToggleLibrary: () => toggleAiLibrarySelection(aiLibrary)
     };
     i.useEffect(() => {
         aiWalkthrough.reset(currentQuestion?.id), aiChat.reset(currentQuestion?.id);
@@ -11804,7 +12010,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         enabled: prefetchEnabledForTab
     }), questionTextRef = i.useRef(null), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: questionTextRef
-    }), aiChat = useAiTutorChat(), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiSettings.aiChatbot && !showResults, aiTabProps = {
+    }), aiChat = useAiTutorChat(), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiSettings.aiChatbot && !showResults, aiTabProps = {
         messages: aiChat.messages,
         isLoading: aiChat.isLoading,
         error: aiChat.error,
@@ -11819,7 +12025,15 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         prefetchEnabled: prefetchEnabled,
         onTogglePrefetch: togglePrefetch,
         persistenceEnabled: aiExplanation.persistenceEnabled,
-        onClearSaved: aiExplanation.clearSaved
+        onClearSaved: aiExplanation.clearSaved,
+        libraryOptions: aiLibrary.options,
+        libraryKey: aiLibrary.libraryKey,
+        libraryEnabled: aiLibrary.libraryKey != null,
+        libraryBusy: aiLibrary.busy,
+        libraryMissingKey: aiLibrary.missingKey,
+        libraryError: aiLibrary.error,
+        onSelectLibrary: aiLibrary.chooseLibrary,
+        onToggleLibrary: () => toggleAiLibrarySelection(aiLibrary)
     };
     i.useEffect(() => {
         aiWalkthrough.reset(currentQuestion?.id), aiChat.reset(currentQuestion?.id);
@@ -17834,7 +18048,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         enabled: prefetchEnabledForTab
     }), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: aiQuestionContainerRef
-    }), aiChat = useAiTutorChat(), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, aiTabProps = {
+    }), aiChat = useAiTutorChat(), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, aiTabProps = {
         messages: aiChat.messages,
         isLoading: aiChat.isLoading,
         error: aiChat.error,
@@ -17849,7 +18063,15 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         prefetchEnabled: prefetchEnabled,
         onTogglePrefetch: togglePrefetch,
         persistenceEnabled: aiExplanation.persistenceEnabled,
-        onClearSaved: aiExplanation.clearSaved
+        onClearSaved: aiExplanation.clearSaved,
+        libraryOptions: aiLibrary.options,
+        libraryKey: aiLibrary.libraryKey,
+        libraryEnabled: aiLibrary.libraryKey != null,
+        libraryBusy: aiLibrary.busy,
+        libraryMissingKey: aiLibrary.missingKey,
+        libraryError: aiLibrary.error,
+        onSelectLibrary: aiLibrary.chooseLibrary,
+        onToggleLibrary: () => toggleAiLibrarySelection(aiLibrary)
     };
     i.useEffect(() => {
         aiWalkthrough.reset(currentQuestion?.id), aiChat.reset(currentQuestion?.id);
