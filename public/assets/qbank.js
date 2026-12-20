@@ -2309,7 +2309,7 @@ function ExplanationTabs({activeTab: activeTab, onTabChange: onTabChange, explan
     });
 }
 
-function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error: error = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveNote: onSaveNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], toolActivity: toolActivity = null, aiExplanation: aiExplanation = null, onGenerateExplanation: onGenerateExplanation, onRegenerateExplanation: onRegenerateExplanation, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, libraryOptions: libraryOptions = [], libraryKey: libraryKey = null, libraryEnabled: libraryEnabled = !1, libraryBusy: libraryBusy = !1, libraryMissingKey: libraryMissingKey = null, libraryError: libraryError = null, onSelectLibrary: onSelectLibrary, onToggleLibrary: onToggleLibrary, className: className = "", style: style}) {
+function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error: error = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveNote: onSaveNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], toolActivity: toolActivity = null, aiExplanation: aiExplanation = null, onGenerateExplanation: onGenerateExplanation, onRegenerateExplanation: onRegenerateExplanation, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, libraryOptions: libraryOptions = [], libraryKey: libraryKey = null, libraryEnabled: libraryEnabled = !1, libraryBusy: libraryBusy = !1, libraryMissingKey: libraryMissingKey = null, libraryError: libraryError = null, onSelectLibrary: onSelectLibrary, onToggleLibrary: onToggleLibrary, onOpenCitation: onOpenCitation, className: className = "", style: style}) {
     const [draft, setDraft] = i.useState(""), messageListRef = i.useRef(null), textareaRef = i.useRef(null), nearBottomRef = i.useRef(!0), lastUserMessage = [ ...messages ].reverse().find(e => "user" === e.role)?.content || "", explanationStatus = aiExplanation?.status || "idle", explanationText = aiExplanation?.text || "", explanationError = aiExplanation?.error || "", explanationTruncated = !!aiExplanation?.truncated, [explanationCopied, setExplanationCopied] = i.useState(!1), copyExplanation = i.useCallback(async () => {
         if (!explanationText) return;
         try {
@@ -2702,13 +2702,17 @@ function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error
                     },
                     children: [ RenderAIMessageMarkdown(message.content), Array.isArray(message.citations) && message.citations.length > 0 && s.jsx("div", {
                         className: "mt-1.5 flex flex-wrap gap-1",
-                        children: message.citations.map(citation => s.jsx("span", {
+                        children: message.citations.map(citation => s.jsx("button", {
+                            type: "button",
                             className: "rounded-full border px-1.5 py-0.5 text-[10px] leading-snug",
                             title: citation.title ? `Retrieved document: ${citation.title}` : `Retrieved document ${citation.docId}`,
+                            disabled: !onOpenCitation,
+                            onClick: onOpenCitation ? () => onOpenCitation(citation.docId) : void 0,
                             style: {
                                 color: "var(--text-tertiary)",
                                 borderColor: "var(--border-color)",
-                                background: "var(--bg-tertiary)"
+                                background: "var(--bg-tertiary)",
+                                cursor: onOpenCitation ? "pointer" : "default"
                             },
                             children: citation.title ? `Docs #${citation.docId} · ${citation.title}` : `Docs #${citation.docId}`
                         }, citation.docId))
@@ -4951,7 +4955,23 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         enabled: prefetchEnabledForTab
     }), perOptionExplanationCount = currentAnswerOptions.reduce((e, t) => e + ((t.explanation || "").trim() ? 1 : 0), 0), matchesSelection = i.useCallback((e, t) => e === t.id || !!e && (e === t.answer_key || e === t.label), []), aiQuestionContainerRef = i.useRef(null), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: aiQuestionContainerRef
-    }), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiChat = useAiTutorChat({ library: aiLibrary }), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, plainExplanationEligible = ("study" === mode || isReviewMode) && isAnswered && !perOptionExplanationCount && !!currentQuestion?.explanation, aiTabProps = {
+    }), [citationTarget, setCitationTarget] = i.useState(null), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiChat = useAiTutorChat({ library: aiLibrary }), openCitation = i.useCallback(docId => {
+        const config = aiLibrary.selected?.config;
+        if (!config || null == docId) return;
+        // Only a doc id that is already one of the confined session's citations
+        // is accepted; the library always comes from the selected library.
+        let match = null;
+        for (const message of aiChat.messages) {
+            match = (Array.isArray(message.citations) ? message.citations : []).find(citation => String(citation.docId) === String(docId)) || null;
+            if (match) break;
+        }
+        if (!match) return;
+        setCitationTarget({
+            config: config,
+            docId: match.docId,
+            title: match.title || ""
+        });
+    }, [ aiLibrary.selected, aiChat.messages ]), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, plainExplanationEligible = ("study" === mode || isReviewMode) && isAnswered && !perOptionExplanationCount && !!currentQuestion?.explanation, aiTabProps = {
         messages: aiChat.messages,
         isLoading: aiChat.isLoading,
         error: aiChat.error,
@@ -4975,13 +4995,17 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         libraryMissingKey: aiLibrary.missingKey,
         libraryError: aiLibrary.error,
         onSelectLibrary: aiLibrary.chooseLibrary,
-        onToggleLibrary: () => toggleAiLibrarySelection(aiLibrary)
+        onToggleLibrary: () => toggleAiLibrarySelection(aiLibrary),
+        onOpenCitation: openCitation
     };
     i.useEffect(() => {
         aiWalkthrough.reset(currentQuestion?.id), aiChat.reset(currentQuestion?.id);
     }, [ currentQuestionIndex ]), i.useEffect(() => {
         aiContext && aiChat.setContext(aiContext);
-    }, [ currentQuestion?.id, isAnswered ]);
+    }, [ currentQuestion?.id, isAnswered ]), i.useEffect(() => {
+        // A library change clears the chat; an open citation must not survive it.
+        setCitationTarget(null);
+    }, [ aiLibrary.libraryKey ]);
     const handleAiWalkthroughToggle = i.useCallback(() => {
         if (aiWalkthrough.showWalkthrough) return void aiWalkthrough.dismiss();
         if (!currentQuestion) return;
@@ -5460,7 +5484,13 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                         strokeWidth: 1.5
                     })
                 })
-            }), document.body), s.jsx(Hr, {
+            }), document.body), s.jsx(ArticleReaderModal, {
+                isOpen: !!citationTarget,
+                onClose: () => setCitationTarget(null),
+                initialDocId: citationTarget?.docId,
+                libraryConfig: citationTarget?.config,
+                bankPath: dbPath
+            }), s.jsx(Hr, {
                 sessionTitle: sessionTitle,
                 sessionId: sessionId,
                 questions: a,
@@ -6745,6 +6775,12 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                 onClose: () => setSelectionToolbarVisible(!1),
                 settings: uiPreferences
             }), document.body) ]
+        }), s.jsx(ArticleReaderModal, {
+            isOpen: !!citationTarget,
+            onClose: () => setCitationTarget(null),
+            initialDocId: citationTarget?.docId,
+            libraryConfig: citationTarget?.config,
+            bankPath: dbPath
         }), s.jsx(Ps, {
             isOpen: isEndBlockModalOpen,
             title: "End Block?",
@@ -8962,7 +8998,7 @@ function openPreferenceSettings(tab) {
     } catch (_) {}
 }
 
-function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTitle: initialArticleTitle, bankPath: bankPath}) {
+function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTitle: initialArticleTitle, initialDocId: initialDocId, libraryConfig: libraryConfig, bankPath: bankPath}) {
     const {isDark: isDark} = pt(), [libraryDbId, setLibraryDbId] = i.useState(null), [tocEntries, setTocEntries] = i.useState([]), [currentArticle, setCurrentArticle] = i.useState(null), [isLoading, setIsLoading] = i.useState(!1), [progressMessage, setProgressMessage] = i.useState(null), libraryResourceIdRef = i.useRef(null), [tocBreadcrumbPath, setTocBreadcrumbPath] = i.useState([]), [librarySearchQuery, setLibrarySearchQuery] = i.useState(""), [librarySearchResults, setLibrarySearchResults] = i.useState([]), [isSearchingLibrary, setIsSearchingLibrary] = i.useState(!1), [isSearchBarOpen, setIsSearchBarOpen] = i.useState(!1), [isImageViewerOpen, setIsImageViewerOpen] = i.useState(!1), [clickedImage, setClickedImage] = i.useState(null), [isSelectionToolbarVisible, setIsSelectionToolbarVisible] = i.useState(!1), [selectionPopoverPosition, setSelectionPopoverPosition] = i.useState({
         x: 0,
         y: 0
@@ -8973,7 +9009,7 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
         y: 40,
         w: 900,
         h: 600
-    }), [sidebarWidth, setSidebarWidth] = i.useState(280), windowDragStartRef = i.useRef(null), windowResizeStartRef = i.useRef(null), sidebarResizeStartRef = i.useRef(null), articleBodyRef = i.useRef(null), searchInputRef = i.useRef(null), windowContainerRef = i.useRef(null), lastInitialTitleRef = i.useRef(null), activeArticleId = currentArticle ? String(currentArticle.id) : null;
+    }), [sidebarWidth, setSidebarWidth] = i.useState(280), windowDragStartRef = i.useRef(null), windowResizeStartRef = i.useRef(null), sidebarResizeStartRef = i.useRef(null), articleBodyRef = i.useRef(null), searchInputRef = i.useRef(null), windowContainerRef = i.useRef(null), lastInitialTitleRef = i.useRef(null), lastInitialDocIdRef = i.useRef(null), activeArticleId = currentArticle ? String(currentArticle.id) : null;
     i.useEffect(() => {
         if (isOpen) {
             const e = window.innerWidth, t = window.innerHeight, s = Math.min(900, e - 80), r = Math.min(600, t - 80);
@@ -8993,6 +9029,26 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
         (async () => {
             try {
                 await ft.initialize();
+                // A citation carries the exact library it was grounded in: use it
+                // as-is and never re-resolve the bank's linked library.
+                if (libraryConfig) {
+                    const libraryId = String(libraryConfig.id);
+                    let config = null;
+                    try {
+                        config = ft.getConfig(libraryId);
+                    } catch (_) {
+                        config = null;
+                    }
+                    if (!config) ft.registerDatabase(libraryConfig);
+                    if (cancelled) return;
+                    libraryResourceIdRef.current = libraryId;
+                    return void (setLibraryState({
+                        status: "ready",
+                        publisher: "",
+                        libraryName: libraryConfig.name || libraryId,
+                        source: "ai"
+                    }), setLibraryDbId(libraryId));
+                }
                 // The library is the one the user linked to this bank's publisher
                 // (Preferences → Reference library). No "first registered library".
                 const resolved = await resolveReferenceLibrary(bankPath);
@@ -9045,7 +9101,7 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
         return () => {
             cancelled = !0;
         };
-    }, [ isOpen, bankPath ]), i.useEffect(() => {
+    }, [ isOpen, bankPath, libraryConfig ]), i.useEffect(() => {
         libraryDbId && (async () => {
             setIsLoading(!0), setProgressMessage("Loading library database…");
             try {
@@ -9341,7 +9397,7 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
         } ]), setIsSelectionToolbarVisible(!1), setSelectionRange(null), setSelectionSectionAnchor(null), window.getSelection()?.removeAllRanges();
     }, [ selectionRange, selectedText, activeArticleId, selectionSectionAnchor ]);
     i.useEffect(() => {
-        libraryDbId && initialArticleTitle && tocEntries.length && lastInitialTitleRef.current !== initialArticleTitle && (lastInitialTitleRef.current = initialArticleTitle, (async () => {
+        libraryDbId && !initialDocId && initialArticleTitle && tocEntries.length && lastInitialTitleRef.current !== initialArticleTitle && (lastInitialTitleRef.current = initialArticleTitle, (async () => {
             setIsLoading(!0);
             try {
                 const e = await ft.search(libraryDbId, initialArticleTitle, 5), t = e.find(e => e.title.toLowerCase().trim() === initialArticleTitle.toLowerCase().trim()) || e[0];
@@ -9361,8 +9417,47 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
                 setIsLoading(!1);
             }
         })());
-    }, [ libraryDbId, initialArticleTitle, tocEntries, remapLibraryAssetPrefix ]), i.useEffect(() => {
-        isOpen || (lastInitialTitleRef.current = null);
+    }, [ libraryDbId, initialDocId, initialArticleTitle, tocEntries, remapLibraryAssetPrefix ]), i.useEffect(() => {
+        lastInitialDocIdRef.current = null;
+    }, [ initialDocId ]), i.useEffect(() => {
+        if (!isOpen || !libraryDbId || null == initialDocId) return;
+        if (lastInitialDocIdRef.current === initialDocId) return;
+        // A citation names one exact document: open it by id, never search by title.
+        lastInitialDocIdRef.current = initialDocId;
+        (async () => {
+            setIsLoading(!0);
+            try {
+                const doc = await ft.getDocument(libraryDbId, initialDocId);
+                if (!doc) {
+                    it.error("Article not found in library", {
+                        id: "article-open",
+                        description: `Could not read document #${initialDocId} from the selected library.`,
+                        duration: 4e3
+                    });
+                    return;
+                }
+                const content = remapLibraryAssetPrefix(doc.htmlContent || doc.content);
+                setCurrentArticle({
+                    id: doc.id,
+                    title: doc.title,
+                    content: content,
+                    path: doc.path
+                });
+            } catch (error) {
+                at.error("Failed to open the cited article", {
+                    docId: initialDocId,
+                    error: error
+                }, "ArticleReaderModal"), it.error("Failed to open article", {
+                    id: "article-open",
+                    description: "The cited document could not be read from the selected library.",
+                    duration: 4e3
+                });
+            } finally {
+                setIsLoading(!1);
+            }
+        })();
+    }, [ isOpen, libraryDbId, initialDocId, remapLibraryAssetPrefix ]), i.useEffect(() => {
+        isOpen || (lastInitialTitleRef.current = null, lastInitialDocIdRef.current = null);
     }, [ isOpen ]), i.useEffect(() => {
         isSearchBarOpen && searchInputRef.current && searchInputRef.current.focus();
     }, [ isSearchBarOpen ]);
@@ -12119,7 +12214,23 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         enabled: prefetchEnabledForTab
     }), questionTextRef = i.useRef(null), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: questionTextRef
-    }), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiChat = useAiTutorChat({ library: aiLibrary }), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiSettings.aiChatbot && !showResults, aiTabProps = {
+    }), [citationTarget, setCitationTarget] = i.useState(null), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiChat = useAiTutorChat({ library: aiLibrary }), openCitation = i.useCallback(docId => {
+        const config = aiLibrary.selected?.config;
+        if (!config || null == docId) return;
+        // Only a doc id that is already one of the confined session's citations
+        // is accepted; the library always comes from the selected library.
+        let match = null;
+        for (const message of aiChat.messages) {
+            match = (Array.isArray(message.citations) ? message.citations : []).find(citation => String(citation.docId) === String(docId)) || null;
+            if (match) break;
+        }
+        if (!match) return;
+        setCitationTarget({
+            config: config,
+            docId: match.docId,
+            title: match.title || ""
+        });
+    }, [ aiLibrary.selected, aiChat.messages ]), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiSettings.aiChatbot && !showResults, aiTabProps = {
         messages: aiChat.messages,
         isLoading: aiChat.isLoading,
         error: aiChat.error,
@@ -12143,13 +12254,17 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         libraryMissingKey: aiLibrary.missingKey,
         libraryError: aiLibrary.error,
         onSelectLibrary: aiLibrary.chooseLibrary,
-        onToggleLibrary: () => toggleAiLibrarySelection(aiLibrary)
+        onToggleLibrary: () => toggleAiLibrarySelection(aiLibrary),
+        onOpenCitation: openCitation
     };
     i.useEffect(() => {
         aiWalkthrough.reset(currentQuestion?.id), aiChat.reset(currentQuestion?.id);
     }, [ currentQuestionIndex ]), i.useEffect(() => {
         aiContext && aiChat.setContext(aiContext);
-    }, [ currentQuestion?.id, isAnswered ]);
+    }, [ currentQuestion?.id, isAnswered ]), i.useEffect(() => {
+        // A library change clears the chat; an open citation must not survive it.
+        setCitationTarget(null);
+    }, [ aiLibrary.libraryKey ]);
     const handleAiWalkthroughToggle = i.useCallback(() => {
         aiWalkthrough.showWalkthrough ? aiWalkthrough.dismiss() : currentQuestion && (aiWalkthrough.hasSavedWalkthrough ? aiWalkthrough.openSavedWalkthrough(currentQuestion.id) : aiWalkthrough.triggerAI({
             questionId: currentQuestion.id,
@@ -13056,11 +13171,13 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     setLibraryArticleTitle(t), setIsLibraryArticleOpen(!0);
                 } : void 0
             }), s.jsx(ArticleReaderModal, {
-                isOpen: isLibraryArticleOpen,
+                isOpen: isLibraryArticleOpen || !!citationTarget,
                 onClose: () => {
-                    setIsLibraryArticleOpen(!1), setLibraryArticleTitle(void 0);
+                    setIsLibraryArticleOpen(!1), setLibraryArticleTitle(void 0), setCitationTarget(null);
                 },
                 initialArticleTitle: libraryArticleTitle,
+                initialDocId: citationTarget?.docId,
+                libraryConfig: citationTarget?.config,
                 bankPath: dbPath
             }) ]
         });
@@ -13769,10 +13886,14 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             contextType: "question",
             contextId: String(questions[currentQuestionIndex]?.question_id || questions[currentQuestionIndex]?.id),
             contextTitle: `Question ${currentQuestionIndex + 1}${questions[currentQuestionIndex]?.system ? ` - ${questions[currentQuestionIndex].system}` : ""}`
-        }), !isNarrow && s.jsx(ArticleReaderModal, {
-            isOpen: isLibraryArticleOpen,
-            onClose: () => setIsLibraryArticleOpen(!1),
+        }), (!isNarrow || citationTarget) && s.jsx(ArticleReaderModal, {
+            isOpen: isLibraryArticleOpen || !!citationTarget,
+            onClose: () => {
+                setIsLibraryArticleOpen(!1), setCitationTarget(null);
+            },
             initialArticleTitle: currentQuestion ? referencesByQuestionId[currentQuestionKey]?.find(e => !e.link)?.title || currentQuestion.topic || currentQuestion.system : void 0,
+            initialDocId: citationTarget?.docId,
+            libraryConfig: citationTarget?.config,
             bankPath: dbPath
         }) ]
     });
@@ -18158,7 +18279,23 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         enabled: prefetchEnabledForTab
     }), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: aiQuestionContainerRef
-    }), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiChat = useAiTutorChat({ library: aiLibrary }), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, aiTabProps = {
+    }), [citationTarget, setCitationTarget] = i.useState(null), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiChat = useAiTutorChat({ library: aiLibrary }), openCitation = i.useCallback(docId => {
+        const config = aiLibrary.selected?.config;
+        if (!config || null == docId) return;
+        // Only a doc id that is already one of the confined session's citations
+        // is accepted; the library always comes from the selected library.
+        let match = null;
+        for (const message of aiChat.messages) {
+            match = (Array.isArray(message.citations) ? message.citations : []).find(citation => String(citation.docId) === String(docId)) || null;
+            if (match) break;
+        }
+        if (!match) return;
+        setCitationTarget({
+            config: config,
+            docId: match.docId,
+            title: match.title || ""
+        });
+    }, [ aiLibrary.selected, aiChat.messages ]), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, aiTabProps = {
         messages: aiChat.messages,
         isLoading: aiChat.isLoading,
         error: aiChat.error,
@@ -18182,13 +18319,17 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         libraryMissingKey: aiLibrary.missingKey,
         libraryError: aiLibrary.error,
         onSelectLibrary: aiLibrary.chooseLibrary,
-        onToggleLibrary: () => toggleAiLibrarySelection(aiLibrary)
+        onToggleLibrary: () => toggleAiLibrarySelection(aiLibrary),
+        onOpenCitation: openCitation
     };
     i.useEffect(() => {
         aiWalkthrough.reset(currentQuestion?.id), aiChat.reset(currentQuestion?.id);
     }, [ currentQuestionIndex ]), i.useEffect(() => {
         aiContext && aiChat.setContext(aiContext);
-    }, [ currentQuestion?.id, isAnswered ]);
+    }, [ currentQuestion?.id, isAnswered ]), i.useEffect(() => {
+        // A library change clears the chat; an open citation must not survive it.
+        setCitationTarget(null);
+    }, [ aiLibrary.libraryKey ]);
     const handleAiWalkthroughToggle = i.useCallback(() => {
         aiWalkthrough.showWalkthrough ? aiWalkthrough.dismiss() : currentQuestion && (aiWalkthrough.hasSavedWalkthrough ? aiWalkthrough.openSavedWalkthrough(currentQuestion.id) : aiWalkthrough.triggerAI({
             questionId: currentQuestion.id,
@@ -18575,11 +18716,13 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                     setLibraryArticleTitle(t), setIsLibraryArticleOpen(!0);
                 } : void 0
             }), s.jsx(ArticleReaderModal, {
-                isOpen: isLibraryArticleOpen,
+                isOpen: isLibraryArticleOpen || !!citationTarget,
                 onClose: () => {
-                    setIsLibraryArticleOpen(!1), setLibraryArticleTitle(void 0);
+                    setIsLibraryArticleOpen(!1), setLibraryArticleTitle(void 0), setCitationTarget(null);
                 },
                 initialArticleTitle: libraryArticleTitle,
+                initialDocId: citationTarget?.docId,
+                libraryConfig: citationTarget?.config,
                 bankPath: dbPath
             }) ]
         });
@@ -19365,10 +19508,14 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             contextType: "question",
             contextId: String(questions[currentQuestionIndex]?.question_id || questions[currentQuestionIndex]?.id),
             contextTitle: `Question ${currentQuestionIndex + 1}${questions[currentQuestionIndex]?.system ? ` - ${questions[currentQuestionIndex].system}` : ""} `
-        }), !isNarrow && s.jsx(ArticleReaderModal, {
-            isOpen: isLibraryArticleOpen,
-            onClose: () => setIsLibraryArticleOpen(!1),
+        }), (!isNarrow || citationTarget) && s.jsx(ArticleReaderModal, {
+            isOpen: isLibraryArticleOpen || !!citationTarget,
+            onClose: () => {
+                setIsLibraryArticleOpen(!1), setCitationTarget(null);
+            },
             initialArticleTitle: currentQuestion ? referencesByQuestionId[currentQuestionKey]?.find(e => !e.link)?.title || currentQuestion.topic || currentQuestion.system : void 0,
+            initialDocId: citationTarget?.docId,
+            libraryConfig: citationTarget?.config,
             bankPath: dbPath
         }) ]
     });
