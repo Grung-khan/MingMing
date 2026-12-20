@@ -26,7 +26,7 @@ function load() {
     const factory = new Function(
         's',
         'j',
-        `${source}\nreturn { RenderInlineMarkdown, RenderMarkdownTable, RenderAIMessageMarkdown };`
+        `${source}\nreturn { RenderInlineMarkdown, RenderMarkdownTable, RenderAIMessageMarkdown, MAX_MARKDOWN_CHARS };`
     );
     return factory(jsxRuntime, ReactStub);
 }
@@ -96,6 +96,45 @@ test('inline: no href="#" fallback exists anywhere', () => {
     const { RenderInlineMarkdown } = load();
     const tree = RenderInlineMarkdown('[bad](javascript:void(0)) [also bad](data:text/plain,x)');
     assert.deepEqual(findAll(tree, node => node.props?.href === '#'), []);
+});
+
+test('inline: earliest token wins and the rest is plain text', () => {
+    const { RenderInlineMarkdown } = load();
+    const tree = RenderInlineMarkdown('plain **bold** then *italic* and `code`');
+    assert.equal(textOf(tree), 'plain bold then italic and code');
+    assert.deepEqual(
+        findAll(tree, node => ['strong', 'em', 'code'].includes(node.type)).map(node => node.type),
+        ['strong', 'em', 'code']
+    );
+
+    // An unclosed marker is literal text, never a half token.
+    assert.equal(textOf(RenderInlineMarkdown('a ** b * c ` d')), 'a ** b * c ` d');
+    assert.equal(findAll(RenderInlineMarkdown('a ** b * c ` d'), node => ['strong', 'em', 'code'].includes(node.type)).length, 0);
+});
+
+// ---- input cap ------------------------------------------------------------
+
+test('long input is capped with a visible marker', () => {
+    const { RenderAIMessageMarkdown, MAX_MARKDOWN_CHARS } = load();
+    const tree = RenderAIMessageMarkdown('a'.repeat(MAX_MARKDOWN_CHARS + 10000));
+    const text = textOf(tree);
+
+    assert.ok(text.length <= MAX_MARKDOWN_CHARS + '\n\n[truncated]'.length);
+    assert.ok(text.endsWith('[truncated]'));
+    assert.equal(text.slice(0, MAX_MARKDOWN_CHARS), 'a'.repeat(MAX_MARKDOWN_CHARS), 'the kept prefix is untouched');
+});
+
+test('markdown after the cap is not parsed', () => {
+    const { RenderAIMessageMarkdown, MAX_MARKDOWN_CHARS } = load();
+    const tree = RenderAIMessageMarkdown('a'.repeat(MAX_MARKDOWN_CHARS) + ' **late bold**');
+    assert.equal(findAll(tree, node => node.type === 'strong').length, 0);
+});
+
+test('short input is unchanged and carries no marker', () => {
+    const { RenderAIMessageMarkdown } = load();
+    const tree = RenderAIMessageMarkdown('short **bold** text');
+    assert.equal(textOf(tree), 'short bold text');
+    assert.ok(!textOf(tree).includes('[truncated]'));
 });
 
 // ---- tables ---------------------------------------------------------------

@@ -116,7 +116,9 @@ function truncateWithMarker(text, max) {
 }
 
 // A doc id is only sent when it is a real id: non-empty, not a placeholder and
-// not something that names a file.
+// not something that names a file or a path fragment.
+const DOC_ID_FILE_EXTENSION = /\.(db|html?|xhtml|sqlite3?|pdf|md|json|xml|txt|csv)$/i;
+
 function cleanDocId(value) {
     let id = "";
     if (typeof value === "number") id = Number.isFinite(value) ? String(value) : "";
@@ -124,14 +126,26 @@ function cleanDocId(value) {
     if (!id) return "";
     if (/^(unknown|null|undefined|none|n\/a)$/i.test(id)) return "";
     if (id.includes("/") || id.includes("\\")) return "";
-    if (/\.(db|html)$/i.test(id)) return "";
+    if (id === "." || id === "..") return "";
+    // A drive letter ("C:", "C:file.db") is a location, never an id.
+    if (/^[A-Za-z]:/.test(id)) return "";
+    if (DOC_ID_FILE_EXTENSION.test(id)) return "";
     return id;
 }
 
-// The library is named, never located: a path collapses to its last segment.
+// The library is named, never located. A path collapses to its last segment,
+// but a display name keeps its slashes: "MSK / Rheumatology" is a name, while
+// "/home/me/Cardio" or "Cardio/Heart failure" (no spaces around the slash) is a
+// path.
+function looksLikePath(text) {
+    if (/^[A-Za-z]:[\\/]/.test(text) || /^[\\/]/.test(text)) return true;
+    return /[^\s][\\/]|[\\/][^\s]/.test(text);
+}
+
 function libraryName(value) {
     const text = oneLineHtml(value);
     if (!text) return "";
+    if (!looksLikePath(text)) return text;
     const parts = text.split(/[\\/]+/).filter(Boolean);
     return parts.length ? parts[parts.length - 1] : "";
 }

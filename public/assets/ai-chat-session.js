@@ -47,6 +47,27 @@ export function emptyToolStats() {
     return { calls: 0, docs: 0 };
 }
 
+// Model-facing reason for a failed library tool call. Codes map to a fixed
+// sentence; the raw reason is never forwarded because it can carry a file path
+// or a database id. An unrecognized code is echoed only when it is a plain
+// identifier - never a path-like or free-form string.
+const TOOL_FAILURE_TEXT = Object.freeze({
+    invalid_doc_id: "Invalid document id.",
+    invalid_passage_id: "Unknown passage id.",
+    unknown_passage: "Unknown passage id.",
+    budget_exhausted: "Library lookup budget reached.",
+    search_unavailable: "Search index unavailable; try the table of contents.",
+    no_session: "Library session unavailable.",
+    invoke_failed: "Could not read the library."
+});
+
+export function safeToolReason(code, reason) {
+    const key = typeof code === "string" ? code.trim() : "";
+    if (Object.prototype.hasOwnProperty.call(TOOL_FAILURE_TEXT, key)) return TOOL_FAILURE_TEXT[key];
+    if (/^[a-z_]{1,40}$/i.test(key)) return `Tool failed: ${key}.`;
+    return "Tool failed.";
+}
+
 // Short text for the chat bubble: the full reason is logged, never shown.
 function chatErrorText(error) {
     if (!error) return "Failed to get AI response";
@@ -192,7 +213,7 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
                 if (!active || sessionRef.current !== active || controller.signal.aborted) return {
                     ok: false,
                     code: "no_session",
-                    reason: controller.signal.aborted ? "request aborted" : "library session changed"
+                    error: safeToolReason("no_session")
                 };
                 logger.info("AI library tool call", {
                     tool: name,
@@ -213,10 +234,14 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
                 if (outcome?.ok) {
                     return wrapLibraryToolData(name, outcome.data);
                 }
+                // Keep the legacy code/reason fields for existing UI consumers;
+                // `error` is the only field the model ever reads, and it is a
+                // fixed sentence that cannot carry a path or a database id.
                 return {
                     ok: false,
                     code: outcome?.code || "tool_failed",
-                    reason: outcome?.reason || "tool failed"
+                    reason: outcome?.reason || "tool failed",
+                    error: safeToolReason(outcome?.code, outcome?.reason)
                 };
             };
             const onToolCall = name => {
@@ -269,7 +294,9 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
         }
     }, [ abortInFlight, openLibrarySession, client, history ]);
 
-    const sendMessage = React.useCallback(async e => {
+    // Not async on purpose: a refused send returns undefined so a caller can
+    // tell "nothing started" from "a request is in flight" and keep its draft.
+    const sendMessage = React.useCallback(e => {
         // A library switch in progress means the selection no longer matches
         // what is registered; sending then could ground in the previous one.
         if (!e.trim() || isLoading || libraryRef.current?.busy) return;

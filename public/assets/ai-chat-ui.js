@@ -159,7 +159,7 @@ function userMessageBubble(message, index) {
 
 function assistantMessageBubble(message, index, onOpenCitation) {
     return s.jsxs("div", {
-        className: "mm-ai-msg max-w-[90%] min-w-0 break-words",
+        className: "mm-ai-msg w-full max-w-none min-w-0 break-words",
         children: [
             s.jsxs("div", {
                 className: "flex items-center gap-1.5 mb-1",
@@ -202,6 +202,9 @@ export function AiMessageList({ messages, isLoading, error, onRetry, onOpenCitat
     const showEmpty = list.length === 0 && !isLoading && !errorText;
     return s.jsxs("div", {
         className: "mm-ai-thread mm-ai-message-list min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain",
+        // The thread never scrolls sideways: only a table or a code block
+        // inside a message may, through its own wrapper.
+        style: { overflowX: "hidden" },
         role: "log",
         "aria-label": "AI conversation",
         "aria-busy": !!isLoading,
@@ -256,6 +259,10 @@ export function AiComposer({ value, onChange, onSend, onStop, isLoading, disable
     };
     const handleKeyDown = event => {
         if (event.key !== "Enter" || event.shiftKey) return;
+        // An IME (Japanese, Chinese, Korean, …) uses Enter to commit the
+        // composition: that Enter must neither send nor be prevented.
+        if (event.nativeEvent?.isComposing || event.keyCode === 229) return;
+        if (!canSend) return;
         event.preventDefault();
         send();
     };

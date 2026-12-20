@@ -17,7 +17,7 @@ export function ReaderAiPane({
     title = "AI",
     libraryName = "",
     libraryGrounding = false,
-    independentReview = false,
+    independentReviewActive = false,
     messages = [],
     isLoading = false,
     error = null,
@@ -42,8 +42,10 @@ export function ReaderAiPane({
     const sendDraft = () => {
         const text = draft.trim();
         if (!text || isLoading || typeof onSendMessage !== "function") return;
-        onSendMessage(text);
-        setDraft("");
+        // Keep the draft when the send did not start (refused: busy, not
+        // ready, unavailable). A started send returns a truthy request.
+        const started = onSendMessage(text);
+        if (started) setDraft("");
     };
 
     // A prompt chip is a shortcut for the caller's own prompt handler when it
@@ -56,9 +58,13 @@ export function ReaderAiPane({
         if (typeof onSendMessage === "function") onSendMessage(question);
     };
 
+    // Always honest about what the chip means: the library is named even when
+    // grounding is off (it is then only a label, not a source).
     const libraryChipLabel = libraryGrounding
         ? `Grounded in ${resolvedLibraryName || "library"}`
-        : resolvedLibraryName;
+        : resolvedLibraryName
+            ? `Library: ${resolvedLibraryName}`
+            : "";
 
     const emptyState = s.jsxs("div", {
         className: "mm-reader-ai-empty flex flex-col items-center justify-center px-3 py-6 text-center",
@@ -120,7 +126,7 @@ export function ReaderAiPane({
                         },
                         children: libraryChipLabel
                     }),
-                    independentReview && s.jsx("span", {
+                    independentReviewActive && s.jsx("span", {
                         className: "mm-reader-ai-badge rounded-full px-1.5 py-0.5 text-[10px] font-semibold flex-shrink-0",
                         style: {
                             color: "var(--mm-exp-muted)",
