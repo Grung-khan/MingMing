@@ -146,6 +146,11 @@ public/assets/*-[A-Z0-9]*.js
 !public/assets/ai-library-grounding.js
 !public/assets/ai-block-digest.js
 !public/assets/gemini-stream.js
+!public/assets/ai-reader-context.js
+!public/assets/reader-ai-chat.js
+!public/assets/ai-chat-session.js
+!public/assets/ai-chat-ui.js
+!public/assets/ai-markdown.js
 .vendor-build/
 
 # Personal/machine-specific config
