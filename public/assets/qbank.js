@@ -2400,45 +2400,53 @@ function ExplanationTabs({activeTab: activeTab, onTabChange: onTabChange, explan
         className: `mm-explanation-tabs mm-explanation-tabs--${mode} flex flex-col min-h-0 ${className}`.trim(),
         style: style,
         children: [ s.jsxs("div", {
-            role: "tablist",
-            "aria-label": "Explanation views",
             className: "mm-explanation-tabs-bar flex items-center gap-x-4 border-b",
             style: {
                 borderColor: "var(--mm-exp-border)"
             },
-            children: [ s.jsx("button", {
-                type: "button",
-                role: "tab",
-                id: explanationTabId,
-                "aria-selected": "explanation" === resolvedTab,
-                "aria-controls": explanationPanelId,
-                tabIndex: "explanation" === resolvedTab ? 0 : -1,
-                ref: node => {
-                    tabRefs.current.explanation = node;
-                },
-                onKeyDown: onTabKeyDown,
-                onClick: () => selectTab("explanation"),
-                className: "mm-explanation-tab transition-colors",
-                style: tabButtonStyle("explanation" === resolvedTab),
-                children: explanationLabel
-            }), hasAi && s.jsxs("button", {
-                type: "button",
-                role: "tab",
-                id: aiTabId,
-                "aria-selected": "ai" === resolvedTab,
-                "aria-controls": aiPanelId,
-                tabIndex: "ai" === resolvedTab ? 0 : -1,
-                ref: node => {
-                    tabRefs.current.ai = node;
-                },
-                onKeyDown: onTabKeyDown,
-                title: "Ask AI",
-                onClick: () => selectTab("ai"),
-                className: "mm-explanation-tab flex items-center gap-1.5 transition-colors",
-                style: tabButtonStyle("ai" === resolvedTab),
-                children: [ aiLabel, aiBadge ]
+            children: [ s.jsxs("div", {
+                role: "tablist",
+                "aria-label": "Explanation views",
+                className: "mm-explanation-tabs-tablist flex items-center gap-x-1 min-w-0",
+                children: [ s.jsx("button", {
+                    type: "button",
+                    role: "tab",
+                    id: explanationTabId,
+                    "aria-selected": "explanation" === resolvedTab,
+                    "aria-controls": explanationPanelId,
+                    tabIndex: "explanation" === resolvedTab ? 0 : -1,
+                    ref: node => {
+                        tabRefs.current.explanation = node;
+                    },
+                    onKeyDown: onTabKeyDown,
+                    onClick: () => selectTab("explanation"),
+                    className: "mm-explanation-tab transition-colors",
+                    style: tabButtonStyle("explanation" === resolvedTab),
+                    children: explanationLabel
+                }), hasAi && s.jsxs("button", {
+                    type: "button",
+                    role: "tab",
+                    id: aiTabId,
+                    "aria-selected": "ai" === resolvedTab,
+                    "aria-controls": aiPanelId,
+                    tabIndex: "ai" === resolvedTab ? 0 : -1,
+                    ref: node => {
+                        tabRefs.current.ai = node;
+                    },
+                    onKeyDown: onTabKeyDown,
+                    title: "Ask AI",
+                    onClick: () => selectTab("ai"),
+                    className: "mm-explanation-tab flex items-center gap-1.5 transition-colors",
+                    style: tabButtonStyle("ai" === resolvedTab),
+                    children: [ aiLabel, aiBadge ]
+                }) ]
             }), "ai" === resolvedTab && actions && s.jsx("div", {
                 className: "mm-explanation-tab-actions ml-auto flex items-center gap-1",
+                style: {
+                    pointerEvents: "auto",
+                    position: "relative",
+                    zIndex: 1
+                },
                 children: actions
             }) ]
         }), s.jsxs(s.Fragment, {
@@ -3045,7 +3053,7 @@ function AiTabActions({messages: messages = [], isAIAvailable: isAIAvailable = !
             onClick: onClearChat,
             disabled: 0 === messages.length,
             "aria-label": "Clear chat",
-            title: hasSavedChat ? "Clear chat (a saved chat is available)" : "Clear chat",
+            title: 0 === messages.length ? "No messages yet" : hasSavedChat ? "Clear chat (a saved chat is available)" : "Clear chat",
             className: "mm-ai-tab-action inline-flex items-center justify-center w-8 h-8 rounded-lg transition-colors disabled:opacity-40",
             style: {
                 color: "var(--mm-exp-muted)"
@@ -11956,7 +11964,7 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                     actions: aiActions && s.jsx(AiTabActions, aiActions),
                     ai: aiContent,
                     explanationLabel: "Explanation",
-                    className: "mt-6 border-t pt-6",
+                    className: "mt-4 border-t pt-1",
                     style: {
                         borderColor: "var(--nbme-border)"
                     },
