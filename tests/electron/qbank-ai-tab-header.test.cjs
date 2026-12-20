@@ -117,10 +117,18 @@ test('every AI tab mount receives the action handlers and state', () => {
   }
   assert.equal(blocks, 3, 'expected three aiTabProps mounts');
 
+  // The header takes the shared props object at each screen call site and is
+  // rendered once per panel: no mount nests an actions element inside another.
+  assert.equal(
+    (src.match(/aiActions: aiTabEnabled \? aiTabProps : null/g) || []).length,
+    4,
+    'every screen call site passes the shared props object'
+  );
+
   const actionArgs = [...src.matchAll(/s\.jsx\(AiTabActions, ([A-Za-z_$][\w$]*)\)/g)].map(
     match => match[1]
   );
-  assert.ok(actionArgs.length >= 8, 'expected AiTabActions at every mount');
+  assert.equal(actionArgs.length, 4, 'expected AiTabActions at every mount');
   for (const arg of actionArgs) {
     assert.ok(
       arg === 'aiTabProps' || arg === 'aiActions',

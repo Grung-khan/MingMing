@@ -2740,7 +2740,7 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
             ref: messageListRef,
             onScroll: handleScroll,
             "aria-busy": isLoading,
-            className: `mm-ai-thread min-h-0 space-y-3 py-3 ${isPane ? "flex-1 overflow-y-auto overscroll-contain" : "overflow-visible"}`,
+            className: `mm-ai-thread min-h-0 space-y-2 py-2 ${isPane ? "flex-1 overflow-y-auto overscroll-contain" : "overflow-visible"}`,
             style: {
                 paddingInline: "var(--mm-exp-pad)"
             },
@@ -2788,6 +2788,8 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                         }), s.jsx("button", {
                             type: "button",
                             onClick: regenerateExplanation,
+                            title: "Regenerate AI explanation",
+                            "aria-label": "Regenerate AI explanation",
                             className: "mm-ai-mini-action rounded px-1.5 py-0.5 text-[10px] font-semibold transition-colors",
                             style: {
                                 color: "var(--mm-exp-muted)"
@@ -2838,7 +2840,9 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                         children: explanationError || "Failed to generate AI explanation."
                     }), s.jsx("button", {
                         type: "button",
-                        onClick: onGenerateExplanation,
+                        onClick: regenerateExplanation,
+                        title: "Retry AI explanation",
+                        "aria-label": "Retry AI explanation",
                         className: "mt-1 text-xs font-semibold underline",
                         style: {
                             color: "var(--mm-exp-accent)"
@@ -3064,71 +3068,7 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                 paddingInline: "var(--mm-exp-pad)",
                 paddingBottom: "calc(0.375rem + env(safe-area-inset-bottom, 0px))"
             },
-            children: [ (libraryOptions.length > 0 || libraryMissingKey || libraryError) && s.jsxs("div", {
-                className: "flex items-center gap-1.5 min-w-0",
-                children: [ s.jsx("svg", {
-                    className: "w-3.5 h-3.5 flex-shrink-0",
-                    fill: "none",
-                    viewBox: "0 0 24 24",
-                    stroke: "currentColor",
-                    strokeWidth: 1.5,
-                    style: {
-                        color: "var(--mm-exp-muted)"
-                    },
-                    children: s.jsx("path", {
-                        strokeLinecap: "round",
-                        strokeLinejoin: "round",
-                        d: "M12 21v-8.25M15.75 21v-8.25M8.25 21v-8.25M3 9l9-6 9 6m-1.5 12V10.332A48.36 48.36 0 0012 9.75c-2.551 0-5.056.2-7.5.582V21M3 21h18M12 6.75h.008v.008H12V6.75z"
-                    })
-                }), s.jsxs("select", {
-                    value: libraryKey || "",
-                    onChange: e => onSelectLibrary && onSelectLibrary(e.target.value),
-                    disabled: isLoading || libraryBusy,
-                    title: "Reference library for AI grounding",
-                    "aria-label": "Reference library for AI grounding",
-                    className: "mm-themed-select mm-ai-library-select min-w-0 flex-1",
-                    style: {
-                        height: "24px",
-                        padding: "0 6px",
-                        fontSize: "10px",
-                        lineHeight: 1
-                    },
-                    children: [ s.jsx("option", {
-                        value: "",
-                        children: "No library"
-                    }), ...libraryOptions.map(option => s.jsx("option", {
-                        value: option.key,
-                        children: option.suggested ? `${option.name} (suggested)` : option.name
-                    }, option.key)) ]
-                }), s.jsxs("button", {
-                    type: "button",
-                    role: "switch",
-                    "aria-checked": !!libraryEnabled,
-                    "aria-label": "Ground AI answers in the selected library",
-                    onClick: onToggleLibrary,
-                    disabled: isLoading || libraryBusy || (!libraryEnabled && 0 === libraryOptions.length),
-                    className: "mm-ai-library-power inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md transition-colors disabled:opacity-40",
-                    style: {
-                        color: libraryEnabled ? "var(--mm-exp-accent)" : "var(--mm-exp-muted)"
-                    },
-                    title: libraryEnabled ? "Library grounding on" : "Library grounding off",
-                    children: [ s.jsx("svg", {
-                        className: "w-3.5 h-3.5",
-                        fill: "none",
-                        viewBox: "0 0 24 24",
-                        stroke: "currentColor",
-                        strokeWidth: 2,
-                        children: s.jsx("path", {
-                            strokeLinecap: "round",
-                            strokeLinejoin: "round",
-                            d: "M12 3v9m6.364-6.364a9 9 0 11-12.728 0"
-                        })
-                    }), s.jsx("span", {
-                        className: "sr-only",
-                        children: libraryEnabled ? "On" : "Off"
-                    }) ]
-                }) ]
-            }), libraryMissingKey && s.jsx("p", {
+            children: [ libraryMissingKey && s.jsx("p", {
                 className: "text-[10px] leading-snug",
                 style: {
                     color: "var(--mm-exp-muted)"
@@ -3141,58 +3081,116 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                 },
                 children: libraryError
             }), s.jsxs("div", {
-                className: "flex items-end gap-2",
-                children: [ s.jsx("textarea", {
-                    ref: textareaRef,
-                    value: draft,
-                    onChange: e => setDraft(e.target.value),
-                    onKeyDown: handleKeyDown,
-                    placeholder: isAIAvailable ? "Ask about this question..." : "Add your Gemini API key in Settings → AI",
-                    "aria-label": "Ask about this question",
-                    rows: 1,
-                    className: "mm-ai-composer-input flex-1 resize-none rounded-lg border px-2.5 py-1.5 text-[13px] outline-none transition-colors",
-                    style: {
-                        maxHeight: "96px",
-                        borderColor: "var(--mm-exp-border)",
-                        backgroundColor: "var(--mm-exp-surface)",
-                        color: "var(--mm-exp-fg)"
-                    },
-                    onInput: e => {
-                        const el = e.target;
-                        el.style.height = "0", el.style.height = Math.min(el.scrollHeight, 96) + "px";
-                    },
-                    disabled: isLoading || !isAIAvailable
-                }), s.jsx("button", {
-                    type: "button",
-                    onClick: sendMessage,
-                    disabled: !draft.trim() || isLoading || libraryBusy || !isAIAvailable,
-                    className: "flex items-center justify-center w-7 h-7 rounded-lg transition-all duration-200 flex-shrink-0",
-                    style: {
-                        background: draft.trim() && !isLoading && !libraryBusy && isAIAvailable ? "var(--mm-exp-accent)" : "var(--mm-exp-surface)",
-                        color: draft.trim() && !isLoading && !libraryBusy && isAIAvailable ? "var(--primary-foreground, #fff)" : "var(--mm-exp-muted)",
-                        cursor: draft.trim() && !isLoading && !libraryBusy && isAIAvailable ? "pointer" : "default"
-                    },
-                    title: "Send message",
-                    "aria-label": "Send message",
-                    children: s.jsx("svg", {
-                        className: "w-4 h-4",
-                        fill: "none",
-                        viewBox: "0 0 24 24",
-                        stroke: "currentColor",
-                        strokeWidth: 2,
-                        children: s.jsx("path", {
-                            strokeLinecap: "round",
-                            strokeLinejoin: "round",
-                            d: "M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5"
+                className: "mm-ai-composer-row flex flex-wrap items-end gap-2 min-w-0",
+                children: [ (libraryOptions.length > 0 || libraryMissingKey || libraryError) && s.jsxs("div", {
+                    className: "mm-ai-library-control flex items-center gap-1 min-w-0",
+                    children: [ s.jsxs("select", {
+                        value: libraryKey || "",
+                        onChange: e => onSelectLibrary && onSelectLibrary(e.target.value),
+                        disabled: isLoading || libraryBusy,
+                        title: "Reference library for AI grounding",
+                        "aria-label": "Reference library for AI grounding",
+                        className: "mm-themed-select mm-ai-library-select min-w-0 flex-1",
+                        style: {
+                            height: "24px",
+                            padding: "0 6px",
+                            fontSize: "10px",
+                            lineHeight: 1
+                        },
+                        children: [ s.jsx("option", {
+                            value: "",
+                            children: "No library"
+                        }), ...libraryOptions.map(option => s.jsx("option", {
+                            value: option.key,
+                            children: option.suggested ? `${option.name} (suggested)` : option.name
+                        }, option.key)) ]
+                    }), s.jsxs("button", {
+                        type: "button",
+                        role: "switch",
+                        "aria-checked": !!libraryEnabled,
+                        "aria-pressed": !!libraryEnabled,
+                        "aria-label": "Ground AI answers in the selected library",
+                        onClick: onToggleLibrary,
+                        disabled: isLoading || libraryBusy || (!libraryEnabled && 0 === libraryOptions.length),
+                        className: "mm-ai-library-power inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md transition-colors disabled:opacity-40",
+                        style: {
+                            color: libraryEnabled ? "var(--mm-exp-accent)" : "var(--mm-exp-muted)"
+                        },
+                        title: libraryEnabled ? "Library grounding on" : "Library grounding off",
+                        children: [ s.jsx("svg", {
+                            className: "w-3.5 h-3.5",
+                            fill: "none",
+                            viewBox: "0 0 24 24",
+                            stroke: "currentColor",
+                            strokeWidth: 2,
+                            children: s.jsx("path", {
+                                strokeLinecap: "round",
+                                strokeLinejoin: "round",
+                                d: "M12 3v9m6.364-6.364a9 9 0 11-12.728 0"
+                            })
+                        }), s.jsx("span", {
+                            className: "sr-only",
+                            children: libraryEnabled ? "On" : "Off"
+                        }) ]
+                    }) ]
+                }), s.jsxs("div", {
+                    className: "flex flex-1 items-end gap-2 min-w-[120px]",
+                    children: [ s.jsx("textarea", {
+                        ref: textareaRef,
+                        value: draft,
+                        onChange: e => setDraft(e.target.value),
+                        onKeyDown: handleKeyDown,
+                        placeholder: isAIAvailable ? "Ask about this question..." : "Add your Gemini API key in Settings → AI",
+                        "aria-label": "Ask about this question",
+                        rows: 1,
+                        className: "mm-ai-composer-input flex-1 resize-none rounded-lg border px-2.5 py-1.5 text-[13px] outline-none transition-colors",
+                        style: {
+                            maxHeight: "96px",
+                            minWidth: "120px",
+                            borderColor: "var(--mm-exp-border)",
+                            backgroundColor: "var(--mm-exp-surface)",
+                            color: "var(--mm-exp-fg)"
+                        },
+                        onInput: e => {
+                            const el = e.target;
+                            el.style.height = "0", el.style.height = Math.min(el.scrollHeight, 96) + "px";
+                        },
+                        disabled: isLoading || !isAIAvailable
+                    }), s.jsx("button", {
+                        type: "button",
+                        onClick: sendMessage,
+                        disabled: !draft.trim() || isLoading || libraryBusy || !isAIAvailable,
+                        className: "flex items-center justify-center w-7 h-7 rounded-lg transition-all duration-200 flex-shrink-0",
+                        style: {
+                            background: draft.trim() && !isLoading && !libraryBusy && isAIAvailable ? "var(--mm-exp-accent)" : "var(--mm-exp-surface)",
+                            color: draft.trim() && !isLoading && !libraryBusy && isAIAvailable ? "var(--primary-foreground, #fff)" : "var(--mm-exp-muted)",
+                            cursor: draft.trim() && !isLoading && !libraryBusy && isAIAvailable ? "pointer" : "default"
+                        },
+                        title: "Send message",
+                        "aria-label": "Send message",
+                        children: s.jsx("svg", {
+                            className: "w-4 h-4",
+                            fill: "none",
+                            viewBox: "0 0 24 24",
+                            stroke: "currentColor",
+                            strokeWidth: 2,
+                            children: s.jsx("path", {
+                                strokeLinecap: "round",
+                                strokeLinejoin: "round",
+                                d: "M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5"
+                            })
                         })
-                    })
+                    }) ]
                 }) ]
             }) ]
         }) ]
     });
 }
 
-function AiTabActions({messages: messages = [], isAIAvailable: isAIAvailable = !1, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, onClearChat: onClearChat, hasSavedChat: hasSavedChat}) {
+function AiTabActions({messages: messages = [], isAIAvailable: isAIAvailable = !1, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, onClearChat: onClearChat, hasSavedChat: hasSavedChat, aiExplanation: aiExplanation = null}) {
+    // Clear chat also drops the explanation card, so it is offered whenever
+    // either surface has content. No dead action is rendered.
+    const hasExplanation = !!(aiExplanation && (aiExplanation.text || aiExplanation.error || "loading" === aiExplanation.status));
     return s.jsxs(s.Fragment, {
         children: [ s.jsx("span", {
             role: "status",
@@ -3243,12 +3241,12 @@ function AiTabActions({messages: messages = [], isAIAvailable: isAIAvailable = !
                 className: "sr-only",
                 children: "Clear saved"
             }) ]
-        }), s.jsx("button", {
+        }), (messages.length > 0 || hasExplanation) && s.jsx("button", {
             type: "button",
             onClick: onClearChat,
-            disabled: 0 === messages.length,
+            disabled: 0 === messages.length && !hasExplanation,
             "aria-label": "Clear chat",
-            title: 0 === messages.length ? "No messages yet" : hasSavedChat ? "Clear chat (a saved chat is available)" : "Clear chat",
+            title: 0 === messages.length ? (hasExplanation ? "Clear AI explanation" : "No messages yet") : hasSavedChat ? "Clear chat (a saved chat is available)" : "Clear chat",
             className: "mm-ai-tab-action inline-flex items-center justify-center w-8 h-8 rounded-lg transition-colors disabled:opacity-40",
             style: {
                 color: "var(--mm-exp-muted)"
@@ -5435,7 +5433,10 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         hasSavedChat: aiChat.hasSavedChat,
         suggestedQuestions: aiChat.suggestedQuestions,
         onSendMessage: aiChat.sendMessage,
-        onClearChat: aiChat.clearChat,
+        onClearChat: () => {
+            aiChat.clearChat();
+            aiExplanation.reset();
+        },
         toolActivity: aiChat.toolActivity,
         aiExplanation: aiExplanation,
         onGenerateExplanation: aiExplanation.generate,
@@ -12715,7 +12716,10 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         hasSavedChat: aiChat.hasSavedChat,
         suggestedQuestions: aiChat.suggestedQuestions,
         onSendMessage: aiChat.sendMessage,
-        onClearChat: aiChat.clearChat,
+        onClearChat: () => {
+            aiChat.clearChat();
+            aiExplanation.reset();
+        },
         toolActivity: aiChat.toolActivity,
         aiExplanation: aiExplanation,
         onGenerateExplanation: aiExplanation.generate,
@@ -13965,7 +13969,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                         ...aiTabProps,
                         mode: "inline"
                     }) : null,
-                    aiActions: aiTabEnabled ? s.jsx(AiTabActions, aiTabProps) : null,
+                    aiActions: aiTabEnabled ? aiTabProps : null,
                     activeTab: explanationTab,
                     onTabChange: setExplanationTab,
                     aiOverview: {
@@ -14007,7 +14011,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                         mode: "pane",
                         className: "flex-1 min-h-0"
                     }) : null,
-                    aiActions: aiTabEnabled ? s.jsx(AiTabActions, aiTabProps) : null,
+                    aiActions: aiTabEnabled ? aiTabProps : null,
                     activeTab: explanationTab,
                     onTabChange: setExplanationTab
                 }) ]
@@ -18803,7 +18807,10 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         hasSavedChat: aiChat.hasSavedChat,
         suggestedQuestions: aiChat.suggestedQuestions,
         onSendMessage: aiChat.sendMessage,
-        onClearChat: aiChat.clearChat,
+        onClearChat: () => {
+            aiChat.clearChat();
+            aiExplanation.reset();
+        },
         toolActivity: aiChat.toolActivity,
         aiExplanation: aiExplanation,
         onGenerateExplanation: aiExplanation.generate,
@@ -19638,7 +19645,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                                         ...aiTabProps,
                                         mode: "inline"
                                     }) : null,
-                                    aiActions: aiTabEnabled ? s.jsx(AiTabActions, aiTabProps) : null,
+                                    aiActions: aiTabEnabled ? aiTabProps : null,
                                     activeTab: explanationTab,
                                     onTabChange: setExplanationTab,
                                     mode: "inline"
@@ -19720,7 +19727,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                                 mode: "pane",
                                 className: "flex-1 min-h-0"
                             }) : null,
-                            aiActions: aiTabEnabled ? s.jsx(AiTabActions, aiTabProps) : null,
+                            aiActions: aiTabEnabled ? aiTabProps : null,
                             activeTab: explanationTab,
                             onTabChange: setExplanationTab,
                             mode: "pane"
