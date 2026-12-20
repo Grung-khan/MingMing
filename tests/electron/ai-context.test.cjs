@@ -254,6 +254,58 @@ test('summarizeAttemptHistory formats count, last answer, time and hint', async 
     );
 });
 
+// ---- independent review ---------------------------------------------------
+
+test('default marks the correct choice and includes the correct answer', async () => {
+    const { buildAiContext } = await load();
+    const result = buildAiContext(fullInput());
+    assert.match(result.text, /B\. Nitroglycerin \(correct\)/);
+    assert.match(result.text, /## Correct answer\nB/);
+    assert.equal(result.included.correctAnswer, true);
+});
+
+test('markCorrectChoice:false hides the marker and the correct answer', async () => {
+    const { buildAiContext } = await load();
+    const result = buildAiContext(fullInput(), { markCorrectChoice: false });
+
+    assert.ok(!result.text.includes('(correct)'));
+    assert.doesNotMatch(result.text, /Nitroglycerin \(correct\)/);
+    assert.ok(!result.text.includes('## Correct answer'));
+    assert.ok(!result.text.includes('Correct answer'));
+    // The choices themselves are still there.
+    assert.match(result.text, /A\. Aspirin/);
+    assert.match(result.text, /B\. Nitroglycerin/);
+    assert.match(result.text, /C\. Heparin/);
+
+    assert.equal(result.included.correctAnswer, false);
+    assert.ok(result.omitted.includes('correctAnswer'));
+});
+
+test('markCorrectChoice:false does not report an unsupplied correct answer as omitted', async () => {
+    const { buildAiContext } = await load();
+    const result = buildAiContext(fullInput({ correctAnswer: undefined }), { markCorrectChoice: false });
+    assert.equal(result.included.correctAnswer, false);
+    assert.ok(!result.omitted.includes('correctAnswer'));
+});
+
+test('preview mirrors markCorrectChoice:false', async () => {
+    const { buildAiContext, buildContextPreview } = await load();
+    const options = { markCorrectChoice: false };
+    const preview = buildContextPreview(fullInput(), options);
+    const built = buildAiContext(fullInput(), options);
+
+    const correctSection = preview.sections.find((section) => section.key === 'correctAnswer');
+    assert.ok(correctSection);
+    assert.equal(correctSection.included, false);
+    assert.equal(correctSection.text, '');
+
+    const sum = preview.sections.reduce((total, section) => total + section.chars, 0);
+    assert.equal(sum, preview.totalChars);
+    assert.equal(preview.totalChars, built.charCount);
+    assert.equal(preview.sections.map((section) => section.text).join(''), built.text);
+    assert.ok(!built.text.includes('(correct)'));
+});
+
 // ---- preview --------------------------------------------------------------
 
 test('preview section chars sum to totalChars and match the built context', async () => {
