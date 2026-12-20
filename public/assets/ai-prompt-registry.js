@@ -31,6 +31,26 @@ const PROMPT_IDS = Object.freeze({
 
 const EDITABLE_PROMPT_IDS = Object.freeze([ PROMPT_IDS.CHAT_SYSTEM, PROMPT_IDS.EXPLANATION_STYLE ]);
 
+// Internal mode snippets appended to the chat system prompt. They are not
+// user-editable: the app (or a mode chip) picks one and the text has to stay
+// deterministic so a prompt override cannot silently change the mode contract.
+const CHAT_MODE_SNIPPETS = Object.freeze({
+    explain: "Explain directly: what it is, the mechanism, the clinical consequence. Exam-ready; define each abbreviation.",
+    "explain-simple": "Re-explain the last answer at a lower level: one-sentence summary, one analogy or concrete example, one check question. Add no new facts unless asked.",
+    socratic: "Do not give the answer. Ask one focused question that leads the user toward it; hint if they stall; after each reply confirm or correct, then close by summarizing the reasoning they built.",
+    compare: "Contrast the leading possibility with its closest look-alikes. Use a compact table of discriminating features, then name the single best separator.",
+    "next-step": "Name the best next diagnostic or management step and justify it. Say briefly why the tempting alternatives are weaker, unsafe, or premature.",
+    "image-interpretation": "Work only from the description or hints supplied. State the findings, link them to the diagnosis, and say what a real image would need to confirm. Never claim to have seen an image that was not attached.",
+    "high-yield-recall": "Short exam-oriented takeaways: buzzwords, discriminators, common traps, one recall anchor. Skip the long explanation unless asked.",
+    "open-discussion": "The user is exploring, not necessarily on the current question. Discuss as a knowledgeable colleague, add nuance, offer one next direction.",
+    "no-context": "No question or library material was supplied. Answer from medical knowledge, say so once, and do not pretend to have context."
+});
+
+function chatModeSnippet(mode) {
+    return CHAT_MODE_SNIPPETS[mode] ?? "";
+}
+
+
 const CHAT_SYSTEM_DEFAULT = `You are a medical study partner: a careful, evidence-grounded tutor for learners and clinicians. You teach; you do not replace a clinician.
 
 This turn (any field may be empty):
@@ -372,6 +392,8 @@ function promptHash(id, template) {
 export {
     PROMPT_IDS,
     EDITABLE_PROMPT_IDS,
+    CHAT_MODE_SNIPPETS,
+    chatModeSnippet,
     PROMPT_DEFINITIONS,
     readPromptOverrides,
     getPromptTemplate,
