@@ -297,7 +297,6 @@ const databaseRegistry = (() => {
         async registerLocalDatabase(name) {
             await this.initialize();
             const id = `local:${name}`;
-            if (databaseConfigs.has(id)) return id;
 
             // v0.15 (approved 2026-11-01): a shipped manifest.json decides the
             // resource's identity when the folder carries one. Discovery
@@ -318,6 +317,36 @@ const databaseRegistry = (() => {
                 return null;
             };
             const manifest = findManifestForResource(name);
+
+            // The JS config can outlive the Rust pool entry (db_close on
+            // unmount), and the AI read-only handle requires a registered
+            // path. Re-register even when the config already exists. The
+            // non-SQLite data service is never registered.
+            const nonSqlite = (manifest && manifest.adapter === "visualdx") ||
+                (!manifest && name.toLowerCase().includes("visualdx"));
+            let registeredPoolId = null;
+            if (!nonSqlite) {
+                try {
+                    const registerRel = manifest?.primaryDb
+                        ? `local-databases/${name}/${manifest.primaryDb}`
+                        : `local-databases/${name}/${name}.db`;
+                    // Explicit db id: Rust would otherwise derive it from the
+                    // primaryDb stem (eg local:uptodate-medical-library) while
+                    // the rest of the app addresses this resource as
+                    // local:<name>. The AI read-only handle needs the exact id.
+                    registeredPoolId = await dbInvoke("db_register", { path: registerRel, dbId: name, schema: {} });
+                } catch (e) {
+                    Xe.warn("db_register failed, continuing with local id", e, "databaseRegistry");
+                }
+            }
+
+            if (databaseConfigs.has(id)) {
+                registeredPoolId && Xe.info("Content db path re-registered", {
+                    dbId: id,
+                    poolId: registeredPoolId
+                }, "databaseRegistry");
+                return id;
+            }
 
             // VisualDX is deliberately NOT registered here: it is not a SQLite
             // database at all. It is served by its own data service in
@@ -407,18 +436,6 @@ const databaseRegistry = (() => {
             // this, never on a publisher/platform string: `platform` is data,
             // `adapterKey` is behaviour (plan 2026-11-16 §2.1/§2.4).
             config.adapterKey = adapterKeyFor(config);
-
-            try {
-                // v0.15: a manifest-bearing folder registers its primaryDb
-                // (the Rust side re-checks the folder manifest on arrival; this
-                // just points the call at the right file).
-                const registerRel = manifest?.primaryDb
-                    ? `local-databases/${name}/${manifest.primaryDb}`
-                    : `local-databases/${name}/${name}.db`;
-                await dbInvoke("db_register", { path: registerRel, schema: {} });
-            } catch (e) {
-                Xe.warn("db_register failed, continuing with local id", e, "databaseRegistry");
-            }
 
             databaseConfigs.set(config.id, config);
             return config.id;
