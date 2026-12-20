@@ -49,7 +49,7 @@ const readOk = () => ({ id: 10, title: 'Heart', content: '<p>Hello <b>world</b><
 
 // ---- declarations ---------------------------------------------------------
 
-test('declarations: exactly five tools and no database, path or SQL field', async () => {
+test('declarations: exactly eight tools and no database, path or SQL field', async () => {
     const { buildLibraryToolDeclarations } = await load();
     const declarations = buildLibraryToolDeclarations();
 
@@ -59,6 +59,9 @@ test('declarations: exactly five tools and no database, path or SQL field', asyn
         'browse_toc',
         'read_article',
         'find_articles',
+        'outline_article',
+        'search_article',
+        'read_passage',
     ]);
 
     const forbidden = ['db_id', 'dbId', 'library_id', 'libraryId', 'path', 'sql', 'file', 'database'];
@@ -83,7 +86,17 @@ test('declarations: exactly five tools and no database, path or SQL field', asyn
     const findArticles = declarations.find((d) => d.name === 'find_articles');
     assert.deepEqual(Object.keys(findArticles.parameters.properties), ['question', 'limit']);
     assert.match(findArticles.description, /read_article/);
+    assert.match(findArticles.description, /search_article/);
     assert.match(findArticles.description, /search_library/);
+
+    const outlineArticle = declarations.find((d) => d.name === 'outline_article');
+    assert.deepEqual(Object.keys(outlineArticle.parameters.properties), ['doc_id']);
+
+    const searchArticle = declarations.find((d) => d.name === 'search_article');
+    assert.deepEqual(Object.keys(searchArticle.parameters.properties), ['doc_id', 'query', 'limit']);
+
+    const readPassage = declarations.find((d) => d.name === 'read_passage');
+    assert.deepEqual(Object.keys(readPassage.parameters.properties), ['doc_id', 'passage_id', 'context']);
 
     const required = Object.fromEntries(
         declarations.map((d) => [d.name, d.parameters.required]),
@@ -94,6 +107,9 @@ test('declarations: exactly five tools and no database, path or SQL field', asyn
         browse_toc: ['parent_id'],
         read_article: ['doc_id'],
         find_articles: ['question'],
+        outline_article: ['doc_id'],
+        search_article: ['doc_id', 'query'],
+        read_passage: ['doc_id', 'passage_id'],
     });
 });
 
@@ -842,4 +858,199 @@ test('find_articles rejects a db id or other smuggled key in args', async () => 
     }
     assert.equal(invoke.calls.length, 0);
     assert.equal(session.calls, 0);
+});
+
+// ---- article outline, search and passage reads ----------------------------
+
+// A long article: one heading and enough paragraphs to pass the 8000-char
+// threshold, with a few recurring topics to search for.
+const TOPICS = ['preload', 'afterload', 'contractility', 'stroke volume', 'cardiac output'];
+
+function longArticleHtml() {
+    const paragraphs = Array.from({ length: 60 }, (_, i) => {
+        const topic = TOPICS[i % TOPICS.length];
+        return `<p>Paragraph ${i} discusses ${topic} in detail. ${'Filler physiology text. '.repeat(6)}</p>`;
+    });
+    return `<h1>Hemodynamics</h1>${paragraphs.join('')}`;
+}
+
+const longReadOk = () => ({ id: 10, title: 'Hemodynamics', content: longArticleHtml() });
+
+test('article tools fetch a document once and reuse its index', async () => {
+    const { session, invoke } = await sessionWith({ db_ai_read_document: longReadOk });
+
+    const outline = await session.execute('outline_article', { doc_id: 10 });
+    assert.equal(outline.ok, true);
+    assert.equal(outline.data.docId, '10');
+    assert.equal(outline.data.title, 'Hemodynamics');
+    assert.ok(outline.data.chars > 8000);
+    assert.ok(outline.data.passages > 1);
+    assert.deepEqual(outline.data.headings.map((heading) => heading.text), ['Hemodynamics']);
+
+    const search = await session.execute('search_article', { doc_id: 10, query: 'preload', limit: 99 });
+    assert.equal(search.ok, true);
+    assert.ok(search.data.matches.length > 0);
+    assert.ok(search.data.matches.length <= 5);
+    const first = search.data.matches[0];
+    assert.match(first.passageId, /^p\d+$/);
+    assert.deepEqual(first.matchedTerms, ['preload']);
+    assert.ok(first.text.length <= 800);
+
+    const read = await session.execute('read_passage', { doc_id: 10, passage_id: first.passageId });
+    assert.equal(read.ok, true);
+    assert.equal(read.data.passageId, first.passageId);
+    assert.ok(read.data.text.length > 0);
+
+    // One document read served all three tools.
+    assert.equal(invoke.calls.length, 1);
+    assert.equal(session.calls, 3);
+});
+
+test('the article index cache keeps the two most recent documents', async () => {
+    const { session, invoke } = await sessionWith({
+        db_ai_read_document: (args) => ({
+            id: args.req.doc_id,
+            title: `Doc ${args.req.doc_id}`,
+            content: longArticleHtml(),
+        }),
+    });
+
+    for (const docId of [1, 2, 3]) {
+        assert.equal((await session.execute('outline_article', { doc_id: docId })).ok, true);
+    }
+    assert.equal(invoke.calls.length, 3);
+
+    // 1 was evicted by 3: it is fetched again.
+    assert.equal((await session.execute('outline_article', { doc_id: 1 })).ok, true);
+    assert.equal(invoke.calls.length, 4);
+
+    // 3 is still cached (most recently used) and is not fetched again.
+    assert.equal((await session.execute('outline_article', { doc_id: 3 })).ok, true);
+    assert.equal(invoke.calls.length, 4);
+});
+
+test('article tools use the fixed command and cannot override the db id', async () => {
+    const { session, invoke } = await sessionWith({ db_ai_read_document: longReadOk });
+
+    await session.execute('outline_article', { doc_id: ' 10 ' });
+    assert.equal(invoke.calls[0].command, 'db_ai_read_document');
+    assert.deepEqual(invoke.calls[0].args, { req: { doc_id: '10', db_id: 'lib-1' } });
+
+    const before = invoke.calls.length;
+    for (const args of [
+        { doc_id: 10, db_id: 'other' },
+        { doc_id: 10, library_id: 'other' },
+        { doc_id: 10, path: '/etc/passwd' },
+        { doc_id: 10, sql: 'SELECT 1' },
+        { doc_id: 10, file: 'content.db' },
+    ]) {
+        const rejected = await session.execute('outline_article', args);
+        assert.equal(rejected.ok, false);
+        assert.equal(rejected.code, 'invalid_args');
+    }
+    assert.equal(invoke.calls.length, before);
+});
+
+test('invalid doc and passage ids are rejected before any invoke', async () => {
+    const { session, invoke } = await sessionWith({ db_ai_read_document: longReadOk });
+
+    assert.equal((await session.execute('outline_article', { doc_id: '0' })).code, 'invalid_doc_id');
+    assert.equal((await session.execute('search_article', { doc_id: '', query: 'x' })).code, 'invalid_doc_id');
+    assert.equal((await session.execute('read_passage', { doc_id: 10, passage_id: 'x1' })).code, 'invalid_passage_id');
+    assert.equal((await session.execute('read_passage', { doc_id: 10, passage_id: 'p' })).code, 'invalid_passage_id');
+    assert.equal((await session.execute('read_passage', { doc_id: 10 })).code, 'invalid_passage_id');
+    assert.equal((await session.execute('search_article', { doc_id: 10 })).code, 'invalid_args');
+    assert.equal((await session.execute('search_article', { doc_id: 10, query: '   ' })).code, 'invalid_args');
+
+    assert.equal(invoke.calls.length, 0);
+    assert.equal(session.calls, 0);
+});
+
+test('article tools charge only what they return', async () => {
+    const { session } = await sessionWith({ db_ai_read_document: longReadOk });
+
+    const outline = await session.execute('outline_article', { doc_id: 10 });
+    const headingChars = outline.data.headings.reduce((sum, heading) => sum + heading.text.length, 0);
+    assert.equal(session.chars, headingChars);
+    assert.ok(session.chars < outline.data.chars);
+
+    const search = await session.execute('search_article', { doc_id: 10, query: 'preload' });
+    const matchChars = search.data.matches.reduce((sum, match) => sum + match.text.length, 0);
+    assert.equal(session.chars, headingChars + matchChars);
+
+    const passage = await session.execute('read_passage', {
+        doc_id: 10,
+        passage_id: search.data.matches[0].passageId,
+    });
+    const passageChars =
+        passage.data.text.length + passage.data.before.length + passage.data.after.length;
+    assert.equal(session.chars, headingChars + matchChars + passageChars);
+});
+
+test('read_article returns an outline and a hint for a long article', async () => {
+    const { session, invoke } = await sessionWith({ db_ai_read_document: longReadOk });
+
+    const long = await session.execute('read_article', { doc_id: 10 });
+    assert.equal(long.ok, true);
+    assert.equal(long.data.truncated, true);
+    assert.equal(long.data.hint, 'Use search_article or read_passage for the rest.');
+    assert.ok(long.data.text.length > 0);
+    assert.ok(long.data.text.length <= 2000);
+    assert.ok(long.data.outline.headings.length >= 1);
+    assert.equal(long.data.chars, long.data.outline.chars);
+
+    // The index built by the read is reused by the passage tools.
+    const search = await session.execute('search_article', { doc_id: 10, query: 'preload' });
+    assert.equal(search.ok, true);
+    assert.equal(invoke.calls.length, 1);
+});
+
+test('read_article still returns a short article whole', async () => {
+    const { session } = await sessionWith({ db_ai_read_document: readOk });
+
+    const short = await session.execute('read_article', { doc_id: 10 });
+    assert.equal(short.data.text, 'Hello world');
+    assert.equal(short.data.truncated, false);
+    assert.equal(short.data.hint, undefined);
+    assert.equal(short.data.outline, undefined);
+});
+
+test('passage tools record their provenance without article text', async () => {
+    const { session } = await sessionWith({ db_ai_read_document: longReadOk });
+
+    const search = await session.execute('search_article', { doc_id: 10, query: '  preload  ' });
+    assert.deepEqual(session.getRetrievedDocs(), [
+        { docId: '10', title: 'Hemodynamics', via: { tool: 'search_article', query: 'preload' } },
+    ]);
+
+    await session.execute('read_passage', { doc_id: 10, passage_id: search.data.matches[0].passageId });
+    // First retrieval wins: the search entry stays.
+    assert.equal(session.getRetrievedDocs().length, 1);
+
+    const fresh = await sessionWith({ db_ai_read_document: longReadOk });
+    const read = await fresh.session.execute('read_passage', { doc_id: 10, passage_id: 'p2' });
+    assert.equal(read.ok, true);
+    assert.deepEqual(fresh.session.getRetrievedDocs(), [
+        { docId: '10', title: 'Hemodynamics', via: { tool: 'read_passage' } },
+    ]);
+});
+
+test('read_passage returns neighbours as context and rejects unknown passages', async () => {
+    const { session } = await sessionWith({ db_ai_read_document: longReadOk });
+
+    const withContext = await session.execute('read_passage', { doc_id: 10, passage_id: 2 });
+    assert.equal(withContext.ok, true);
+    assert.equal(withContext.data.passageId, 'p2');
+    assert.ok(withContext.data.before.length > 0);
+    assert.ok(withContext.data.after.length > 0);
+    assert.ok(withContext.data.before.length <= 500);
+    assert.ok(withContext.data.after.length <= 500);
+
+    const alone = await session.execute('read_passage', { doc_id: 10, passage_id: 'p2', context: 0 });
+    assert.equal(alone.data.before, '');
+    assert.equal(alone.data.after, '');
+
+    const missing = await session.execute('read_passage', { doc_id: 10, passage_id: 'p9999' });
+    assert.equal(missing.ok, false);
+    assert.equal(missing.code, 'unknown_passage');
 });
