@@ -81,6 +81,23 @@ fn quote_ident(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
+/// The first column from a fixed candidate list that exists in `columns`.
+///
+/// Candidates are schema-name guesses only - the caller never supplies a
+/// column name, so the SQL stays fixed no matter what the request contains.
+fn first_column<'a>(columns: &'a [String], candidates: &[&str]) -> Option<&'a str> {
+    candidates.iter().find_map(|c| column_named(columns, c))
+}
+
+/// Error for a missing Docs role: names the role and every candidate tried,
+/// never a row value.
+fn missing_column_error(table: &str, role: &str, candidates: &[&str]) -> String {
+    format!(
+        "{table} has no {role} column (tried: {})",
+        candidates.join(", ")
+    )
+}
+
 /// Run `f` on the AI read-only handle of a database.
 ///
 /// A poisoned handle is dropped and reopened, like DbPool::with_conn does for
@@ -174,20 +191,29 @@ fn toc_children_rows(
 
 /// One document by id: { id, title, content }.
 ///
-/// Docs columns are discovered the same way, id/title/content are required,
-/// and the SQL is a fixed statement over the real column names. There is no
-/// title fallback and no caller-supplied SQL.
+/// Docs columns are discovered the same way and resolved against fixed
+/// candidate lists, so both the rich schema (title/content) and the generic
+/// reader schema (title/doc) work: id → `id`, title → `title`/`name`,
+/// content → `content`/`doc`/`text`/`body`. The first match wins and the SQL
+/// is a fixed statement over the real column names. No caller-supplied SQL.
 fn read_document_rows(
     conn: &Connection,
     doc_id: &str,
 ) -> Result<serde_json::Value, String> {
+    const ID_COLUMNS: &[&str] = &["id"];
+    const TITLE_COLUMNS: &[&str] = &["title", "name"];
+    const CONTENT_COLUMNS: &[&str] = &["content", "doc", "text", "body"];
+
     let columns = table_columns(conn, "Docs");
     if columns.is_empty() {
         return Err("Docs table missing".to_string());
     }
-    let id = column_named(&columns, "id").ok_or("Docs has no id column")?;
-    let title = column_named(&columns, "title").ok_or("Docs has no title column")?;
-    let content = column_named(&columns, "content").ok_or("Docs has no content column")?;
+    let id = first_column(&columns, ID_COLUMNS)
+        .ok_or_else(|| missing_column_error("Docs", "id", ID_COLUMNS))?;
+    let title = first_column(&columns, TITLE_COLUMNS)
+        .ok_or_else(|| missing_column_error("Docs", "title", TITLE_COLUMNS))?;
+    let content = first_column(&columns, CONTENT_COLUMNS)
+        .ok_or_else(|| missing_column_error("Docs", "content", CONTENT_COLUMNS))?;
 
     let sql = format!(
         "SELECT {}, {}, {} FROM \"Docs\" WHERE {} = ?1 LIMIT 1",
@@ -361,6 +387,80 @@ mod tests {
         assert_eq!(rows[0]["docId"], serde_json::json!(10));
         assert_eq!(rows[1]["leaf"], serde_json::json!(1));
         drop(guard);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A temp content DB file holding only the given Docs schema and rows.
+    fn temp_docs(tag: &str, schema_and_data: &str) -> (Connection, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("mm-ai-docs-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("content.db");
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(schema_and_data).unwrap();
+        (conn, dir)
+    }
+
+    /// The generic reader schema names the body column `doc`.
+    #[test]
+    fn read_document_accepts_the_generic_reader_schema() {
+        let (conn, dir) = temp_docs(
+            "generic",
+            "CREATE TABLE Docs (id INTEGER PRIMARY KEY, title TEXT, doc TEXT);
+             INSERT INTO Docs (id, title, doc) VALUES (1, 'Heart', 'heart body');",
+        );
+        let doc = read_document_rows(&conn, "1").unwrap();
+        assert_eq!(doc["id"], serde_json::json!(1));
+        assert_eq!(doc["title"], serde_json::json!("Heart"));
+        assert_eq!(doc["content"], serde_json::json!("heart body"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The rich schema with a literal `content` column still works.
+    #[test]
+    fn read_document_still_accepts_the_content_column() {
+        let (conn, dir) = temp_docs(
+            "content",
+            "CREATE TABLE Docs (id INTEGER PRIMARY KEY, title TEXT, content TEXT);
+             INSERT INTO Docs (id, title, content) VALUES (1, 'Heart', 'heart content');",
+        );
+        let doc = read_document_rows(&conn, "1").unwrap();
+        assert_eq!(doc["title"], serde_json::json!("Heart"));
+        assert_eq!(doc["content"], serde_json::json!("heart content"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A title fallback to `name` works, but a NULL title stays null.
+    #[test]
+    fn read_document_accepts_name_as_title_and_keeps_null_null() {
+        let (conn, dir) = temp_docs(
+            "name-title",
+            "CREATE TABLE Docs (id INTEGER PRIMARY KEY, name TEXT, doc TEXT);
+             INSERT INTO Docs (id, name, doc) VALUES (1, 'Heart', 'heart body');
+             INSERT INTO Docs (id, name, doc) VALUES (2, NULL, 'failure body');",
+        );
+        let doc = read_document_rows(&conn, "1").unwrap();
+        assert_eq!(doc["title"], serde_json::json!("Heart"));
+        let doc = read_document_rows(&conn, "2").unwrap();
+        assert_eq!(doc["title"], serde_json::Value::Null);
+        assert_eq!(doc["content"], serde_json::json!("failure body"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// No content-like column: a clear error naming the role and candidates.
+    #[test]
+    fn read_document_errors_when_no_content_like_column_exists() {
+        let (conn, dir) = temp_docs(
+            "no-content",
+            "CREATE TABLE Docs (id INTEGER PRIMARY KEY, title TEXT);
+             INSERT INTO Docs (id, title) VALUES (1, 'Heart');",
+        );
+        let err = read_document_rows(&conn, "1").unwrap_err();
+        assert!(err.contains("content"), "{err}");
+        for candidate in ["content", "doc", "text", "body"] {
+            assert!(err.contains(candidate), "missing candidate {candidate}: {err}");
+        }
+        assert!(!err.contains("Heart"), "row data leaked: {err}");
         let _ = std::fs::remove_dir_all(dir);
     }
 
