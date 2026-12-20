@@ -17,6 +17,12 @@ use tauri::{command, State};
 
 /// Default page for a library search, matching db_search's SearchRequest.
 const SEARCH_LIMIT: usize = 20;
+/// The text-scan fallback pages like the search: at most 20 rows.
+const SCAN_LIMIT_MAX: u32 = 20;
+/// A read-only handle cannot build an FTS index. A small library is still
+/// readable with a bounded LIKE scan over Docs; above this many documents
+/// the scan is refused and the search reports unavailable instead.
+const MAX_SCAN_DOCS: i64 = 20_000;
 /// Default/maximum page for a TOC level. A measured level holds up to 473
 /// children, so the default has to cover it.
 const TOC_CHILDREN_LIMIT: usize = 500;
@@ -61,7 +67,9 @@ pub struct AiReadDocumentRequest {
 ///
 /// `available: false` means this database has no usable search index on a
 /// read-only handle - the AI must say so instead of reporting "no results".
-/// `reason` is only present when `available` is false.
+/// `reason` is present when `available` is false, and also carries the
+/// `"text scan"` marker when the results came from the bounded LIKE scan
+/// fallback instead of an index.
 #[derive(Debug, Serialize)]
 pub struct AiSearchResult {
     pub available: bool,
@@ -79,6 +87,15 @@ fn to_u32(value: Option<usize>, default: usize) -> u32 {
 /// a single identifier no matter what the schema says.
 fn quote_ident(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
+}
+
+/// Escape a LIKE pattern so `%`, `_` and the escape char itself in the user
+/// query match literally (`ESCAPE '\'` is used in every LIKE below).
+fn escape_like(query: &str) -> String {
+    query
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
 }
 
 /// The first column from a fixed candidate list that exists in `columns`.
@@ -189,38 +206,52 @@ fn toc_children_rows(
     Ok(out)
 }
 
-/// One document by id: { id, title, content }.
-///
-/// Docs columns are discovered the same way and resolved against fixed
-/// candidate lists, so both the rich schema (title/content) and the generic
-/// reader schema (title/doc) work: id → `id`, title → `title`/`name`,
-/// content → `content`/`doc`/`text`/`body`. The first match wins and the SQL
-/// is a fixed statement over the real column names. No caller-supplied SQL.
-fn read_document_rows(
-    conn: &Connection,
-    doc_id: &str,
-) -> Result<serde_json::Value, String> {
-    const ID_COLUMNS: &[&str] = &["id"];
-    const TITLE_COLUMNS: &[&str] = &["title", "name"];
-    const CONTENT_COLUMNS: &[&str] = &["content", "doc", "text", "body"];
+const DOC_ID_COLUMNS: &[&str] = &["id"];
+const DOC_TITLE_COLUMNS: &[&str] = &["title", "name"];
+const DOC_CONTENT_COLUMNS: &[&str] = &["content", "doc", "text", "body"];
 
+/// The role columns of `Docs`, resolved from the real schema.
+struct DocsColumns {
+    id: String,
+    title: String,
+    content: String,
+}
+
+/// Resolve the Docs roles against fixed candidate lists, so both the rich
+/// schema (title/content) and the generic reader schema (title/doc) work:
+/// id → `id`, title → `title`/`name`, content → `content`/`doc`/`text`/`body`.
+/// The first match wins. Every statement is then built from these real
+/// column names - the caller never supplies one.
+fn docs_columns(conn: &Connection) -> Result<DocsColumns, String> {
     let columns = table_columns(conn, "Docs");
     if columns.is_empty() {
         return Err("Docs table missing".to_string());
     }
-    let id = first_column(&columns, ID_COLUMNS)
-        .ok_or_else(|| missing_column_error("Docs", "id", ID_COLUMNS))?;
-    let title = first_column(&columns, TITLE_COLUMNS)
-        .ok_or_else(|| missing_column_error("Docs", "title", TITLE_COLUMNS))?;
-    let content = first_column(&columns, CONTENT_COLUMNS)
-        .ok_or_else(|| missing_column_error("Docs", "content", CONTENT_COLUMNS))?;
+    let id = first_column(&columns, DOC_ID_COLUMNS)
+        .ok_or_else(|| missing_column_error("Docs", "id", DOC_ID_COLUMNS))?;
+    let title = first_column(&columns, DOC_TITLE_COLUMNS)
+        .ok_or_else(|| missing_column_error("Docs", "title", DOC_TITLE_COLUMNS))?;
+    let content = first_column(&columns, DOC_CONTENT_COLUMNS)
+        .ok_or_else(|| missing_column_error("Docs", "content", DOC_CONTENT_COLUMNS))?;
+    Ok(DocsColumns {
+        id: id.to_string(),
+        title: title.to_string(),
+        content: content.to_string(),
+    })
+}
 
+/// One document by id: { id, title, content }.
+fn read_document_rows(
+    conn: &Connection,
+    doc_id: &str,
+) -> Result<serde_json::Value, String> {
+    let columns = docs_columns(conn)?;
     let sql = format!(
         "SELECT {}, {}, {} FROM \"Docs\" WHERE {} = ?1 LIMIT 1",
-        quote_ident(id),
-        quote_ident(title),
-        quote_ident(content),
-        quote_ident(id)
+        quote_ident(&columns.id),
+        quote_ident(&columns.title),
+        quote_ident(&columns.content),
+        quote_ident(&columns.id)
     );
     conn.query_row(&sql, params![doc_id], |row| {
         let mut map = serde_json::Map::new();
@@ -241,6 +272,10 @@ fn read_document_rows(
 /// search_rows on a database with no index would silently return empty. The
 /// availability test is read-only: a `Search` table (FTS or plain) or an
 /// already-built `docs_fts` table.
+///
+/// When neither exists, a small library is still readable with a bounded
+/// LIKE scan over `Docs` (`text_scan_rows`); a large one stays unavailable.
+/// Nothing here ever creates an FTS table or writes to the database.
 fn ai_search_rows(
     conn: &Connection,
     query: &str,
@@ -248,16 +283,91 @@ fn ai_search_rows(
 ) -> Result<AiSearchResult, String> {
     let available = object_exists(conn, "Search")? || object_exists(conn, "docs_fts")?;
     if !available {
+        return text_scan_rows(conn, query, limit, MAX_SCAN_DOCS);
+    }
+    Ok(AiSearchResult {
+        available: true,
+        results: search_rows(conn, query, limit)?,
+        reason: None,
+    })
+}
+
+/// A bounded LIKE scan over `Docs` for a library with no usable search index.
+///
+/// `max_docs` is the scan budget (the `MAX_SCAN_DOCS` constant in the command;
+/// a parameter so the refusal is testable without 20 000 rows). The scan is
+/// read-only, uses the real content column, escapes the user's LIKE wildcards,
+/// and returns a short excerpt around the first case-insensitive match instead
+/// of the whole document.
+fn text_scan_rows(
+    conn: &Connection,
+    query: &str,
+    limit: u32,
+    max_docs: i64,
+) -> Result<AiSearchResult, String> {
+    if !object_exists(conn, "Docs")? {
         return Ok(AiSearchResult {
             available: false,
             results: Vec::new(),
             reason: Some("search index not available".to_string()),
         });
     }
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM \"Docs\"", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    if count > max_docs {
+        return Ok(AiSearchResult {
+            available: false,
+            results: Vec::new(),
+            reason: Some(format!(
+                "search index not available and the library is too large for a text scan ({count} documents)"
+            )),
+        });
+    }
+
+    let columns = docs_columns(conn)?;
+    let limit = limit.clamp(1, SCAN_LIMIT_MAX);
+    let pattern = format!("%{}%", escape_like(query));
+    // pos is the 1-based character position of the first case-insensitive
+    // match (0 when SQLite's lower() finds none). The excerpt starts 200
+    // characters before it and is capped at 1200; a row whose match position
+    // is unknown still returns a 400-character head so it stays useful.
+    let sql = format!(
+        "SELECT id, title,
+                CASE WHEN pos > 0
+                     THEN substr(content, max(1, pos - 200), 1200)
+                     ELSE substr(content, 1, 400)
+                END
+         FROM (
+             SELECT {id} AS id, {title} AS title, {content} AS content,
+                    instr(lower({content}), lower(?1)) AS pos
+             FROM \"Docs\"
+             WHERE {content} LIKE ?2 ESCAPE '\\'
+             LIMIT ?3
+         )",
+        id = quote_ident(&columns.id),
+        title = quote_ident(&columns.title),
+        content = quote_ident(&columns.content),
+    );
+
+    let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![query, pattern, limit], |row| {
+            let mut map = serde_json::Map::new();
+            map.insert("id".into(), value_ref_to_json(row.get_ref(0)?));
+            map.insert("title".into(), value_ref_to_json(row.get_ref(1)?));
+            map.insert("content".into(), value_ref_to_json(row.get_ref(2)?));
+            Ok(serde_json::Value::Object(map))
+        })
+        .map_err(|e| e.to_string())?;
+    let mut results = Vec::new();
+    for r in rows {
+        results.push(r.map_err(|e| e.to_string())?);
+    }
     Ok(AiSearchResult {
         available: true,
-        results: search_rows(conn, query, limit)?,
-        reason: None,
+        results,
+        reason: Some("text scan".to_string()),
     })
 }
 
@@ -515,20 +625,126 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// A library with Docs but no Search and no docs_fts has no usable search
-    /// index on a read-only handle: say so instead of returning "no results".
+    /// A library with no Search, no docs_fts and no Docs has nothing that can
+    /// be scanned: say the index is unavailable instead of "no results".
     #[test]
     fn ai_search_reports_an_unavailable_index_instead_of_empty_results() {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch(
-            "CREATE TABLE Docs (id INTEGER PRIMARY KEY, title TEXT, doc TEXT);
-             INSERT INTO Docs (id, title, doc) VALUES (1, 'Heart', 'body');",
-        )
-        .unwrap();
         let out = ai_search_rows(&conn, "Heart", 20).unwrap();
         assert!(!out.available);
         assert!(out.results.is_empty());
         assert_eq!(out.reason.as_deref(), Some("search index not available"));
+    }
+
+    /// With no index, a small Docs library is still searchable: the bounded
+    /// text scan finds the term and returns an excerpt, not the whole row.
+    #[test]
+    fn text_scan_finds_a_term_with_a_bounded_excerpt() {
+        let (conn, dir) = temp_docs(
+            "scan-hit",
+            "CREATE TABLE Docs (id INTEGER PRIMARY KEY, title TEXT, doc TEXT);",
+        );
+        let filler = "lorem ipsum ".repeat(200);
+        let body = format!("{filler}needle in the middle{filler}");
+        conn.execute(
+            "INSERT INTO Docs (id, title, doc) VALUES (1, 'T', ?1)",
+            rusqlite::params![body],
+        )
+        .unwrap();
+        let out = ai_search_rows(&conn, "needle", 20).unwrap();
+        assert!(out.available);
+        assert_eq!(out.reason.as_deref(), Some("text scan"));
+        assert_eq!(out.results.len(), 1);
+        assert_eq!(out.results[0]["id"], serde_json::json!(1));
+        let excerpt = out.results[0]["content"].as_str().unwrap();
+        assert!(excerpt.contains("needle"), "{excerpt}");
+        assert!(
+            excerpt.chars().count() <= 1200,
+            "{} chars",
+            excerpt.chars().count()
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A scan that matches nothing is still an available search - it must not
+    /// be reported as a missing index.
+    #[test]
+    fn text_scan_returns_available_with_no_results_when_nothing_matches() {
+        let (conn, dir) = temp_docs(
+            "scan-miss",
+            "CREATE TABLE Docs (id INTEGER PRIMARY KEY, title TEXT, doc TEXT);
+             INSERT INTO Docs (id, title, doc) VALUES (1, 'Heart', 'heart body');",
+        );
+        let out = ai_search_rows(&conn, "zzz", 20).unwrap();
+        assert!(out.available);
+        assert!(out.results.is_empty());
+        assert_eq!(out.reason.as_deref(), Some("text scan"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// `%` and `_` in the query are literals, not LIKE wildcards.
+    #[test]
+    fn text_scan_treats_like_wildcards_literally() {
+        let (conn, dir) = temp_docs(
+            "scan-literal",
+            "CREATE TABLE Docs (id INTEGER PRIMARY KEY, title TEXT, doc TEXT);
+             INSERT INTO Docs (id, title, doc) VALUES (1, 'P', '100% organic');
+             INSERT INTO Docs (id, title, doc) VALUES (2, 'U', 'a_b identifier');
+             INSERT INTO Docs (id, title, doc) VALUES (3, 'X', 'axb identifier');",
+        );
+        let out = ai_search_rows(&conn, "%", 20).unwrap();
+        assert_eq!(out.results.len(), 1);
+        assert_eq!(out.results[0]["id"], serde_json::json!(1));
+
+        let out = ai_search_rows(&conn, "_", 20).unwrap();
+        assert_eq!(out.results.len(), 1);
+        assert_eq!(out.results[0]["id"], serde_json::json!(2));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The scan budget is checked before any row is read: above it the search
+    /// stays unavailable, at or below it the scan runs.
+    #[test]
+    fn text_scan_is_refused_above_the_document_budget() {
+        let (conn, dir) = temp_docs(
+            "scan-budget",
+            "CREATE TABLE Docs (id INTEGER PRIMARY KEY, title TEXT, doc TEXT);
+             INSERT INTO Docs (id, title, doc) VALUES (1, 'Heart', 'heart one');
+             INSERT INTO Docs (id, title, doc) VALUES (2, 'Heart', 'heart two');
+             INSERT INTO Docs (id, title, doc) VALUES (3, 'Heart', 'heart three');",
+        );
+        let out = text_scan_rows(&conn, "heart", 20, 2).unwrap();
+        assert!(!out.available);
+        assert!(out.results.is_empty());
+        let reason = out.reason.unwrap();
+        assert!(reason.contains("too large"), "{reason}");
+
+        let out = text_scan_rows(&conn, "heart", 20, 3).unwrap();
+        assert!(out.available);
+        assert_eq!(out.results.len(), 3);
+        assert_eq!(out.reason.as_deref(), Some("text scan"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The page is clamped to 1..20 like the indexed search.
+    #[test]
+    fn text_scan_clamps_the_page() {
+        let (conn, dir) = temp_docs(
+            "scan-clamp",
+            "CREATE TABLE Docs (id INTEGER PRIMARY KEY, title TEXT, doc TEXT);",
+        );
+        for i in 1..=25 {
+            conn.execute(
+                "INSERT INTO Docs (id, title, doc) VALUES (?1, 'T', 'common term')",
+                rusqlite::params![i],
+            )
+            .unwrap();
+        }
+        let out = text_scan_rows(&conn, "common", 500, 25).unwrap();
+        assert_eq!(out.results.len(), 20);
+        let out = text_scan_rows(&conn, "common", 0, 25).unwrap();
+        assert_eq!(out.results.len(), 1);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
