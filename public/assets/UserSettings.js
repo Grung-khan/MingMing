@@ -585,11 +585,14 @@ const DisplayNameCard = ({username: t}) => {
             }), e.jsx("button", {
                 onClick: () => {
                     const e = a.trim() || "Dr. MingMing";
-                    localStorage.setItem("MM_username", e), localStorage.setItem("mingMingUsername", e);
                     try {
+                        localStorage.setItem("MM_username", e), localStorage.setItem("mingMingUsername", e);
                         const t = JSON.parse(localStorage.getItem("MM_user_data") || "{}");
                         t.username = e, t.name = e, localStorage.setItem("MM_user_data", JSON.stringify(t));
-                    } catch (_) {}
+                    } catch (error) {
+                        ne.error("Failed to save the user name", error, "UserSettings");
+                        return;
+                    }
                     s(e), n(!0), l.click(), setTimeout(() => n(!1), 2e3);
                 },
                 className: "px-4 py-2 bg-[var(--accent-primary)] text-white text-sm font-semibold rounded-lg hover:opacity-90 transition-opacity",
@@ -1032,7 +1035,9 @@ const ResetProgressCard = ({onResetProgress: t, isResetting: a = !1}) => {
                     "aria-checked": c,
                     onClick: () => {
                         const e = !c;
-                        d(e), X.setItem(ae.BACKUP_REMINDER_ENABLED, String(e)), e && X.setItem(ae.BACKUP_REMINDER_LAST_SHOWN, (new Date).toISOString());
+                        d(e), X.setItem(ae.BACKUP_REMINDER_ENABLED, String(e)) || ne.error("Failed to save the backup reminder setting", {
+                            enabled: e
+                        }, "UserSettings"), e && (X.setItem(ae.BACKUP_REMINDER_LAST_SHOWN, (new Date).toISOString()) || ne.error("Failed to save the backup reminder timestamp", void 0, "UserSettings"));
                     },
                     className: "relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none " + (c ? "bg-[var(--accent-primary)]" : "bg-gray-400/40"),
                     children: e.jsx("span", {

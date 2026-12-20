@@ -633,7 +633,9 @@ const BACKUP_CATEGORY_GROUPS = {
                 if (outcome) {
                     if (outcome.rows && outcome.rows.length) UdRepo.applyImportedRows(outcome.rows);
                     for (const [key, value] of outcome.local || []) this.importOrMergeValue(key, value);
-                    for (const [key, value] of outcome.rawLocal || []) at.setItem(key, value);
+                    for (const [key, value] of outcome.rawLocal || []) at.setItem(key, value) || Xe.error("Backup import: a setting could not be restored", {
+                        key
+                    }, "DataExportService");
                     const imported = outcome.categories || [];
                     if (imported.includes("Question Bank Progress")) try {
                         Hr.invalidate && Hr.invalidate(), Hr.cache && Hr.cache.clear();
@@ -709,8 +711,7 @@ const BACKUP_CATEGORY_GROUPS = {
                 s.push("QBanks Progress");
             }
             if (d.themePreferences) {
-                d.themePreferences.theme && (at.setItem(this.STORAGE_KEYS.theme, d.themePreferences.theme),
-                at.setItem(this.STORAGE_KEYS.themeLegacy, d.themePreferences.theme), s.push("Theme"));
+                d.themePreferences.theme && (at.setItem(this.STORAGE_KEYS.theme, d.themePreferences.theme) && at.setItem(this.STORAGE_KEYS.themeLegacy, d.themePreferences.theme) ? s.push("Theme") : Xe.error("Backup import: theme could not be restored", void 0, "DataExportService"));
                 d.themePreferences.soundSettings && (planImport(this.STORAGE_KEYS.soundSettings, d.themePreferences.soundSettings),
                 planImport(this.STORAGE_KEYS.soundSettingsLegacy, d.themePreferences.soundSettings), s.push("Sound Settings"));
             }
@@ -758,10 +759,7 @@ const BACKUP_CATEGORY_GROUPS = {
                 else for (const [, e, t] of sqlitePlan) this.importOrMergeValue(e, t);
             }
             for (const [e, t] of localPlan) this.importOrMergeValue(e, t);
-            return d.qbankSessionMaxQuestions && (at.setItem(He.QBANK_SESSION_MAX_QUESTIONS, d.qbankSessionMaxQuestions),
-            s.push("Session Question Limit")), d.highlightColorIndex && (at.setItem(He.HIGHLIGHT_COLOR_INDEX, d.highlightColorIndex),
-            s.push("Highlight Color")), d.backupReminderEnabled && (at.setItem(He.BACKUP_REMINDER_ENABLED, d.backupReminderEnabled),
-            s.push("Backup Reminder")), Xe.info("Data imported successfully", {
+            return d.qbankSessionMaxQuestions && (at.setItem(He.QBANK_SESSION_MAX_QUESTIONS, d.qbankSessionMaxQuestions) ? s.push("Session Question Limit") : Xe.error("Backup import: session question limit NOT saved", void 0, "DataExportService")), d.highlightColorIndex && (at.setItem(He.HIGHLIGHT_COLOR_INDEX, d.highlightColorIndex) ? s.push("Highlight Color") : Xe.error("Backup import: highlight color NOT saved", void 0, "DataExportService")), d.backupReminderEnabled && (at.setItem(He.BACKUP_REMINDER_ENABLED, d.backupReminderEnabled) ? s.push("Backup Reminder") : Xe.error("Backup import: backup reminder NOT saved", void 0, "DataExportService")), Xe.info("Data imported successfully", {
                 imported: s
             }, "DataExportService"), {
                 success: !0,
@@ -804,12 +802,15 @@ const BACKUP_CATEGORY_GROUPS = {
     }
     importOrMergeValue(e, t) {
         const r = at.getItem(e);
-        if (null === r) return void at.setItem(e, JSON.stringify(t));
+        if (null === r) return at.setItem(e, JSON.stringify(t)) || (Xe.error("Backup import: value NOT saved", {
+            key: e
+        }, "DataExportService"), !1);
         try {
-            at.setItem(e, JSON.stringify(this.mergeStoreValues(JSON.parse(r), t)));
-        } catch {
-            at.setItem(e, JSON.stringify(t));
-        }
+            if (at.setItem(e, JSON.stringify(this.mergeStoreValues(JSON.parse(r), t)))) return !0;
+        } catch {}
+        return at.setItem(e, JSON.stringify(t)) || (Xe.error("Backup import: value NOT saved", {
+            key: e
+        }, "DataExportService"), !1);
     }
     getFlashcardProgress() {
         try {
@@ -1143,11 +1144,11 @@ function useWhatsNewGate() {
         };
     }, []);
     const c = s.useCallback(() => {
-        at.setItem(He.BACKUP_REMINDER_LAST_SHOWN, (new Date).toISOString()), t(!1);
+        at.setItem(He.BACKUP_REMINDER_LAST_SHOWN, (new Date).toISOString()), t(!1); // best-effort UI preference
     }, []), l = s.useCallback(async () => {
         n(!0);
         try {
-            await dataExportService.downloadExport(), i(!0), at.setItem(He.BACKUP_REMINDER_LAST_SHOWN, (new Date).toISOString()), 
+            await dataExportService.downloadExport(), i(!0), at.setItem(He.BACKUP_REMINDER_LAST_SHOWN, (new Date).toISOString()), // best-effort UI preference
             setTimeout(() => t(!1), 1500);
         } catch {
             c();
@@ -1553,7 +1554,7 @@ function useIndexedDBMigration() {
                         };
                         return r(a), n(!1);
                     } catch (t) {
-                        Xe.error("Error parsing stored progress data", t, "useGameLogic"), at.removeItem("userProgressData");
+                        Xe.error("Error parsing stored progress data", t, "useGameLogic"), at.removeItem("userProgressData"); // best-effort cleanup of corrupt data
                     }
                     r(defaultUserProgress), n(!1);
                 } catch (s) {
@@ -1571,8 +1572,8 @@ function useIndexedDBMigration() {
                 lastLogin: (new Date).toISOString()
             };
             try {
-                at.removeItem("analytics_cache"), at.removeItem("analytics_cache_timestamp"), at.removeItem("realtime_insights_cache"), 
-                at.removeItem("realtime_insights_cache_timestamp");
+                at.removeItem("analytics_cache"), at.removeItem("analytics_cache_timestamp"), at.removeItem("realtime_insights_cache"), // best-effort cache
+                at.removeItem("realtime_insights_cache_timestamp"); // best-effort cache
             } catch (E) {
                 Xe.warn("useGameLogic", "Failed to clear analytics cache");
             }
@@ -1633,8 +1634,8 @@ function useIndexedDBMigration() {
                 skipSave: !0
             });
             try {
-                at.removeItem("analytics_cache"), at.removeItem("analytics_cache_timestamp"), at.removeItem("realtime_insights_cache"), 
-                at.removeItem("realtime_insights_cache_timestamp");
+                at.removeItem("analytics_cache"), at.removeItem("analytics_cache_timestamp"), at.removeItem("realtime_insights_cache"), // best-effort cache
+                at.removeItem("realtime_insights_cache_timestamp"); // best-effort cache
             } catch (k) {
                 Xe.warn("useGameLogic", "Failed to clear analytics cache");
             }
@@ -1769,7 +1770,7 @@ function useIndexedDBMigration() {
                 }
                 try {
                     const e = [ "qbank_session_cache", "qbank_answers_cache", "qbank_active_sessions", "qbank_progress_cache", "qbank_stats_cache", "qbank_pending_answers" ];
-                    e.forEach(e => at.removeItem(e));
+                    e.forEach(e => at.removeItem(e)); // best-effort reset
                 } catch {
                     Xe.warn("useGameLogic", "Failed to clear qbank session caches");
                 }
@@ -1790,13 +1791,13 @@ function useIndexedDBMigration() {
                 Object.keys(localStorage).forEach(e => {
                     if (a.has(e)) return;
                     const t = e.toLowerCase(), r = t.startsWith("mm_") || t.startsWith("mingming_") || t.startsWith("mingming"), s = Boolean(o && t.includes(o)), i = n.some(e => t.includes(e));
-                    (r || s || i) && at.removeItem(e);
-                }), at.setItem(He.THEME, DEFAULT_APP_THEME), applyAppTheme(DEFAULT_APP_THEME), 
-                s && t.clearUserCache(s), t.clearAll(), at.removeItem("notebook-storage");
+                    (r || s || i) && at.removeItem(e); // best-effort reset
+                }), at.setItem(He.THEME, DEFAULT_APP_THEME), applyAppTheme(DEFAULT_APP_THEME), // best-effort reset
+                s && t.clearUserCache(s), t.clearAll(), at.removeItem("notebook-storage"); // best-effort reset
                 try {
-                    at.removeItem(He.SYNC_PENDING_WRITES), at.removeItem(He.SYNC_LAST_TIMESTAMP), at.removeItem("highlight_sync_pending_quiz"), 
-                    at.removeItem("highlight_sync_pending_article"), at.removeItem("notebook_sync_pending"), 
-                    at.removeItem("flashcard_content_sync_pending"), s && at.removeItem(`flashcard_progress_pending_sync_${s}`);
+                    at.removeItem(He.SYNC_PENDING_WRITES), at.removeItem(He.SYNC_LAST_TIMESTAMP), at.removeItem("highlight_sync_pending_quiz"), // best-effort reset
+                    at.removeItem("highlight_sync_pending_article"), at.removeItem("notebook_sync_pending"), // best-effort reset
+                    at.removeItem("flashcard_content_sync_pending"), s && at.removeItem(`flashcard_progress_pending_sync_${s}`); // best-effort reset
                 } catch {
                     Xe.warn("useGameLogic", "Failed to clear sync pending flags");
                 }
@@ -1923,9 +1924,13 @@ function useIndexedDBMigration() {
             if (r) {
                 const t = await themeServiceStub.loadTheme();
                 if (t && t !== e) _(applyAppTheme(t)), 
-                at.setItem(He.THEME, t); else if (!t && !at.getItem(He.THEME)) {
+                at.setItem(He.THEME, t) || Xe.error("Failed to persist the loaded theme", {
+                    theme: t
+                }, "ThemeService"); else if (!t && !at.getItem(He.THEME)) {
                     const e = DEFAULT_APP_THEME;
-                    applyAppTheme(e), _(e), at.setItem(He.THEME, e), 
+                    applyAppTheme(e), _(e), at.setItem(He.THEME, e) || Xe.error("Failed to persist the default theme", {
+                        theme: e
+                    }, "ThemeService"), 
                     themeServiceStub.saveTheme(e);
                 }
             }
@@ -1936,7 +1941,9 @@ function useIndexedDBMigration() {
         };
         return window.addEventListener("deviceSessionRegistered", t), () => window.removeEventListener("deviceSessionRegistered", t);
     }, [ r ]), s.useEffect(() => {
-        applyAppTheme(S), at.setItem(He.THEME, S), 
+        applyAppTheme(S), at.setItem(He.THEME, S) || Xe.error("Failed to persist the selected theme", {
+            theme: S
+        }, "ThemeService"), 
         r && themeServiceStub.saveTheme(S);
     }, [ S, r ]);
     const N = () => {};
@@ -2087,7 +2094,7 @@ const AboutModal = ({onClose, openExternal}) => {
     };
 
     const markSeen = () => {
-        try { localStorage.setItem(He.ABOUT_SEEN_VERSION, semver); } catch {}
+        try { localStorage.setItem(He.ABOUT_SEEN_VERSION, semver); } catch {} // best-effort UI preference
         setSeenVersion(semver);
     };
 
@@ -2113,7 +2120,7 @@ const AboutModal = ({onClose, openExternal}) => {
         } catch { return null; }
     };
     const writeCache = (kind, text) => {
-        try { localStorage.setItem(He.ABOUT_DOC(kind), JSON.stringify({ text, at: Date.now() })); } catch {}
+        try { localStorage.setItem(He.ABOUT_DOC(kind), JSON.stringify({ text, at: Date.now() })); } catch {} // best-effort cache
     };
     const loadDoc = async (kind, force) => {
         const config = DOCS[kind];
@@ -2603,7 +2610,7 @@ if (!rootContainer) throw new Error("Could not find root element to mount to");
 (async function() {
     try {
         const storedVersion = localStorage.getItem(APP_VERSION_STORAGE_KEY);
-        if (!storedVersion) return void localStorage.setItem(APP_VERSION_STORAGE_KEY, APP_VERSION);
+        if (!storedVersion) return void localStorage.setItem(APP_VERSION_STORAGE_KEY, APP_VERSION); // best-effort cache
         if (storedVersion !== APP_VERSION) {
             if (localStorage.setItem(APP_VERSION_STORAGE_KEY, APP_VERSION), 
             "caches" in window) try {

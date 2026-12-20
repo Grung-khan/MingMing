@@ -40,7 +40,13 @@ function readStore() {
 }
 
 function writeStore(store) {
-    try { localStorage.setItem(LS_KEYS.CONTENT_FONT, JSON.stringify(store)); } catch (_) {}
+    try {
+        localStorage.setItem(LS_KEYS.CONTENT_FONT, JSON.stringify(store));
+        return true;
+    } catch (error) {
+        logger.error("Failed to save the content font settings", error, "ContentFonts");
+        return false;
+    }
 }
 
 function sanitizeId(value) {

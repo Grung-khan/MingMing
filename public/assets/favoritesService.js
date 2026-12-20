@@ -51,7 +51,9 @@ const favoritesService = new class {
                 topic: questionMeta.topic,
                 dateAdded: Date.now()
             };
-            favorites.push(favorite), storage.setJSON(this.STORAGE_KEY, favorites);
+            favorites.push(favorite), storage.setJSON(this.STORAGE_KEY, favorites) || logger.error("Favorite NOT saved (storage rejected the write)", {
+                questionId: questionId
+            }, "FavoritesService");
         } catch (error) {
             logger.error("Error adding favorite", {
                 error: error,
@@ -62,7 +64,9 @@ const favoritesService = new class {
     async removeFavorite(questionId) {
         try {
             const id = hashToId(questionId), updated = this.getFavorites().filter(fav => fav.id !== id);
-            storage.setJSON(this.STORAGE_KEY, updated);
+            storage.setJSON(this.STORAGE_KEY, updated) || logger.error("Favorite removal NOT saved (storage rejected the write)", {
+                questionId: questionId
+            }, "FavoritesService");
         } catch (error) {
             logger.error("Error removing favorite", {
                 error: error,
@@ -89,7 +93,7 @@ const favoritesService = new class {
     }
     clearFavorites() {
         try {
-            storage.removeItem(this.STORAGE_KEY);
+            storage.removeItem(this.STORAGE_KEY) || logger.error("Favorites could not be cleared (storage rejected the delete)", void 0, "FavoritesService");
         } catch (error) {
             logger.error("Error clearing favorites", {
                 error: error
