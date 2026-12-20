@@ -136,6 +136,7 @@ import { getBankLibraryKey } from "./qbank-ai-map.js";
 import { isAiLibraryAvailable, libraryOptionsFromResources, resolveSavedLibrary } from "./ai-library-grounding.js";
 import { buildLibraryGroundingHint, wrapLibraryToolData, buildCitationChips, describeToolEvent } from "./ai-library-grounding.js";
 import { createLibraryToolSession, buildLibraryToolDeclarations } from "./ai-library-tools.js";
+import { annotateLibraryQuotes } from "./ai-quote-highlight.js";
 import { dbInvoke } from "./db-invoke.js";
 import { useAiChatSession, isAbortLikeError, emptyToolStats } from "./ai-chat-session.js";
 
@@ -1213,11 +1214,23 @@ function extractHtmlTableSummary(e) {
     };
 }
 
-// Citations are UI-only: saved history keeps the plain role/content/timestamp shape.
+// Citations and quote marks are UI-only: saved history keeps the plain
+// role/content/timestamp shape. A message that carries a rendered quote is
+// reduced back to its undecorated answer before it is written.
+function stripQuoteDecorations(text) {
+    return String(text ?? "")
+        .replace(/<mark\b[^>]*data-mm-quote="[^"]*"[^>]*>([\s\S]*?)<\/mark>/g, "$1")
+        .replace(/\n?Quoted from library: "[^"\n]*" - [^\n]*/g, "")
+        .replace(/\n?Unverified quote: "[^"\n]*"/g, "");
+}
+
 function stripChatDecorations(messages) {
     return (Array.isArray(messages) ? messages : []).map(message => {
         const { citations: citations, toolActivity: toolActivity, ...rest } = message;
-        return rest;
+        if (!("quote" in rest) && !("quoteLines" in rest)) return rest;
+        const { quote: quote, quoteLines: quoteLines, ...plain } = rest;
+        if ("string" == typeof plain.content) plain.content = stripQuoteDecorations(plain.content);
+        return plain;
     });
 }
 
@@ -1577,6 +1590,7 @@ function aiExplanationIdleState() {
         model: null,
         citations: [],
         toolActivity: null,
+        quote: null,
         questionId: "",
         promptHash: "",
         seedId: ""
@@ -1774,6 +1788,7 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                     model: cached.model ?? null,
                     citations: [],
                     toolActivity: null,
+                    quote: null,
                     questionId: String(questionContext.questionId ?? ""),
                     promptHash: hash,
                     seedId: `ai-explanation:${questionContext.questionId}:${hash}`
@@ -1843,6 +1858,12 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                 libraryKey: libraryAtSend?.libraryKey,
                 libraryName: libraryAtSend?.libraryName
             }).valid : [];
+            // Quote verification reads the indexes this session already built:
+            // no extra library call, and only docs it actually retrieved.
+            const quote = librarySession ? buildLibraryQuoteAnnotation(result.text ?? "", librarySession.getIndexedSources([
+                ...citations.map(citation => citation.docId),
+                ...librarySession.getRetrievedDocs().map(doc => doc.docId)
+            ])) : null;
             const seedId = `ai-explanation:${questionContext.questionId}:${hash}`;
             setState({
                 status: "ready",
@@ -1854,6 +1875,7 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                 model: result.model ?? null,
                 citations: citations,
                 toolActivity: null,
+                quote: quote,
                 questionId: String(questionContext.questionId ?? ""),
                 promptHash: hash,
                 seedId: seedId
@@ -1988,7 +2010,7 @@ function useAIWalkthroughController(options) {
             if (aiHighlightStylesInjected) return;
             aiHighlightStylesInjected = !0;
             const e = document.createElement("style");
-            e.textContent = `\n    mark.${aiWalkthroughHighlightClass},\n    mark.${aiWalkthroughHighlightClass}[data-highlight="ai"] {\n      background-color: #fde047 !important;\n      color: #000000 !important;\n      padding: 1px 2px;\n      border-radius: 2px;\n      transition: background-color 0.3s ease;\n    }\n  `, 
+            e.textContent = `\n    mark.${aiWalkthroughHighlightClass},\n    mark.${aiWalkthroughHighlightClass}[data-highlight="ai"] {\n      background-color: var(--mm-ai-highlight-bg, #fde047) !important;\n      color: var(--mm-ai-highlight-fg, #000000) !important;\n      padding: 1px 2px;\n      border-radius: 2px;\n      transition: background-color 0.3s ease;\n    }\n  `, 
             document.head.appendChild(e);
         }();
     }, []), i.useEffect(() => {
@@ -2033,7 +2055,7 @@ function useAIWalkthroughController(options) {
                     const fragment = document.createDocumentFragment();
                     beforeMark && fragment.appendChild(document.createTextNode(beforeMark));
                     const markElement = document.createElement("mark");
-                    markElement.className = aiWalkthroughHighlightClass, markElement.setAttribute("data-highlight", "ai"), markElement.setAttribute("style", "background-color: #fde047 !important; color: #000000 !important; padding: 1px 2px !important; border-radius: 2px; transition: background-color 0.3s ease;"), 
+                    markElement.className = aiWalkthroughHighlightClass, markElement.setAttribute("data-highlight", "ai"), markElement.setAttribute("style", "background-color: var(--mm-ai-highlight-bg, #fde047) !important; color: var(--mm-ai-highlight-fg, #000000) !important; padding: 1px 2px !important; border-radius: 2px; transition: background-color 0.3s ease;"), 
                     markElement.textContent = markedText, fragment.appendChild(markElement), afterMark && fragment.appendChild(document.createTextNode(afterMark)), 
                     parentNode.replaceChild(fragment, nodeInfo.node);
                 } catch {}
@@ -2362,6 +2384,124 @@ function answerIdForSkin(options, stored) {
     return option ? option.id : key;
 }
 
+// ---- Library quote highlighting ----
+// An AI answer may quote the grounded library. A verified inline quote is
+// wrapped as <mark data-mm-quote="docId" data-mm-quote-title="title">...</mark>
+// and rendered with the walkthrough highlight. A blockquote or an unverified
+// quote is never marked: the answer text stays exactly as written and a
+// compact reference line is listed under it instead.
+const QUOTE_LINE_MAX = 80;
+const QUOTE_TITLE_MAX = 120;
+const QUOTE_LINE_LIMIT = 2;
+
+const QUOTE_ATTRIBUTE_ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+const QUOTE_ATTRIBUTE_ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
+
+function escapeQuoteAttribute(value) {
+    return String(value ?? "").replace(/[&<>"']/g, character => QUOTE_ATTRIBUTE_ESCAPES[character]);
+}
+
+function decodeQuoteAttribute(value) {
+    return String(value ?? "").replace(/&(amp|lt|gt|quot|#39);/g, (entity, name) => QUOTE_ATTRIBUTE_ENTITIES[name] ?? entity);
+}
+
+function oneLineQuote(value) {
+    return String(value ?? "").replace(/\s+/g, " ").trim();
+}
+
+function truncateQuoteLine(value, max = QUOTE_LINE_MAX) {
+    const flat = oneLineQuote(value);
+    if (flat.length <= max) return flat;
+    return `${flat.slice(0, Math.max(0, max - 3)).trimEnd()}...`;
+}
+
+// A blockquote span starts at its ">" marker, so it is never an inline quote.
+function isBlockquoteQuote(text) {
+    return /^\s*>/.test(String(text ?? ""));
+}
+
+function blockquoteQuoteText(text) {
+    return oneLineQuote(String(text ?? "").replace(/^\s*>\s?/gm, ""));
+}
+
+// The words to show in a reference line, without the surrounding quote marks.
+function quoteLineText(segment) {
+    if (isBlockquoteQuote(segment?.text)) return blockquoteQuoteText(segment.text);
+    return oneLineQuote(String(segment?.text ?? "").replace(/^["“]/, "").replace(/["”]$/, ""));
+}
+
+// Build the render model for one AI answer: `markdown` has only verified
+// inline quotes wrapped in marks, `lines` holds the compact references.
+// Null means "render the answer unchanged" - no sources, no quotes, or no
+// usable text to annotate.
+function buildLibraryQuoteAnnotation(markdown, sources) {
+    const text = typeof markdown === "string" ? markdown : "";
+    const sourceList = (Array.isArray(sources) ? sources : []).filter(source => source && typeof source === "object");
+    if (!text || sourceList.length === 0) return null;
+
+    const annotation = annotateLibraryQuotes(text, sourceList);
+    if (!annotation.segments.length) return null;
+
+    const parts = [];
+    const lines = [];
+    let marked = 0;
+    let quotedLines = 0;
+    for (const segment of annotation.segments) {
+        if (segment.type !== "quote") {
+            parts.push(segment.text);
+            continue;
+        }
+        const blockquote = isBlockquoteQuote(segment.text);
+        // A mark must sit on one rendered line: a quote that spans lines is
+        // listed instead of wrapped, or the open tag would leak as text.
+        if (segment.verified && !blockquote && !segment.text.includes("\n")) {
+            const docId = oneLineQuote(segment.docId);
+            const title = oneLineQuote(segment.title);
+            parts.push(`<mark data-mm-quote="${escapeQuoteAttribute(docId)}" data-mm-quote-title="${escapeQuoteAttribute(title)}">${segment.text}</mark>`);
+            marked += 1;
+            continue;
+        }
+        parts.push(segment.text);
+        if (segment.verified && quotedLines < QUOTE_LINE_LIMIT) {
+            quotedLines += 1;
+            const title = truncateQuoteLine(segment.title, QUOTE_TITLE_MAX) || "Library";
+            const docId = oneLineQuote(segment.docId);
+            const suffix = docId ? ` (Docs #${docId})` : "";
+            lines.push(`Quoted from library: "${truncateQuoteLine(quoteLineText(segment))}" - ${title}${suffix}`);
+        }
+    }
+    let unverifiedLines = 0;
+    for (const entry of annotation.unmatched) {
+        if (unverifiedLines >= QUOTE_LINE_LIMIT) break;
+        unverifiedLines += 1;
+        lines.push(`Unverified quote: "${truncateQuoteLine(entry.quote)}"`);
+    }
+    return { markdown: parts.join(""), lines, marked };
+}
+
+// Render-time annotation for a chat message, when the caller can hand in a
+// source provider (a tool session's getIndexedSources). No provider or no
+// sources means the message renders unchanged.
+function quoteAnnotationForMessage(message, quoteSources) {
+    if (typeof quoteSources !== "function" || !message || "assistant" !== message.role) return null;
+    const docIds = Array.isArray(message.citations) ? message.citations.map(citation => citation?.docId).filter(Boolean) : [];
+    if (docIds.length === 0) return null;
+    const sources = quoteSources(docIds);
+    return Array.isArray(sources) && sources.length > 0 ? buildLibraryQuoteAnnotation(message.content, sources) : null;
+}
+
+// The compact reference lines under an answer. Nothing renders when empty.
+function QuoteReferenceLines({ lines: lines }) {
+    if (!Array.isArray(lines) || lines.length === 0) return null;
+    return s.jsx("div", {
+        className: "mm-ai-quote-lines",
+        children: lines.map((line, index) => s.jsx("p", {
+            className: "mm-ai-quote-line",
+            children: line
+        }, index))
+    });
+}
+
 function RenderInlineMarkdown(e) {
     const nodes = [];
     let rest = e, key = 0;
@@ -2370,6 +2510,7 @@ function RenderInlineMarkdown(e) {
             [ "bold", rest.match(/\*\*(.+?)\*\*/) ],
             [ "italic", rest.match(/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/) ],
             [ "code", rest.match(/`(.+?)`/) ],
+            [ "quote", rest.match(/<mark\b([^>]*)>([\s\S]*?)<\/mark>/) ],
             [ "link", rest.match(/\[([^\]]+)\]\(([^)\s]+)\)/) ]
         ];
         let hit = null;
@@ -2396,7 +2537,16 @@ function RenderInlineMarkdown(e) {
         }, key++)); else if ("code" === hit.type) nodes.push(s.jsx("code", {
             className: "mm-ai-inline-code",
             children: hit.match[1]
-        }, key++)); else {
+        }, key++)); else if ("quote" === hit.type) {
+            // A verified library quote, already escaped when the mark was built.
+            const attributes = hit.match[1], docId = decodeQuoteAttribute((/data-mm-quote="([^"]*)"/.exec(attributes) || [])[1] || ""), quoteTitle = decodeQuoteAttribute((/data-mm-quote-title="([^"]*)"/.exec(attributes) || [])[1] || "");
+            nodes.push(s.jsx("mark", {
+                className: "mm-ai-library-quote",
+                "data-mm-quote": docId || void 0,
+                title: quoteTitle ? `${quoteTitle} · Docs #${docId}` : docId ? `Docs #${docId}` : void 0,
+                children: hit.match[2]
+            }, key++));
+        } else {
             // Only real schemes become links: model output is untrusted, so
             // javascript:/data: URLs degrade to plain text (an href="#" would
             // jump the reader to the top of the page).
@@ -2890,12 +3040,12 @@ const buildAiDiagnostics = ({ references: references, library: library, explanat
     lastError: lastError ? String(lastError) : null
 });
 
-function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, error: error = null, questionId: questionId = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveToNote: onSaveToNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], toolActivity: toolActivity = null, toolsDropped: toolsDropped = !1, aiExplanation: aiExplanation = null, onGenerateExplanation: onGenerateExplanation, onRegenerateExplanation: onRegenerateExplanation, independentReview: independentReview = !1, onTabChange: onTabChange, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, libraryOptions: libraryOptions = [], libraryKey: libraryKey = null, libraryEnabled: libraryEnabled = !1, libraryBusy: libraryBusy = !1, libraryMissingKey: libraryMissingKey = null, libraryError: libraryError = null, onSelectLibrary: onSelectLibrary, onToggleLibrary: onToggleLibrary, onOpenCitation: onOpenCitation, className: className = "", style: style, mode: mode = "pane", aiDiagnostics: aiDiagnostics = null}) {
+function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, error: error = null, questionId: questionId = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveToNote: onSaveToNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], toolActivity: toolActivity = null, toolsDropped: toolsDropped = !1, aiExplanation: aiExplanation = null, onGenerateExplanation: onGenerateExplanation, onRegenerateExplanation: onRegenerateExplanation, independentReview: independentReview = !1, onTabChange: onTabChange, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, libraryOptions: libraryOptions = [], libraryKey: libraryKey = null, libraryEnabled: libraryEnabled = !1, libraryBusy: libraryBusy = !1, libraryMissingKey: libraryMissingKey = null, libraryError: libraryError = null, onSelectLibrary: onSelectLibrary, onToggleLibrary: onToggleLibrary, onOpenCitation: onOpenCitation, className: className = "", style: style, mode: mode = "pane", aiDiagnostics: aiDiagnostics = null, quoteSources: quoteSources = null}) {
     // The explanation card is the single visible copy of the seeded AI
     // explanation. The seeded assistant message stays in the hook's history
     // (it is part of the conversation sent to the model) but is filtered out
     // of the rendered thread.
-    const [draft, setDraft] = i.useState(""), messages = isAIAvailable ? chatMessages : [], messageListRef = i.useRef(null), textareaRef = i.useRef(null), nearBottomRef = i.useRef(!1), previousMessageCountRef = i.useRef(messages.length), lastUserMessage = [ ...messages ].reverse().find(e => "user" === e.role)?.content || "", explanationStatus = aiExplanation?.status || "idle", explanationText = isAIAvailable ? aiExplanation?.text || "" : "", explanationError = aiExplanation?.error || "", explanationTruncated = !!aiExplanation?.truncated, explanationCitations = Array.isArray(aiExplanation?.citations) ? aiExplanation.citations : [], explanationToolActivity = aiExplanation?.toolActivity || null, explanationToolsDropped = !!aiExplanation?.toolsDropped, [explanationCopied, setExplanationCopied] = i.useState(!1), copyExplanation = i.useCallback(async () => {
+    const [draft, setDraft] = i.useState(""), messages = isAIAvailable ? chatMessages : [], messageListRef = i.useRef(null), textareaRef = i.useRef(null), nearBottomRef = i.useRef(!1), previousMessageCountRef = i.useRef(messages.length), lastUserMessage = [ ...messages ].reverse().find(e => "user" === e.role)?.content || "", explanationStatus = aiExplanation?.status || "idle", explanationText = isAIAvailable ? aiExplanation?.text || "" : "", explanationError = aiExplanation?.error || "", explanationTruncated = !!aiExplanation?.truncated, explanationCitations = Array.isArray(aiExplanation?.citations) ? aiExplanation.citations : [], explanationToolActivity = aiExplanation?.toolActivity || null, explanationToolsDropped = !!aiExplanation?.toolsDropped, explanationQuote = aiExplanation?.quote || null, [explanationCopied, setExplanationCopied] = i.useState(!1), copyExplanation = i.useCallback(async () => {
         if (!explanationText) return;
         try {
             await navigator.clipboard.writeText(explanationText), setExplanationCopied(!0), setTimeout(() => setExplanationCopied(!1), 1500);
@@ -2990,6 +3140,14 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
         [ "Last AI error", aiDiagnostics.lastError || "none" ]
     ] : [];
     const toolTone = toolActivity?.tone === "error" ? "var(--incorrect)" : toolActivity?.tone === "success" ? "#22c55e" : "var(--mm-exp-muted)", isPane = "pane" === mode;
+    // Chat quote verification runs once per render, and only when the caller
+    // can supply sources (a tool session). Without a provider this is empty
+    // and every message renders exactly as stored.
+    const messageQuotes = new Map();
+    if (typeof quoteSources === "function") for (const message of messages) {
+        const quote = quoteAnnotationForMessage(message, quoteSources);
+        quote && messageQuotes.set(message.id, quote);
+    }
     // Without a key there is exactly one state: the setup card. The explanation
     // card, thread, composer and library controls are gated on `isAIAvailable`,
     // so no enabled-looking control or stale error can contradict it.
@@ -3155,7 +3313,9 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                     className: "min-w-0",
                     children: [ s.jsx("div", {
                         className: "mm-ai-markdown mm-ai-explanation min-w-0 break-words",
-                        children: RenderAIMessageMarkdown(explanationText)
+                        children: explanationQuote ? RenderAIMessageMarkdown(explanationQuote.markdown) : RenderAIMessageMarkdown(explanationText)
+                    }), s.jsx(QuoteReferenceLines, {
+                        lines: explanationQuote?.lines
                     }), s.jsx(CitationSources, {
                         citations: explanationCitations,
                         onOpenCitation: onOpenCitation
@@ -3354,7 +3514,9 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                     },
                     children: [ s.jsx("div", {
                         className: "mm-ai-markdown",
-                        children: RenderAIMessageMarkdown(message.content)
+                        children: messageQuotes.has(message.id) ? RenderAIMessageMarkdown(messageQuotes.get(message.id).markdown) : RenderAIMessageMarkdown(message.content)
+                    }), s.jsx(QuoteReferenceLines, {
+                        lines: messageQuotes.get(message.id)?.lines
                     }), Array.isArray(message.citations) && message.citations.length > 0 && s.jsxs("div", {
                         className: "mt-1.5",
                         children: [ s.jsx("div", {

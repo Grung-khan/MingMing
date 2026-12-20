@@ -525,6 +525,94 @@ test('via carries no article text or snippet', async () => {
     }
 });
 
+// ---- indexed sources ------------------------------------------------------
+
+// 100 000 plain-text characters once the HTML blocks are stripped.
+function longDoc(id) {
+    return { id, title: `Doc ${id}`, content: `<p>${'a'.repeat(1000)}</p>`.repeat(100) };
+}
+
+async function cachedSession(docIds) {
+    const { session, invoke } = await sessionWith({
+        db_ai_read_document: (args) => longDoc(args.req.doc_id),
+    });
+    for (const docId of docIds) await session.execute('read_article', { doc_id: docId });
+    return { session, invoke };
+}
+
+test('getIndexedSources returns only retrieved docs whose index is cached', async () => {
+    let long = true;
+    const { session, invoke } = await sessionWith({
+        db_ai_read_document: (args) => (long
+            ? longDoc(args.req.doc_id)
+            : { id: args.req.doc_id, title: `Short ${args.req.doc_id}`, content: '<p>short body</p>' }),
+    });
+
+    await session.execute('read_article', { doc_id: 10 }); // long: indexed and cached
+    long = false;
+    await session.execute('read_article', { doc_id: 11 }); // short: retrieved, not indexed
+    const before = invoke.calls.length;
+
+    const sources = session.getIndexedSources(['10', '11', '99', '', null]);
+    assert.deepEqual(sources.map((source) => source.docId), ['10']);
+    assert.equal(sources[0].title, 'Doc 10');
+    assert.ok(sources[0].text.length > 0);
+    assert.ok(!sources[0].text.includes('<p>'), 'plain text, not HTML');
+    assert.deepEqual(Object.keys(sources[0]).sort(), ['docId', 'text', 'title'], 'no path or other field');
+    assert.equal(invoke.calls.length, before, 'cached index: no new invoke');
+});
+
+test('getIndexedSources skips a doc whose index was evicted', async () => {
+    const { session } = await cachedSession([10, 11, 12]);
+    // The two-slot article cache now holds 11 and 12.
+    assert.deepEqual(session.getIndexedSources(['10']), []);
+    assert.deepEqual(session.getIndexedSources(['11']).map((source) => source.docId), ['11']);
+});
+
+test('getIndexedSources is confined to its own session', async () => {
+    const { session: first } = await cachedSession([10]);
+    // Same library, same doc id, different session: nothing was retrieved here.
+    const { session: second } = await cachedSession([]);
+    assert.equal(first.getIndexedSources(['10']).length, 1);
+    assert.deepEqual(second.getIndexedSources(['10']), []);
+});
+
+test('getIndexedSources caps each doc at 60000 and the total at 100000', async () => {
+    const { session } = await cachedSession([10, 11]);
+    const sources = session.getIndexedSources(['10', '11']);
+    assert.equal(sources.length, 2);
+    assert.equal(sources[0].text.length, 60000);
+    assert.equal(sources[1].text.length, 40000);
+});
+
+test('getIndexedSources options can lower a cap but never raise it', async () => {
+    const { session } = await cachedSession([10, 11]);
+    assert.equal(session.getIndexedSources(['10'], { maxDocChars: 500 })[0].text.length, 500);
+    assert.equal(session.getIndexedSources(['10'], { maxDocChars: 999999 })[0].text.length, 60000);
+    const limited = session.getIndexedSources(['10', '11'], { maxTotalChars: 1500 });
+    assert.equal(limited.length, 1);
+    assert.equal(limited[0].text.length, 1500);
+});
+
+test('getIndexedSources dedupes ids and charges nothing to the tool budget', async () => {
+    const { session } = await cachedSession([10]);
+    const charsBefore = session.chars;
+    const callsBefore = session.calls;
+    const sources = session.getIndexedSources(['10', '10', 10]);
+    assert.equal(sources.length, 1);
+    assert.equal(session.chars, charsBefore);
+    assert.equal(session.calls, callsBefore);
+    assert.deepEqual(session.getIndexedSources(null), []);
+    assert.deepEqual(session.getIndexedSources('10'), []);
+});
+
+test('reset drops the indexed sources', async () => {
+    const { session } = await cachedSession([10]);
+    assert.equal(session.getIndexedSources(['10']).length, 1);
+    session.reset();
+    assert.deepEqual(session.getIndexedSources(['10']), []);
+});
+
 // ---- untrusted source -----------------------------------------------------
 
 test('wrapUntrustedSource neutralizes a closing tag and escapes attributes', async () => {

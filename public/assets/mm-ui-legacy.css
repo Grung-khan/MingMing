@@ -5332,6 +5332,31 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 .mm-ai-suggestion:hover {
   background: color-mix(in srgb, var(--mm-exp-fg) 8%, transparent);
 }
+/* One AI highlight palette: the walkthrough marks and verified library quotes
+   share it. qbank.js reads the same variables with a literal fallback. */
+:root {
+  --mm-ai-highlight-bg:#fde047;
+  --mm-ai-highlight-fg:#000000;
+}
+.mm-ai-library-quote {
+  padding:1px 2px;
+  border-radius:2px;
+  background-color:var(--mm-ai-highlight-bg);
+  color:var(--mm-ai-highlight-fg);
+  transition:background-color 0.3s ease;
+}
+.mm-ai-quote-lines {
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+  margin-top:0.35em;
+}
+.mm-ai-quote-line {
+  margin:0;
+  font-size:0.78em;
+  line-height:1.4;
+  color:var(--mm-exp-muted);
+}
 .mm-ai-markdown mark[data-highlight] {
   color: #000;
 }
