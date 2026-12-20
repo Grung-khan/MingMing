@@ -3205,10 +3205,7 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
             ref: messageListRef,
             onScroll: handleScroll,
             "aria-busy": isLoading,
-            className: `mm-ai-thread min-h-0 space-y-2 py-2 ${isPane ? "flex-1 overflow-y-auto overscroll-contain" : "overflow-visible"}`,
-            style: {
-                paddingInline: "var(--mm-exp-pad)"
-            },
+            className: `mm-ai-thread min-h-0 space-y-2 py-2 min-w-0 ${isPane ? "flex-1 overflow-y-auto overscroll-contain" : "overflow-visible"}`,
             children: [ isAIAvailable && s.jsxs("div", {
                 className: "mm-ai-explanation-card space-y-2",
                 children: [ s.jsxs("div", {
@@ -3375,6 +3372,9 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                 }) ]
             }), isAIAvailable && 0 === messages.length && !isLoading && !explanationText && s.jsxs("div", {
                 className: "flex flex-col items-center justify-center text-center py-6",
+                style: {
+                    paddingInline: "var(--mm-exp-pad)"
+                },
                 children: [ s.jsx(SparkleIcon, {
                     className: "w-6 h-6 mb-2",
                     style: {
@@ -3401,7 +3401,7 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                     }, index))
                 }) ]
             }), messages.map(message => "user" === message.role ? s.jsx("div", {
-                className: "flex justify-end",
+                className: "flex justify-end min-w-0",
                 children: s.jsxs("div", {
                     className: "max-w-[85%] min-w-0 break-words",
                     children: [ s.jsx("div", {
@@ -3571,7 +3571,7 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
             role: "status",
             "aria-live": "polite",
             "aria-atomic": "true",
-            className: "flex items-center gap-2 py-1 text-[10px] flex-shrink-0",
+            className: "flex items-center gap-2 py-1 text-[10px] flex-shrink-0 min-w-0",
             style: {
                 color: toolTone,
                 paddingInline: "var(--mm-exp-pad)",
@@ -12301,10 +12301,13 @@ function NbmeExplanationPanel({explanation: explanation, isHtml: isHtml = !0, se
         },
         children: [ (() => {
             const explanationBody = s.jsxs("div", {
-            className: "p-6 leading-relaxed",
+            className: "py-6 leading-relaxed",
             style: {
                 color: "var(--nbme-content-text)",
-                userSelect: "text"
+                userSelect: "text",
+                // Inside the explanation tabs the pane owns the one content
+                // pad; the plain fallback keeps the original 24px gutter.
+                paddingInline: "var(--mm-exp-pad, 24px)"
             },
             children: [ s.jsx("div", {
                 className: "mb-6",
@@ -18434,13 +18437,11 @@ function ReviewExplanationPanel({explanation: explanation, textColor: textColor 
             ai: aiContent,
             explanationLabel: "Explanation",
             className: "pane" === mode ? "flex-1 min-h-0" : "",
-            style: "pane" === mode ? {
-                "--mm-exp-pad": "0px"
-            } : void 0,
             explanation: s.jsx("div", {
                 className: "space-y-3",
                 style: {
-                    userSelect: "text"
+                    userSelect: "text",
+                    paddingInline: "var(--mm-exp-pad)"
                 },
                 children: explanationBody
             })
@@ -20515,7 +20516,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                         flex: `1 1 ${mingmingSplitPanePercent}%`
                     },
                     children: s.jsx("div", {
-                        className: "px-4 sm:px-6 md:px-8 py-0 h-full flex flex-col min-h-0",
+                        className: "py-0 h-full flex flex-col min-h-0",
                         style: {
                             fontSize: `${uiPreferences.fontSize}px`,
                             fontFamily: 'Arial, "Helvetica Neue", Helvetica, sans-serif'

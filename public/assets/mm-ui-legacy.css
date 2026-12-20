@@ -5040,7 +5040,7 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   --mm-exp-pad: 0px;
 }
 .mm-explanation-tabs--pane {
-  --mm-exp-pad: 24px;
+  --mm-exp-pad: 16px;
 }
 .mm-explanation-tabs-bar {
   flex-wrap: nowrap;
@@ -5121,6 +5121,8 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
    left of the textarea. They only wrap above it when there is no room. */
 .mm-ai-composer {
   padding-block: 6px;
+  min-width: 0;
+  overflow-x: hidden;
 }
 .mm-ai-composer-row {
   min-width: 0;
@@ -5150,9 +5152,20 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 .mm-ai-library-power[aria-pressed='false'] {
   color: var(--mm-exp-muted);
 }
-/* No extra gap between the tab header, the thread and the composer. */
+/* No extra gap between the tab header, the thread and the composer. The
+   thread is the full-width scroll owner: it carries no inline padding, each
+   content row carries the one --mm-exp-pad, and sideways overflow is clipped
+   so the vertical scrollbar sits at the pane edge. Tables and code keep their
+   own horizontal scrollers (.mm-ai-table-wrap, .mm-ai-markdown pre). */
 .mm-ai-thread {
   padding-block: 8px;
+  padding-inline: 0;
+  min-width: 0;
+  overflow-x: hidden;
+}
+.mm-ai-thread > * {
+  min-width: 0;
+  padding-inline: var(--mm-exp-pad, 0px);
 }
 .mm-ai-explanation-card {
   margin-block: 0;
