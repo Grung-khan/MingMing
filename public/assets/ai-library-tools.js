@@ -247,7 +247,7 @@ export function buildLibraryToolDeclarations() {
         {
             name: "find_articles",
             description:
-                "Find the on-disk articles that best answer a natural-language question. Use this first: it searches the library several ways, merges and ranks the candidates, and returns the best ones to read. Each candidate carries a docId: pass that exact value to read_article. Use search_library only when you already know an exact term to match.",
+                "Find the on-disk articles that best answer a natural-language question. Use this first: it searches the library several ways, merges and ranks the candidates, and returns the best ones to read. Each candidate carries a docId: pass that exact value to read_article. After it returns candidates, read the best one; use search_toc only when it returns no candidates. Use search_library only when you already know an exact term to match.",
             parameters: {
                 type: "OBJECT",
                 properties: {
