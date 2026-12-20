@@ -240,11 +240,33 @@ fn docs_columns(conn: &Connection) -> Result<DocsColumns, String> {
     })
 }
 
+/// Reject a doc id that cannot name a document, before any SQL runs.
+///
+/// The id column may be INTEGER or TEXT, so a non-numeric id is legitimate and
+/// is kept as-is. Only values that are clearly invalid are refused: empty or
+/// whitespace-only, or a number <= 0 (the AI has sent "0" for a missing id).
+/// Returns the trimmed id to bind.
+fn validate_doc_id(doc_id: &str) -> Result<&str, String> {
+    let trimmed = doc_id.trim();
+    let invalid = trimmed.is_empty()
+        || trimmed
+            .parse::<i64>()
+            .map(|n| n <= 0)
+            .unwrap_or(false);
+    if invalid {
+        return Err(format!(
+            "invalid doc id: {trimmed} (use a document id from the library results)"
+        ));
+    }
+    Ok(trimmed)
+}
+
 /// One document by id: { id, title, content }.
 fn read_document_rows(
     conn: &Connection,
     doc_id: &str,
 ) -> Result<serde_json::Value, String> {
+    let doc_id = validate_doc_id(doc_id)?;
     let columns = docs_columns(conn)?;
     let sql = format!(
         "SELECT {}, {}, {} FROM \"Docs\" WHERE {} = ?1 LIMIT 1",
@@ -593,6 +615,53 @@ mod tests {
         let err = read_document_rows(&guard, "999").unwrap_err();
         assert!(err.contains("document not found"), "{err}");
         drop(guard);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Empty, whitespace, "0" and negative numbers are refused before any
+    /// SQL: the connection has no Docs table at all, so a schema query would
+    /// fail with "Docs table missing" instead of the invalid-id error.
+    #[test]
+    fn read_document_rejects_clearly_invalid_ids_before_querying() {
+        let conn = Connection::open_in_memory().unwrap();
+        for bad in ["0", "", "  ", "-3", " -1 ", "00"] {
+            let err = read_document_rows(&conn, bad).unwrap_err();
+            assert!(err.starts_with("invalid doc id:"), "{bad:?} -> {err}");
+            assert!(
+                err.contains("use a document id from the library results"),
+                "{bad:?} -> {err}"
+            );
+            assert!(!err.contains("Docs table missing"), "{bad:?} -> {err}");
+        }
+    }
+
+    /// A non-numeric id is legitimate when the id column is TEXT; it is
+    /// trimmed and bound, never rejected.
+    #[test]
+    fn read_document_accepts_a_text_id() {
+        let (conn, dir) = temp_docs(
+            "text-id",
+            "CREATE TABLE Docs (id TEXT PRIMARY KEY, title TEXT, doc TEXT);
+             INSERT INTO Docs (id, title, doc) VALUES ('doc-abc', 'Heart', 'heart body');",
+        );
+        let doc = read_document_rows(&conn, " doc-abc ").unwrap();
+        assert_eq!(doc["id"], serde_json::json!("doc-abc"));
+        assert_eq!(doc["title"], serde_json::json!("Heart"));
+        assert_eq!(doc["content"], serde_json::json!("heart body"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A valid positive id still reads normally.
+    #[test]
+    fn read_document_accepts_a_positive_id() {
+        let (conn, dir) = temp_docs(
+            "positive-id",
+            "CREATE TABLE Docs (id INTEGER PRIMARY KEY, title TEXT, doc TEXT);
+             INSERT INTO Docs (id, title, doc) VALUES (7, 'Heart', 'heart body');",
+        );
+        let doc = read_document_rows(&conn, " 7 ").unwrap();
+        assert_eq!(doc["id"], serde_json::json!(7));
+        assert_eq!(doc["content"], serde_json::json!("heart body"));
         let _ = std::fs::remove_dir_all(dir);
     }
 
