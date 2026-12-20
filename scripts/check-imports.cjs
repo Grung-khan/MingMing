@@ -64,6 +64,11 @@ for (const [file, mod] of modules) {
         if (!isRelative(dep.source)) continue; // bare specifier: not ours to resolve
         const target = resolveRelative(file, dep.source);
         if (!fs.existsSync(target)) {
+            // Generated at build time (build:wasm / build-vendor), absent in a
+            // fresh checkout: not a source error.
+            const relTarget = path.relative(process.cwd(), target).split(path.sep).join("/");
+            const generated = relTarget.startsWith("public/wasm/") || relTarget === "public/assets/vendor.js" || relTarget === "public/assets/vendor-heavy.js";
+            if (generated) continue;
             problem(file, dep.line, `cannot resolve "${dep.source}" (missing ${rel(target)})`);
             continue;
         }
