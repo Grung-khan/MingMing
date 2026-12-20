@@ -323,7 +323,12 @@ test('image fetch: a disallowed origin is never fetched', async () => {
 test('image fetch: same-origin and custom-scheme URLs are fetched', async () => {
   const client = await loadClient();
   const previousLocation = globalThis.location;
-  setGlobal('location', { origin: 'http://localhost:5123' });
+  setGlobal('location', {
+    href: 'http://localhost:5123/',
+    origin: 'http://localhost:5123',
+    protocol: 'http:',
+    host: 'localhost:5123',
+  });
   try {
     const bytes = new TextEncoder().encode('png-bytes');
     const calls = stubFetch([imageResponse(bytes), imageResponse(bytes), imageResponse(bytes)]);
@@ -335,6 +340,48 @@ test('image fetch: same-origin and custom-scheme URLs are fetched', async () => 
     assert.deepEqual(customScheme, { mimeType: 'image/png', data: expected });
     assert.deepEqual(localhost, { mimeType: 'image/png', data: expected });
     assert.equal(calls.length, 3);
+  } finally {
+    if (previousLocation === undefined) delete globalThis.location;
+    else setGlobal('location', previousLocation);
+  }
+});
+
+test('image fetch: a relative image under tauri://localhost is same-origin', async () => {
+  const client = await loadClient();
+  const previousLocation = globalThis.location;
+  // WebKitGTK/WKWebView: the document is served from the app's custom scheme.
+  setGlobal('location', {
+    href: 'tauri://localhost/',
+    origin: 'tauri://localhost',
+    protocol: 'tauri:',
+    host: 'localhost',
+  });
+  try {
+    const bytes = new TextEncoder().encode('png-bytes');
+    const calls = stubFetch([imageResponse(bytes)]);
+    const result = await client.fetchImageAsBase64('/local-databases/img.png');
+    assert.deepEqual(result, { mimeType: 'image/png', data: Buffer.from(bytes).toString('base64') });
+    assert.equal(calls.length, 1, 'the relative image is fetched');
+  } finally {
+    if (previousLocation === undefined) delete globalThis.location;
+    else setGlobal('location', previousLocation);
+  }
+});
+
+test('image fetch: a foreign origin under tauri://localhost is never fetched', async () => {
+  const client = await loadClient();
+  const previousLocation = globalThis.location;
+  setGlobal('location', {
+    href: 'tauri://localhost/',
+    origin: 'tauri://localhost',
+    protocol: 'tauri:',
+    host: 'localhost',
+  });
+  try {
+    const calls = stubFetch([]); // any fetch would throw
+    const result = await client.fetchImageAsBase64('https://evil.example/x.png');
+    assert.equal(result, null);
+    assert.equal(calls.length, 0, 'a foreign origin must not cause network egress');
   } finally {
     if (previousLocation === undefined) delete globalThis.location;
     else setGlobal('location', previousLocation);
