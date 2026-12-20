@@ -10,6 +10,7 @@
 // Writes go to canonical + both legacy blobs (non-destructive).
 
 import { LS_KEYS } from "./constants.js";
+import { logger } from "./logger.js";
 
 const DEFAULT_PAGE_THEME = "theme";
 
@@ -356,7 +357,9 @@ function readPageTheme() {
 
 function writePageTheme(id) {
     const normalized = normalizePageTheme(id);
-    try { localStorage.setItem(LS_KEYS.PAGE_THEME, normalized); } catch {}
+    try { localStorage.setItem(LS_KEYS.PAGE_THEME, normalized); } catch (e) {
+        logger.error("Failed to save the page theme", e, "PageThemes");
+    }
     // Compat: keep legacy blobs in sync while older readers exist.
     try {
         const key = LS_KEYS.QBANK_QUIZ_SETTINGS;
@@ -366,7 +369,9 @@ function writePageTheme(id) {
             obj.mingmingPageTheme = normalized;
             localStorage.setItem(key, JSON.stringify(obj));
         }
-    } catch {}
+    } catch (e) {
+        logger.warn("Failed to sync the page theme into quiz settings", e, "PageThemes");
+    }
     try {
         const key = LS_KEYS.READER_SETTINGS;
         const raw = localStorage.getItem(key);
@@ -375,7 +380,9 @@ function writePageTheme(id) {
             obj.pageTheme = normalized;
             localStorage.setItem(key, JSON.stringify(obj));
         }
-    } catch {}
+    } catch (e) {
+        logger.warn("Failed to sync the page theme into reader settings", e, "PageThemes");
+    }
     return normalized;
 }
 

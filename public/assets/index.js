@@ -94,8 +94,10 @@ const DEFAULT_SOUND_SETTINGS = {
     }
 }, ct = e => {
     try {
-        at.setItem(He.SOUND_SETTINGS, JSON.stringify(e));
-    } catch {}
+        at.setItem(He.SOUND_SETTINGS, JSON.stringify(e)) || tt(new Error("sound settings were not saved: storage rejected the write"), "saveSoundSettings");
+    } catch (t) {
+        tt(t, "saveSoundSettings");
+    }
 };
 
 
