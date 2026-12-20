@@ -1807,10 +1807,353 @@ function RenderAIMessageMarkdown(markdown) {
     });
 }
 
+// ---- Explanation | AI tabs ----
+// The tab state lives in the session screen (the chat hook is mounted there),
+// so switching tabs never unmounts the chat state. The preferred tab is a
+// single hook for the prefetch step: when prefetch can pick the AI tab on
+// submit, only `preferredTab` changes.
+function useExplanationTabState(isAnswered, preferredTab = "explanation") {
+    const [activeTab, setActiveTab] = i.useState(preferredTab), wasAnsweredRef = i.useRef(isAnswered);
+    return i.useEffect(() => {
+        isAnswered && !wasAnsweredRef.current && setActiveTab(preferredTab), wasAnsweredRef.current = isAnswered;
+    }, [ isAnswered, preferredTab ]), [ activeTab, setActiveTab ];
+}
+
+function ExplanationTabs({activeTab: activeTab, onTabChange: onTabChange, explanation: explanation, ai: ai, aiBadge: aiBadge, className: className = "", style: style, explanationLabel: explanationLabel = "Explanation", aiLabel: aiLabel = "AI"}) {
+    const baseId = i.useId(), explanationTabId = `${baseId}-explanation-tab`, aiTabId = `${baseId}-ai-tab`, explanationPanelId = `${baseId}-explanation-panel`, aiPanelId = `${baseId}-ai-panel`, hasAi = null != ai, resolvedTab = hasAi && "ai" === activeTab ? "ai" : "explanation", selectTab = tab => {
+        "function" == typeof onTabChange && onTabChange(tab);
+    }, tabButtonStyle = isActive => ({
+        color: isActive ? "var(--nbme-fg, var(--text-primary))" : "var(--text-secondary)",
+        borderColor: isActive ? "var(--nbme-primary, var(--accent-primary))" : "transparent"
+    });
+    return s.jsxs("div", {
+        className: `flex flex-col min-h-0 ${className}`.trim(),
+        style: style,
+        children: [ s.jsxs("div", {
+            role: "tablist",
+            "aria-label": "Explanation views",
+            className: "flex flex-wrap items-center gap-x-4 border-b",
+            style: {
+                borderColor: "var(--nbme-border, var(--border-color))"
+            },
+            children: [ s.jsx("button", {
+                type: "button",
+                role: "tab",
+                id: explanationTabId,
+                "aria-selected": "explanation" === resolvedTab,
+                "aria-controls": explanationPanelId,
+                onClick: () => selectTab("explanation"),
+                className: "py-2 text-sm font-bold border-b-2 transition-colors",
+                style: tabButtonStyle("explanation" === resolvedTab),
+                children: explanationLabel
+            }), hasAi && s.jsxs("button", {
+                type: "button",
+                role: "tab",
+                id: aiTabId,
+                "aria-selected": "ai" === resolvedTab,
+                "aria-controls": aiPanelId,
+                title: "Ask AI",
+                onClick: () => selectTab("ai"),
+                className: "flex items-center gap-1.5 py-2 text-sm font-bold border-b-2 transition-colors",
+                style: tabButtonStyle("ai" === resolvedTab),
+                children: [ aiLabel, aiBadge ]
+            }) ]
+        }), s.jsx("div", {
+            role: "tabpanel",
+            id: "ai" === resolvedTab ? aiPanelId : explanationPanelId,
+            "aria-labelledby": "ai" === resolvedTab ? aiTabId : explanationTabId,
+            tabIndex: 0,
+            className: "flex-1 min-h-0 flex flex-col",
+            children: "ai" === resolvedTab ? ai : s.jsx("div", {
+                className: "flex-1 min-h-0 overflow-y-auto",
+                children: explanation
+            })
+        }) ]
+    });
+}
+
+function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error: error = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveNote: onSaveNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], className: className = "", style: style}) {
+    const [draft, setDraft] = i.useState(""), messageListRef = i.useRef(null), textareaRef = i.useRef(null), nearBottomRef = i.useRef(!0), lastUserMessage = [ ...messages ].reverse().find(e => "user" === e.role)?.content || "", openSettings = i.useCallback(() => {
+        "function" == typeof onOpenSettings ? onOpenSettings() : openPreferenceSettings("ai");
+    }, [ onOpenSettings ]), sendMessage = i.useCallback(() => {
+        const text = draft.trim();
+        !text || isLoading || !isAIAvailable || (onSendMessage(text), setDraft(""), textareaRef.current && (textareaRef.current.style.height = "auto"));
+    }, [ draft, isLoading, isAIAvailable, onSendMessage ]), handleKeyDown = e => {
+        "Enter" === e.key && !e.shiftKey && (e.preventDefault(), sendMessage());
+    }, handleScroll = () => {
+        const el = messageListRef.current;
+        el && (nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80);
+    };
+    i.useEffect(() => {
+        if (!nearBottomRef.current) return;
+        const el = messageListRef.current;
+        el && (el.scrollTop = el.scrollHeight);
+    }, [ messages, isLoading ]);
+    return s.jsxs("div", {
+        className: `flex flex-col h-full min-h-0 ${className}`.trim(),
+        style: style,
+        children: [ s.jsxs("div", {
+            className: "flex items-center justify-between gap-2 px-3 py-2 border-b flex-shrink-0",
+            style: {
+                borderColor: "var(--border-color)"
+            },
+            children: [ s.jsxs("div", {
+                className: "flex items-center gap-2 min-w-0",
+                children: [ s.jsx("span", {
+                    className: "w-2 h-2 rounded-full flex-shrink-0",
+                    title: isAIAvailable ? "AI available" : "AI not configured",
+                    style: {
+                        backgroundColor: isAIAvailable ? "#22c55e" : "#f59e0b"
+                    }
+                }), s.jsx("span", {
+                    className: "text-xs font-semibold uppercase tracking-wide",
+                    style: {
+                        color: "var(--text-secondary)"
+                    },
+                    children: "AI Assistant"
+                }), hasSavedChat && s.jsx("span", {
+                    className: "w-1.5 h-1.5 rounded-full",
+                    title: "Saved chat",
+                    style: {
+                        backgroundColor: "var(--accent-primary)"
+                    }
+                }) ]
+            }), s.jsx("button", {
+                type: "button",
+                onClick: onClearChat,
+                disabled: 0 === messages.length,
+                className: "p-1.5 rounded-lg transition-colors disabled:opacity-40 hover:bg-[var(--bg-tertiary)]",
+                title: "Clear chat",
+                children: s.jsx("svg", {
+                    className: "w-4 h-4",
+                    fill: "none",
+                    viewBox: "0 0 24 24",
+                    stroke: "currentColor",
+                    strokeWidth: 2,
+                    children: s.jsx("path", {
+                        strokeLinecap: "round",
+                        strokeLinejoin: "round",
+                        d: "M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182"
+                    })
+                })
+            }) ]
+        }), s.jsxs("div", {
+            ref: messageListRef,
+            onScroll: handleScroll,
+            className: "flex-1 overflow-y-auto min-h-0 px-3 py-3 space-y-3",
+            children: [ !isAIAvailable && s.jsxs("div", {
+                className: "flex flex-col items-center justify-center h-full text-center px-4",
+                children: [ s.jsx("div", {
+                    className: "w-10 h-10 rounded-2xl flex items-center justify-center mb-3",
+                    style: {
+                        background: "rgba(245, 158, 11, 0.12)"
+                    },
+                    children: s.jsx("svg", {
+                        className: "w-5 h-5 text-amber-500",
+                        fill: "none",
+                        viewBox: "0 0 24 24",
+                        stroke: "currentColor",
+                        strokeWidth: 1.5,
+                        children: s.jsx("path", {
+                            strokeLinecap: "round",
+                            strokeLinejoin: "round",
+                            d: "M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"
+                        })
+                    })
+                }), s.jsx("p", {
+                    className: "text-sm font-semibold mb-1",
+                    style: {
+                        color: "var(--text-secondary)"
+                    },
+                    children: "AI Not Configured"
+                }), s.jsx("p", {
+                    className: "text-xs leading-relaxed mb-3",
+                    style: {
+                        color: "var(--text-tertiary)"
+                    },
+                    children: "Add your Gemini API key in Settings → AI"
+                }), s.jsx("button", {
+                    type: "button",
+                    onClick: openSettings,
+                    className: "px-3 py-1.5 rounded-lg text-xs font-semibold text-white",
+                    style: {
+                        background: "var(--accent-primary)"
+                    },
+                    children: "Open AI Settings"
+                }) ]
+            }), isAIAvailable && 0 === messages.length && !isLoading && s.jsxs("div", {
+                className: "flex flex-col items-center justify-center h-full text-center px-2 py-6",
+                children: [ s.jsx(SparkleIcon, {
+                    className: "w-6 h-6 mb-2",
+                    style: {
+                        color: "var(--accent-primary)"
+                    }
+                }), s.jsx("p", {
+                    className: "text-sm font-medium mb-1",
+                    style: {
+                        color: "var(--text-secondary)"
+                    },
+                    children: "Ask about this question"
+                }), suggestedQuestions.length > 0 && s.jsx("div", {
+                    className: "flex flex-wrap justify-center gap-2 mt-2",
+                    children: suggestedQuestions.map((question, index) => s.jsx("button", {
+                        type: "button",
+                        onClick: () => onSendMessage(question),
+                        disabled: isLoading,
+                        className: "px-2.5 py-1.5 rounded-full text-[11px] leading-snug text-left border transition-colors hover:bg-[var(--bg-tertiary)] disabled:opacity-50",
+                        style: {
+                            color: "var(--text-secondary)",
+                            borderColor: "var(--border-color)"
+                        },
+                        children: question
+                    }, index))
+                }) ]
+            }), messages.map(message => "user" === message.role ? s.jsx("div", {
+                className: "flex justify-end",
+                children: s.jsxs("div", {
+                    className: "max-w-[85%]",
+                    children: [ s.jsx("div", {
+                        className: "px-3 py-2 rounded-2xl rounded-br-md text-[13px] leading-relaxed text-white whitespace-pre-wrap",
+                        style: {
+                            background: "linear-gradient(135deg, var(--accent-primary), var(--accent-primary-hover))"
+                        },
+                        children: message.content
+                    }), s.jsx("p", {
+                        className: "text-[10px] mt-1 text-right pr-1",
+                        style: {
+                            color: "var(--text-tertiary)"
+                        },
+                        children: new Date(message.timestamp).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit"
+                        })
+                    }) ]
+                })
+            }, message.id) : s.jsxs("div", {
+                className: "max-w-[90%]",
+                children: [ s.jsxs("div", {
+                    className: "flex items-center gap-1.5 mb-1",
+                    children: [ s.jsx(SparkleIcon, {
+                        className: "w-3 h-3",
+                        style: {
+                            color: "var(--accent-primary)"
+                        }
+                    }), s.jsx("span", {
+                        className: "text-[10px] font-semibold uppercase tracking-wide",
+                        style: {
+                            color: "var(--text-tertiary)"
+                        },
+                        children: "AI-generated"
+                    }) ]
+                }), s.jsx("div", {
+                    className: "px-3 py-2.5 rounded-2xl rounded-tl-md border",
+                    style: {
+                        background: "var(--bg-secondary)",
+                        borderColor: "var(--border-color)",
+                        color: "var(--text-primary)"
+                    },
+                    children: RenderAIMessageMarkdown(message.content)
+                }) ]
+            }, message.id)), isLoading && s.jsxs("div", {
+                className: "flex items-center gap-2 text-xs",
+                style: {
+                    color: "var(--text-tertiary)"
+                },
+                children: [ s.jsxs("div", {
+                    className: "flex gap-1",
+                    children: [ s.jsx("span", {
+                        className: "w-1.5 h-1.5 rounded-full animate-bounce",
+                        style: {
+                            backgroundColor: "var(--accent-primary)",
+                            animationDelay: "0ms"
+                        }
+                    }), s.jsx("span", {
+                        className: "w-1.5 h-1.5 rounded-full animate-bounce",
+                        style: {
+                            backgroundColor: "var(--accent-primary)",
+                            animationDelay: "150ms"
+                        }
+                    }), s.jsx("span", {
+                        className: "w-1.5 h-1.5 rounded-full animate-bounce",
+                        style: {
+                            backgroundColor: "var(--accent-primary)",
+                            animationDelay: "300ms"
+                        }
+                    }) ]
+                }), "Thinking..." ]
+            }), error && s.jsxs("div", {
+                className: "rounded-xl border px-3 py-2 text-xs",
+                style: {
+                    color: "var(--incorrect)",
+                    background: "color-mix(in srgb, var(--incorrect) 10%, transparent)",
+                    borderColor: "color-mix(in srgb, var(--incorrect) 35%, transparent)"
+                },
+                children: [ s.jsx("p", {
+                    children: error
+                }), lastUserMessage && s.jsx("button", {
+                    type: "button",
+                    onClick: () => onSendMessage(lastUserMessage),
+                    disabled: isLoading,
+                    className: "mt-1 font-semibold underline disabled:opacity-50",
+                    children: "Retry"
+                }) ]
+            }) ]
+        }), s.jsxs("div", {
+            className: "flex items-end gap-2 px-3 py-2.5 border-t flex-shrink-0",
+            style: {
+                borderColor: "var(--border-color)",
+                backgroundColor: "var(--bg-secondary)"
+            },
+            children: [ s.jsx("textarea", {
+                ref: textareaRef,
+                value: draft,
+                onChange: e => setDraft(e.target.value),
+                onKeyDown: handleKeyDown,
+                placeholder: isAIAvailable ? "Ask about this question..." : "Add your Gemini API key in Settings → AI",
+                rows: 1,
+                className: "flex-1 resize-none rounded-xl border px-2.5 py-2 text-[13px] outline-none transition-colors focus:border-[var(--accent-primary)] bg-[var(--bg-tertiary)] text-[var(--text-primary)] placeholder-[var(--text-tertiary)]",
+                style: {
+                    maxHeight: "120px",
+                    borderColor: "var(--border-color)"
+                },
+                onInput: e => {
+                    const el = e.target;
+                    el.style.height = "0", el.style.height = Math.min(el.scrollHeight, 120) + "px";
+                },
+                disabled: isLoading || !isAIAvailable
+            }), s.jsx("button", {
+                type: "button",
+                onClick: sendMessage,
+                disabled: !draft.trim() || isLoading || !isAIAvailable,
+                className: "flex items-center justify-center w-9 h-9 rounded-xl transition-all duration-200 flex-shrink-0",
+                style: {
+                    background: draft.trim() && !isLoading && isAIAvailable ? "linear-gradient(135deg, var(--accent-primary), var(--accent-primary-hover))" : "var(--bg-tertiary)",
+                    color: draft.trim() && !isLoading && isAIAvailable ? "#ffffff" : "var(--text-tertiary)",
+                    cursor: draft.trim() && !isLoading && isAIAvailable ? "pointer" : "default"
+                },
+                title: "Send message",
+                children: s.jsx("svg", {
+                    className: "w-4 h-4",
+                    fill: "none",
+                    viewBox: "0 0 24 24",
+                    stroke: "currentColor",
+                    strokeWidth: 2,
+                    children: s.jsx("path", {
+                        strokeLinecap: "round",
+                        strokeLinejoin: "round",
+                        d: "M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5"
+                    })
+                })
+            }) ]
+        }) ]
+    });
+}
+
 // ---- Question Display & Chat Panel ----
-function SparkleIcon({className: e = "w-5 h-5"}) {
+function SparkleIcon({className: e = "w-5 h-5", style: t}) {
     return s.jsxs("svg", {
         className: e,
+        style: t,
         viewBox: "0 0 24 24",
         fill: "none",
         stroke: "currentColor",
@@ -1825,393 +2168,6 @@ function SparkleIcon({className: e = "w-5 h-5"}) {
             d: "M5 14l.7 1.8L7.5 16.5l-1.8.7L5 19l-.7-1.8-1.8-.7 1.8-.7L5 14z"
         }) ]
     });
-}
-
-function AiChatPanel({messages: messages, isLoading: isLoading, error: error, isOpen: isOpen, isAIAvailable: isAIAvailable, hasSavedChat: hasSavedChat, onToggle: onToggle, onClose: onClose, onSendMessage: onSendMessage, onClearChat: onClearChat, suggestedQuestions: suggestedQuestions}) {
-    const [draftInput, setDraftInput] = i.useState(""), messageListRef = i.useRef(null), chatTextareaRef = i.useRef(null), chatPanelRef = i.useRef(null), { dragRef: dragNodeRef, handleProps: dragHandle } = useDraggableWindow();
-    i.useEffect(() => {
-        const last = messages[messages.length - 1];
-        if (!last || isLoading) return void messageListRef.current?.scrollIntoView({
-            behavior: "smooth"
-        });
-        if ("assistant" === last.role) {
-            const el = document.getElementById("mm-ai-msg-" + last.id);
-            el ? el.scrollIntoView({
-                block: "start"
-            }) : messageListRef.current?.scrollIntoView({
-                behavior: "smooth"
-            });
-        } else messageListRef.current?.scrollIntoView({
-            behavior: "smooth"
-        });
-    }, [ messages, isLoading ]), i.useEffect(() => {
-        isOpen && setTimeout(() => chatTextareaRef.current?.focus(), 150);
-    }, [ isOpen ]);
-    i.useEffect(() => {
-        if (!isOpen) return;
-        const handler = e => {
-            chatPanelRef.current && !chatPanelRef.current.contains(e.target) && !e.target.closest('[aria-label="Settings"]') && onClose();
-        };
-        return document.addEventListener("mousedown", handler), () => document.removeEventListener("mousedown", handler);
-    }, [ isOpen, onClose ]);
-    const sendMessage = i.useCallback(() => {
-        draftInput.trim() && !isLoading && (onSendMessage(draftInput.trim()), setDraftInput(""), chatTextareaRef.current && (chatTextareaRef.current.style.height = "auto"));
-    }, [ draftInput, isLoading, onSendMessage ]), handleComposerKeyDown = i.useCallback(e => {
-        "Enter" !== e.key || e.shiftKey || (e.preventDefault(), sendMessage());
-    }, [ sendMessage ]), [isCompactWindow, setIsCompactWindow] = i.useState(window.innerWidth < 640);
-    i.useEffect(() => {
-        const e = window.matchMedia("(max-width: 639px)"), t = e => setIsCompactWindow(e.matches);
-        return e.addEventListener("change", t), () => e.removeEventListener("change", t);
-    }, []), i.useEffect(() => {
-        // Drop the dragged geometry when the panel switches to the full-screen
-        // compact layout; those inline props are not managed by React.
-        const el = chatPanelRef.current;
-        el && (el.style.left = "", el.style.top = "", el.style.margin = "", el.style.maxWidth = "", el.style.maxHeight = "", el.style.transform = "");
-    }, [ isCompactWindow ]);
-    const toggleButtonElement = s.jsxs("button", {
-        onClick: onToggle,
-        className: "fixed z-[10001] flex items-center justify-center rounded-full shadow-xl transition-all duration-300 hover:scale-110 active:scale-95",
-        style: {
-            bottom: isCompactWindow ? "4.5rem" : "5.5rem",
-            right: isCompactWindow ? "1rem" : "5rem",
-            width: isCompactWindow ? "46px" : "52px",
-            height: isCompactWindow ? "46px" : "52px",
-            background: isOpen ? "linear-gradient(135deg, #ef4444, #dc2626)" : hasSavedChat ? "linear-gradient(135deg, #6366f1, #4f46e5)" : "linear-gradient(135deg, #3b82f6, #2563eb)",
-            color: "#ffffff",
-            boxShadow: "0 4px 20px rgba(59, 130, 246, 0.4)"
-        },
-        title: isOpen ? "Close AI" : "Ask AI",
-        children: [ isOpen ? s.jsx("svg", {
-            className: "w-6 h-6",
-            fill: "none",
-            viewBox: "0 0 24 24",
-            stroke: "currentColor",
-            strokeWidth: 2,
-            children: s.jsx("path", {
-                strokeLinecap: "round",
-                strokeLinejoin: "round",
-                d: "M6 18L18 6M6 6l12 12"
-            })
-        }) : s.jsx(SparkleIcon, {
-            className: "w-6 h-6"
-        }), !isOpen && hasSavedChat && s.jsx("span", {
-            className: "absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full border-2 border-white",
-            style: {
-                backgroundColor: "#8b5cf6"
-            }
-        }) ]
-    }), chatPanelElement = isOpen ? s.jsxs("div", {
-        ref: el => {
-            chatPanelRef.current = el;
-            dragNodeRef(el);
-        },
-        className: "fixed z-[10000] flex flex-col overflow-hidden",
-        style: isCompactWindow ? {
-            inset: "0",
-            width: "100%",
-            height: "100%",
-            borderRadius: "0",
-            boxShadow: "none",
-            backgroundColor: "var(--bg-secondary)",
-            border: "none"
-        } : {
-            bottom: "6.5rem",
-            right: "5rem",
-            width: "min(420px, calc(100vw - 2rem))",
-            height: "min(600px, calc(100vh - 9rem))",
-            borderRadius: "16px",
-            boxShadow: "0 8px 40px rgba(0, 0, 0, 0.2)",
-            backgroundColor: "var(--bg-secondary)",
-            border: "1px solid var(--border-color)"
-        },
-        children: [ s.jsxs("div", {
-            className: "flex items-center justify-between px-4 py-3 flex-shrink-0",
-            style: {
-                background: "linear-gradient(135deg, var(--accent-primary), var(--accent-primary-hover))",
-                borderRadius: isCompactWindow ? "0" : "16px 16px 0 0",
-                ...isCompactWindow ? {
-                    paddingTop: "max(0.75rem, env(safe-area-inset-top))"
-                } : {},
-                ...isCompactWindow ? {} : {
-                    cursor: "move",
-                    touchAction: "none",
-                    userSelect: "none"
-                }
-            },
-            ...isCompactWindow ? {} : dragHandle,
-            children: [ s.jsxs("div", {
-                className: "flex items-center gap-3",
-                children: [ isCompactWindow && s.jsx("button", {
-                    onClick: onToggle,
-                    className: "p-1.5 -ml-1 rounded-lg hover:bg-white/20 transition-colors",
-                    title: "Close",
-                    children: s.jsx("svg", {
-                        className: "w-5 h-5 text-white",
-                        fill: "none",
-                        viewBox: "0 0 24 24",
-                        stroke: "currentColor",
-                        strokeWidth: 2,
-                        children: s.jsx("path", {
-                            strokeLinecap: "round",
-                            strokeLinejoin: "round",
-                            d: "M15 19l-7-7 7-7"
-                        })
-                    })
-                }), s.jsx("div", {
-                    className: "w-10 h-10 rounded-full bg-white/20 flex items-center justify-center backdrop-blur-sm",
-                    children: s.jsx(SparkleIcon, {
-                        className: "w-5 h-5 text-white"
-                    })
-                }), s.jsxs("div", {
-                    children: [ s.jsx("h3", {
-                        className: "text-[15px] font-bold text-white tracking-tight",
-                        children: "MingMing AI"
-                    }), s.jsx("p", {
-                        className: "text-[11px] text-white/70 font-medium",
-                        children: "AI Assistant"
-                    }) ]
-                }) ]
-            }), s.jsx("button", {
-                onClick: onClearChat,
-                className: "p-2 rounded-lg hover:bg-white/20 transition-colors",
-                title: "Reset conversation",
-                children: s.jsx("svg", {
-                    className: "w-5 h-5 text-white/80",
-                    fill: "none",
-                    viewBox: "0 0 24 24",
-                    stroke: "currentColor",
-                    strokeWidth: 2,
-                    children: s.jsx("path", {
-                        strokeLinecap: "round",
-                        strokeLinejoin: "round",
-                        d: "M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182"
-                    })
-                })
-            }) ]
-        }), s.jsxs("div", {
-            className: "flex-1 overflow-y-auto px-4 py-4",
-            style: {
-                backgroundColor: "var(--bg-primary)"
-            },
-            children: [ !isAIAvailable && s.jsxs("div", {
-                className: "flex flex-col items-center justify-center h-full text-center px-6",
-                children: [ s.jsx("div", {
-                    className: "w-16 h-16 rounded-2xl flex items-center justify-center mb-4",
-                    style: {
-                        background: "rgba(245, 158, 11, 0.12)"
-                    },
-                    children: s.jsx("svg", {
-                        className: "w-8 h-8 text-amber-500",
-                        fill: "none",
-                        viewBox: "0 0 24 24",
-                        stroke: "currentColor",
-                        strokeWidth: 1.5,
-                        children: s.jsx("path", {
-                            strokeLinecap: "round",
-                            strokeLinejoin: "round",
-                            d: "M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"
-                        })
-                    })
-                }), s.jsx("p", {
-                    className: "text-sm font-semibold text-[var(--text-secondary)] mb-2",
-                    children: "AI Not Configured"
-                }), s.jsxs("p", {
-                    className: "text-xs text-[var(--text-tertiary)] leading-relaxed",
-                    children: [ "To use MingMing AI, go to ", s.jsx("strong", {
-                        children: "Settings → AI Settings"
-                    }), " and add your Gemini API key, then enable AI features." ]
-                }) ]
-            }), isAIAvailable && 0 === messages.length && !isLoading && s.jsxs("div", {
-                className: "flex flex-col items-center justify-center h-full text-center",
-                children: [ s.jsx("div", {
-                    className: "w-16 h-16 rounded-2xl bg-[var(--bg-tertiary)] flex items-center justify-center mb-4",
-                    children: s.jsx("svg", {
-                        className: "w-8 h-8 text-[var(--text-tertiary)]",
-                        fill: "none",
-                        viewBox: "0 0 24 24",
-                        stroke: "currentColor",
-                        strokeWidth: 1.5,
-                        children: s.jsx("path", {
-                            strokeLinecap: "round",
-                            strokeLinejoin: "round",
-                            d: "M8.625 9.75a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375m-13.5 3.01c0 1.6 1.123 2.994 2.707 3.227 1.087.16 2.185.283 3.293.369V21l4.184-4.183a1.14 1.14 0 01.778-.332 48.294 48.294 0 005.83-.498c1.585-.233 2.708-1.626 2.708-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0012 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018z"
-                        })
-                    })
-                }), s.jsx("p", {
-                    className: "text-sm text-[var(--text-secondary)] font-medium",
-                    children: "Start a conversation about this question"
-                }) ]
-            }), messages.map(e => s.jsx("div", {
-                className: "mb-4 " + ("user" === e.role ? "flex justify-end" : ""),
-                children: "user" === e.role ? s.jsxs("div", {
-                    className: "max-w-[85%]",
-                    children: [ s.jsx("div", {
-                        className: "px-4 py-2.5 rounded-2xl rounded-br-md text-white text-[13px] leading-relaxed",
-                        style: {
-                            background: "linear-gradient(135deg, var(--accent-primary), var(--accent-primary-hover))"
-                        },
-                        children: s.jsx("p", {
-                            className: "whitespace-pre-wrap",
-                            children: e.content
-                        })
-                    }), s.jsx("p", {
-                        className: "text-[10px] text-[var(--text-tertiary)] mt-1 text-right pr-1",
-                        children: new Date(e.timestamp).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit"
-                        })
-                    }) ]
-                }) : s.jsxs("div", {
-                    id: "mm-ai-msg-" + e.id,
-                    className: "max-w-[90%]",
-                    children: [ s.jsxs("div", {
-                        className: "flex items-center gap-2 mb-1.5",
-                        children: [ s.jsx("div", {
-                            className: "w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0",
-                            style: {
-                                background: "linear-gradient(135deg, var(--accent-primary), var(--accent-primary-hover))"
-                            },
-                            children: s.jsx(SparkleIcon, {
-                                className: "w-3.5 h-3.5 text-white"
-                            })
-                        }), s.jsx("span", {
-                            className: "text-xs font-semibold text-[var(--text-secondary)]",
-                            children: "MingMing AI"
-                        }) ]
-                    }), s.jsx("div", {
-                        className: "px-4 py-3 rounded-2xl rounded-tl-md border",
-                        style: {
-                            background: "var(--bg-secondary)",
-                            borderColor: "var(--border-color)",
-                            color: "var(--text-primary)"
-                        },
-                        children: RenderAIMessageMarkdown(e.content)
-                    }) ]
-                })
-            }, e.id)), isLoading && s.jsxs("div", {
-                className: "mb-4",
-                children: [ s.jsxs("div", {
-                    className: "flex items-center gap-2 mb-1.5",
-                    children: [ s.jsx("div", {
-                        className: "w-6 h-6 rounded-full flex items-center justify-center",
-                        style: {
-                            background: "linear-gradient(135deg, var(--accent-primary), var(--accent-primary-hover))"
-                        },
-                        children: s.jsx(SparkleIcon, {
-                            className: "w-3.5 h-3.5 text-white"
-                        })
-                    }), s.jsx("span", {
-                        className: "text-xs font-semibold text-[var(--text-secondary)]",
-                        children: "MingMing AI"
-                    }) ]
-                }), s.jsxs("div", {
-                    className: "inline-flex items-center gap-1.5 px-4 py-3 rounded-2xl rounded-tl-md border",
-                    style: {
-                        background: "var(--bg-secondary)",
-                        borderColor: "var(--border-color)"
-                    },
-                    children: [ s.jsxs("div", {
-                        className: "flex gap-1",
-                        children: [ s.jsx("span", {
-                            className: "w-2 h-2 rounded-full animate-bounce",
-                            style: {
-                                backgroundColor: "var(--accent-primary)",
-                                animationDelay: "0ms"
-                            }
-                        }), s.jsx("span", {
-                            className: "w-2 h-2 rounded-full animate-bounce",
-                            style: {
-                                backgroundColor: "var(--accent-primary)",
-                                animationDelay: "150ms"
-                            }
-                        }), s.jsx("span", {
-                            className: "w-2 h-2 rounded-full animate-bounce",
-                            style: {
-                                backgroundColor: "var(--accent-primary)",
-                                animationDelay: "300ms"
-                            }
-                        }) ]
-                    }), s.jsx("span", {
-                        className: "text-xs text-[var(--text-tertiary)] ml-1",
-                        children: "Thinking..."
-                    }) ]
-                }) ]
-            }), error && s.jsx("div", {
-                className: "flex justify-center mb-4",
-                children: s.jsx("div", {
-                    className: "px-4 py-2 rounded-xl text-xs text-center border max-w-[90%]",
-                    style: {
-                        color: "var(--incorrect)",
-                        background: "color-mix(in srgb, var(--incorrect) 10%, transparent)",
-                        borderColor: "color-mix(in srgb, var(--incorrect) 35%, transparent)"
-                    },
-                    children: error
-                })
-            }), s.jsx("div", {
-                ref: messageListRef
-            }) ]
-        }), s.jsxs("div", {
-            className: "flex items-end gap-2 px-4 py-3 border-t flex-shrink-0",
-            style: {
-                borderColor: "var(--border-color)",
-                backgroundColor: "var(--bg-secondary)"
-            },
-            children: [ s.jsx("textarea", {
-                ref: chatTextareaRef,
-                value: draftInput,
-                onChange: e => setDraftInput(e.target.value),
-                onKeyDown: handleComposerKeyDown,
-                placeholder: "Type your message...",
-                rows: 1,
-                className: "flex-1 resize-none rounded-xl border px-3 py-2.5 text-[13px] outline-none transition-colors focus:border-[var(--accent-primary)] bg-[var(--bg-tertiary)] text-[var(--text-primary)] placeholder-[var(--text-tertiary)]",
-                style: {
-                    maxHeight: "80px",
-                    borderColor: "var(--border-color)"
-                },
-                onInput: e => {
-                    const t = e.target;
-                    t.style.height = "0", t.style.height = Math.min(t.scrollHeight, 80) + "px";
-                },
-                disabled: isLoading || !isAIAvailable
-            }), s.jsx("button", {
-                onClick: sendMessage,
-                disabled: !draftInput.trim() || isLoading || !isAIAvailable,
-                className: "flex items-center justify-center w-10 h-10 rounded-xl transition-all duration-200 flex-shrink-0",
-                style: {
-                    background: draftInput.trim() && !isLoading ? "linear-gradient(135deg, var(--accent-primary), var(--accent-primary-hover))" : "var(--bg-tertiary)",
-                    color: draftInput.trim() && !isLoading ? "#ffffff" : "var(--text-tertiary)",
-                    cursor: draftInput.trim() && !isLoading ? "pointer" : "default"
-                },
-                title: "Send message",
-                children: s.jsx("svg", {
-                    className: "w-5 h-5",
-                    fill: "none",
-                    viewBox: "0 0 24 24",
-                    stroke: "currentColor",
-                    strokeWidth: 2,
-                    children: s.jsx("path", {
-                        strokeLinecap: "round",
-                        strokeLinejoin: "round",
-                        d: "M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5"
-                    })
-                })
-            }) ]
-        }), s.jsx("div", {
-            className: "px-4 py-2 text-[10px] text-[var(--text-tertiary)] leading-tight flex-shrink-0 border-t",
-            style: {
-                borderColor: "var(--border-color)",
-                backgroundColor: "var(--bg-secondary)",
-                borderRadius: isCompactWindow ? "0" : "0 0 16px 16px",
-                ...isCompactWindow ? {
-                    paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))"
-                } : {}
-            },
-            children: "Disclaimer: This information is for educational purposes only and is not medical advice; consult a qualified healthcare professional for any health concerns."
-        }) ]
-    }) : null;
-    return w.createPortal(s.jsxs(s.Fragment, {
-        children: [ toggleButtonElement, chatPanelElement ]
-    }), document.body);
 }
 
 function NormalizeUnicodeChars(e) {
@@ -4271,7 +4227,16 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         }
     }, currentQuestion = questions[currentQuestionIndex], currentAnswerOptions = currentQuestion && answersByQuestionId[currentQuestion.id] || [], selectedAnswerId = selectedAnswerByIndex[currentQuestionIndex], isAnswered = answeredByIndex[currentQuestionIndex], perOptionExplanationCount = currentAnswerOptions.reduce((e, t) => e + ((t.explanation || "").trim() ? 1 : 0), 0), matchesSelection = i.useCallback((e, t) => e === t.id || !!e && (e === t.answer_key || e === t.label), []), aiQuestionContainerRef = i.useRef(null), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: aiQuestionContainerRef
-    }), aiChat = useAiTutorChat();
+    }), aiChat = useAiTutorChat(), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, plainExplanationEligible = ("study" === mode || isReviewMode) && isAnswered && !perOptionExplanationCount && !!currentQuestion?.explanation, aiTabProps = {
+        messages: aiChat.messages,
+        isLoading: aiChat.isLoading,
+        error: aiChat.error,
+        isAIAvailable: aiChat.isAIAvailable,
+        hasSavedChat: aiChat.hasSavedChat,
+        suggestedQuestions: aiChat.suggestedQuestions,
+        onSendMessage: aiChat.sendMessage,
+        onClearChat: aiChat.clearChat
+    };
     i.useEffect(() => {
         aiWalkthrough.reset(currentQuestion?.id), aiChat.reset(currentQuestion?.id);
     }, [ currentQuestionIndex ]), i.useEffect(() => {
@@ -5730,7 +5695,47 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                                         }) ]
                                     }, e.id);
                                 })
-                            }), ("study" === mode || isReviewMode) && isAnswered && !perOptionExplanationCount && !!currentQuestion?.explanation && s.jsxs("div", {
+                            }), (aiTabEnabled || plainExplanationEligible) && (aiTabEnabled ? s.jsxs(ExplanationTabs, {
+                                activeTab: explanationTab,
+                                onTabChange: setExplanationTab,
+                                ai: s.jsx(AiTabContent, {
+                                    ...aiTabProps,
+                                    style: {
+                                        maxHeight: "70vh"
+                                    }
+                                }),
+                                explanationLabel: "Explanation",
+                                className: "mb-6 border-t px-4 py-4 sm:px-6",
+                                style: {
+                                    borderColor: themeTokens.border,
+                                    backgroundColor: themeTokens.contentBg
+                                },
+                                explanation: currentQuestion?.explanation ? s.jsx(SafeHtml, {
+                                    html: processQuestionImageHtml(currentQuestion.explanation || ""),
+                                    sanitizeLevel: "MEDICAL",
+                                    className: "amboss-explanation-content explanation-inner prose prose-sm max-w-none select-text",
+                                    style: {
+                                        fontSize: `${uiPreferences.fontSize}px`,
+                                        lineHeight: "1.65",
+                                        color: themeTokens.contentText,
+                                        fontFamily: "Lato, -apple-system, BlinkMacSystemFont, 'segoe ui', 'avenir next', avenir, 'helvetica neue', helvetica, ubuntu, roboto, noto, arial, sans-serif",
+                                        WebkitFontSmoothing: "antialiased",
+                                        MozOsxFontSmoothing: "grayscale",
+                                        textRendering: "optimizeLegibility",
+                                        fontWeight: 400,
+                                        letterSpacing: "0.1px",
+                                        display: "block",
+                                        width: "100%"
+                                    }
+                                }) : s.jsx("p", {
+                                    className: "text-sm leading-relaxed",
+                                    style: {
+                                        color: themeTokens.contentText,
+                                        opacity: .8
+                                    },
+                                    children: perOptionExplanationCount > 0 ? "Per-option explanations are shown with each answer choice." : "No explanation available for this question."
+                                })
+                            }) : s.jsxs("div", {
                                 className: "mb-6 border-t px-4 py-4 sm:px-6",
                                 style: {
                                     borderColor: themeTokens.border,
@@ -5761,7 +5766,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                                         width: "100%"
                                     }
                                 }) ]
-                            }), isAnswered && uiPreferences.showQuestionStats && (currentQuestion?.discipline || currentQuestion?.system || currentQuestion?.topic || bankId && currentQuestion) && s.jsxs("div", {
+                            })), isAnswered && uiPreferences.showQuestionStats && (currentQuestion?.discipline || currentQuestion?.system || currentQuestion?.topic || bankId && currentQuestion) && s.jsxs("div", {
                                 className: "flex flex-wrap gap-x-6 gap-y-2 px-4 py-3 border-t text-sm",
                                 style: {
                                     borderColor: themeTokens.border,
@@ -6021,18 +6026,6 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                 onClose: () => setSelectionToolbarVisible(!1),
                 settings: uiPreferences
             }), document.body) ]
-        }), isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults && s.jsx(AiChatPanel, {
-            messages: aiChat.messages,
-            isLoading: aiChat.isLoading,
-            error: aiChat.error,
-            isOpen: aiChat.isOpen,
-            isAIAvailable: aiChat.isAIAvailable,
-            hasSavedChat: aiChat.hasSavedChat,
-            suggestedQuestions: aiChat.suggestedQuestions,
-            onToggle: aiChat.toggle,
-            onClose: aiChat.close,
-            onSendMessage: aiChat.sendMessage,
-            onClearChat: aiChat.clearChat
         }), s.jsx(Ps, {
             isOpen: isEndBlockModalOpen,
             title: "End Block?",
@@ -10330,9 +10323,9 @@ function AudioPlayerButton({audioFiles: audioFiles, resourceId: resourceId, labe
     });
 }
 
-function NbmeExplanationPanel({explanation: explanation, isHtml: isHtml = !0, selectedAnswer: selectedAnswer, correctAnswer: correctAnswer, audioFiles: audioFiles = [], resourceId: resourceId, choiceExplanations: choiceExplanations, educationalObjective: educationalObjective, discipline: discipline, system: system, topic: topic, references: references = [], bankId: bankId, questionId: questionId, submitted: submitted, showQuestionStats: showQuestionStats = !0, panePercent: panePercent}) {
+function NbmeExplanationPanel({explanation: explanation, isHtml: isHtml = !0, selectedAnswer: selectedAnswer, correctAnswer: correctAnswer, audioFiles: audioFiles = [], resourceId: resourceId, choiceExplanations: choiceExplanations, educationalObjective: educationalObjective, discipline: discipline, system: system, topic: topic, references: references = [], bankId: bankId, questionId: questionId, submitted: submitted, aiContent: aiContent, activeTab: activeTab, onTabChange: onTabChange, showQuestionStats: showQuestionStats = !0, panePercent: panePercent}) {
     return s.jsxs("div", {
-        className: "flex-1 overflow-auto border-l",
+        className: aiContent ? "flex-1 flex flex-col min-h-0 overflow-hidden border-l" : "flex-1 overflow-auto border-l",
         style: {
             backgroundColor: "var(--nbme-bg)",
             borderColor: "var(--nbme-border)",
@@ -10342,17 +10335,8 @@ function NbmeExplanationPanel({explanation: explanation, isHtml: isHtml = !0, se
                 minWidth: 0
             } : {}
         },
-        children: [ s.jsx("div", {
-            className: "px-6",
-            children: s.jsx("div", {
-                className: "py-2 text-sm font-bold border-b-2",
-                style: {
-                    borderColor: "var(--nbme-primary)",
-                    color: "var(--nbme-fg)"
-                },
-                children: "Explanation"
-            })
-        }), s.jsxs("div", {
+        children: [ (() => {
+            const explanationBody = s.jsxs("div", {
             className: "p-6 leading-relaxed",
             style: {
                 color: "var(--nbme-content-text)",
@@ -10509,11 +10493,32 @@ function NbmeExplanationPanel({explanation: explanation, isHtml: isHtml = !0, se
                     })
                 })
             }) ]
-        }) ]
+            });
+            return aiContent ? s.jsx(ExplanationTabs, {
+                activeTab: activeTab,
+                onTabChange: onTabChange,
+                ai: aiContent,
+                explanationLabel: "Explanation",
+                className: "flex-1 min-h-0",
+                explanation: explanationBody
+            }) : s.jsxs(s.Fragment, {
+                children: [ s.jsx("div", {
+                    className: "px-6",
+                    children: s.jsx("div", {
+                        className: "py-2 text-sm font-bold border-b-2",
+                        style: {
+                            borderColor: "var(--nbme-primary)",
+                            color: "var(--nbme-fg)"
+                        },
+                        children: "Explanation"
+                    })
+                }), explanationBody ]
+            });
+        })() ]
     });
 }
 
-function QuestionStemAndChoices({questionText: questionText, choices: choices, selectedAnswer: selectedAnswer, onSelectAnswer: onSelectAnswer, onSubmit: onSubmit, submitted: submitted, correctAnswer: correctAnswer, percentCorrect: percentCorrect, timeSpent: timeSpent, fontSize: fontSize, isExamMode: isExamMode, isExamSubmitted: isExamSubmitted, eliminatedAnswers: eliminatedAnswers, onToggleElimination: onToggleElimination, explanation: explanation, showInlineExplanation: showInlineExplanation, audioFiles: audioFiles = [], resourceId: resourceId, questionTextRef: questionTextRef, aiOverview: aiOverview, discipline: discipline, system: system, topic: topic, bankId: bankId, questionId: questionId, showQuestionStats: showQuestionStats = !0, panePercent: panePercent, versionYear: versionYear}) {
+function QuestionStemAndChoices({questionText: questionText, choices: choices, selectedAnswer: selectedAnswer, onSelectAnswer: onSelectAnswer, onSubmit: onSubmit, submitted: submitted, correctAnswer: correctAnswer, percentCorrect: percentCorrect, timeSpent: timeSpent, fontSize: fontSize, isExamMode: isExamMode, isExamSubmitted: isExamSubmitted, eliminatedAnswers: eliminatedAnswers, onToggleElimination: onToggleElimination, explanation: explanation, showInlineExplanation: showInlineExplanation, audioFiles: audioFiles = [], resourceId: resourceId, questionTextRef: questionTextRef, aiOverview: aiOverview, discipline: discipline, system: system, topic: topic, bankId: bankId, questionId: questionId, aiContent: aiContent, activeTab: activeTab, onTabChange: onTabChange, showQuestionStats: showQuestionStats = !0, panePercent: panePercent, versionYear: versionYear}) {
     const showAnswerFeedback = submitted && !isExamMode, isCorrectAnswerSelected = showAnswerFeedback && selectedAnswer === correctAnswer, isAnswerLocked = submitted || isExamSubmitted;
     return s.jsx("div", {
         className: "flex-1 overflow-auto p-4 sm:p-6 lg:p-8 min-w-0",
@@ -10777,19 +10782,9 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                     },
                     children: "Submit"
                 })
-            }), showInlineExplanation && showAnswerFeedback && explanation && s.jsxs("div", {
-                className: "mt-6 border-t pt-6",
-                style: {
-                    borderColor: "var(--nbme-border)"
-                },
-                children: [ s.jsx("div", {
-                    className: "px-4 py-1.5 text-sm font-bold border-b-2 mb-4",
-                    style: {
-                        borderColor: "var(--nbme-primary)",
-                        color: "var(--nbme-fg)"
-                    },
-                    children: "Explanation"
-                }), s.jsx("div", {
+            }), showInlineExplanation && showAnswerFeedback && explanation && (() => {
+                const explanationBody = s.jsxs(s.Fragment, {
+                    children: [ s.jsx("div", {
                     className: "leading-relaxed",
                     style: {
                         color: "var(--nbme-content-text)"
@@ -10891,7 +10886,32 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                         })
                     })
                 }) ]
-            }) ]
+                });
+                return aiContent ? s.jsx(ExplanationTabs, {
+                    activeTab: activeTab,
+                    onTabChange: onTabChange,
+                    ai: aiContent,
+                    explanationLabel: "Explanation",
+                    className: "mt-6 border-t pt-6",
+                    style: {
+                        borderColor: "var(--nbme-border)"
+                    },
+                    explanation: explanationBody
+                }) : s.jsxs("div", {
+                    className: "mt-6 border-t pt-6",
+                    style: {
+                        borderColor: "var(--nbme-border)"
+                    },
+                    children: [ s.jsx("div", {
+                        className: "px-4 py-1.5 text-sm font-bold border-b-2 mb-4",
+                        style: {
+                            borderColor: "var(--nbme-primary)",
+                            color: "var(--nbme-fg)"
+                        },
+                        children: "Explanation"
+                    }), explanationBody ]
+                });
+            })() ]
         })
     });
     var legacyUnusedVarM;
@@ -11336,7 +11356,16 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         fullWords: uiSettings.highlightFullWords
     }), currentQuestion = questions[currentQuestionIndex], currentQuestionKey = currentQuestion ? String(currentQuestion.question_id || currentQuestion.id) : "", currentAnswerOptions = currentQuestion && answersByQuestionId[currentQuestion.id] || [], selectedAnswer = selectedAnswerByIndex[currentQuestionIndex], isAnswered = answeredByIndex[currentQuestionIndex] || !1, questionTextRef = i.useRef(null), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: questionTextRef
-    }), aiChat = useAiTutorChat();
+    }), aiChat = useAiTutorChat(), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiSettings.aiChatbot && !showResults, aiTabProps = {
+        messages: aiChat.messages,
+        isLoading: aiChat.isLoading,
+        error: aiChat.error,
+        isAIAvailable: aiChat.isAIAvailable,
+        hasSavedChat: aiChat.hasSavedChat,
+        suggestedQuestions: aiChat.suggestedQuestions,
+        onSendMessage: aiChat.sendMessage,
+        onClearChat: aiChat.clearChat
+    };
     i.useEffect(() => {
         aiWalkthrough.reset(currentQuestion?.id), aiChat.reset(currentQuestion?.id);
     }, [ currentQuestionIndex ]), i.useEffect(() => {
@@ -12577,6 +12606,14 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     questionId: currentQuestion.question_id,
                     showQuestionStats: uiSettings.showQuestionStats,
                     panePercent: nbmeSplitPaneVisible ? 100 - nbmeSplitPanePercent : void 0,
+                    aiContent: aiTabEnabled ? s.jsx(AiTabContent, {
+                        ...aiTabProps,
+                        style: {
+                            maxHeight: "70vh"
+                        }
+                    }) : null,
+                    activeTab: explanationTab,
+                    onTabChange: setExplanationTab,
                     aiOverview: {
                         isAvailable: aiWalkthrough.isAIAvailable,
                         isLoading: aiWalkthrough.isLoading,
@@ -12610,7 +12647,13 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     questionId: currentQuestion.question_id,
                     submitted: isAnswered,
                     showQuestionStats: uiSettings.showQuestionStats,
-                    panePercent: nbmeSplitPanePercent
+                    panePercent: nbmeSplitPanePercent,
+                    aiContent: aiTabEnabled ? s.jsx(AiTabContent, {
+                        ...aiTabProps,
+                        className: "h-full"
+                    }) : null,
+                    activeTab: explanationTab,
+                    onTabChange: setExplanationTab
                 }) ]
             }) ]
         }), s.jsx(BlockTimerDisplay, {
@@ -12963,18 +13006,6 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     children: [ "Flashcard: ", "front" === pendingFlashcard.side ? "Front" : "Back", " side active" ]
                 }) ]
             })
-        }), isAnswered && ("exam" !== mode || isReviewMode) && uiSettings.aiChatbot && !showResults && s.jsx(AiChatPanel, {
-            messages: aiChat.messages,
-            isLoading: aiChat.isLoading,
-            error: aiChat.error,
-            isOpen: aiChat.isOpen,
-            isAIAvailable: aiChat.isAIAvailable,
-            hasSavedChat: aiChat.hasSavedChat,
-            suggestedQuestions: aiChat.suggestedQuestions,
-            onToggle: aiChat.toggle,
-            onClose: aiChat.close,
-            onSendMessage: aiChat.sendMessage,
-            onClearChat: aiChat.clearChat
         }), s.jsx(NotebookPanel, {
             contextType: "question",
             contextId: String(questions[currentQuestionIndex]?.question_id || questions[currentQuestionIndex]?.id),
@@ -16145,25 +16176,13 @@ function ReviewAnswerOption({answerKey: answerKey, answerText: answerText, answe
     });
 }
 
-function ReviewExplanationPanel({explanation: explanation, textColor: textColor = "hsl(222.2, 84%, 4.9%)", audioFiles: audioFiles = [], resourceId: resourceId, discipline: discipline, system: system, topic: topic, references: references = [], bankId: bankId, questionId: questionId, submitted: submitted, showQuestionStats: showQuestionStats = !0}) {
+function ReviewExplanationPanel({explanation: explanation, textColor: textColor = "hsl(222.2, 84%, 4.9%)", audioFiles: audioFiles = [], resourceId: resourceId, discipline: discipline, system: system, topic: topic, references: references = [], bankId: bankId, questionId: questionId, submitted: submitted, aiContent: aiContent, activeTab: activeTab, onTabChange: onTabChange, showQuestionStats: showQuestionStats = !0}) {
     const handleReferenceLinkClick = i.useCallback((e, t) => {
         e.preventDefault(), t && (t.startsWith("http://") || t.startsWith("https://")) && window.open(t, "_blank", "noopener,noreferrer");
     }, []);
-    return s.jsxs("div", {
-        className: "space-y-3",
-        style: {
-            userSelect: "text"
-        },
-        children: [ s.jsx("h2", {
-            className: "text-sm font-bold border-b-2",
-            style: {
-                color: textColor,
-                borderBottom: "2px solid",
-                borderColor: textColor,
-                userSelect: "text"
-            },
-            children: "Explanation"
-        }), s.jsx(SafeHtml, {
+    return (() => {
+        const explanationBody = s.jsxs(s.Fragment, {
+        children: [ s.jsx(SafeHtml, {
             html: explanation,
             sanitizeLevel: "MEDICAL",
             className: "leading-relaxed uworld-explanation-content",
@@ -16291,7 +16310,40 @@ function ReviewExplanationPanel({explanation: explanation, textColor: textColor 
         }), s.jsx("style", {
             children: '\n        .uworld-explanation-content img {\n          max-width: 600px;\n          height: auto;\n          display: block;\n          margin: 1rem 0;\n        }\n        .uworld-explanation-content a {\n          color: #4A90E2;\n          text-decoration: none;\n          cursor: pointer;\n          user-select: text;\n          -webkit-user-select: text;\n          -webkit-user-drag: none;\n        }\n        .uworld-explanation-content a:hover {\n          text-decoration: underline;\n        }\n        .uworld-explanation-content a[href*="media"],\n        .uworld-explanation-content a[href*="Media"],\n        .uworld-explanation-content a[href*="Images"],\n        .uworld-explanation-content a[href*="images"] {\n          color: #2979FF;\n          text-decoration: underline;\n          text-decoration-style: dotted;\n          text-underline-offset: 2px;\n          cursor: pointer;\n          font-weight: 500;\n          user-select: text;\n          -webkit-user-select: text;\n          -webkit-user-drag: none;\n        }\n        .uworld-explanation-content a[href*="media"]:hover,\n        .uworld-explanation-content a[href*="Media"]:hover,\n        .uworld-explanation-content a[href*="Images"]:hover,\n        .uworld-explanation-content a[href*="images"]:hover {\n          color: #1565C0;\n          text-decoration-style: solid;\n        }\n      '
         }) ]
-    });
+        });
+        return aiContent ? s.jsx(ExplanationTabs, {
+            activeTab: activeTab,
+            onTabChange: onTabChange,
+            ai: aiContent,
+            explanationLabel: "Explanation",
+            className: "h-full",
+            explanation: s.jsx("div", {
+                className: "space-y-3",
+                style: {
+                    userSelect: "text"
+                },
+                children: explanationBody
+            })
+        }) : s.jsxs("div", {
+            className: "space-y-3",
+            style: {
+                userSelect: "text"
+            },
+            children: [ s.jsx("h2", {
+                className: "text-sm font-bold border-b-2",
+                style: {
+                    color: textColor,
+                    borderBottom: "2px solid",
+                    borderColor: textColor,
+                    userSelect: "text"
+                },
+                children: "Explanation"
+            }), s.jsx("div", {
+                className: "space-y-3",
+                children: explanationBody
+            }) ]
+        });
+    })();
 }
 
 function ReviewItemStatusBar({currentItem: currentItem, totalItems: totalItems, questionId: questionId, isMarked: isMarked, difficulty: difficulty, showDifficulty: showDifficulty, hasImages: hasImages, hasSeenImages: hasSeenImages, onToggleMark: onToggleMark, onPrevious: onPrevious, onNext: onNext, onShowImages: onShowImages, onSettingsClick: onSettingsClick, onNavigatorClick: onNavigatorClick, showIconLabels: showIconLabels = !1, isReviewMode: isReviewMode, onBackToResults: onBackToResults}) {
@@ -17303,7 +17355,16 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
     }, [ currentQuestionIndex, loadedQuestionCount, totalQuestions, isLoadingQuestions, isLoadingMore, dbPath ]);
     const currentQuestion = questions[currentQuestionIndex], currentQuestionKey = currentQuestion ? String(currentQuestion.question_id || currentQuestion.id) : "", currentAnswerOptions = currentQuestion && answersByQuestionId[currentQuestion.id] || [], selectedAnswer = selectedAnswerByIndex[currentQuestionIndex], isAnswered = answeredByIndex[currentQuestionIndex] || !1, aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: aiQuestionContainerRef
-    }), aiChat = useAiTutorChat();
+    }), aiChat = useAiTutorChat(), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, aiTabProps = {
+        messages: aiChat.messages,
+        isLoading: aiChat.isLoading,
+        error: aiChat.error,
+        isAIAvailable: aiChat.isAIAvailable,
+        hasSavedChat: aiChat.hasSavedChat,
+        suggestedQuestions: aiChat.suggestedQuestions,
+        onSendMessage: aiChat.sendMessage,
+        onClearChat: aiChat.clearChat
+    };
     i.useEffect(() => {
         aiWalkthrough.reset(currentQuestion?.id), aiChat.reset(currentQuestion?.id);
     }, [ currentQuestionIndex ]), i.useEffect(() => {
@@ -18125,7 +18186,15 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                                     bankId: bankId?.toString(),
                                     questionId: currentQuestion.question_id,
                                     submitted: isAnswered,
-                                    showQuestionStats: uiPreferences.showQuestionStats
+                                    showQuestionStats: uiPreferences.showQuestionStats,
+                                    aiContent: aiTabEnabled ? s.jsx(AiTabContent, {
+                                        ...aiTabProps,
+                                        style: {
+                                            maxHeight: "70vh"
+                                        }
+                                    }) : null,
+                                    activeTab: explanationTab,
+                                    onTabChange: setExplanationTab
                                 })
                             }) ]
                         }) : s.jsx("div", {
@@ -18181,7 +18250,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                         flex: `1 1 ${mingmingSplitPanePercent}%`
                     },
                     children: s.jsx("div", {
-                        className: "px-4 sm:px-6 md:px-8 py-4 sm:py-6 md:py-8",
+                        className: "px-4 sm:px-6 md:px-8 py-4 sm:py-6 md:py-8 h-full flex flex-col min-h-0",
                         style: {
                             fontSize: `${uiPreferences.fontSize}px`,
                             fontFamily: 'Arial, "Helvetica Neue", Helvetica, sans-serif'
@@ -18198,7 +18267,13 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                             bankId: bankId?.toString(),
                             questionId: currentQuestion.question_id,
                             submitted: isAnswered,
-                            showQuestionStats: uiPreferences.showQuestionStats
+                            showQuestionStats: uiPreferences.showQuestionStats,
+                            aiContent: aiTabEnabled ? s.jsx(AiTabContent, {
+                                ...aiTabProps,
+                                className: "h-full"
+                            }) : null,
+                            activeTab: explanationTab,
+                            onTabChange: setExplanationTab
                         })
                     })
                 }) ] }), mingmingNavOverlay, !isMingmingNavLeft && mingmingNavSidebar ]
@@ -18487,18 +18562,6 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                     children: [ "Flashcard: ", "front" === pendingFlashcard.side ? "Front" : "Back", " side active" ]
                 }) ]
             })
-        }), isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults && s.jsx(AiChatPanel, {
-            messages: aiChat.messages,
-            isLoading: aiChat.isLoading,
-            error: aiChat.error,
-            isOpen: aiChat.isOpen,
-            isAIAvailable: aiChat.isAIAvailable,
-            hasSavedChat: aiChat.hasSavedChat,
-            suggestedQuestions: aiChat.suggestedQuestions,
-            onToggle: aiChat.toggle,
-            onClose: aiChat.close,
-            onSendMessage: aiChat.sendMessage,
-            onClearChat: aiChat.clearChat
         }), s.jsx(NotebookPanel, {
             contextType: "question",
             contextId: String(questions[currentQuestionIndex]?.question_id || questions[currentQuestionIndex]?.id),
