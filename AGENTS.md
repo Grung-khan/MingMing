@@ -40,6 +40,17 @@
 - Vite also serves `GET /local-databases/index.json` (dynamic directory scan) and a transparent GIF for missing images (both via the `serve-precompiled` plugin in `vite.config.js`). There are no publisher-specific dev endpoints.
 - Custom protocol `mingming-local://` registered in `lib.rs`. WebView2 can't use custom schemes in `fetch()` — interceptors rewrite to `http://mingming-local.localhost/`.
 
+## AI Features (question-bank session)
+
+- Architecture: `docs/AI_ARCHITECTURE.md`. Prompt contract: `docs/AI_PROMPTS.md`.
+- AI chat is a **tab beside Explanation** in the explanation pane (`qbank.js`). AI Overview stays under the question stem. There is no floating AI chat overlay.
+- **Prompts:** `ai-prompt-registry.js` owns the two editable prompts (`chat.system`, `explanation.style`) and the internal mode snippets. Overrides live in `MM_ai_prompts`; defaults stay in code. Never move a prompt literal into a feature module.
+- **Per-bank AI prefs:** `MM_qbank_ai_map` through `qbank-ai-map.js`.
+- **AI explanations:** `ai-explanation-cache.js` (RAM LRU) plus the optional `ai-explanations.jsonl` beside the bank DB, written by `src-tauri/src/ai_cache.rs`. Never IndexedDB. Chat is never persisted.
+- **Library grounding is confined and read-only.** `ai-library-tools.js` may reach only the one user-selected library, through `src-tauri/src/ai_library.rs`: a dedicated `SQLITE_OPEN_READ_ONLY` handle with `query_only=ON`, four fixed commands, and no model-supplied SQL, path, or db id. Never widen this.
+- **Context:** `ai-context.js` is the only place that decides what question data may be sent. Never pass raw question objects to the model.
+- The AI disclaimer lives in **Settings → AI**, not in chat.
+
 ## Rust ↔ JS Contract (easy to break)
 - **All content-DB calls go through `public/assets/db-invoke.js` (`dbInvoke`).** Never hand-roll `invoke("db_query", …)`.
   - `db_query` / `db_exec` / `db_register` / `db_search` / `db_search_questions` / `db_toc_search` take a **struct** param → must be sent as `{ req: { …snake_case } }`.
