@@ -421,8 +421,8 @@ function PromptEditorCard({ id }) {
 
 function AiSettingsPanel() {
     // Write-only key field: `i` is the unsaved draft, never the stored key.
-    // `keyConfigured` only records that MM_ai_settings already holds one.
-    const t = Ae.getSettings(), [a, s] = r.useState(t.enabled), [i, n] = r.useState(""), [keyConfigured, setKeyConfigured] = r.useState(!!t.apiKey), [l, h] = r.useState(t.additionalApiKeys ?? []), [v, g] = r.useState(!1), [b, y] = r.useState(!1), [f, j] = r.useState(!1), [w, N] = r.useState(!1), k = r.useCallback(e => {
+    // `keyConfigured` only records that the saved AI settings already hold one.
+    const t = Ae.getSettings(), [a, s] = r.useState(t.enabled), [i, n] = r.useState(""), [keyConfigured, setKeyConfigured] = r.useState(!!t.apiKey), [l, h] = r.useState(t.additionalApiKeys ?? []), [v, g] = r.useState(!1), [b, y] = r.useState(!1), [f, j] = r.useState(!1), [w, N] = r.useState(!1), [persistExplanations, setPersistExplanations] = r.useState(!!t.persistExplanations), k = r.useCallback(e => {
         s(e), Ae.saveSettings({
             enabled: e,
             apiKey: Ae.getSettings().apiKey,
@@ -570,6 +570,37 @@ function AiSettingsPanel() {
                         children: [ e.jsx(u, {
                             size: 12
                         }), "Clear key" ]
+                    }) ]
+                }), e.jsxs("div", {
+                    className: "flex items-center justify-between gap-4 pt-3",
+                    style: {
+                        borderTop: "1px solid var(--border-color)"
+                    },
+                    children: [ e.jsxs("div", {
+                        children: [ e.jsx("div", {
+                            className: "text-[var(--text-primary)] font-medium",
+                            children: "Save AI explanations"
+                        }), e.jsx("div", {
+                            className: "text-[var(--text-secondary)] text-sm",
+                            children: persistExplanations ? "On" : "Off"
+                        }), e.jsx("p", {
+                            className: "text-[11px] leading-relaxed mt-0.5",
+                            style: {
+                                color: "var(--text-secondary)"
+                            },
+                            children: "Stores AI explanations inside each question bank's folder, in a separate file. Chat is never saved. Off by default."
+                        }) ]
+                    }), e.jsx("div", {
+                        className: "shrink-0 ml-4",
+                        children: e.jsx(Ce, {
+                            checked: persistExplanations,
+                            onCheckedChange: next => {
+                                setPersistExplanations(next), Ae.saveSettings({
+                                    persistExplanations: next
+                                });
+                            },
+                            "aria-label": "Save AI explanations"
+                        })
                     }) ]
                 }) ]
             }) ]
