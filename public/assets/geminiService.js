@@ -150,16 +150,18 @@ function isAllowedImageUrl(url) {
     const trimmed = url.trim();
     if (!trimmed) return !1;
     if (trimmed.startsWith("data:") || trimmed.startsWith("mingming-local:")) return !0;
+    const loc = globalThis.location;
     let parsed;
     try {
-        parsed = new URL(trimmed, globalThis.location?.origin || void 0);
+        parsed = new URL(trimmed, loc?.href || loc?.origin || void 0);
     } catch {
         return !1;
     }
-    if ("http:" !== parsed.protocol && "https:" !== parsed.protocol) return !1;
+    // WebView2 rewrites the custom scheme to this host; it is always app content.
     if ("mingming-local.localhost" === parsed.hostname) return !0;
-    const origin = globalThis.location?.origin;
-    return !!origin && parsed.origin === origin;
+    // Any scheme is app content when it matches the document origin: http in the
+    // dev server, tauri://localhost on WebKitGTK/WKWebView, custom-scheme webviews.
+    return !!loc && parsed.protocol === loc.protocol && parsed.host === loc.host;
 }
 
 // Data URLs never touch the network: decode the payload in place, under the
