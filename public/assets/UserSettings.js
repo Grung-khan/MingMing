@@ -442,7 +442,9 @@ const AiPrivacyCard = () => {
                     children: [ e.jsx("li", {
                         children: "The question stem, answer choices, correct answer, your answer and result, and the official explanation."
                     }), e.jsx("li", {
-                        children: "Lab/table text, image attachments, and attempt history."
+                        children: "Lab/table text and attempt history."
+                    }), e.jsx("li", {
+                        children: "image attachments (only when Send question images is on)."
                     }), e.jsx("li", {
                         children: "Notes, only when you include them."
                     }), e.jsx("li", {
@@ -480,7 +482,7 @@ const AiPrivacyCard = () => {
 function AiSettingsPanel() {
     // Write-only key field: `i` is the unsaved draft, never the stored key.
     // `keyConfigured` only records that the saved AI settings already hold one.
-    const t = Ae.getSettings(), [a, s] = r.useState(t.enabled), [i, n] = r.useState(""), [keyConfigured, setKeyConfigured] = r.useState(!!t.apiKey), [l, h] = r.useState(t.additionalApiKeys ?? []), [v, g] = r.useState(!1), [b, y] = r.useState(!1), [f, j] = r.useState(!1), [w, N] = r.useState(!1), [persistExplanations, setPersistExplanations] = r.useState(!!t.persistExplanations), [libraryGrounding, setLibraryGrounding] = r.useState(t.libraryGrounding !== !1), k = r.useCallback(e => {
+    const t = Ae.getSettings(), [a, s] = r.useState(t.enabled), [i, n] = r.useState(""), [keyConfigured, setKeyConfigured] = r.useState(!!t.apiKey), [l, h] = r.useState(t.additionalApiKeys ?? []), [v, g] = r.useState(!1), [b, y] = r.useState(!1), [f, j] = r.useState(!1), [w, N] = r.useState(!1), [persistExplanations, setPersistExplanations] = r.useState(!!t.persistExplanations), [libraryGrounding, setLibraryGrounding] = r.useState(t.libraryGrounding !== !1), [sendImages, setSendImages] = r.useState(t.sendImages !== !1), k = r.useCallback(e => {
         s(e), Ae.saveSettings({
             enabled: e,
             apiKey: Ae.getSettings().apiKey,
@@ -689,6 +691,37 @@ function AiSettingsPanel() {
                                 });
                             },
                             "aria-label": "Library grounding"
+                        })
+                    }) ]
+                }), e.jsxs("div", {
+                    className: "flex items-center justify-between gap-4 pt-3",
+                    style: {
+                        borderTop: "1px solid var(--border-color)"
+                    },
+                    children: [ e.jsxs("div", {
+                        children: [ e.jsx("div", {
+                            className: "text-[var(--text-primary)] font-medium",
+                            children: "Send question images"
+                        }), e.jsx("div", {
+                            className: "text-[var(--text-secondary)] text-sm",
+                            children: sendImages ? "On" : "Off"
+                        }), e.jsx("p", {
+                            className: "text-[11px] leading-relaxed mt-0.5",
+                            style: {
+                                color: "var(--text-secondary)"
+                            },
+                            children: "Attach question images to AI requests. Off sends text only. Images can cost more tokens."
+                        }) ]
+                    }), e.jsx("div", {
+                        className: "shrink-0 ml-4",
+                        children: e.jsx(Ce, {
+                            checked: sendImages,
+                            onCheckedChange: next => {
+                                setSendImages(next), Ae.saveSettings({
+                                    sendImages: next
+                                });
+                            },
+                            "aria-label": "Send question images"
                         })
                     }) ]
                 }) ]
