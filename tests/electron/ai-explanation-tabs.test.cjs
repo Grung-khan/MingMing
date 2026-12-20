@@ -38,7 +38,7 @@ test('AI tab reuses the existing markdown renderer and settings deep link', () =
 
 test('all three session screens keep the chat hook and gate the AI tab', () => {
   const src = readQbank();
-  const hookMounts = src.match(/aiChat = useAiTutorChat\(\{ library: aiLibrary \}\)/g) || [];
+  const hookMounts = src.match(/aiChat = useAiTutorChat\(\{ library: aiLibrary, chatScope: progressKey \}\)/g) || [];
   const prefetchTabStates = src.match(/useExplanationTabState\(isAnswered, prefetchEnabled \? "ai" : "explanation"\)/g) || [];
 
   assert.equal(hookMounts.length, 3, 'one hook per session screen');

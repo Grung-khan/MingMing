@@ -1183,8 +1183,8 @@ function stripChatDecorations(messages) {
     });
 }
 
-function useAiTutorChat({ library: library } = {}) {
-    const [messages, setMessages] = i.useState([]), [isLoading, setIsLoading] = i.useState(!1), [error, setError] = i.useState(null), [isOpen, setIsOpen] = i.useState(!1), [isAIAvailable, setIsAIAvailable] = i.useState(!1), [hasSavedChat, setHasSavedChat] = i.useState(!1), [suggestedQuestions, setSuggestedQuestions] = i.useState([]), [toolActivity, setToolActivity] = i.useState(null), questionContextRef = i.useRef(null), chatIdRef = i.useRef(""), messagesHistoryRef = i.useRef([]), libraryRef = i.useRef(null), sessionRef = i.useRef(null), retrievedDocsRef = i.useRef([]), abortRef = i.useRef(null);
+function useAiTutorChat({ library: library, chatScope: chatScope } = {}) {
+    const [messages, setMessages] = i.useState([]), [isLoading, setIsLoading] = i.useState(!1), [error, setError] = i.useState(null), [isOpen, setIsOpen] = i.useState(!1), [isAIAvailable, setIsAIAvailable] = i.useState(!1), [hasSavedChat, setHasSavedChat] = i.useState(!1), [suggestedQuestions, setSuggestedQuestions] = i.useState([]), [toolActivity, setToolActivity] = i.useState(null), questionContextRef = i.useRef(null), chatIdRef = i.useRef(""), messagesHistoryRef = i.useRef([]), libraryRef = i.useRef(null), sessionRef = i.useRef(null), retrievedDocsRef = i.useRef([]), abortRef = i.useRef(null), requestIdRef = i.useRef(0);
     libraryRef.current = library || null;
     i.useEffect(() => {
         messagesHistoryRef.current = messages;
@@ -1197,12 +1197,15 @@ function useAiTutorChat({ library: library } = {}) {
     }, []);
     // One confined tool session per chat, bound to the user-selected library.
     // The session closes over its db id; no other library is ever reachable.
+    // Aborting also bumps the request generation, so a late reply from the old
+    // request is discarded instead of landing under the next question.
     const abortInFlight = i.useCallback(() => {
+        requestIdRef.current += 1;
         const controller = abortRef.current;
         abortRef.current = null;
         controller && controller.abort();
     }, []), dropLibrarySession = i.useCallback(() => {
-        abortInFlight(), sessionRef.current = null, retrievedDocsRef.current = [], setToolActivity(null);
+        abortInFlight(), setIsLoading(!1), sessionRef.current = null, retrievedDocsRef.current = [], setToolActivity(null);
     }, [ abortInFlight ]), openLibrarySession = i.useCallback(() => {
         if (sessionRef.current) return sessionRef.current;
         const dbId = libraryRef.current?.selected?.dbId;
@@ -1240,17 +1243,21 @@ function useAiTutorChat({ library: library } = {}) {
             timestamp: Date.now()
         }, o = [ ...messagesHistoryRef.current, a ];
         setMessages(o), messagesHistoryRef.current = o, setIsLoading(!0), setError(null);
+        abortInFlight();
         const controller = new AbortController();
         abortRef.current = controller;
+        const myRequestId = requestIdRef.current, isStaleRequest = () => controller.signal.aborted || requestIdRef.current !== myRequestId;
         const session = openLibrarySession(), tools = session && geminiClient.getSettings().libraryGrounding ? buildLibraryToolDeclarations() : undefined;
         // Audit metadata only: tool, selected db id, query prefix, doc id.
         // Results and article text never reach the log.
+        // Bound to the session captured at send time: a library switch or an
+        // abort fails the tool closed instead of redirecting the running request.
         const executeTool = async (name, args) => {
-            const active = sessionRef.current;
-            if (!active) return {
+            const active = session;
+            if (!active || sessionRef.current !== active || controller.signal.aborted) return {
                 ok: !1,
                 code: "no_session",
-                reason: "library session not open"
+                reason: controller.signal.aborted ? "request aborted" : "library session changed"
             };
             at.info("AI library tool call", {
                 tool: name,
@@ -1308,9 +1315,10 @@ function useAiTutorChat({ library: library } = {}) {
                 citations: citations,
                 timestamp: Date.now()
             }, d = [ ...o, c ];
+            if (isStaleRequest()) return;
             setMessages(d), messagesHistoryRef.current = d, setHasSavedChat(!0), chatIdRef.current && geminiClient.saveChatHistory(chatIdRef.current, stripChatDecorations(d));
         } catch (err) {
-            if (controller.signal.aborted || isAbortLikeError(err)) return;
+            if (isStaleRequest() || isAbortLikeError(err)) return;
             at.warn("AI chat failed", {
                 message: err instanceof Error ? err.message : String(err),
                 code: err?.code,
@@ -1318,20 +1326,22 @@ function useAiTutorChat({ library: library } = {}) {
             }, "AiTutorChat");
             setError(aiChatErrorText(err));
         } finally {
-            const current = abortRef.current;
-            (current === controller || current === null) && (current === controller && (abortRef.current = null), setToolActivity(null), setIsLoading(!1));
+            abortRef.current === controller && (abortRef.current = null, setToolActivity(null), setIsLoading(!1));
         }
-    }, [ isLoading, openLibrarySession ]), clearChat = i.useCallback(() => {
+    }, [ isLoading, openLibrarySession, abortInFlight ]), clearChat = i.useCallback(() => {
         dropLibrarySession(), setMessages([]), messagesHistoryRef.current = [], setError(null), chatIdRef.current && geminiClient.deleteChatHistory(chatIdRef.current), setHasSavedChat(!1);
-    }, [ dropLibrarySession ]), reset = i.useCallback(e => {
+    }, [ dropLibrarySession ]), chatIdFor = i.useCallback(questionId => {
+        const id = null == questionId ? "" : String(questionId);
+        return id && chatScope ? `${chatScope}::${id}` : id;
+    }, [ chatScope ]), reset = i.useCallback(e => {
         chatIdRef.current && messagesHistoryRef.current.length > 0 && geminiClient.saveChatHistory(chatIdRef.current, stripChatDecorations(messagesHistoryRef.current));
         dropLibrarySession(), setMessages([]), messagesHistoryRef.current = [], setIsLoading(!1), setError(null), setIsOpen(!1), questionContextRef.current = null, setSuggestedQuestions([]);
         if (e) {
-            chatIdRef.current = e;
-            const s = geminiClient.loadChatHistory(e);
+            chatIdRef.current = chatIdFor(e);
+            const s = geminiClient.loadChatHistory(chatIdRef.current);
             s.length > 0 ? (setMessages(s), messagesHistoryRef.current = s, setHasSavedChat(!0)) : setHasSavedChat(!1);
         } else chatIdRef.current = "", setHasSavedChat(!1);
-    }, [ dropLibrarySession ]);
+    }, [ dropLibrarySession, chatIdFor ]);
     return {
         messages: messages,
         isLoading: isLoading,
@@ -4963,7 +4973,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         enabled: prefetchEnabledForTab
     }), perOptionExplanationCount = currentAnswerOptions.reduce((e, t) => e + ((t.explanation || "").trim() ? 1 : 0), 0), matchesSelection = i.useCallback((e, t) => e === t.id || !!e && (e === t.answer_key || e === t.label), []), aiQuestionContainerRef = i.useRef(null), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: aiQuestionContainerRef
-    }), [citationTarget, setCitationTarget] = i.useState(null), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiChat = useAiTutorChat({ library: aiLibrary }), openCitation = i.useCallback(docId => {
+    }), [citationTarget, setCitationTarget] = i.useState(null), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey }), openCitation = i.useCallback(docId => {
         const config = aiLibrary.selected?.config;
         if (!config || null == docId) return;
         // Only a doc id that is already one of the confined session's citations
@@ -12222,7 +12232,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         enabled: prefetchEnabledForTab
     }), questionTextRef = i.useRef(null), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: questionTextRef
-    }), [citationTarget, setCitationTarget] = i.useState(null), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiChat = useAiTutorChat({ library: aiLibrary }), openCitation = i.useCallback(docId => {
+    }), [citationTarget, setCitationTarget] = i.useState(null), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey }), openCitation = i.useCallback(docId => {
         const config = aiLibrary.selected?.config;
         if (!config || null == docId) return;
         // Only a doc id that is already one of the confined session's citations
@@ -18287,7 +18297,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         enabled: prefetchEnabledForTab
     }), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: aiQuestionContainerRef
-    }), [citationTarget, setCitationTarget] = i.useState(null), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiChat = useAiTutorChat({ library: aiLibrary }), openCitation = i.useCallback(docId => {
+    }), [citationTarget, setCitationTarget] = i.useState(null), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey }), openCitation = i.useCallback(docId => {
         const config = aiLibrary.selected?.config;
         if (!config || null == docId) return;
         // Only a doc id that is already one of the confined session's citations

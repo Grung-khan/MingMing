@@ -33,9 +33,9 @@ function aiTabBody() {
 // ---- selection into the hook ----------------------------------------------
 
 test('all three session screens pass the selected library into the chat hook', () => {
-    const mounts = QBNK.match(/useAiTutorChat\(\{ library: aiLibrary \}\)/g) || [];
+    const mounts = QBNK.match(/useAiTutorChat\(\{ library: aiLibrary, chatScope: progressKey \}\)/g) || [];
     assert.equal(mounts.length, 3, 'one library-aware hook per session screen');
-    assert.match(QBNK, /function useAiTutorChat\(\{ library: library \} = \{\}\)/);
+    assert.match(QBNK, /function useAiTutorChat\(\{ library: library, chatScope: chatScope \} = \{\}\)/);
     assert.ok(
         !QBNK.includes('aiChat = useAiTutorChat()'),
         'no session screen mounts the hook without the selection'
