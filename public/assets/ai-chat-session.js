@@ -186,6 +186,7 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
         // so ids it already held are not counted again. The values are kept
         // after the send settles for inspection and zeroed by clear/reset.
         const toolCounters = { calls: 0, docIds: new Set() };
+        let responseChars = 0;
         const knownDocIds = new Set((session?.getRetrievedDocs() || []).map(doc => String(doc?.docId ?? "")));
         const publishToolStats = () => {
             if (isStaleRequest()) return;
@@ -199,6 +200,12 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
             const adapter = turnAdapterRef.current;
             const turn = adapter?.buildTurn?.({ messages: baseMessages, latestUserMessage: text }) || {};
             const tools = session && turn.tools !== false ? buildLibraryToolDeclarations() : undefined;
+            logger.info("AI chat send", {
+                scopeId: myScopeId,
+                library: !!session,
+                tools: !!tools,
+                historyMessages: baseMessages.length
+            }, "AI");
             const historyOptions = turn.historyOptions || {};
             // Attribution is fixed when the request starts. Reading the live
             // adapter when the reply lands would relabel old-session doc ids
@@ -221,6 +228,12 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
                     query: "string" == typeof args?.query ? args.query.slice(0, 200) : void 0,
                     docId: args?.doc_id
                 }, "AiTutorChat");
+                logger.info("AI tool call", {
+                    tool: name,
+                    dbId: active.dbId,
+                    query: "string" == typeof args?.query ? args.query.slice(0, 120) : void 0,
+                    docId: args?.doc_id
+                }, "AI");
                 const outcome = await active.execute(name, args);
                 toolCounters.calls += 1;
                 if (outcome?.ok) {
@@ -231,6 +244,18 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
                     }
                 }
                 publishToolStats();
+                let resultChars = 0;
+                if (outcome?.ok) try {
+                    resultChars = (typeof outcome.data === "string" ? outcome.data : JSON.stringify(outcome.data ?? "")).length;
+                } catch (_) {
+                    resultChars = 0;
+                }
+                logger.info("AI tool result", {
+                    tool: name,
+                    ok: !!outcome?.ok,
+                    code: outcome?.code,
+                    chars: resultChars
+                }, "AI");
                 if (outcome?.ok) {
                     return wrapLibraryToolData(name, outcome.data);
                 }
@@ -264,6 +289,7 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
                 onToolResult: onToolResult
             });
             if (isStaleRequest()) return;
+            responseChars = (result?.text || "").length;
             const toolsDropped = result?.toolsDropped === true;
             const citations = buildCitationChips(result.text, session?.getRetrievedDocs() || [], citationMeta).valid;
             const assistantMessage = {
@@ -288,8 +314,20 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
                 code: err?.code,
                 toolLoopExhausted: !!err?.toolLoopExhausted
             }, "AiTutorChat");
+            logger.warn("AI chat error", {
+                scopeId: myScopeId,
+                code: err?.code,
+                message: chatErrorText(err)
+            }, "AI");
             setError(chatErrorText(err));
         } finally {
+            logger.info("AI chat settled", {
+                scopeId: myScopeId,
+                chars: responseChars,
+                toolCalls: toolCounters.calls,
+                docs: toolCounters.docIds.size,
+                aborted: controller.signal.aborted || isStaleRequest()
+            }, "AI");
             abortRef.current === controller && requestIdRef.current === myRequestId && scopeIdRef.current === myScopeId && (abortRef.current = null, setToolActivity(null), setIsLoading(false));
         }
     }, [ abortInFlight, openLibrarySession, client, history ]);

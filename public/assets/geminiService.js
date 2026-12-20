@@ -855,6 +855,13 @@ const GeminiClientClass = class e {
         const tools = Array.isArray(o.tools) && o.tools.length > 0 ? o.tools : null,
             stream = !!o.stream && !tools,
             url = stream ? `https://generativelanguage.googleapis.com/v1beta/models/${e}:streamGenerateContent?alt=sse&key=${a}` : `https://generativelanguage.googleapis.com/v1beta/models/${e}:generateContent?key=${a}`;
+        i.info("AI request", {
+            model: e,
+            tools: tools ? tools.length : 0,
+            historyMessages: history.length,
+            historyChars: history.reduce((total, message) => total + chatMessageTextLength(message), 0),
+            stream: stream
+        }, "AI");
         const response = await fetch(url, {
             method: "POST",
             headers: {
@@ -886,6 +893,11 @@ const GeminiClientClass = class e {
         };
         if (!response.ok) {
             const apiError = await readApiError(response);
+            i.warn("AI request error", {
+                model: e,
+                status: response.status,
+                message: apiError.message
+            }, "AI");
             if (400 === response.status && apiError.raw.includes("API_KEY_INVALID")) throw new Error("Invalid Gemini API key. Please check your key in Settings → AI Features.");
             if (400 === response.status && isContextLengthError(apiError.raw)) throw createContextLengthError();
             if (404 === response.status) return {
@@ -1033,6 +1045,7 @@ const GeminiClientClass = class e {
                         // Never after a tool round: its side effects already happened.
                         if (!toolsDropped && 0 === toolRounds && activeTools && 400 === streamError?.status) {
                             toolsDropped = !0, activeTools = null, extraContents = [];
+                            i.info("AI tools dropped", { reason: "400" }, "AI");
                             continue;
                         }
                         // Mid-stream failure policy: tokens already handed to onToken cannot
@@ -1061,24 +1074,44 @@ const GeminiClientClass = class e {
                         terminal = truncated || NON_RETRYABLE_FINISH_REASONS.has(finishReason),
                         functionCalls = result.functionCalls || [];
                     if (!result.text && 0 === functionCalls.length && !terminal) throw new Error("Empty response from AI. Please try again.");
-                    if (0 === functionCalls.length) return {
-                        text: result.text || "",
-                        usage: result.usage ?? null,
-                        finishReason: finishReason,
-                        truncated: truncated,
-                        model: model,
-                        toolRounds: toolRounds,
-                        toolsDropped: toolsDropped
-                    };
-                    if (toolRounds >= maxToolRounds) {
-                        if (result.text) return {
-                            text: result.text,
+                    if (0 === functionCalls.length) {
+                        i.info("AI response", {
+                            model: model,
+                            chars: (result.text || "").length,
+                            finishReason: finishReason,
+                            truncated: truncated,
+                            toolRounds: toolRounds,
+                            toolsDropped: toolsDropped
+                        }, "AI");
+                        return {
+                            text: result.text || "",
                             usage: result.usage ?? null,
                             finishReason: finishReason,
                             truncated: truncated,
                             model: model,
-                            toolRounds: toolRounds
+                            toolRounds: toolRounds,
+                            toolsDropped: toolsDropped
                         };
+                    }
+                    if (toolRounds >= maxToolRounds) {
+                        if (result.text) {
+                            i.info("AI response", {
+                                model: model,
+                                chars: result.text.length,
+                                finishReason: finishReason,
+                                truncated: truncated,
+                                toolRounds: toolRounds,
+                                toolsDropped: toolsDropped
+                            }, "AI");
+                            return {
+                                text: result.text,
+                                usage: result.usage ?? null,
+                                finishReason: finishReason,
+                                truncated: truncated,
+                                model: model,
+                                toolRounds: toolRounds
+                            };
+                        }
                         // The model wants another tool but the cap is reached.
                         // Drop tools for the rest of this attempt and let it
                         // answer from the results already gathered instead of
@@ -1086,6 +1119,7 @@ const GeminiClientClass = class e {
                         // history is valid) but mode NONE forbids another call,
                         // and the explicit nudge is stronger than the mode alone.
                         if (!forceText) {
+                            i.info("AI forced answer", { round: toolRounds }, "AI");
                             forceText = true;
                             const nudge = {
                                 text: "Tool budget exhausted. Answer the question now using the results above. Do not call more tools."
@@ -1104,6 +1138,11 @@ const GeminiClientClass = class e {
                         exhausted.toolLoopExhausted = !0;
                         throw exhausted;
                     }
+                    i.info("AI tool round", {
+                        round: toolRounds + 1,
+                        calls: functionCalls.map(call => call.name),
+                        toolRounds: toolRounds
+                    }, "AI");
                     toolRounds += 1;
                     const responseParts = [];
                     for (const call of functionCalls) {
