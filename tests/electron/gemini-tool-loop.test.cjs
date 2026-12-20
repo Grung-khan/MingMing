@@ -181,6 +181,28 @@ test('two-step loop: functionCall round, then a text answer', async () => {
   assert.ok(result.model);
 });
 
+test('an empty history puts a user turn before the functionCall round', async () => {
+  const client = await loadClient();
+  const calls = stubFetch([
+    toolCallResponse([{ name: 'search_library', args: { query: 'x' } }]),
+    textResponse('ok'),
+  ]);
+
+  await client.generateChatResponseDetailed('p', [], chatOpts({
+    executeTool: async () => ({ ok: true }),
+  }));
+
+  const contents = calls[1].body.contents;
+  assert.deepEqual(contents[0], {
+    role: 'user',
+    parts: [{ text: 'Follow the instructions in the system prompt.' }],
+  }, 'Gemini requires a user turn before a functionCall turn');
+  assert.equal(contents[1].role, 'model');
+  assert.ok(contents[1].parts[0].functionCall);
+  assert.equal(contents[2].role, 'user');
+  assert.ok(contents[2].parts[0].functionResponse);
+});
+
 test('several function calls in one turn become several functionResponse parts', async () => {
   const client = await loadClient();
   const executed = [];

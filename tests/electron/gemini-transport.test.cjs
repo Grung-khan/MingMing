@@ -473,3 +473,99 @@ test('a failure before any tool round still falls back to the next model', async
   assert.equal(result.text, 'fallback answer');
   assert.equal(calls.length, 2);
 });
+
+// ---------------------------------------------------------------
+// Error surfacing and the drop-tools retry.
+// ---------------------------------------------------------------
+
+test('a 400 surfaces the API error message and sets status 400', async () => {
+  const client = await loadClient();
+  const calls = stubFetch([jsonResponse({ error: { message: 'Invalid tools payload' } }, 400)]);
+  await assert.rejects(
+    client.callModelChatDetailed('gemini-2.5-flash', 'p', [], API_KEY, undefined, {}),
+    error => {
+      assert.match(error.message, /Invalid tools payload/);
+      assert.equal(error.status, 400);
+      return true;
+    }
+  );
+  assert.equal(calls.length, 1);
+});
+
+test('a 400 with API_KEY_INVALID keeps the invalid-key message', async () => {
+  const client = await loadClient();
+  stubFetch([
+    jsonResponse(
+      {
+        error: {
+          code: 400,
+          message: 'API key not valid. Please pass a valid API key.',
+          details: [{ reason: 'API_KEY_INVALID' }],
+        },
+      },
+      400
+    ),
+  ]);
+  await assert.rejects(
+    client.callModelChatDetailed('gemini-2.5-flash', 'p', [], API_KEY, undefined, {}),
+    error => {
+      assert.match(error.message, /Invalid Gemini API key/);
+      assert.doesNotMatch(error.message, /API key not valid/);
+      return true;
+    }
+  );
+});
+
+test('a tools 400 retries once without tools on the same model and key', async () => {
+  const client = await loadClient();
+  const calls = stubFetch([
+    jsonResponse({ error: { message: 'Invalid tools payload' } }, 400),
+    jsonResponse(okPayload('answer without tools')),
+  ]);
+
+  const result = await client.generateChatResponseDetailed('p', [], {
+    tools: TOOLS,
+    executeTool: async () => ({ ok: true }),
+  });
+
+  assert.equal(calls.length, 2, 'exactly one no-tools retry');
+  assert.deepEqual(calls[0].body.tools, [{ functionDeclarations: TOOLS }]);
+  assert.equal(calls[1].body.tools, undefined, 'the retry sends no tools');
+  assert.equal(calls[0].url, calls[1].url, 'the retry stays on the same model and key');
+  assert.equal(result.text, 'answer without tools');
+  assert.equal(result.toolsDropped, true);
+});
+
+test('a tools 400 twice throws the surfaced message instead of hiding it', async () => {
+  const client = await loadClient();
+  const calls = stubFetch([
+    jsonResponse({ error: { message: 'Invalid tools payload' } }, 400),
+    jsonResponse({ error: { message: 'Invalid tools payload' } }, 400),
+  ]);
+
+  await assert.rejects(
+    client.generateChatResponseDetailed('p', [], { tools: TOOLS, executeTool: async () => ({ ok: true }) }),
+    error => {
+      assert.match(error.message, /AI request failed: Invalid tools payload/);
+      assert.equal(error.status, 400);
+      return true;
+    }
+  );
+  assert.equal(calls.length, 2, 'a failed no-tools retry is terminal, not replayed on another model');
+});
+
+test('a non-tool 400 does not trigger the drop-tools retry', async () => {
+  const client = await loadClient();
+  const calls = stubFetch([
+    jsonResponse({ error: { message: 'Invalid argument' } }, 400),
+    jsonResponse(okPayload('fallback answer')),
+  ]);
+
+  const result = await client.generateChatResponseDetailed('p', [], {});
+
+  assert.equal(calls.length, 2);
+  assert.notEqual(calls[0].url, calls[1].url, 'the second call is the normal model fallback, not a same-model retry');
+  assert.equal(calls[0].body.tools, undefined);
+  assert.equal(calls[1].body.tools, undefined);
+  assert.equal(result.text, 'fallback answer');
+});

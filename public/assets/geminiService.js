@@ -216,6 +216,33 @@ function toolErrorReason(value) {
     return reason && "[object Object]" !== reason || (reason = "Tool execution failed."), reason.length > 300 ? `${reason.slice(0, 300)}…` : reason;
 }
 
+// Reads a failed response body ONCE. `message` is the server's error.message
+// when the body is JSON (fallback: a trimmed raw snippet), capped at 200 chars;
+// `raw` keeps the full text for the legacy status checks (an API_KEY_INVALID
+// reason can live in error.details, not error.message). It only ever contains
+// the server's own response text, never the API key or the request content.
+async function readApiError(response) {
+    let raw = "";
+    try {
+        raw = await response.text();
+    } catch {
+        raw = "";
+    }
+    const text = String(raw ?? "");
+    let message = "";
+    try {
+        const parsed = JSON.parse(text), fromError = parsed?.error;
+        if (fromError && "string" == typeof fromError.message) message = fromError.message;
+        else if ("string" == typeof fromError) message = fromError;
+        else if ("string" == typeof parsed?.message) message = parsed.message;
+    } catch {}
+    message = (message || text).replace(/\s+/g, " ").trim().slice(0, 200);
+    return {
+        message: message,
+        raw: text
+    };
+}
+
 // Parses an SSE body from :streamGenerateContent?alt=sse. Non-`data:` lines,
 // `[DONE]`, empty payloads and malformed JSON are ignored on purpose.
 async function readSseStream(body, onToken, state) {
@@ -761,9 +788,9 @@ const GeminiClientClass = class e {
             rateLimited: !0
         };
         if (!r.ok) {
-            const e = await r.text().catch(() => "");
-            if (400 === r.status && e.includes("API_KEY_INVALID")) throw new Error("Invalid Gemini API key. Please check your key in Settings → AI Features.");
-            if (400 === r.status && isContextLengthError(e)) throw createContextLengthError();
+            const apiError = await readApiError(r);
+            if (400 === r.status && apiError.raw.includes("API_KEY_INVALID")) throw new Error("Invalid Gemini API key. Please check your key in Settings → AI Features.");
+            if (400 === r.status && isContextLengthError(apiError.raw)) throw createContextLengthError();
             if (404 === r.status) return {
                 ok: !1,
                 status: 404,
@@ -775,10 +802,16 @@ const GeminiClientClass = class e {
                 status: 403,
                 rateLimited: !0
             };
-            throw i.error("Gemini API error", {
+            i.error("Gemini API error", {
                 status: r.status,
-                body: e.slice(0, 200)
-            }, "GeminiService"), new Error("AI service temporarily unavailable. Please try again later.");
+                body: apiError.message
+            }, "GeminiService");
+            if (400 === r.status) {
+                const error = new Error(`AI request failed: ${apiError.message || "Unknown error"}`);
+                error.status = 400;
+                throw error;
+            }
+            throw new Error("AI service temporarily unavailable. Please try again later.");
         }
         const l = await r.json(), c = l?.candidates?.[0]?.content?.parts?.[0]?.text;
         return {
@@ -809,14 +842,16 @@ const GeminiClientClass = class e {
                 parts: parts
             };
         });
-        Array.isArray(o.extraContents) && contents.push(...o.extraContents);
-        // Gemini rejects an empty contents array (400 INVALID_ARGUMENT). The
-        // AI explanation sends a system prompt with no history, so it needs
-        // this one user turn to be a valid request.
+        // Gemini requires a user-first conversation and a function-call turn
+        // must follow a user turn or a function response. The tool loop can
+        // append a model functionCall turn on the second round, when the
+        // original history was empty (the AI explanation has no chat history),
+        // so the placeholder user turn has to come BEFORE the tool turns.
         if (0 === contents.length) contents.push({
             role: "user",
             parts: [ { text: "Follow the instructions in the system prompt." } ]
         });
+        Array.isArray(o.extraContents) && contents.push(...o.extraContents);
         const tools = Array.isArray(o.tools) && o.tools.length > 0 ? o.tools : null,
             stream = !!o.stream && !tools,
             url = stream ? `https://generativelanguage.googleapis.com/v1beta/models/${e}:streamGenerateContent?alt=sse&key=${a}` : `https://generativelanguage.googleapis.com/v1beta/models/${e}:generateContent?key=${a}`;
@@ -847,9 +882,9 @@ const GeminiClientClass = class e {
             rateLimited: !0
         };
         if (!response.ok) {
-            const body = await response.text().catch(() => "");
-            if (400 === response.status && body.includes("API_KEY_INVALID")) throw new Error("Invalid Gemini API key. Please check your key in Settings → AI Features.");
-            if (400 === response.status && isContextLengthError(body)) throw createContextLengthError();
+            const apiError = await readApiError(response);
+            if (400 === response.status && apiError.raw.includes("API_KEY_INVALID")) throw new Error("Invalid Gemini API key. Please check your key in Settings → AI Features.");
+            if (400 === response.status && isContextLengthError(apiError.raw)) throw createContextLengthError();
             if (404 === response.status) return {
                 ok: !1,
                 status: 404,
@@ -861,10 +896,16 @@ const GeminiClientClass = class e {
                 status: 403,
                 rateLimited: !0
             };
-            throw i.error("Gemini API error", {
+            i.error("Gemini API error", {
                 status: response.status,
-                body: body.slice(0, 200)
-            }, "GeminiService"), new Error("AI service temporarily unavailable. Please try again later.");
+                body: apiError.message
+            }, "GeminiService");
+            if (400 === response.status) {
+                const error = new Error(`AI request failed: ${apiError.message || "Unknown error"}`);
+                error.status = 400;
+                throw error;
+            }
+            throw new Error("AI service temporarily unavailable. Please try again later.");
         }
         if (stream) {
             const state = {
@@ -961,11 +1002,11 @@ const GeminiClientClass = class e {
             // documents, the session budget), so once one has run this attempt
             // is terminal: a retry would re-execute the same tools from the
             // reset history and could exhaust the budget.
-            let toolRounds = 0;
+            let toolRounds = 0, toolsDropped = false;
             try {
                 // Tool turns are per attempt: a retry on another model/key starts
                 // again from the original history, never from a half-finished loop.
-                const extraContents = [];
+                let extraContents = [], activeTools = tools;
                 for (;;) {
                     let result;
                     try {
@@ -976,11 +1017,20 @@ const GeminiClientClass = class e {
                             maxOutputTokens: opts.maxOutputTokens,
                             maxHistoryMessages: opts.maxHistoryMessages,
                             maxHistoryChars: opts.maxHistoryChars,
-                            tools: tools,
+                            tools: activeTools,
                             extraContents: extraContents
                         });
                     } catch (streamError) {
                         if (isAbortError(streamError) || opts.signal?.aborted) throw createAbortError(streamError);
+                        // A 400 on a tools request means the model rejected the tool
+                        // declarations (bad schema, unsupported combination). Tools are
+                        // an enhancement, not the point of the request: retry ONCE on
+                        // the same model/key without them, from the original history.
+                        // Never after a tool round: its side effects already happened.
+                        if (!toolsDropped && 0 === toolRounds && activeTools && 400 === streamError?.status) {
+                            toolsDropped = !0, activeTools = null, extraContents = [];
+                            continue;
+                        }
                         // Mid-stream failure policy: tokens already handed to onToken cannot
                         // be recalled, so replaying a retry would silently duplicate them.
                         // If anything was emitted the failure is fatal; if the stream died
@@ -1013,7 +1063,8 @@ const GeminiClientClass = class e {
                         finishReason: finishReason,
                         truncated: truncated,
                         model: model,
-                        toolRounds: toolRounds
+                        toolRounds: toolRounds,
+                        toolsDropped: toolsDropped
                     };
                     if (toolRounds >= maxToolRounds) {
                         if (result.text) return {
@@ -1070,6 +1121,9 @@ const GeminiClientClass = class e {
                 }
             } catch (error) {
                 if (isAbortError(error) || opts.signal?.aborted) throw createAbortError(error);
+                // The no-tools retry already ran and failed: surface its error
+                // instead of replaying it on another model/key.
+                if (toolsDropped) throw error;
                 // A tool already ran: never replay the loop on another model/key.
                 if (toolRounds > 0) throw error;
                 if ("number" == typeof error.emittedTokens && error.emittedTokens > 0) throw error;
