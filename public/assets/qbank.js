@@ -63,6 +63,8 @@ import { resolveQbankCapabilities as qbankCapsFor, QBANK_CAPABILITY as QbCap } f
 
 import { expandRangeToWord, readHighlightFullWords } from "./highlight-word.js";
 import { NotesEditor } from "./notes-editor.js";
+import * as Notes from "./notes-service.js";
+import { escapeHtml as escapeNoteHtml } from "./html-utils.js";
 import { anchorForRange, resolveHighlightAnchor, wrapHighlightRange } from "./highlight-anchor.js";
 import { useDebouncedValue as Lt, ArticleReader as qt, useNotebookStore as _t, DatabaseReaderAdapter as Pt, NotebookSidebar as Dt, ReaderSettingsModal as Rt, SelectionToolbar as Ot, buildCatalogItems as Ft, readerService as $t, articleHighlightsStore as zt, HIGHLIGHT_COLOR_PRESETS as Qt } from "./DatabaseReaderAdapter.js";
 
@@ -2504,7 +2506,93 @@ function citationChipLabel(citation) {
     return title ? `${title} · ${docLabel}` : docLabel;
 }
 
-function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, error: error = null, questionId: questionId = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveNote: onSaveNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], toolActivity: toolActivity = null, aiExplanation: aiExplanation = null, onGenerateExplanation: onGenerateExplanation, onRegenerateExplanation: onRegenerateExplanation, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, libraryOptions: libraryOptions = [], libraryKey: libraryKey = null, libraryEnabled: libraryEnabled = !1, libraryBusy: libraryBusy = !1, libraryMissingKey: libraryMissingKey = null, libraryError: libraryError = null, onSelectLibrary: onSelectLibrary, onToggleLibrary: onToggleLibrary, onOpenCitation: onOpenCitation, className: className = "", style: style, mode: mode = "pane"}) {
+// ---- AI message actions: flashcard prefill and notebook note ----
+// Both actions reuse what the session already owns: the flashcard creator's
+// prefill props and the notes service behind the notebook panel. Neither
+// action asks the AI again, and no action state is persisted.
+const AI_MESSAGE_TEXT_LIMIT = 2000;
+
+function aiMessageActionBusy(busyActions, messageId) {
+    return !!busyActions[`${messageId}:flashcard`] || !!busyActions[`${messageId}:note`];
+}
+
+// The user question that produced this assistant answer: the newest user
+// message before it in the thread.
+function latestUserPromptBefore(messages, messageId) {
+    const list = Array.isArray(messages) ? messages : [];
+    const index = list.findIndex(message => message?.id === messageId);
+    const end = index >= 0 ? index : list.length;
+    for (let position = end - 1; position >= 0; position -= 1) {
+        const message = list[position];
+        if ("user" === message?.role && message.content) return String(message.content);
+    }
+    return "";
+}
+
+function aiFlashcardFrontFallback(question) {
+    const label = String(question?.topic || question?.system || "this question").trim();
+    return `${label}: explain the key concept`;
+}
+
+function aiMessagePlainText(content, limit = AI_MESSAGE_TEXT_LIMIT) {
+    const text = String(content || "").trim();
+    if (text.length <= limit) return text;
+    return `${text.slice(0, limit).trimEnd()}…`;
+}
+
+function aiNoteContentHtml(content) {
+    const lines = String(content || "").split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    if (!lines.length) return "<p><br></p>";
+    return lines.map(line => `<p>${escapeNoteHtml(line)}</p>`).join("");
+}
+
+// Shared by the three session roots. The creator and the notebook are already
+// mounted there, so the actions only feed them: no second store, no new key.
+function useAiMessageActions({ messages, question, questionIndex, setPendingFlashcard, setIsFlashcardCreatorOpen, setIsFlashcardCreatorMinimized }) {
+    const messagesRef = i.useRef(messages);
+    messagesRef.current = messages;
+    const onMakeFlashcard = i.useCallback(message => {
+        try {
+            const front = latestUserPromptBefore(messagesRef.current, message?.id) || aiFlashcardFrontFallback(question);
+            const back = aiMessagePlainText(message?.content);
+            if (!back) return void it.error("The AI answer is empty.");
+            setPendingFlashcard({
+                active: !0,
+                side: "front",
+                frontText: front,
+                backText: back
+            }), setIsFlashcardCreatorOpen(!0), setIsFlashcardCreatorMinimized(!1);
+        } catch (error) {
+            at.warn("AI flashcard prefill failed", {
+                message: error instanceof Error ? error.message : String(error)
+            }, "AiTabContent"), it.error("Could not make a flashcard.");
+        }
+    }, [ question, setPendingFlashcard, setIsFlashcardCreatorOpen, setIsFlashcardCreatorMinimized ]);
+    const onSaveToNote = i.useCallback(async message => {
+        try {
+            await Notes.createNote({
+                title: String(question?.topic || question?.system || "AI note"),
+                content: aiNoteContentHtml(message?.content),
+                tags: [],
+                topicId: null,
+                subtopicId: null,
+                contextType: "question",
+                contextId: String(question?.question_id || question?.id || ""),
+                contextTitle: `Question ${questionIndex + 1}${question?.system ? ` - ${question.system}` : ""}`
+            }), it.success("Saved to note");
+        } catch (error) {
+            at.warn("AI note save failed", {
+                message: error instanceof Error ? error.message : String(error)
+            }, "AiTabContent"), it.error("Could not save the note.");
+        }
+    }, [ question, questionIndex ]);
+    return i.useMemo(() => ({
+        onMakeFlashcard: onMakeFlashcard,
+        onSaveToNote: onSaveToNote
+    }), [ onMakeFlashcard, onSaveToNote ]);
+}
+
+function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, error: error = null, questionId: questionId = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveToNote: onSaveToNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], toolActivity: toolActivity = null, aiExplanation: aiExplanation = null, onGenerateExplanation: onGenerateExplanation, onRegenerateExplanation: onRegenerateExplanation, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, libraryOptions: libraryOptions = [], libraryKey: libraryKey = null, libraryEnabled: libraryEnabled = !1, libraryBusy: libraryBusy = !1, libraryMissingKey: libraryMissingKey = null, libraryError: libraryError = null, onSelectLibrary: onSelectLibrary, onToggleLibrary: onToggleLibrary, onOpenCitation: onOpenCitation, className: className = "", style: style, mode: mode = "pane"}) {
     const [draft, setDraft] = i.useState(""), messages = isAIAvailable ? chatMessages : [], messageListRef = i.useRef(null), textareaRef = i.useRef(null), nearBottomRef = i.useRef(!1), previousMessageCountRef = i.useRef(messages.length), lastUserMessage = [ ...messages ].reverse().find(e => "user" === e.role)?.content || "", explanationStatus = aiExplanation?.status || "idle", explanationText = isAIAvailable ? aiExplanation?.text || "" : "", explanationError = aiExplanation?.error || "", explanationTruncated = !!aiExplanation?.truncated, [explanationCopied, setExplanationCopied] = i.useState(!1), copyExplanation = i.useCallback(async () => {
         if (!explanationText) return;
         try {
@@ -2515,6 +2603,35 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
             await navigator.clipboard.writeText(message.content || ""), setCopiedMessageId(message.id),
             setTimeout(() => setCopiedMessageId(current => current === message.id ? null : current), 1500);
         } catch {}
+    }, []), [busyMessageActions, setBusyMessageActions] = i.useState({}), busyMessageActionsRef = i.useRef({}), runMessageAction = i.useCallback(async (message, action, handler) => {
+        if ("function" != typeof handler) return;
+        const key = `${message?.id || ""}:${action}`;
+        if (busyMessageActionsRef.current[key]) return;
+        busyMessageActionsRef.current = {
+            ...busyMessageActionsRef.current,
+            [key]: !0
+        }, setBusyMessageActions(current => ({
+            ...current,
+            [key]: !0
+        }));
+        try {
+            await handler(message);
+        } catch (error) {
+            at.warn("AI message action failed", {
+                action: action,
+                message: error instanceof Error ? error.message : String(error)
+            }, "AiTabContent"), it.error("Could not complete that action.");
+        } finally {
+            const next = {
+                ...busyMessageActionsRef.current
+            };
+            delete next[key], busyMessageActionsRef.current = next, setBusyMessageActions(current => {
+                const copy = {
+                    ...current
+                };
+                return delete copy[key], copy;
+            });
+        }
     }, []), regenerateExplanation = i.useCallback(() => {
         "function" == typeof onRegenerateExplanation ? onRegenerateExplanation() : "function" == typeof onGenerateExplanation && onGenerateExplanation();
     }, [ onGenerateExplanation, onRegenerateExplanation ]), openSettings = i.useCallback(() => {
@@ -2784,6 +2901,65 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                         title: "Copy AI answer",
                         "aria-label": "Copy AI answer",
                         children: copiedMessageId === message.id ? "Copied" : "Copy"
+                    }), "function" == typeof onMakeFlashcard && s.jsx("button", {
+                        type: "button",
+                        onClick: () => runMessageAction(message, "flashcard", onMakeFlashcard),
+                        disabled: aiMessageActionBusy(busyMessageActions, message.id),
+                        className: "mm-ai-mini-action inline-flex items-center justify-center rounded transition-colors disabled:opacity-40",
+                        style: {
+                            width: "32px",
+                            height: "32px",
+                            color: "var(--mm-exp-muted)"
+                        },
+                        title: "Make flashcard",
+                        "aria-label": "Make flashcard",
+                        children: s.jsxs("svg", {
+                            className: "w-4 h-4",
+                            fill: "none",
+                            viewBox: "0 0 24 24",
+                            stroke: "currentColor",
+                            strokeWidth: 1.8,
+                            "aria-hidden": "true",
+                            children: [ s.jsx("rect", {
+                                x: "3",
+                                y: "6",
+                                width: "18",
+                                height: "12",
+                                rx: "2"
+                            }), s.jsx("path", {
+                                strokeLinecap: "round",
+                                d: "M7 10h10M7 14h6"
+                            }) ]
+                        })
+                    }), "function" == typeof onSaveToNote && s.jsx("button", {
+                        type: "button",
+                        onClick: () => runMessageAction(message, "note", onSaveToNote),
+                        disabled: aiMessageActionBusy(busyMessageActions, message.id),
+                        className: "mm-ai-mini-action inline-flex items-center justify-center rounded transition-colors disabled:opacity-40",
+                        style: {
+                            width: "32px",
+                            height: "32px",
+                            color: "var(--mm-exp-muted)"
+                        },
+                        title: "Save to note",
+                        "aria-label": "Save to note",
+                        children: s.jsxs("svg", {
+                            className: "w-4 h-4",
+                            fill: "none",
+                            viewBox: "0 0 24 24",
+                            stroke: "currentColor",
+                            strokeWidth: 1.8,
+                            "aria-hidden": "true",
+                            children: [ s.jsx("path", {
+                                strokeLinecap: "round",
+                                strokeLinejoin: "round",
+                                d: "M7 3h7l5 5v13H7z"
+                            }), s.jsx("path", {
+                                strokeLinecap: "round",
+                                strokeLinejoin: "round",
+                                d: "M14 3v5h5M10 13h6M10 17h4"
+                            }) ]
+                        })
                     }) ]
                 }), s.jsxs("div", {
                     className: "mm-ai-assistant-message",
@@ -5224,7 +5400,14 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
             docId: citation.docId,
             title: citation.title || ""
         });
-    }, [ aiLibrary.selected, aiLibrary.libraryKey ]), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, plainExplanationEligible = ("study" === mode || isReviewMode) && isAnswered && !perOptionExplanationCount && !!currentQuestion?.explanation, aiTabProps = {
+    }, [ aiLibrary.selected, aiLibrary.libraryKey ]), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, plainExplanationEligible = ("study" === mode || isReviewMode) && isAnswered && !perOptionExplanationCount && !!currentQuestion?.explanation, aiMessageActions = useAiMessageActions({
+        messages: aiChat.messages,
+        question: currentQuestion,
+        questionIndex: currentQuestionIndex,
+        setPendingFlashcard: setPendingFlashcard,
+        setIsFlashcardCreatorOpen: setIsFlashcardCreatorOpen,
+        setIsFlashcardCreatorMinimized: setIsFlashcardCreatorMinimized
+    }), aiTabProps = {
         messages: aiChat.messages,
         isLoading: aiChat.isLoading,
         error: aiChat.error,
@@ -5250,7 +5433,9 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         libraryError: aiLibrary.error,
         onSelectLibrary: aiLibrary.chooseLibrary,
         onToggleLibrary: () => toggleAiLibrarySelection(aiLibrary),
-        onOpenCitation: openCitation
+        onOpenCitation: openCitation,
+        onMakeFlashcard: aiMessageActions.onMakeFlashcard,
+        onSaveToNote: aiMessageActions.onSaveToNote
     };
     i.useEffect(() => {
         aiWalkthrough.reset(currentQuestion?.id), aiChat.reset(currentQuestion?.id);
@@ -12495,7 +12680,14 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             docId: citation.docId,
             title: citation.title || ""
         });
-    }, [ aiLibrary.selected, aiLibrary.libraryKey ]), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiSettings.aiChatbot && !showResults, aiTabProps = {
+    }, [ aiLibrary.selected, aiLibrary.libraryKey ]), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiSettings.aiChatbot && !showResults, aiMessageActions = useAiMessageActions({
+        messages: aiChat.messages,
+        question: currentQuestion,
+        questionIndex: currentQuestionIndex,
+        setPendingFlashcard: setPendingFlashcard,
+        setIsFlashcardCreatorOpen: setIsFlashcardCreatorOpen,
+        setIsFlashcardCreatorMinimized: setIsFlashcardCreatorMinimized
+    }), aiTabProps = {
         messages: aiChat.messages,
         isLoading: aiChat.isLoading,
         error: aiChat.error,
@@ -12521,7 +12713,9 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         libraryError: aiLibrary.error,
         onSelectLibrary: aiLibrary.chooseLibrary,
         onToggleLibrary: () => toggleAiLibrarySelection(aiLibrary),
-        onOpenCitation: openCitation
+        onOpenCitation: openCitation,
+        onMakeFlashcard: aiMessageActions.onMakeFlashcard,
+        onSaveToNote: aiMessageActions.onSaveToNote
     };
     i.useEffect(() => {
         aiWalkthrough.reset(currentQuestion?.id), aiChat.reset(currentQuestion?.id);
@@ -18574,7 +18768,14 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             docId: citation.docId,
             title: citation.title || ""
         });
-    }, [ aiLibrary.selected, aiLibrary.libraryKey ]), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, aiTabProps = {
+    }, [ aiLibrary.selected, aiLibrary.libraryKey ]), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, aiMessageActions = useAiMessageActions({
+        messages: aiChat.messages,
+        question: currentQuestion,
+        questionIndex: currentQuestionIndex,
+        setPendingFlashcard: setPendingFlashcard,
+        setIsFlashcardCreatorOpen: setIsFlashcardCreatorOpen,
+        setIsFlashcardCreatorMinimized: setIsFlashcardCreatorMinimized
+    }), aiTabProps = {
         messages: aiChat.messages,
         isLoading: aiChat.isLoading,
         error: aiChat.error,
@@ -18600,7 +18801,9 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         libraryError: aiLibrary.error,
         onSelectLibrary: aiLibrary.chooseLibrary,
         onToggleLibrary: () => toggleAiLibrarySelection(aiLibrary),
-        onOpenCitation: openCitation
+        onOpenCitation: openCitation,
+        onMakeFlashcard: aiMessageActions.onMakeFlashcard,
+        onSaveToNote: aiMessageActions.onSaveToNote
     };
     i.useEffect(() => {
         aiWalkthrough.reset(currentQuestion?.id), aiChat.reset(currentQuestion?.id);
