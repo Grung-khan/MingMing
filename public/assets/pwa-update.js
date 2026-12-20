@@ -45,7 +45,7 @@ function dismissedVersion() {
 }
 
 function dismissVersion(v) {
-    try { localStorage.setItem(LS_KEYS.PWA_UPDATE_DISMISSED, v); } catch (_) {}
+    try { localStorage.setItem(LS_KEYS.PWA_UPDATE_DISMISSED, v); } catch (_) {} // best-effort UI preference
 }
 
 // Hard reload WITHOUT dropping the SW: unregistering + deleting caches here

@@ -78,10 +78,10 @@ export function readLibraryMap() {
 export function writeLibraryMap(map) {
     try {
         const next = map && typeof map === "object" ? map : {};
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); // failure is reported to the caller
         return true;
     } catch (_) {
-        return false;
+        return false; // failure is reported to the caller
     }
 }
 

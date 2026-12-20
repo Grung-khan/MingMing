@@ -41,11 +41,11 @@ function readStore() {
 
 function writeStore(store) {
     try {
-        localStorage.setItem(LS_KEYS.CONTENT_FONT, JSON.stringify(store));
+        localStorage.setItem(LS_KEYS.CONTENT_FONT, JSON.stringify(store)); // failure is logged in the catch
         return true;
     } catch (error) {
         logger.error("Failed to save the content font settings", error, "ContentFonts");
-        return false;
+        return false; // failure is reported to the caller
     }
 }
 

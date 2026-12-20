@@ -262,12 +262,12 @@ export function ResourceManagerScreen({ onBack }) {
         if (refreshing) return;
         setRefreshing(true);
         try {
-            localStorage.removeItem("mingming_qbank_metadata_cache");
-            localStorage.removeItem(LS_KEYS.RESOURCE_CATALOG_CACHE);
-            if (isNative()) localStorage.removeItem("MM_imported_resources_catalog");
+            localStorage.removeItem("mingming_qbank_metadata_cache"); // best-effort cache
+            localStorage.removeItem(LS_KEYS.RESOURCE_CATALOG_CACHE); // best-effort cache
+            if (isNative()) localStorage.removeItem("MM_imported_resources_catalog"); // best-effort cache
             for (const key of Object.keys(localStorage)) {
-                if (key.startsWith("resource_catalog_cache_")) localStorage.removeItem(key);
-                if (key.startsWith(LS_KEYS.resourceManifest(""))) localStorage.removeItem(key);
+                if (key.startsWith("resource_catalog_cache_")) localStorage.removeItem(key); // best-effort cache
+                if (key.startsWith(LS_KEYS.resourceManifest(""))) localStorage.removeItem(key); // best-effort cache
             }
             try {
                 if (window.__MM_CATALOG__ && window.__MM_CATALOG__.resetCatalogCache) window.__MM_CATALOG__.resetCatalogCache();
@@ -369,7 +369,7 @@ export function ResourceManagerScreen({ onBack }) {
         } catch (e) {
             logger.warn("Resource deleted, but its saved data could not be fully purged", e, "ResourceManager");
         }
-        try { localStorage.removeItem(LS_KEYS.RESOURCE_CATALOG_CACHE); } catch (_) {}
+        try { localStorage.removeItem(LS_KEYS.RESOURCE_CATALOG_CACHE); } catch (_) {} // best-effort cache
         setMessage(`Deleted ${name}. Its saved progress was removed too.`);
         setDeleteTarget(null);
         setDeleting(false);

@@ -357,7 +357,7 @@ function readPageTheme() {
 
 function writePageTheme(id) {
     const normalized = normalizePageTheme(id);
-    try { localStorage.setItem(LS_KEYS.PAGE_THEME, normalized); } catch (e) {
+    try { localStorage.setItem(LS_KEYS.PAGE_THEME, normalized); } catch (e) { // failure is logged in the catch
         logger.error("Failed to save the page theme", e, "PageThemes");
     }
     // Compat: keep legacy blobs in sync while older readers exist.
@@ -367,7 +367,7 @@ function writePageTheme(id) {
         const obj = raw ? JSON.parse(raw) : {};
         if (obj && typeof obj === "object") {
             obj.mingmingPageTheme = normalized;
-            localStorage.setItem(key, JSON.stringify(obj));
+            localStorage.setItem(key, JSON.stringify(obj)); // failure is logged in the catch
         }
     } catch (e) {
         logger.warn("Failed to sync the page theme into quiz settings", e, "PageThemes");
@@ -378,7 +378,7 @@ function writePageTheme(id) {
         const obj = raw ? JSON.parse(raw) : {};
         if (obj && typeof obj === "object") {
             obj.pageTheme = normalized;
-            localStorage.setItem(key, JSON.stringify(obj));
+            localStorage.setItem(key, JSON.stringify(obj)); // failure is logged in the catch
         }
     } catch (e) {
         logger.warn("Failed to sync the page theme into reader settings", e, "PageThemes");

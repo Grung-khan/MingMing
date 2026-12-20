@@ -85,7 +85,7 @@ class CacheService {
         try {
             const r = this.generateKey(e, t), s = this.readEntry(r);
             if (!s) return null;
-            return this.isValidCacheItem(s.entry) ? s.entry.data : (safeLocalStorage.removeItem(r), null);
+            return this.isValidCacheItem(s.entry) ? s.entry.data : (safeLocalStorage.removeItem(r), null); // best-effort cache
         } catch (r) {
             return logger.warn("Failed to get cache item", {
                 error: r,
@@ -99,7 +99,7 @@ class CacheService {
     remove(e, t) {
         try {
             const r = this.generateKey(e, t);
-            return safeLocalStorage.removeItem(r), !0;
+            return safeLocalStorage.removeItem(r);
         } catch (r) {
             return logger.warn("Failed to remove cache item", {
                 error: r,
@@ -109,7 +109,7 @@ class CacheService {
     }
     clearUserCache(e) {
         try {
-            this.rawKeys().filter(t => t.endsWith(`_${e}`)).forEach(e => safeLocalStorage.removeItem(e));
+            this.rawKeys().filter(t => t.endsWith(`_${e}`)).forEach(e => safeLocalStorage.removeItem(e)); // best-effort cache
         } catch (t) {
             logger.warn("Failed to clear user cache", {
                 error: t,
@@ -119,7 +119,7 @@ class CacheService {
     }
     clearAll() {
         try {
-            this.rawKeys().forEach(e => safeLocalStorage.removeItem(e));
+            this.rawKeys().forEach(e => safeLocalStorage.removeItem(e)); // best-effort cache
         } catch (e) {
             logger.warn("Failed to clear all cache", {
                 error: e
@@ -165,7 +165,7 @@ class CacheService {
             for (const r of e) {
                 const s = this.readEntry(r);
                 if (!s || !this.isValidCacheItem(s.entry)) {
-                    safeLocalStorage.removeItem(r);
+                    safeLocalStorage.removeItem(r); // best-effort cache
                     continue;
                 }
                 t.push({
@@ -174,7 +174,7 @@ class CacheService {
                 });
             }
             t.length > this.config.maxCacheSize && (t.sort((e, t) => e.timestamp - t.timestamp), 
-            t.slice(0, t.length - this.config.maxCacheSize).forEach(({key: e}) => safeLocalStorage.removeItem(e)));
+            t.slice(0, t.length - this.config.maxCacheSize).forEach(({key: e}) => safeLocalStorage.removeItem(e))); // best-effort cache
         } catch (e) {
             logger.warn("Failed to cleanup old cache entries", {
                 error: e
@@ -189,7 +189,7 @@ class CacheService {
     }
     invalidatePattern(e) {
         try {
-            this.rawKeys().filter(t => t.includes(e)).forEach(e => safeLocalStorage.removeItem(e));
+            this.rawKeys().filter(t => t.includes(e)).forEach(e => safeLocalStorage.removeItem(e)); // best-effort cache
         } catch (t) {
             logger.warn("Failed to invalidate cache pattern", {
                 error: t,
