@@ -128,7 +128,8 @@ import { useDraggableWindow } from "./ui-hooks.js";
 import { geminiClient as geminiClient } from "./geminiService.js";
 import { buildAiContext } from "./ai-context.js";
 import { PROMPT_IDS, getPromptTemplate, renderPromptTemplate, promptHash } from "./ai-prompt-registry.js";
-import { chatModeSnippet, composeChatSystemPrompt } from "./ai-prompt-registry.js";
+import { chatModeSnippet, composeChatSystemPrompt, getInternalPrompt } from "./ai-prompt-registry.js";
+import { groupIncorrectAnswers, buildDigestPayloads, summarizeDigestResults } from "./ai-block-digest.js";
 import { cacheKey, getCachedExplanation, putCachedExplanation, loadBankCache, persistExplanation, clearBankCache } from "./ai-explanation-cache.js";
 import { isBankPrefetchEnabled, setBankAiSettings } from "./qbank-ai-map.js";
 import { getBankLibraryKey } from "./qbank-ai-map.js";
@@ -4500,8 +4501,76 @@ function QuestionAttemptStats({bankId: bankId, questionId: questionId, submitted
 }
 
 // ---- Session Results & History ----
-function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questions, userScore: userScore, mode: mode, totalTime: totalTime, onHome: onHome, onReviewTest: onReviewTest, onPreviousTests: onPreviousTests, onReviewQuestions: onReviewQuestions, scoringResult: scoringResult, studyRecommendations: studyRecommendations, onArticleClick: onArticleClick}) {
+
+// The results table keeps summary rows only; the raw questions stay in the
+// session screen. This lookup lets the wrong-answer digest read the stem,
+// explanation, correct answer and the answer the learner picked.
+function buildBlockDigestLookup(questions, answersByQuestionId, selectedAnswerByIndex) {
+    const byId = new Map;
+    (Array.isArray(questions) ? questions : []).forEach((question, index) => {
+        if (!question) return;
+        const key = String(question.question_id ?? question.id ?? "");
+        key && byId.set(key, { question, index });
+    });
+    return questionId => {
+        const hit = byId.get(String(questionId));
+        if (!hit) return null;
+        const { question, index } = hit, options = answersByQuestionId?.[question.id] || [], selected = selectedAnswerByIndex?.[index], chosenOption = options.find(option => selected === option.id || selected === option.answer_key || selected === option.label), correctOption = options.find(option => option.is_correct) || options.find(option => option.answer_key === question.correct_answer || option.label === question.correct_answer);
+        return {
+            stem: question.question_text || question.stem || "",
+            explanation: question.explanation || "",
+            correctAnswer: correctOption?.answer_text || correctOption?.text || question.correct_answer || "",
+            chosenAnswer: chosenOption?.answer_text || chosenOption?.text || (null == selected ? "" : String(selected))
+        };
+    };
+}
+
+function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questions, userScore: userScore, mode: mode, totalTime: totalTime, onHome: onHome, onReviewTest: onReviewTest, onPreviousTests: onPreviousTests, onReviewQuestions: onReviewQuestions, scoringResult: scoringResult, studyRecommendations: studyRecommendations, onArticleClick: onArticleClick, digestLookup: digestLookup}) {
     const [correctnessFilter, setCorrectnessFilter] = i.useState("All"), incorrectCount = questions.filter(e => !1 === e.isCorrect).length, displayedQuestions = questions.filter(e => "All" === correctnessFilter || ("Correct" === correctnessFilter ? !0 === e.isCorrect : "Incorrect" === correctnessFilter ? !1 === e.isCorrect : "Omitted" !== correctnessFilter || null === e.isCorrect));
+    // Wrong-answer digest: local to this results screen, never persisted. The
+    // generate button is the only caller, one request per group, in order.
+    const [digestState, setDigestState] = i.useState({ status: "idle", text: "", current: 0, total: 0, error: null });
+    const digestAbortRef = i.useRef(null);
+    const digestAIAvailable = geminiClient.isAvailable();
+    const digestGroups = digestLookup ? groupIncorrectAnswers(questions.map(question => ({
+        questionId: question.questionId,
+        answered: !0 === question.isCorrect || !1 === question.isCorrect,
+        isCorrect: question.isCorrect,
+        system: question.system,
+        discipline: question.subject,
+        topic: question.topic
+    }))) : [];
+    const hasIncorrectAnswers = questions.some(question => !1 === question.isCorrect);
+    i.useEffect(() => () => digestAbortRef.current?.abort(), []);
+    const runBlockDigest = async () => {
+        if ("running" === digestState.status || !digestLookup) return;
+        const { payloads } = buildDigestPayloads(digestGroups, digestLookup);
+        if (0 === payloads.length) {
+            setDigestState({ status: "done", text: "", current: 0, total: 0, error: "No usable question text to summarize." });
+            return;
+        }
+        const controller = new AbortController;
+        digestAbortRef.current = controller;
+        setDigestState({ status: "running", text: "", current: 1, total: payloads.length, error: null });
+        const results = [];
+        for (let index = 0; index < payloads.length; index += 1) {
+            if (controller.signal.aborted) break;
+            const payload = payloads[index];
+            setDigestState(state => ({ ...state, current: index + 1 }));
+            try {
+                const text = await geminiClient.generateChatResponse(`${getInternalPrompt("digest.system")}\n\n${payload.text}`, [], { maxOutputTokens: 2048, signal: controller.signal });
+                results.push({ groupKey: payload.groupKey, label: payload.label, text: text });
+            } catch (error) {
+                // One group failing never stops the rest of the digest.
+                results.push({ groupKey: payload.groupKey, label: payload.label, error: controller.signal.aborted ? "Cancelled" : error });
+            }
+        }
+        digestAbortRef.current = null;
+        setDigestState({ status: controller.signal.aborted ? "cancelled" : "done", text: summarizeDigestResults(results), current: 0, total: payloads.length, error: null });
+    };
+    const cancelBlockDigest = () => {
+        digestAbortRef.current?.abort();
+    };
     return s.jsxs("div", {
         className: "min-h-screen",
         style: {
@@ -4780,6 +4849,74 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
                             }) ]
                         }, e.articleId))
                     }) ]
+                }) ]
+            }), hasIncorrectAnswers && s.jsxs("div", {
+                className: "rounded-lg p-4 md:p-6 shadow-sm mb-4 md:mb-8",
+                style: {
+                    backgroundColor: "var(--bg-secondary)",
+                    border: "1px solid var(--border-color)"
+                },
+                children: [ s.jsxs("div", {
+                    className: "flex items-start justify-between gap-3 flex-wrap",
+                    children: [ s.jsxs("div", {
+                        className: "min-w-0",
+                        children: [ s.jsx("h2", {
+                            className: "font-medium text-sm md:text-base",
+                            style: {
+                                color: "var(--text-primary)"
+                            },
+                            children: "AI digest of missed questions"
+                        }), digestAIAvailable && s.jsxs("p", {
+                            className: "text-xs mt-1",
+                            style: {
+                                color: "var(--text-secondary)"
+                            },
+                            children: [ digestGroups.length, " group(s) · ", digestGroups.length, " AI request(s)" ]
+                        }) ]
+                    }), digestAIAvailable && s.jsxs("div", {
+                        className: "flex items-center gap-2",
+                        children: [ "running" === digestState.status && s.jsxs("span", {
+                            className: "text-xs",
+                            style: {
+                                color: "var(--text-secondary)"
+                            },
+                            children: [ digestState.current, "/", digestState.total ]
+                        }), s.jsx("button", {
+                            onClick: "running" === digestState.status ? cancelBlockDigest : runBlockDigest,
+                            className: "px-3 py-1.5 rounded text-sm hover:opacity-90",
+                            style: {
+                                backgroundColor: "running" === digestState.status ? "var(--bg-tertiary)" : "var(--accent-primary)",
+                                color: "running" === digestState.status ? "var(--text-primary)" : "white",
+                                border: "running" === digestState.status ? "1px solid var(--border-color)" : "none"
+                            },
+                            children: "running" === digestState.status ? "Cancel" : "Generate"
+                        }) ]
+                    }) ]
+                }), !digestAIAvailable && s.jsxs("p", {
+                    className: "text-sm mt-2",
+                    style: {
+                        color: "var(--text-secondary)"
+                    },
+                    children: [ "Add your Gemini API key in ", s.jsx("button", {
+                        onClick: () => openPreferenceSettings("ai"),
+                        className: "underline",
+                        style: {
+                            color: "var(--accent-primary)"
+                        },
+                        children: "Settings → AI"
+                    }) ]
+                }), digestState.error && s.jsx("p", {
+                    className: "text-sm mt-3",
+                    style: {
+                        color: "#ef4444"
+                    },
+                    children: digestState.error
+                }), digestState.text && s.jsx("div", {
+                    className: "mt-4 text-sm",
+                    style: {
+                        color: "var(--text-primary)"
+                    },
+                    children: RenderAIMessageMarkdown(digestState.text)
                 }) ]
             }), s.jsxs("div", {
                 className: "rounded-lg shadow-sm",
@@ -6360,7 +6497,8 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                 onReviewQuestions: startReviewMode,
                 scoringResult: sessionScoreResult,
                 studyRecommendations: c,
-                onArticleClick: c && c.length > 0 ? e : void 0
+                onArticleClick: c && c.length > 0 ? e : void 0,
+                digestLookup: buildBlockDigestLookup(questions, answersByQuestionId, selectedAnswerByIndex)
             }) ]
         });
     }
@@ -14109,7 +14247,8 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                 studyRecommendations: studyRecommendations.length > 0 ? studyRecommendations : void 0,
                 onArticleClick: studyRecommendations.length > 0 ? (e, t) => {
                     setLibraryArticleTitle(t), setIsLibraryArticleOpen(!0);
-                } : void 0
+                } : void 0,
+                digestLookup: buildBlockDigestLookup(questions, answersByQuestionId, selectedAnswerByIndex)
             }), s.jsx(ArticleReaderModal, {
                 isOpen: isLibraryArticleOpen || !!citationTarget,
                 onClose: () => {
@@ -19739,7 +19878,8 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                 studyRecommendations: studyRecommendations.length > 0 ? studyRecommendations : void 0,
                 onArticleClick: studyRecommendations.length > 0 ? (e, t) => {
                     setLibraryArticleTitle(t), setIsLibraryArticleOpen(!0);
-                } : void 0
+                } : void 0,
+                digestLookup: buildBlockDigestLookup(questions, answersByQuestionId, selectedAnswerByIndex)
             }), s.jsx(ArticleReaderModal, {
                 isOpen: isLibraryArticleOpen || !!citationTarget,
                 onClose: () => {

@@ -14,6 +14,7 @@
 // expressions, no conditional blocks.
 //
 // Exports: PROMPT_IDS, EDITABLE_PROMPT_IDS, PROMPT_DEFINITIONS, CHAT_GUARDRAILS,
+//          INTERNAL_PROMPTS, getInternalPrompt,
 //          readPromptOverrides, getPromptTemplate, getAllPromptTemplates,
 //          validatePromptTemplate, renderPromptTemplate, composeChatSystemPrompt,
 //          savePromptTemplate, resetPromptTemplate, resetAllPromptTemplates,
@@ -31,6 +32,16 @@ const PROMPT_IDS = Object.freeze({
 });
 
 const EDITABLE_PROMPT_IDS = Object.freeze([ PROMPT_IDS.CHAT_SYSTEM, PROMPT_IDS.EXPLANATION_STYLE ]);
+
+// Internal prompts are code-only: they are not in PROMPT_DEFINITIONS, never
+// appear in Settings, and a stored override can never reach them.
+const INTERNAL_PROMPTS = Object.freeze({
+    "digest.system": "You are a medical educator summarizing a learner's missed questions by system. Be concise, name the decisive clue and the common trap for each question, and give one rule to remember. No filler, no invented references."
+});
+
+function getInternalPrompt(id) {
+    return Object.prototype.hasOwnProperty.call(INTERNAL_PROMPTS, id) ? INTERNAL_PROMPTS[id] : "";
+}
 
 // Internal mode snippets appended to the chat system prompt. They are not
 // user-editable: the app (or a mode chip) picks one and the text has to stay
@@ -430,6 +441,8 @@ function promptHash(id, template) {
 export {
     PROMPT_IDS,
     EDITABLE_PROMPT_IDS,
+    INTERNAL_PROMPTS,
+    getInternalPrompt,
     CHAT_MODE_SNIPPETS,
     chatModeSnippet,
     CHAT_GUARDRAILS,
