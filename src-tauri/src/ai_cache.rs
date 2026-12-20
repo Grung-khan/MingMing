@@ -11,7 +11,9 @@
 //   1. the folder comes from the pool registry, not from the caller;
 //   2. the canonicalized folder must live inside the local-databases root;
 //   3. the final file name must be exactly `ai-explanations.jsonl`;
-//   4. an existing cache file must be a regular file, never a symlink.
+//   4. an existing cache file must be a regular file, never a symlink;
+//   5. every open re-checks the final component (lstat, then dev/ino on Unix),
+//      so a symlink swapped in after the resolve is refused too.
 // A read-only bank folder produces a clear error - there is no fallback
 // location.
 //
@@ -20,7 +22,7 @@
 use crate::db_pool::DbPool;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::fs::{File, OpenOptions};
+use std::fs::{File, Metadata, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -166,6 +168,124 @@ fn entry_key(entry: &serde_json::Value) -> Option<(String, String)> {
     Some((qid.to_string(), hash.to_string()))
 }
 
+/// How the sidecar is opened.
+#[derive(Clone, Copy, Debug)]
+enum OpenMode {
+    Read,
+    Append,
+}
+
+/// lstat the sidecar without following the final component.
+///
+/// `Ok(None)` means it does not exist. A symlink, directory or device is an
+/// error: the cache is always one plain file inside the bank folder.
+fn lstat_regular(path: &Path) -> Result<Option<Metadata>, String> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() {
+                return Err(format!("AI cache: {} is a symlink", path.display()));
+            }
+            if !meta.is_file() {
+                return Err(format!(
+                    "AI cache: {} is not a regular file",
+                    path.display()
+                ));
+            }
+            Ok(Some(meta))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("AI cache: inspect {}: {e}", path.display())),
+    }
+}
+
+/// Check an opened handle: it must be a regular file and, on Unix, must still
+/// be the inode the path named before the open (or the one it names now, for a
+/// file this open created).
+fn check_opened(path: &Path, before: Option<&Metadata>, file: &File) -> Result<(), String> {
+    let opened = file
+        .metadata()
+        .map_err(|e| format!("AI cache: stat {}: {e}", path.display()))?;
+    if !opened.is_file() {
+        return Err(format!(
+            "AI cache: {} is not a regular file",
+            path.display()
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let expected = match before {
+            Some(meta) => Some((meta.dev(), meta.ino())),
+            // The open created it: the path must name that same inode now.
+            None => lstat_regular(path)?.map(|meta| (meta.dev(), meta.ino())),
+        };
+        if let Some((dev, ino)) = expected {
+            if opened.dev() != dev || opened.ino() != ino {
+                return Err(format!(
+                    "AI cache: {} changed while it was opened",
+                    path.display()
+                ));
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        // The parent is already canonicalized and confined; the regular-file
+        // checks above are the best a non-Unix target can do.
+        let _ = before;
+    }
+    Ok(())
+}
+
+/// Open the sidecar without ever following a symlink.
+///
+/// `resolve_cache_path` checks the path, but a local process can swap the
+/// final component between that check and the open, and `File::open` /
+/// `OpenOptions::append` would follow the swap. So every open re-checks:
+///   1. the pre-open lstat must be a regular file (or absent);
+///   2. the opened handle must be a regular file;
+///   3. on Unix its (dev, ino) must equal the pre-open lstat's;
+///   4. append creates with `create_new`, which cannot follow a symlink, and
+///      only opens an existing file after the lstat check.
+fn open_sidecar(path: &Path, mode: OpenMode) -> Result<File, String> {
+    let before = lstat_regular(path)?;
+    let open_err = |e: std::io::Error| format!("AI cache: open {}: {e}", path.display());
+    let file = match mode {
+        OpenMode::Read => {
+            if before.is_none() {
+                return Err(format!("AI cache: {} does not exist", path.display()));
+            }
+            File::open(path).map_err(open_err)?
+        }
+        OpenMode::Append => {
+            if before.is_none() {
+                // O_EXCL never follows a symlink for the final component.
+                match OpenOptions::new().append(true).create_new(true).open(path) {
+                    Ok(file) => file,
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                        // Created between the lstat and the open: re-check it.
+                        if lstat_regular(path)?.is_none() {
+                            return Err(format!("AI cache: {} vanished", path.display()));
+                        }
+                        OpenOptions::new()
+                            .append(true)
+                            .open(path)
+                            .map_err(open_err)?
+                    }
+                    Err(e) => return Err(open_err(e)),
+                }
+            } else {
+                OpenOptions::new()
+                    .append(true)
+                    .open(path)
+                    .map_err(open_err)?
+            }
+        }
+    };
+    check_opened(path, before.as_ref(), &file)?;
+    Ok(file)
+}
+
 /// Parse object lines from the cache file.
 ///
 /// Reads at most 32 MB (a truncated final line simply fails to parse and is
@@ -173,10 +293,13 @@ fn entry_key(entry: &serde_json::Value) -> Option<(String, String)> {
 /// of 0 means no entry cap (compact must see every line); a read caps it.
 /// Never logs line content.
 fn read_raw(path: &Path, max_entries: usize) -> Result<(Vec<serde_json::Value>, usize), String> {
-    if !path.exists() {
-        return Ok((Vec::new(), 0));
+    // A missing cache is empty; a symlink or directory is an error, not empty.
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((Vec::new(), 0)),
+        Err(e) => return Err(format!("AI cache: inspect {}: {e}", path.display())),
     }
-    let file = File::open(path).map_err(|e| format!("AI cache: read {}: {e}", path.display()))?;
+    let file = open_sidecar(path, OpenMode::Read)?;
     let mut reader = BufReader::new(file).take(MAX_FILE_BYTES);
     let mut entries = Vec::new();
     let mut malformed = 0usize;
@@ -238,7 +361,11 @@ fn append_entry(
     line.push(b'\n');
 
     let _guard = cache_lock();
-    let current = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    // Open through the safe helper first: it never follows a symlink, and the
+    // current size comes from the opened handle, not a second path lookup.
+    let mut file = open_sidecar(path, OpenMode::Append)
+        .map_err(|e| format!("{e} (is the bank folder read-only?)"))?;
+    let current = file.metadata().map(|m| m.len()).unwrap_or(0);
     if current.saturating_add(line.len() as u64) > MAX_FILE_BYTES {
         return Ok(AiCacheAppendResult {
             written: false,
@@ -246,16 +373,6 @@ fn append_entry(
             reason: Some("cache full".to_string()),
         });
     }
-    let mut file = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .map_err(|e| {
-            format!(
-                "AI cache: cannot write {}: {e} (is the bank folder read-only?)",
-                path.display()
-            )
-        })?;
     file.write_all(&line)
         .map_err(|e| format!("AI cache: write {}: {e}", path.display()))?;
     file.sync_data()
@@ -331,6 +448,8 @@ fn compact_file(path: &Path) -> Result<AiCacheCompactResult, String> {
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }
+    // rename replaces the final component itself: it never follows a symlink
+    // at `path`, and `read_raw` above already refused one.
     std::fs::rename(&tmp, path).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         format!("AI cache: replace {}: {e}", path.display())
@@ -596,6 +715,63 @@ mod tests {
         assert!(!cache.exists());
         // Idempotent: a missing file is removed:false, not an error.
         assert!(!clear_file(&cache).unwrap().removed);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn regular_sidecar_opens_and_round_trips() {
+        let root = temp_root("open-regular");
+        let (_db, cache) = bank(&root);
+
+        // A missing cache reads as empty, not as an error.
+        assert!(read_entries(&cache).unwrap().is_empty());
+
+        // The helper opens a regular file for both modes (append creates it).
+        let created = open_sidecar(&cache, OpenMode::Append).unwrap();
+        assert!(created.metadata().unwrap().is_file());
+        drop(created);
+
+        append_entry(&cache, &entry("q1", "h1", "t")).unwrap();
+        let file = open_sidecar(&cache, OpenMode::Read).unwrap();
+        assert!(file.metadata().unwrap().is_file());
+        assert_eq!(read_entries(&cache).unwrap(), vec![entry("q1", "h1", "t")]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_sidecar_is_rejected_at_open() {
+        let root = temp_root("open-symlink");
+        let (_db, cache) = bank(&root);
+        let target = root.join("elsewhere.jsonl");
+        std::fs::write(&target, b"").unwrap();
+        std::os::unix::fs::symlink(&target, &cache).unwrap();
+
+        for mode in [OpenMode::Read, OpenMode::Append] {
+            let err = open_sidecar(&cache, mode).unwrap_err();
+            assert!(err.contains("symlink"), "{mode:?}: {err}");
+        }
+        // The command paths refuse too and never write through the link.
+        let err = append_entry(&cache, &entry("q1", "h1", "t")).unwrap_err();
+        assert!(err.contains("symlink"), "{err}");
+        let err = read_entries(&cache).unwrap_err();
+        assert!(err.contains("symlink"), "{err}");
+        assert_eq!(std::fs::metadata(&target).unwrap().len(), 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn directory_at_sidecar_path_is_rejected() {
+        let root = temp_root("open-dir");
+        let (_db, cache) = bank(&root);
+        std::fs::create_dir(&cache).unwrap();
+
+        for mode in [OpenMode::Read, OpenMode::Append] {
+            let err = open_sidecar(&cache, mode).unwrap_err();
+            assert!(err.contains("not a regular file"), "{mode:?}: {err}");
+        }
+        let err = append_entry(&cache, &entry("q1", "h1", "t")).unwrap_err();
+        assert!(err.contains("not a regular file"), "{err}");
         let _ = std::fs::remove_dir_all(&root);
     }
 }
