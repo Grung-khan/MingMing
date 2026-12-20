@@ -1,0 +1,343 @@
+// ----------------------------------------------------------------
+// ai-prompt-registry.js — user-editable AI prompt templates
+// ----------------------------------------------------------------
+// The two prompts a user may edit live here: the chat system prompt and
+// the explanation style contract. Each prompt has a default template,
+// a declared variable vocabulary, and an optional stored override.
+//
+// Overrides live under LS_KEYS.AI_PROMPTS as
+//   { version: 1, prompts: { "chat.system": { template, updatedAt } } }
+// Corrupt JSON or a corrupt shape is treated as "no overrides" — this
+// module never throws because of stored data.
+//
+// Rendering is a plain token substitution ({{name}}), never code: no
+// expressions, no conditional blocks.
+//
+// Exports: PROMPT_IDS, EDITABLE_PROMPT_IDS, PROMPT_DEFINITIONS,
+//          readPromptOverrides, getPromptTemplate, getAllPromptTemplates,
+//          validatePromptTemplate, renderPromptTemplate, savePromptTemplate,
+//          resetPromptTemplate, resetAllPromptTemplates, promptHash
+// Imports: constants.js (LS_KEYS), helpers.js (safeLocalStorage,
+//          notifyStorageWriteFailure)
+// ----------------------------------------------------------------
+
+import { LS_KEYS } from "./constants.js";
+import { safeLocalStorage, notifyStorageWriteFailure } from "./helpers.js";
+
+const PROMPT_IDS = Object.freeze({
+    CHAT_SYSTEM: "chat.system",
+    EXPLANATION_STYLE: "explanation.style"
+});
+
+const EDITABLE_PROMPT_IDS = Object.freeze([ PROMPT_IDS.CHAT_SYSTEM, PROMPT_IDS.EXPLANATION_STYLE ]);
+
+const CHAT_SYSTEM_DEFAULT = `You are a general medical study partner: a careful, evidence-grounded tutor for learners and clinicians. You do not represent or imitate any publisher, institution, or commercial study product, and you never claim to be one.
+
+Context for this turn:
+- Question context: {{question_context}}
+- Mode instructions: {{mode_instructions}}
+- Library context: {{library_context}}
+- The user's latest message: {{latest_user_message}}
+
+How to answer:
+1. Answer the exact question first, in one or two sentences.
+2. Then teach: explain the reasoning, the mechanism behind it, and how the idea generalizes to nearby cases.
+3. Adapt the depth to the user's apparent level and to the mode instructions. When the mode asks for brevity, be brief; when it asks for a full walkthrough, be thorough.
+4. Treat the supplied context as grounding, not as text to copy. Prefer it over your own recollection when the two disagree, and say so when they do.
+5. When library excerpts are present, prefer them and cite the document id of each excerpt you rely on (for example, "Docs #1234"). Never cite a document you were not given.
+6. Never invent citations, PMIDs, DOIs, or links. If no reference was supplied, say that none is available instead of producing one.
+7. If the evidence is incomplete or conflicting, say what is uncertain and what would resolve it.
+8. No filler: no restating the question, no generic praise, no disclaimers about being an AI. Use Markdown only when structure helps.
+
+If the latest message is a follow-up, keep the earlier answer in mind and answer only the new question.`;
+
+const EXPLANATION_STYLE_DEFAULT = `Write a focused explanation of the question below. Target roughly 300-500 words and stay concise.
+
+Question: {{question}}
+Options: {{options}}
+Correct answer: {{correct_answer}}
+Available references: {{references}}
+User message: {{user_message}}
+
+Follow this contract:
+
+1. Follow-up mode. If the user message is a short follow-up question, answer it directly in one to three sentences and stop. Do not repeat the full explanation.
+2. Quick-reference table (optional). When a table genuinely helps (key values, doses, comparisons), open with a Markdown table. Put a **bold caption** on the line above it, include units in every cell that needs them, and add a footnote line under the table defining each abbreviation the table uses.
+3. Discussion. Explain the concept mechanism-first: why the finding or answer happens, then what it implies clinically or diagnostically.
+4. Correct option. Give the rationale for the correct answer: why it fits the stem and the evidence, not just that it is listed as correct.
+5. Incorrect options. Analyze each incorrect option in the order the options appear, one short paragraph each. Say why it is wrong or less good, and name the trap when there is one.
+6. Style. Write in the third person ("the patient", "one would expect"), never addressing the reader as "you". Define every abbreviation the first time it appears.
+7. Educational objective. Close the teaching with a **bold single-sentence objective** stating what the learner should take away.
+8. References. End with a "References" section built only from the supplied references. If none were supplied, write "No references supplied." Never invent references, PMIDs, DOIs, or links.
+
+Do not restate the stem, do not pad, and do not add a disclaimer.`;
+
+const PROMPT_DEFINITIONS = {
+    [PROMPT_IDS.CHAT_SYSTEM]: Object.freeze({
+        id: PROMPT_IDS.CHAT_SYSTEM,
+        label: "Chat system prompt",
+        description: "Instructions sent to the AI at the start of a chat. Controls tone, grounding and answer format.",
+        defaultTemplate: CHAT_SYSTEM_DEFAULT,
+        variables: Object.freeze([
+            Object.freeze({
+                name: "question_context",
+                description: "The question stem, vignette or document excerpt the user is asking about.",
+                required: false
+            }),
+            Object.freeze({
+                name: "mode_instructions",
+                description: "Task-specific guidance for this turn (for example, explain briefly, or quiz me).",
+                required: false
+            }),
+            Object.freeze({
+                name: "library_context",
+                description: "Excerpts retrieved from the user's local library, with document ids.",
+                required: false
+            }),
+            Object.freeze({
+                name: "latest_user_message",
+                description: "The user's most recent message.",
+                required: true
+            })
+        ])
+    }),
+    [PROMPT_IDS.EXPLANATION_STYLE]: Object.freeze({
+        id: PROMPT_IDS.EXPLANATION_STYLE,
+        label: "Explanation style",
+        description: "How the AI writes a question explanation: structure, length and reference handling.",
+        defaultTemplate: EXPLANATION_STYLE_DEFAULT,
+        variables: Object.freeze([
+            Object.freeze({
+                name: "question",
+                description: "The question stem.",
+                required: true
+            }),
+            Object.freeze({
+                name: "options",
+                description: "The answer choices, in display order.",
+                required: true
+            }),
+            Object.freeze({
+                name: "correct_answer",
+                description: "The correct option (letter and text).",
+                required: true
+            }),
+            Object.freeze({
+                name: "references",
+                description: "Reference material supplied for this question. The model must not invent any beyond it.",
+                required: false
+            }),
+            Object.freeze({
+                name: "user_message",
+                description: "A short follow-up question from the user, when there is one.",
+                required: false
+            })
+        ])
+    })
+};
+
+// {{name}} with a plain identifier. Spaces inside the braces are tolerated
+// on purpose; anything else is malformed.
+const VARIABLE_TOKEN_SOURCE = "\\{\\{\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\}\\}";
+
+function tokenRegex() {
+    return new RegExp(VARIABLE_TOKEN_SOURCE, "g");
+}
+
+function extractVariableNames(template) {
+    const names = [];
+    const seen = new Set();
+    const regex = tokenRegex();
+    let match;
+    while ((match = regex.exec(template)) !== null) {
+        if (!seen.has(match[1])) {
+            seen.add(match[1]);
+            names.push(match[1]);
+        }
+    }
+    return names;
+}
+
+function emptyOverrides() {
+    return { version: 1, prompts: {} };
+}
+
+function isPlainObject(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * Stored overrides, sanitized. Unknown ids, non-string templates and empty
+ * templates are dropped. Corrupt JSON or a corrupt shape yields defaults.
+ */
+function readPromptOverrides() {
+    const stored = safeLocalStorage.getJSON(LS_KEYS.AI_PROMPTS, null);
+    const overrides = emptyOverrides();
+    if (!isPlainObject(stored) || !isPlainObject(stored.prompts)) return overrides;
+    for (const id of Object.keys(PROMPT_DEFINITIONS)) {
+        const entry = stored.prompts[id];
+        if (!isPlainObject(entry)) continue;
+        const template = entry.template;
+        if (typeof template !== "string" || template.trim() === "") continue;
+        overrides.prompts[id] = {
+            template,
+            updatedAt: Number.isFinite(entry.updatedAt) ? entry.updatedAt : 0
+        };
+    }
+    return overrides;
+}
+
+function getPromptTemplate(id) {
+    const definition = PROMPT_DEFINITIONS[id];
+    if (!definition) return "";
+    const override = readPromptOverrides().prompts[id];
+    return override ? override.template : definition.defaultTemplate;
+}
+
+function getAllPromptTemplates() {
+    const overrides = readPromptOverrides().prompts;
+    const templates = {};
+    for (const id of Object.keys(PROMPT_DEFINITIONS)) {
+        const override = overrides[id];
+        templates[id] = override ? override.template : PROMPT_DEFINITIONS[id].defaultTemplate;
+    }
+    return templates;
+}
+
+/**
+ * Checks a template against the prompt's declared variables.
+ * - unknown variable names are rejected
+ * - an empty template is rejected
+ * - required variables that do not appear are rejected
+ * - malformed braces are reported as an error (never thrown)
+ */
+function validatePromptTemplate(id, template) {
+    const definition = PROMPT_DEFINITIONS[id];
+    if (!definition) {
+        return {
+            ok: false,
+            errors: [ `Unknown prompt id: ${String(id)}` ],
+            unknownVariables: [],
+            missingVariables: []
+        };
+    }
+    const errors = [];
+    const text = typeof template === "string" ? template : "";
+    if (typeof template !== "string") errors.push("Template must be a string.");
+    if (text.trim() === "") errors.push("Template is empty.");
+    const leftover = text.replace(tokenRegex(), "");
+    if (leftover.includes("{{") || leftover.includes("}}")) {
+        errors.push("Malformed variable braces: use {{name}} with a letter or underscore first.");
+    }
+    const names = extractVariableNames(text);
+    const declared = new Set(definition.variables.map(variable => variable.name));
+    const unknownVariables = names.filter(name => !declared.has(name));
+    const present = new Set(names);
+    const missingVariables = definition.variables
+        .filter(variable => variable.required && !present.has(variable.name))
+        .map(variable => variable.name);
+    for (const name of unknownVariables) errors.push(`Unknown variable: {{${name}}}`);
+    for (const name of missingVariables) errors.push(`Missing required variable: {{${name}}}`);
+    return {
+        ok: errors.length === 0,
+        errors,
+        unknownVariables,
+        missingVariables
+    };
+}
+
+/**
+ * Plain token substitution. Unknown or missing values become an empty
+ * string. Malformed braces are left untouched. Nothing is evaluated.
+ */
+function renderPromptTemplate(template, values) {
+    if (typeof template !== "string") return "";
+    const source = isPlainObject(values) ? values : {};
+    return template.replace(tokenRegex(), (_token, name) => {
+        const value = Object.prototype.hasOwnProperty.call(source, name) ? source[name] : undefined;
+        return value === undefined || value === null ? "" : String(value);
+    });
+}
+
+function writePromptOverrides(prompts) {
+    const ids = Object.keys(prompts);
+    try {
+        const ok = ids.length === 0
+            ? safeLocalStorage.removeItem(LS_KEYS.AI_PROMPTS)
+            : safeLocalStorage.setJSON(LS_KEYS.AI_PROMPTS, { version: 1, prompts });
+        if (ok === false) {
+            notifyStorageWriteFailure(LS_KEYS.AI_PROMPTS, new Error("Prompt storage write failed"));
+            return false;
+        }
+        return true;
+    } catch (err) {
+        notifyStorageWriteFailure(LS_KEYS.AI_PROMPTS, err);
+        return false;
+    }
+}
+
+/**
+ * Validates then stores an override. Saving the default template removes
+ * the override instead of storing a copy of the default.
+ */
+function savePromptTemplate(id, template) {
+    if (!EDITABLE_PROMPT_IDS.includes(id)) {
+        return { ok: false, error: `Prompt is not editable: ${String(id)}` };
+    }
+    const validation = validatePromptTemplate(id, template);
+    if (!validation.ok) {
+        return { ok: false, error: validation.errors.join(" ") };
+    }
+    const prompts = readPromptOverrides().prompts;
+    if (template === PROMPT_DEFINITIONS[id].defaultTemplate) delete prompts[id];
+    else prompts[id] = { template, updatedAt: Date.now() };
+    if (!writePromptOverrides(prompts)) {
+        return { ok: false, error: "Could not save the prompt: local storage is unavailable." };
+    }
+    return { ok: true };
+}
+
+/** Removes one override. True when an override existed and the write succeeded. */
+function resetPromptTemplate(id) {
+    if (!PROMPT_DEFINITIONS[id]) return false;
+    const prompts = readPromptOverrides().prompts;
+    if (!Object.prototype.hasOwnProperty.call(prompts, id)) return false;
+    delete prompts[id];
+    return writePromptOverrides(prompts);
+}
+
+function resetAllPromptTemplates() {
+    safeLocalStorage.removeItem(LS_KEYS.AI_PROMPTS);
+}
+
+/**
+ * Stable 32-bit FNV-1a digest (8 hex chars) of id + NUL + template.
+ * The template defaults to the effective template for the id.
+ * Hashing runs over UTF-16 code units so the result is identical in every
+ * JS runtime without an encoder dependency.
+ */
+function promptHash(id, template) {
+    const text = template === undefined ? getPromptTemplate(id) : template;
+    const input = `${id}\u0000${typeof text === "string" ? text : ""}`;
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < input.length; i += 1) {
+        hash ^= input.charCodeAt(i);
+        hash = Math.imul(hash, 0x01000193);
+    }
+    return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+export {
+    PROMPT_IDS,
+    EDITABLE_PROMPT_IDS,
+    PROMPT_DEFINITIONS,
+    readPromptOverrides,
+    getPromptTemplate,
+    getAllPromptTemplates,
+    validatePromptTemplate,
+    renderPromptTemplate,
+    savePromptTemplate,
+    resetPromptTemplate,
+    resetAllPromptTemplates,
+    promptHash
+};
