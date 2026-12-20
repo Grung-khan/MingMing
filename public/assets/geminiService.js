@@ -1075,6 +1075,14 @@ const GeminiClientClass = class e {
                             model: model,
                             toolRounds: toolRounds
                         };
+                        // The model wants another tool but the cap is reached.
+                        // Drop tools for the rest of this attempt and let it
+                        // answer from the results already gathered instead of
+                        // failing the whole request.
+                        if (activeTools) {
+                            activeTools = null;
+                            continue;
+                        }
                         const exhausted = new Error("AI did not produce an answer after tool use.");
                         // Deliberately terminal: replaying the loop on every model/key
                         // would repeat the tool calls (and their cost) with no new input.
