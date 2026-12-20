@@ -23,6 +23,8 @@ const DEFAULTS = {
   persistExplanations: false,
   libraryGrounding: true,
   sendImages: true,
+  preferredModel: '',
+  independentReview: false,
 };
 
 const loggerStub = { info() {}, warn() {}, error() {}, action() {}, debug() {} };

@@ -92,6 +92,10 @@ function trimChatHistory(e, t) {
     return s.slice(r).flat();
 }
 
+// The known Gemini model chain, in fallback order. The user may prefer one of
+// these; anything else falls back to Automatic (the chain order).
+const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash", "gemini-2.5-flash-lite" ];
+
 // The full shape of MM_ai_settings. Anything stored is merged over these, so a
 // caller saving only { enabled, apiKey } can never erase the other fields.
 const DEFAULT_AI_SETTINGS = Object.freeze({
@@ -100,7 +104,9 @@ const DEFAULT_AI_SETTINGS = Object.freeze({
     additionalApiKeys: Object.freeze([]),
     persistExplanations: !1,
     libraryGrounding: !0,
-    sendImages: !0
+    sendImages: !0,
+    independentReview: !1,
+    preferredModel: ""
 });
 
 function isPlainObject(e) {
@@ -120,7 +126,8 @@ function sanitizeAiSettings(e) {
         else if (Array.isArray(a)) n[i] = Array.isArray(s) ? s.filter(e => "string" == typeof e) : a.slice();
         else n[i] = s;
     }
-    return n;
+    // Only a known model id is a valid preference; everything else means Auto.
+    return n.preferredModel = GEMINI_MODEL_CHAIN.includes(n.preferredModel) ? n.preferredModel : "", n;
 }
 
 function isAbortError(e) {
@@ -262,7 +269,7 @@ async function readSseStream(body, onToken, state) {
     return state;
 }
 
-const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash", "gemini-2.5-flash-lite" ], GeminiClientClass = class e {
+const GeminiClientClass = class e {
     constructor() {
         t(this, "cache", new Map), t(this, "rateLimitedUntil", new Map), t(this, "generatingPromises", new Map), 
         t(this, "rateLimitedKeys", new Map);
@@ -361,9 +368,18 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
     markKeyRateLimited(e) {
         this.rateLimitedKeys.set(e, Date.now() + 6e4);
     }
+    // The known model chain in fallback order. A copy, so callers cannot
+    // mutate the module constant.
+    getModelOptions() {
+        return [ ...GEMINI_MODEL_CHAIN ];
+    }
+    // A valid preferred model goes first (unless it is rate-limited), then the
+    // rest of the chain in order, with no duplicates. An unknown preference is
+    // ignored, and rate-limited models are still filtered out.
     getAvailableModels() {
-        const e = Date.now();
-        return GEMINI_MODEL_CHAIN.filter(t => {
+        const e = Date.now(), t = this.getSettings().preferredModel,
+            n = GEMINI_MODEL_CHAIN.includes(t) ? [ t, ...GEMINI_MODEL_CHAIN ] : [ ...GEMINI_MODEL_CHAIN ];
+        return [ ...new Set(n) ].filter(t => {
             const n = this.rateLimitedUntil.get(t);
             return !n || e >= n;
         });
