@@ -34,6 +34,64 @@ function stripHtmlToText(e) {
 const DEFAULT_MAX_OUTPUT_TOKENS = 2048, TRUNCATING_FINISH_REASON = "MAX_TOKENS",
     NON_RETRYABLE_FINISH_REASONS = new Set([ "SAFETY", "RECITATION", "OTHER" ]);
 
+// Chat history window: every turn resends the whole conversation, so a long
+// chat eventually exceeds the model context and becomes a 400. Keep the newest
+// turns under both a message and a character cap.
+const MAX_CHAT_HISTORY_MESSAGES = 24, MAX_CHAT_HISTORY_CHARS = 24e3;
+
+// A 400 whose body mentions one of these is the context window, not a bad key
+// or a malformed request: retrying it on another model/key can only fail again.
+const CONTEXT_LENGTH_MARKERS = [ "token count", "context length", "too long", "exceeds the maximum" ];
+
+function isContextLengthError(e) {
+    const t = String(e || "").toLowerCase();
+    return CONTEXT_LENGTH_MARKERS.some(e => t.includes(e));
+}
+
+function createContextLengthError() {
+    const e = new Error("This conversation is too long. Start a new chat or clear the history.");
+    return e.contextLengthExceeded = !0, e;
+}
+
+function chatMessageTextLength(e) {
+    if ("string" == typeof e?.content) return e.content.length;
+    const t = Array.isArray(e?.parts) ? e.parts : [];
+    let n = 0;
+    for (const e of t) e && "string" == typeof e.text && (n += e.text.length);
+    return n;
+}
+
+function hasToolCall(e) {
+    return Array.isArray(e?.parts) && e.parts.some(e => e && e.functionCall);
+}
+
+function hasToolResponse(e) {
+    return Array.isArray(e?.parts) && e.parts.some(e => e && e.functionResponse);
+}
+
+// Keeps the newest messages within the message and character caps, always
+// keeps the latest message, never splits a tool functionCall/functionResponse
+// pair, and drops leading non-user turns (Gemini expects a user-first
+// conversation).
+function trimChatHistory(e, t) {
+    const n = Array.isArray(e) ? e : [];
+    if (0 === n.length) return n;
+    const i = Number.isInteger(t?.maxHistoryMessages) && t.maxHistoryMessages > 0 ? t.maxHistoryMessages : MAX_CHAT_HISTORY_MESSAGES,
+        a = Number.isFinite(t?.maxHistoryChars) && t.maxHistoryChars > 0 ? t.maxHistoryChars : MAX_CHAT_HISTORY_CHARS,
+        s = [];
+    for (let e = 0; e < n.length; e += 1) hasToolCall(n[e]) && e + 1 < n.length && hasToolResponse(n[e + 1]) ? (s.push([ n[e], n[e + 1] ]), e += 1) : s.push([ n[e] ]);
+    const o = e => e.reduce((e, t) => e + chatMessageTextLength(t), 0);
+    let r = s.length - 1, l = s[r].length, c = o(s[r]);
+    for (; r > 0 && l < i; ) {
+        const e = s[r - 1], t = o(e);
+        if (c + t > a || l + e.length > i) break;
+        r -= 1, l += e.length, c += t;
+    }
+    // Keep at least the latest unit even when it is not a user turn.
+    for (; r < s.length - 1 && "user" !== s[r][0].role; ) r += 1;
+    return s.slice(r).flat();
+}
+
 // The full shape of MM_ai_settings. Anything stored is merged over these, so a
 // caller saving only { enabled, apiKey } can never erase the other fields.
 const DEFAULT_AI_SETTINGS = Object.freeze({
@@ -639,7 +697,7 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
         } catch {}
     }
     async callModelChat(e, t, n, a, s, o = {}) {
-        const contents = n.map((e, t) => {
+        const history = trimChatHistory(n, o), contents = history.map((e, t) => {
             const n = [ {
                 text: e.content
             } ];
@@ -687,6 +745,7 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
         if (!r.ok) {
             const e = await r.text().catch(() => "");
             if (400 === r.status && e.includes("API_KEY_INVALID")) throw new Error("Invalid Gemini API key. Please check your key in Settings → AI Features.");
+            if (400 === r.status && isContextLengthError(e)) throw createContextLengthError();
             if (404 === r.status) return {
                 ok: !1,
                 status: 404,
@@ -717,7 +776,7 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
     // Tool rounds always run non-streamed: a functionCall part can be split across
     // SSE events, so parsing tools out of a stream is unsafe in v1.
     async callModelChatDetailed(e, t, n, a, s, o = {}) {
-        const contents = n.map((e, t) => {
+        const history = trimChatHistory(n, o), contents = history.map((e, t) => {
             const parts = [ {
                 text: e.content
             } ];
@@ -772,6 +831,7 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
         if (!response.ok) {
             const body = await response.text().catch(() => "");
             if (400 === response.status && body.includes("API_KEY_INVALID")) throw new Error("Invalid Gemini API key. Please check your key in Settings → AI Features.");
+            if (400 === response.status && isContextLengthError(body)) throw createContextLengthError();
             if (404 === response.status) return {
                 ok: !1,
                 status: 404,
@@ -830,7 +890,8 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
         };
     }
     async generateChatResponse(e, t, n) {
-        const i = this.getAllApiKeys(), maxOutputTokens = n?.maxOutputTokens;
+        const i = this.getAllApiKeys(), maxOutputTokens = n?.maxOutputTokens,
+            maxHistoryMessages = n?.maxHistoryMessages, maxHistoryChars = n?.maxHistoryChars;
         if (0 === i.length) throw new Error("No Gemini API key configured. Please add your API key in Settings → AI Features.");
         let a = [];
         if (n?.questionHtml || n?.imageUrls?.length) {
@@ -843,7 +904,7 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
         for (const l of s) for (const n of i) {
             const i = this.rateLimitedKeys.get(n);
             if (!(i && Date.now() < i)) try {
-                const i = await this.callModelChat(l, e, t, n, a.length > 0 ? a : void 0, { maxOutputTokens: maxOutputTokens });
+                const i = await this.callModelChat(l, e, t, n, a.length > 0 ? a : void 0, { maxOutputTokens: maxOutputTokens, maxHistoryMessages: maxHistoryMessages, maxHistoryChars: maxHistoryChars });
                 if (i.modelNotFound) {
                     this.markRateLimited(l), o = new Error(`Model ${l} not available`);
                     break;
@@ -855,7 +916,8 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
                 if (!i.text) throw new Error("Empty response from AI. Please try again.");
                 return i.text;
             } catch (r) {
-                if (o = r instanceof Error ? r : new Error(String(r)), o.message.includes("API key")) throw o;
+                if (o = r instanceof Error ? r : new Error(String(r)), o.contextLengthExceeded) throw o;
+                if (o.message.includes("API key")) throw o;
                 continue;
             }
         }
@@ -894,6 +956,8 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
                             signal: opts.signal,
                             onToken: opts.onToken,
                             maxOutputTokens: opts.maxOutputTokens,
+                            maxHistoryMessages: opts.maxHistoryMessages,
+                            maxHistoryChars: opts.maxHistoryChars,
                             tools: tools,
                             extraContents: extraContents
                         });
@@ -992,7 +1056,8 @@ const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"
                 if (toolRounds > 0) throw error;
                 if ("number" == typeof error.emittedTokens && error.emittedTokens > 0) throw error;
                 if (error?.toolLoopExhausted) throw error;
-                if (lastError = error instanceof Error ? error : new Error(String(error)), lastError.message.includes("API key")) throw lastError;
+                if (lastError = error instanceof Error ? error : new Error(String(error)), lastError.contextLengthExceeded) throw lastError;
+                if (lastError.message.includes("API key")) throw lastError;
                 continue;
             }
         }
