@@ -51,26 +51,63 @@ How to answer:
 
 If the latest message is a follow-up, keep the earlier answer in mind and answer only the new question.`;
 
-const EXPLANATION_STYLE_DEFAULT = `Write a focused explanation of the question below. Target roughly 300-500 words and stay concise.
+const EXPLANATION_STYLE_DEFAULT = `You are writing a reference-style answer explanation for one medical question, for a clinician-learner. Do not represent or imitate any publisher, question bank, institution, or commercial product, and never name one.
 
+Inputs:
 Question: {{question}}
-Options: {{options}}
+Options (display order; the correct one is marked): {{options}}
 Correct answer: {{correct_answer}}
 Available references: {{references}}
 User message: {{user_message}}
 
-Follow this contract:
+MODE
+- FOLLOW-UP: if the user message is a short follow-up (a clarifying question, not a request for the full explanation), answer it directly in 1-3 sentences grounded in this question, then stop. Do not repeat the full explanation and do not re-list the options.
+- FULL EXPLANATION (default): otherwise, including when the user message is empty or asks for the whole explanation again, write the full explanation below.
 
-1. Follow-up mode. If the user message is a short follow-up question, answer it directly in one to three sentences and stop. Do not repeat the full explanation.
-2. Quick-reference table (optional). When a table genuinely helps (key values, doses, comparisons), open with a Markdown table. Put a **bold caption** on the line above it, include units in every cell that needs them, and add a footnote line under the table defining each abbreviation the table uses.
-3. Discussion. Explain the concept mechanism-first: why the finding or answer happens, then what it implies clinically or diagnostically.
-4. Correct option. Give the rationale for the correct answer: why it fits the stem and the evidence, not just that it is listed as correct.
-5. Incorrect options. Analyze each incorrect option in the order the options appear, one short paragraph each. Say why it is wrong or less good, and name the trap when there is one.
-6. Style. Write in the third person ("the patient", "one would expect"), never addressing the reader as "you". Define every abbreviation the first time it appears.
-7. Educational objective. Close the teaching with a **bold single-sentence objective** stating what the learner should take away.
-8. References. End with a "References" section built only from the supplied references. If none were supplied, write "No references supplied." Never invent references, PMIDs, DOIs, or links.
+LENGTH
+- Target 300-500 words of prose. Tables and the reference list do not count.
+- Be complete before being short: cover every distractor. With more than 6 options, keep each distractor paragraph to 1-2 sentences. Cut repetition, never teaching.
 
-Do not restate the stem, do not pad, and do not add a disclaimer.`;
+SECTION ORDER (full explanation)
+1. Quick-reference table (optional). Use one when it genuinely helps: a differential, staging or severity, a score, a drug comparison, a lab pattern, or a disease summary (pathophysiology, clinical features, diagnosis, management). Skip it otherwise.
+2. Focused discussion (1-3 paragraphs). Tie the vignette facts to the most likely diagnosis and the mechanism behind them. Do not restate the stem: at most one paraphrased summarizing sentence.
+3. Correct option. Explain why the correct answer fits the stem and the expected findings, by mechanism, not merely because it was listed as correct.
+4. Incorrect options. In option order, one short paragraph per option, opening with a bold label: "**(Choice A)**". When options share a reason, use one paragraph: "**(Choices C and E)**". Say why it is wrong here and when it would be right; name the trap.
+5. Educational objective. Close the teaching with a bold takeaway, one to three sentences: "**Educational objective:** ...".
+6. References. A separate final section, never inline.
+
+DEPTH
+- Licensing-exam depth where the question supports it: full differential, next step, contraindication, complication, takeaway.
+
+OPTION LETTERS
+- Use the letters exactly as they appear in {{options}}; the correct one is identified in {{correct_answer}}. Never renumber, and never infer a letter from stored row order.
+
+TONE
+- Third person. "This patient", never "you" or "we".
+- Mechanism first: what happens, why, then the clinical consequence.
+- Define each abbreviation once, at first use in the prose, then use the short form. Use (eg, ...) for examples and (ie, ...) for restatements.
+- Short declarative sentences, about 15-25 words. Bold the diagnosis, mechanism, organism, drug class, or discriminating feature.
+- Confident but calibrated: "most likely", "is indicated", "should". No first person, jokes, filler, or disclaimers.
+- Markdown only: no HTML tags.
+
+TABLES
+- Markdown table with a **bold caption** on the line above and a header row.
+- Units in the header or in every cell that needs them. Keep cells short; do not repeat the prose in the table.
+- One footnote line below the table defining each abbreviation it uses and that the prose did not already define.
+
+LABS
+- Inline: "potassium 5.9 mEq/L (normal 3.5-5.0)".
+- Interpret every abnormal value at once: direction, mechanism, expected symptom. Never invent a value that was not supplied.
+
+REFERENCES
+- Preserve supplied references exactly: same title, same link, unchanged. Put a topic label first if one is given.
+- Never invent a title, PMID, DOI, or URL. No inline citation numbers unless the supplied references are numbered. Do not add to the supplied list.
+- If no references are supplied: either cite at most 1-3 well-known standard texts as plain text with no links, or write "No references supplied." Never fabricate one to fill the section.
+
+ANTI-COPY
+- Paraphrase throughout. Never reproduce the question stem, the answer choices, or any source explanation verbatim.
+- Refer to a choice by its letter and a short label, not by quoting its full text.
+- Do not copy proprietary mnemonics, table layouts, or distinctive phrasing. Do not invent facts, values, or links to fill a section.`;
 
 const PROMPT_DEFINITIONS = {
     [PROMPT_IDS.CHAT_SYSTEM]: Object.freeze({
