@@ -126,7 +126,8 @@ import { useDraggableWindow } from "./ui-hooks.js";
 import { geminiClient as geminiClient } from "./geminiService.js";
 import { buildAiContext } from "./ai-context.js";
 import { PROMPT_IDS, getPromptTemplate, renderPromptTemplate, promptHash } from "./ai-prompt-registry.js";
-import { cacheKey, getCachedExplanation, putCachedExplanation } from "./ai-explanation-cache.js";
+import { cacheKey, getCachedExplanation, putCachedExplanation, loadBankCache, persistExplanation, clearBankCache } from "./ai-explanation-cache.js";
+import { isBankPrefetchEnabled, setBankAiSettings } from "./qbank-ai-map.js";
 
 import { interceptImagesInElement as interceptImagesInElement, processImagesInHtml as processImagesInHtml, imageLoader as imageLoader, loadMediaFromLocal as loadMediaFromLocal } from "./imageInterceptor.js";
 
@@ -1306,13 +1307,18 @@ function isAbortLikeError(error) {
     return !!error && ("AbortError" === error.name || "ABORT_ERR" === error.code);
 }
 
-function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, references: references } = {}) {
+function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, references: references, enabled: enabled = !1 } = {}) {
     const [state, setState] = i.useState(aiExplanationIdleState);
+    // Disk persistence is a per-install setting, read once. The bank cache is
+    // merged into memory once per bank before a prefetch can run.
+    const [persistenceEnabled] = i.useState(() => geminiClient.getSettings().persistExplanations === !0);
+    const [cacheReady, setCacheReady] = i.useState(() => !persistenceEnabled);
     const abortRef = i.useRef(null);
     const contextRef = i.useRef(context);
     const bankKeyRef = i.useRef(bankKey);
     const dbIdRef = i.useRef(dbId);
     const referencesRef = i.useRef(references);
+    const loadedDbIdRef = i.useRef(null);
     contextRef.current = context;
     bankKeyRef.current = bankKey;
     dbIdRef.current = dbId;
@@ -1331,7 +1337,25 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
     i.useEffect(() => () => {
         abortRef.current && abortRef.current.abort();
     }, []);
-    const run = i.useCallback(async force => {
+    // Merge the bank's saved explanations into the memory cache once per
+    // bank. A failed or unsupported disk read only skips the merge: the
+    // prefetch still runs against the memory cache.
+    i.useEffect(() => {
+        if (!persistenceEnabled) return;
+        if (!dbId) return void setCacheReady(!0);
+        if (loadedDbIdRef.current === dbId) return;
+        loadedDbIdRef.current = dbId;
+        let cancelled = !1;
+        loadBankCache(dbId).then(() => {
+            cancelled || setCacheReady(!0);
+        }, () => {
+            cancelled || setCacheReady(!0);
+        });
+        return () => {
+            cancelled = !0;
+        };
+    }, [ dbId, persistenceEnabled ]);
+    const run = i.useCallback(async (force, externalSignal) => {
         const questionContext = contextRef.current;
         if (!questionContext) return void setState({
             ...aiExplanationIdleState(),
@@ -1345,6 +1369,11 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
         });
         abortRef.current && abortRef.current.abort();
         const controller = new AbortController();
+        const abortFromExternal = () => controller.abort();
+        if (externalSignal) {
+            if (externalSignal.aborted) return;
+            externalSignal.addEventListener("abort", abortFromExternal, { once: !0 });
+        }
         abortRef.current = controller;
         setState({
             ...aiExplanationIdleState(),
@@ -1397,14 +1426,20 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                 usage: result.usage ?? null,
                 model: result.model ?? null
             });
-            key && putCachedExplanation(key, {
+            const entry = {
                 qid: questionContext.questionId,
                 promptHash: hash,
                 model: result.model ?? "",
                 text: result.text ?? "",
                 tokens: result.usage?.totalTokenCount,
                 createdAt: Date.now()
-            });
+            };
+            key && putCachedExplanation(key, entry);
+            // A disk failure must never break generation: the memory entry is
+            // already stored and the cache reports the failure in its result.
+            // The setting is read at call time so a toggle applies without a
+            // session remount; the mount-time value only decides the cache load.
+            if (key && geminiClient.getSettings().persistExplanations === !0 && dbIdRef.current) persistExplanation(dbIdRef.current, key, entry).catch(() => {});
         } catch (error) {
             if (controller.signal.aborted || isAbortLikeError(error)) return;
             setState({
@@ -1413,15 +1448,35 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                 error: error instanceof Error ? error.message : "Failed to generate AI explanation."
             });
         } finally {
+            externalSignal && externalSignal.removeEventListener("abort", abortFromExternal),
             abortRef.current === controller && (abortRef.current = null);
         }
     }, []);
     const generate = i.useCallback(() => run(!1), [ run ]), regenerate = i.useCallback(() => run(!0), [ run ]);
+    // Prefetch: one background explanation per question, only with the bank's
+    // Auto setting on, the AI tab usable, and the disk merge finished. The
+    // controller aborts the request when the question changes or unmounts.
+    i.useEffect(() => {
+        if (!enabled || !cacheReady) return;
+        if (!context?.questionId) return;
+        if (!geminiClient.isAvailable()) return;
+        const controller = new AbortController();
+        run(!1, controller.signal);
+        return () => controller.abort();
+    }, [ enabled, cacheReady, context?.questionId, run ]);
+    const clearSaved = i.useCallback(async () => {
+        abortRef.current && abortRef.current.abort();
+        abortRef.current = null;
+        await clearBankCache(dbIdRef.current, bankKeyRef.current);
+        setState(aiExplanationIdleState());
+    }, []);
     return {
         ...state,
         generate: generate,
         regenerate: regenerate,
-        reset: reset
+        reset: reset,
+        clearSaved: clearSaved,
+        persistenceEnabled: persistenceEnabled
     };
 }
 
@@ -2046,7 +2101,7 @@ function ExplanationTabs({activeTab: activeTab, onTabChange: onTabChange, explan
     });
 }
 
-function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error: error = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveNote: onSaveNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], aiExplanation: aiExplanation = null, onGenerateExplanation: onGenerateExplanation, onRegenerateExplanation: onRegenerateExplanation, className: className = "", style: style}) {
+function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error: error = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveNote: onSaveNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], aiExplanation: aiExplanation = null, onGenerateExplanation: onGenerateExplanation, onRegenerateExplanation: onRegenerateExplanation, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, className: className = "", style: style}) {
     const [draft, setDraft] = i.useState(""), messageListRef = i.useRef(null), textareaRef = i.useRef(null), nearBottomRef = i.useRef(!0), lastUserMessage = [ ...messages ].reverse().find(e => "user" === e.role)?.content || "", explanationStatus = aiExplanation?.status || "idle", explanationText = aiExplanation?.text || "", explanationError = aiExplanation?.error || "", explanationTruncated = !!aiExplanation?.truncated, [explanationCopied, setExplanationCopied] = i.useState(!1), copyExplanation = i.useCallback(async () => {
         if (!explanationText) return;
         try {
@@ -2099,24 +2154,49 @@ function AiTabContent({messages: messages = [], isLoading: isLoading = !1, error
                         backgroundColor: "var(--accent-primary)"
                     }
                 }) ]
-            }), s.jsx("button", {
-                type: "button",
-                onClick: onClearChat,
-                disabled: 0 === messages.length,
-                className: "p-1.5 rounded-lg transition-colors disabled:opacity-40 hover:bg-[var(--bg-tertiary)]",
-                title: "Clear chat",
-                children: s.jsx("svg", {
-                    className: "w-4 h-4",
-                    fill: "none",
-                    viewBox: "0 0 24 24",
-                    stroke: "currentColor",
-                    strokeWidth: 2,
-                    children: s.jsx("path", {
-                        strokeLinecap: "round",
-                        strokeLinejoin: "round",
-                        d: "M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182"
+            }), s.jsxs("div", {
+                className: "flex items-center gap-1",
+                children: [ s.jsx("button", {
+                    type: "button",
+                    onClick: onTogglePrefetch,
+                    disabled: !isAIAvailable,
+                    "aria-pressed": !!prefetchEnabled,
+                    title: "Always use AI explanation for this bank",
+                    className: "rounded-full px-2 py-0.5 text-[10px] font-semibold border transition-colors disabled:opacity-40",
+                    style: {
+                        color: prefetchEnabled ? "#ffffff" : "var(--text-secondary)",
+                        backgroundColor: prefetchEnabled ? "var(--accent-primary)" : "transparent",
+                        borderColor: prefetchEnabled ? "var(--accent-primary)" : "var(--border-color)"
+                    },
+                    children: "Auto"
+                }), persistenceEnabled && s.jsx("button", {
+                    type: "button",
+                    onClick: onClearSaved,
+                    title: "Clear saved AI explanations for this bank",
+                    className: "rounded px-1.5 py-0.5 text-[10px] font-semibold transition-colors hover:bg-[var(--bg-tertiary)]",
+                    style: {
+                        color: "var(--text-secondary)"
+                    },
+                    children: "Clear saved"
+                }), s.jsx("button", {
+                    type: "button",
+                    onClick: onClearChat,
+                    disabled: 0 === messages.length,
+                    className: "p-1.5 rounded-lg transition-colors disabled:opacity-40 hover:bg-[var(--bg-tertiary)]",
+                    title: "Clear chat",
+                    children: s.jsx("svg", {
+                        className: "w-4 h-4",
+                        fill: "none",
+                        viewBox: "0 0 24 24",
+                        stroke: "currentColor",
+                        strokeWidth: 2,
+                        children: s.jsx("path", {
+                            strokeLinecap: "round",
+                            strokeLinejoin: "round",
+                            d: "M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182"
+                        })
                     })
-                })
+                }) ]
             }) ]
         }), s.jsxs("div", {
             ref: messageListRef,
@@ -4535,14 +4615,37 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
             system: currentQuestion.system,
             topic: currentQuestion.topic
         };
-    }() : null, aiExplanation = useAiExplanation({
-        context: aiContext,
+    }() : null, aiExplanationContext = currentQuestion && ("study" === mode || isReviewMode) ? function() {
+        const correctOption = currentAnswerOptions.find(e => e.is_correct);
+        // Answer-independent fields only: the context (and so the cache key)
+        // is identical before and after submit.
+        return {
+            questionId: currentQuestion.id,
+            questionText: currentQuestion.question_text,
+            choices: currentAnswerOptions.map(e => ({
+                label: e.label,
+                text: e.text || e.answer_text
+            })),
+            correctAnswer: correctOption?.label || "",
+            explanation: currentQuestion.explanation,
+            labData: currentQuestion.labs,
+            hasImage: currentQuestion.has_image,
+            discipline: currentQuestion.discipline,
+            system: currentQuestion.system,
+            topic: currentQuestion.topic
+        };
+    }() : null, [prefetchEnabled, setPrefetchEnabled] = i.useState(() => isBankPrefetchEnabled(progressKey)), prefetchEnabledRef = i.useRef(prefetchEnabled), togglePrefetch = i.useCallback(() => {
+        const next = !prefetchEnabledRef.current;
+        setBankAiSettings(progressKey, { prefetch: next }), prefetchEnabledRef.current = next, setPrefetchEnabled(next);
+    }, [ progressKey ]), prefetchEnabledForTab = prefetchEnabled && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, aiExplanation = useAiExplanation({
+        context: aiExplanationContext,
         bankKey: progressKey,
         dbId: contentDbIdForPath(dbPath),
-        references: []
+        references: [],
+        enabled: prefetchEnabledForTab
     }), perOptionExplanationCount = currentAnswerOptions.reduce((e, t) => e + ((t.explanation || "").trim() ? 1 : 0), 0), matchesSelection = i.useCallback((e, t) => e === t.id || !!e && (e === t.answer_key || e === t.label), []), aiQuestionContainerRef = i.useRef(null), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: aiQuestionContainerRef
-    }), aiChat = useAiTutorChat(), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, plainExplanationEligible = ("study" === mode || isReviewMode) && isAnswered && !perOptionExplanationCount && !!currentQuestion?.explanation, aiTabProps = {
+    }), aiChat = useAiTutorChat(), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, plainExplanationEligible = ("study" === mode || isReviewMode) && isAnswered && !perOptionExplanationCount && !!currentQuestion?.explanation, aiTabProps = {
         messages: aiChat.messages,
         isLoading: aiChat.isLoading,
         error: aiChat.error,
@@ -4553,7 +4656,11 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         onClearChat: aiChat.clearChat,
         aiExplanation: aiExplanation,
         onGenerateExplanation: aiExplanation.generate,
-        onRegenerateExplanation: aiExplanation.regenerate
+        onRegenerateExplanation: aiExplanation.regenerate,
+        prefetchEnabled: prefetchEnabled,
+        onTogglePrefetch: togglePrefetch,
+        persistenceEnabled: aiExplanation.persistenceEnabled,
+        onClearSaved: aiExplanation.clearSaved
     };
     i.useEffect(() => {
         aiWalkthrough.reset(currentQuestion?.id), aiChat.reset(currentQuestion?.id);
@@ -11671,14 +11778,33 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             system: currentQuestion.system,
             topic: currentQuestion.topic
         };
-    }() : null, aiExplanation = useAiExplanation({
-        context: aiContext,
+    }() : null, aiExplanationContext = currentQuestion && ("study" === mode || isReviewMode) ? {
+        // Answer-independent fields only: the context (and so the cache key)
+        // is identical before and after submit.
+        questionId: currentQuestion.id,
+        questionText: currentQuestion.question_text,
+        choices: currentAnswerOptions.map(e => ({
+            label: e.answer_key,
+            text: e.answer_text
+        })),
+        correctAnswer: currentQuestion.correct_answer,
+        explanation: currentQuestion.explanation,
+        hasImage: currentQuestion.question_text?.includes("<img"),
+        discipline: currentQuestion.discipline,
+        system: currentQuestion.system,
+        topic: currentQuestion.topic
+    } : null, [prefetchEnabled, setPrefetchEnabled] = i.useState(() => isBankPrefetchEnabled(progressKey)), prefetchEnabledRef = i.useRef(prefetchEnabled), togglePrefetch = i.useCallback(() => {
+        const next = !prefetchEnabledRef.current;
+        setBankAiSettings(progressKey, { prefetch: next }), prefetchEnabledRef.current = next, setPrefetchEnabled(next);
+    }, [ progressKey ]), prefetchEnabledForTab = prefetchEnabled && ("study" === mode || isReviewMode) && uiSettings.aiChatbot && !showResults, aiExplanation = useAiExplanation({
+        context: aiExplanationContext,
         bankKey: progressKey,
         dbId: contentDbIdForPath(dbPath),
-        references: referencesByQuestionId[currentQuestionKey] || []
+        references: referencesByQuestionId[currentQuestionKey] || [],
+        enabled: prefetchEnabledForTab
     }), questionTextRef = i.useRef(null), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: questionTextRef
-    }), aiChat = useAiTutorChat(), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiSettings.aiChatbot && !showResults, aiTabProps = {
+    }), aiChat = useAiTutorChat(), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiSettings.aiChatbot && !showResults, aiTabProps = {
         messages: aiChat.messages,
         isLoading: aiChat.isLoading,
         error: aiChat.error,
@@ -11689,7 +11815,11 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         onClearChat: aiChat.clearChat,
         aiExplanation: aiExplanation,
         onGenerateExplanation: aiExplanation.generate,
-        onRegenerateExplanation: aiExplanation.regenerate
+        onRegenerateExplanation: aiExplanation.regenerate,
+        prefetchEnabled: prefetchEnabled,
+        onTogglePrefetch: togglePrefetch,
+        persistenceEnabled: aiExplanation.persistenceEnabled,
+        onClearSaved: aiExplanation.clearSaved
     };
     i.useEffect(() => {
         aiWalkthrough.reset(currentQuestion?.id), aiChat.reset(currentQuestion?.id);
@@ -17678,14 +17808,33 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             system: currentQuestion.system,
             topic: currentQuestion.topic
         };
-    }() : null, aiExplanation = useAiExplanation({
-        context: aiContext,
+    }() : null, aiExplanationContext = currentQuestion && ("study" === mode || isReviewMode) ? {
+        // Answer-independent fields only: the context (and so the cache key)
+        // is identical before and after submit.
+        questionId: currentQuestion.id,
+        questionText: currentQuestion.question_text,
+        choices: currentAnswerOptions.map(e => ({
+            label: e.answer_key,
+            text: e.answer_text
+        })),
+        correctAnswer: currentQuestion.correct_answer,
+        explanation: currentQuestion.explanation,
+        hasImage: currentQuestion.question_text?.includes("<img"),
+        discipline: currentQuestion.discipline,
+        system: currentQuestion.system,
+        topic: currentQuestion.topic
+    } : null, [prefetchEnabled, setPrefetchEnabled] = i.useState(() => isBankPrefetchEnabled(progressKey)), prefetchEnabledRef = i.useRef(prefetchEnabled), togglePrefetch = i.useCallback(() => {
+        const next = !prefetchEnabledRef.current;
+        setBankAiSettings(progressKey, { prefetch: next }), prefetchEnabledRef.current = next, setPrefetchEnabled(next);
+    }, [ progressKey ]), prefetchEnabledForTab = prefetchEnabled && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, aiExplanation = useAiExplanation({
+        context: aiExplanationContext,
         bankKey: progressKey,
         dbId: contentDbIdForPath(dbPath),
-        references: referencesByQuestionId[currentQuestionKey] || []
+        references: referencesByQuestionId[currentQuestionKey] || [],
+        enabled: prefetchEnabledForTab
     }), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: aiQuestionContainerRef
-    }), aiChat = useAiTutorChat(), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, aiTabProps = {
+    }), aiChat = useAiTutorChat(), [explanationTab, setExplanationTab] = useExplanationTabState(isAnswered, prefetchEnabled ? "ai" : "explanation"), aiTabEnabled = isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults, aiTabProps = {
         messages: aiChat.messages,
         isLoading: aiChat.isLoading,
         error: aiChat.error,
@@ -17696,7 +17845,11 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         onClearChat: aiChat.clearChat,
         aiExplanation: aiExplanation,
         onGenerateExplanation: aiExplanation.generate,
-        onRegenerateExplanation: aiExplanation.regenerate
+        onRegenerateExplanation: aiExplanation.regenerate,
+        prefetchEnabled: prefetchEnabled,
+        onTogglePrefetch: togglePrefetch,
+        persistenceEnabled: aiExplanation.persistenceEnabled,
+        onClearSaved: aiExplanation.clearSaved
     };
     i.useEffect(() => {
         aiWalkthrough.reset(currentQuestion?.id), aiChat.reset(currentQuestion?.id);

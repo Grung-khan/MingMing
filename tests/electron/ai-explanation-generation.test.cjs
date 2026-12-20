@@ -28,12 +28,12 @@ test('AI explanation hook is manual, bounded, prompt-driven and cached', () => {
   );
   assert.match(
     src,
-    /import \{ cacheKey, getCachedExplanation, putCachedExplanation \} from "\.\/ai-explanation-cache\.js";/
+    /import \{ cacheKey, getCachedExplanation, putCachedExplanation, loadBankCache, persistExplanation, clearBankCache \} from "\.\/ai-explanation-cache\.js";/
   );
 
   assert.match(
     hook,
-    /function useAiExplanation\(\{ context: context, bankKey: bankKey, dbId: dbId, references: references \} = \{\}\)/
+    /function useAiExplanation\(\{ context: context, bankKey: bankKey, dbId: dbId, references: references, enabled: enabled = !1 \} = \{\}\)/
   );
   // State shape.
   for (const field of ['status: "idle"', 'text: ""', 'error: null', 'truncated: !1', 'usage: null', 'model: null']) {
@@ -63,7 +63,8 @@ test('AI explanation hook is manual, bounded, prompt-driven and cached', () => {
   assert.match(hook, /questionHtml: questionContext\.questionText/);
   assert.match(hook, /imageUrls: questionContext\.imageUrls \|\| \[\]/);
   assert.match(hook, /signal: controller\.signal/);
-  assert.match(hook, /putCachedExplanation\(key, \{/);
+  assert.match(hook, /const entry = \{/);
+  assert.match(hook, /key && putCachedExplanation\(key, entry\)/);
   assert.match(hook, /qid: questionContext\.questionId/);
   assert.match(hook, /tokens: result\.usage\?\.totalTokenCount/);
   assert.match(hook, /truncated: !!result\.truncated/);
@@ -73,9 +74,16 @@ test('AI explanation hook is manual, bounded, prompt-driven and cached', () => {
   assert.match(hook, /abortRef\.current && abortRef\.current\.abort\(\)/);
   assert.match(hook, /\[ context\?\.questionId \]/);
 
-  // Nothing is pushed into the chat and nothing is prefetched or persisted.
-  assert.doesNotMatch(hook, /setMessages/);
-  assert.doesNotMatch(hook, /loadBankCache|persistExplanation|stream: !0|tools:/);
+  // Prefetch stays opt-in and gated, disk persistence is explicit, and the
+  // chat is never pushed into or persisted by the explanation hook.
+  assert.match(hook, /if \(!enabled \|\| !cacheReady\) return;/);
+  assert.match(hook, /if \(!context\?\.questionId\) return;/);
+  assert.match(hook, /run\(!1, controller\.signal\);/);
+  assert.match(hook, /loadBankCache\(dbId\)/);
+  assert.match(hook, /persistExplanation\(dbIdRef\.current, key, entry\)/);
+  assert.match(hook, /geminiClient\.getSettings\(\)\.persistExplanations === !0/);
+  assert.doesNotMatch(hook, /setMessages|saveChatHistory/);
+  assert.doesNotMatch(hook, /stream: !0|tools:/);
   assert.doesNotMatch(hook, /i\.useEffect\(\(\) => \{\s*generate\(\)/);
 });
 
