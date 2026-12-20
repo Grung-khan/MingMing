@@ -110,7 +110,9 @@ async function saveSessionEpcImpact(e, t, s, r, a) {
         at: Date.now()
     };
     try {
-        i.setItem(S(c), JSON.stringify(cache));
+        i.setItem(S(c), JSON.stringify(cache)) || n.warn("Failed to cache session EPC impact locally", {
+            userId: c
+        }, l);
     } catch (t) {
         n.warn("Failed to cache session EPC impact locally", {
             userId: c
@@ -305,13 +307,22 @@ const QbankSessionService = class QbankSessionServiceImpl {
             if (!t) return;
             const s = JSON.parse(t);
             if (!s || "object" != typeof s || Array.isArray(s)) return;
-            let r = 0;
+            let r = 0, ok = !0;
             for (const [t, a] of Object.entries(s)) if (Array.isArray(a)) for (const s of a) {
                 if (!s || "object" != typeof s || null == s.question_id) continue;
                 const a = this.answerRowKey(t, s.question_id);
-                null === i.getItem(a) && (i.setItem(a, JSON.stringify(s)), r += 1);
+                if (null !== i.getItem(a)) continue;
+                i.setItem(a, JSON.stringify(s)) ? r += 1 : ok = !1;
             }
-            i.removeItem(this.scopedKey(this.ANSWERS_CACHE_KEY)), i.removeItem(this.ANSWERS_CACHE_KEY), 
+            if (ok) {
+                i.removeItem(this.scopedKey(this.ANSWERS_CACHE_KEY)), i.removeItem(this.ANSWERS_CACHE_KEY); // best-effort cache
+            } else {
+                // The blob is the only copy of the rows that did not land:
+                // keep it until a later read can finish the lift.
+                n.error("Legacy answers blob kept: some rows could not be written", {
+                    written: r
+                }, "qbankSessionService");
+            }
             r > 0 && n.info("Answers blob lifted to one row per answer", {
                 answers: r
             }, "qbankSessionService");
@@ -323,22 +334,25 @@ const QbankSessionService = class QbankSessionServiceImpl {
         const t = this.scopedKey(e), s = i.getItem(t);
         if (null !== s) return s;
         const r = i.getItem(e);
+        // best-effort cache: the legacy key stays readable if this copy fails
         return null !== r && i.setItem(t, r), r;
     }
     writeScoped(e, t) {
-        i.setItem(this.scopedKey(e), t);
+        return i.setItem(this.scopedKey(e), t);
     }
     removeScoped(e) {
-        i.removeItem(this.scopedKey(e)), i.removeItem(e);
+        const t = i.removeItem(this.scopedKey(e)), s = i.removeItem(e);
+        return t && s;
     }
     readScopedComposite(e, t) {
         const s = this.scopedCompositeKey(e, t), r = i.getItem(s);
         if (null !== r) return r;
         const o = i.getItem(`${e}_${t}`);
+        // best-effort cache: the legacy key stays readable if this copy fails
         return null !== o && i.setItem(s, o), o;
     }
     writeScopedComposite(e, t, s) {
-        i.setItem(this.scopedCompositeKey(e, t), s);
+        return i.setItem(this.scopedCompositeKey(e, t), s);
     }
     extractErrorMessage(e) {
         if (e instanceof Error) return e.message;
@@ -376,9 +390,9 @@ const QbankSessionService = class QbankSessionServiceImpl {
             last_active_at: s,
             is_active: !0
         };
-        return this.cacheSessionToLocalStorage(r), this.activeSessionId = t, n.info("Session saved to localStorage", {
+        return this.cacheSessionToLocalStorage(r) && n.info("Session saved to localStorage", {
             sessionId: t
-        }, "qbankSessionService"), t;
+        }, "qbankSessionService"), this.activeSessionId = t, t;
     }
     async recordAnswer(e, t, s, r, i, a = !1, c = !1, l = !1, u, S) {
         const _ = {
@@ -438,7 +452,9 @@ const QbankSessionService = class QbankSessionServiceImpl {
         // elapsed_time into its single session-blob write, and writing the
         // blob here too rewrote it twice per update.
         try {
-            this.writeScopedComposite("qbank_session_time", e, String(t));
+            this.writeScopedComposite("qbank_session_time", e, String(t)) || n.warn("Failed to save session time", {
+                sessionId: e
+            }, "qbankSessionService");
         } catch {}
     }
     getSessionTime(e) {
@@ -459,7 +475,9 @@ const QbankSessionService = class QbankSessionServiceImpl {
                 ...t,
                 // Quick Resume: the last time this session was touched.
                 last_active_at: (new Date).toISOString()
-            }, this.writeScoped(this.SESSION_CACHE_KEY, JSON.stringify(r)));
+            }, this.writeScoped(this.SESSION_CACHE_KEY, JSON.stringify(r)) || n.warn("Failed to update session field", {
+                sessionId: e
+            }, "qbankSessionService"));
         } catch {}
     }
     async getAllSessions(e, t) {
@@ -535,15 +553,15 @@ const QbankSessionService = class QbankSessionServiceImpl {
             const r = this.readScoped(this.SESSION_CACHE_KEY);
             if (r) {
                 const i = JSON.parse(r), o = s.toLowerCase();
-                let n = !1;
+                let changed = !1;
                 for (const [s, r] of Object.entries(i)) if (r.platform === e && r.question_bank !== t) {
                     const e = (r.question_bank || "").toLowerCase();
                     e !== o && e.match(/^[a-z0-9][-a-z0-9]*$/) || (i[s] = {
                         ...r,
                         question_bank: t
-                    }, n = !0);
+                    }, changed = !0);
                 }
-                n && this.writeScoped(this.SESSION_CACHE_KEY, JSON.stringify(i));
+                changed && !this.writeScoped(this.SESSION_CACHE_KEY, JSON.stringify(i)) && n.warn("Failed to migrate session bank ids", void 0, "qbankSessionService");
             }
         } catch {}
     }
@@ -571,12 +589,16 @@ const QbankSessionService = class QbankSessionServiceImpl {
     cacheSessionToLocalStorage(e) {
         try {
             const t = this.readScoped(this.SESSION_CACHE_KEY), s = t ? JSON.parse(t) : {};
-            e.id && (s[e.id] = e, this.writeScoped(this.SESSION_CACHE_KEY, JSON.stringify(s)),
-            n.info("Cached session to localStorage", {
+            if (!e.id) return !1;
+            s[e.id] = e;
+            if (!this.writeScoped(this.SESSION_CACHE_KEY, JSON.stringify(s))) return n.error("Session NOT saved (storage rejected the write)", {
                 sessionId: e.id
-            }, "qbankSessionService"));
+            }, "qbankSessionService"), !1;
+            return n.info("Cached session to localStorage", {
+                sessionId: e.id
+            }, "qbankSessionService"), !0;
         } catch (t) {
-            n.warn("Failed to cache session to localStorage", t, "qbankSessionService");
+            return n.warn("Failed to cache session to localStorage", t, "qbankSessionService"), !1;
         }
     }
     getSessionFromLocalStorage(e) {
@@ -591,7 +613,10 @@ const QbankSessionService = class QbankSessionServiceImpl {
     cacheAnswerToLocalStorage(e, t) {
         try {
             // One row per answer — no whole-blob parse/rewrite.
-            this.liftAnswersBlob(), i.setItem(this.answerRowKey(e, t.question_id), JSON.stringify(t));
+            this.liftAnswersBlob(), i.setItem(this.answerRowKey(e, t.question_id), JSON.stringify(t)) || n.error("Answer NOT saved (storage rejected the write)", {
+                sessionId: e,
+                questionId: t.question_id
+            }, "qbankSessionService");
         } catch (s) {
             n.warn("Failed to cache answer to localStorage", s, "qbankSessionService");
         }
@@ -649,7 +674,10 @@ const QbankSessionService = class QbankSessionServiceImpl {
                 answered_at: (new Date).toISOString(),
                 ...s
             };
-            i.setItem(r, JSON.stringify(l));
+            i.setItem(r, JSON.stringify(l)) || n.error("Answer update NOT saved (storage rejected the write)", {
+                sessionId: e,
+                questionId: t
+            }, "qbankSessionService");
         } catch (r) {
             n.warn("Failed to upsert answer field in localStorage", r, "qbankSessionService");
         }
@@ -659,12 +687,16 @@ const QbankSessionService = class QbankSessionServiceImpl {
             const t = this.readScoped(this.SESSION_CACHE_KEY);
             if (t) {
                 const s = JSON.parse(t);
-                delete s[e], this.writeScoped(this.SESSION_CACHE_KEY, JSON.stringify(s));
+                delete s[e], this.writeScoped(this.SESSION_CACHE_KEY, JSON.stringify(s)) || n.warn("Failed to remove session row", {
+                    sessionId: e
+                }, "qbankSessionService");
             }
             const s = this.readScoped(this.ACTIVE_SESSIONS_KEY);
             if (s) {
                 const t = JSON.parse(s).filter(t => t.id !== e);
-                this.writeScoped(this.ACTIVE_SESSIONS_KEY, JSON.stringify(t));
+                this.writeScoped(this.ACTIVE_SESSIONS_KEY, JSON.stringify(t)) || n.warn("Failed to remove active session row", {
+                    sessionId: e
+                }, "qbankSessionService");
             }
             this.removeAnswersFromLocalStorage(e);
             n.info("Removed session from localStorage cache", {
@@ -680,7 +712,11 @@ const QbankSessionService = class QbankSessionServiceImpl {
             // then drop every row of this session in one prefix scan.
             this.liftAnswersBlob();
             const t = this.sessionAnswersPrefix(e);
-            for (const s of Object.keys(i.entriesWithPrefix(t) || {})) i.removeItem(t + s);
+            let ok = !0;
+            for (const s of Object.keys(i.entriesWithPrefix(t) || {})) ok = i.removeItem(t + s) && ok;
+            ok || n.warn("Some answer rows could not be removed", {
+                sessionId: e
+            }, "qbankSessionService");
         } catch {}
     }
     removeAnswerRowsForSessionsWhere(e) {
@@ -728,7 +764,9 @@ const QbankSessionService = class QbankSessionServiceImpl {
             const e = {};
             this.pendingAnswers.forEach((t, s) => {
                 e[s] = t;
-            }), this.writeScoped(this.PENDING_ANSWERS_KEY, JSON.stringify(e));
+            }), this.writeScoped(this.PENDING_ANSWERS_KEY, JSON.stringify(e)) || n.error("Pending answers NOT saved (storage rejected the write)", {
+                count: this.pendingAnswers.size
+            }, "qbankSessionService");
         } catch {}
     }
     loadPendingAnswers() {
@@ -744,9 +782,12 @@ const QbankSessionService = class QbankSessionServiceImpl {
     }
     saveSessionQuestionOrder(e, t) {
         try {
-            this.writeScopedComposite(this.QUESTION_ORDER_KEY, e, JSON.stringify(t)), this.updateSessionFieldInLocalStorage(e, {
+            const s = this.writeScopedComposite(this.QUESTION_ORDER_KEY, e, JSON.stringify(t));
+            this.updateSessionFieldInLocalStorage(e, {
                 question_ids: t
-            });
+            }), s || n.error("Session question order NOT saved (storage rejected the write)", {
+                sessionId: e
+            }, "qbankSessionService");
         } catch (s) {
             n.warn("Failed to save session question order", s, "qbankSessionService");
         }
@@ -781,19 +822,23 @@ const QbankSessionService = class QbankSessionServiceImpl {
         let t = 0;
         try {
             t = wipeQbankDataKeys(localStorage);
-        } catch {}
+        } catch (error) {
+            n.error("clearAllLocalData: qbank key wipe failed", error, "qbankSessionService");
+        }
         // ROADMAP — Reset Progress: awaited wipe (see clearGroupsForReset in
         // the repository). These three groups are also covered by the big
         // wipe later in the reset flow; this call keeps the qbank-local
         // state (sessions, pending answers, caches) dropped before anything
         // below reads it.
-        try { await UdRepo.clearGroupsForReset([ "progress", "answers", "sessions" ]); } catch {}
+        try { await UdRepo.clearGroupsForReset([ "progress", "answers", "sessions" ]); } catch (error) { n.error("clearAllLocalData: repository wipe failed", error, "qbankSessionService"); }
         n.info(`clearAllLocalData: removed ${t} localStorage keys`, {}, "qbankSessionService");
     }
     saveUSMLEExamState(e, t) {
         try {
             const s = JSON.stringify(t);
-            this.writeScopedComposite("usmle_exam_state", e, s), this.updateSessionFieldInLocalStorage(e, {
+            this.writeScopedComposite("usmle_exam_state", e, s) || n.error("USMLE exam state NOT saved (storage rejected the write)", {
+                sessionId: e
+            }, "qbankSessionService"), this.updateSessionFieldInLocalStorage(e, {
                 usmle_exam_state: s
             });
         } catch {}
@@ -821,7 +866,9 @@ const QbankSessionService = class QbankSessionServiceImpl {
                 let o = !1;
                 for (const [e, s] of Object.entries(r)) i.has(s.platform) && s.question_bank === t && (delete r[e],
                 o = !0);
-                o && this.writeScoped(this.SESSION_CACHE_KEY, JSON.stringify(r));
+                o && !this.writeScoped(this.SESSION_CACHE_KEY, JSON.stringify(r)) && n.warn("Failed to rewrite sessions for bank", {
+                    bankId: t
+                }, "qbankSessionService");
             }
         } catch {}
         // The old answers-blob block here was provably dead (its condition
@@ -833,9 +880,9 @@ const QbankSessionService = class QbankSessionServiceImpl {
     invalidateProgressCache(e) {
         if (e) try {
             const t = this.scopedCompositeKey(this.PROGRESS_CACHE_KEY, e);
-            i.removeItem(t), i.removeItem(`${this.PROGRESS_CACHE_KEY}_${e}`);
+            i.removeItem(t), i.removeItem(`${this.PROGRESS_CACHE_KEY}_${e}`); // best-effort cache
             const s = this.scopedCompositeKey(this.STATS_CACHE_KEY, e);
-            i.removeItem(s), i.removeItem(`${this.STATS_CACHE_KEY}_${e}`);
+            i.removeItem(s), i.removeItem(`${this.STATS_CACHE_KEY}_${e}`); // best-effort cache
         } catch {}
     }
     async getProgress(e, t) {
@@ -852,7 +899,7 @@ const QbankSessionService = class QbankSessionServiceImpl {
     }
     saveProgressToCache(e, t) {
         try {
-            this.writeScopedComposite(this.PROGRESS_CACHE_KEY, e, JSON.stringify(t)), i.setItem(`${this.PROGRESS_CACHE_KEY}_ts_${e}`, String(Date.now()));
+            this.writeScopedComposite(this.PROGRESS_CACHE_KEY, e, JSON.stringify(t)), i.setItem(`${this.PROGRESS_CACHE_KEY}_ts_${e}`, String(Date.now())); // best-effort cache
         } catch {}
     }
     async getStats(e, t) {
@@ -885,7 +932,7 @@ const QbankSessionService = class QbankSessionServiceImpl {
     }
     saveStatsToCache(e, t) {
         try {
-            this.writeScopedComposite(this.STATS_CACHE_KEY, e, JSON.stringify(t));
+            this.writeScopedComposite(this.STATS_CACHE_KEY, e, JSON.stringify(t)); // best-effort cache
         } catch {}
     }
     async getActiveSessions(e, t, s) {

@@ -287,3 +287,51 @@ test('QB-25: updateCurrentQuestion writes the session blob once plus the time ro
   assert.equal(blob[sid].elapsed_time, 42, 'the blob carries the elapsed time too');
   assert.equal(ls.getItem(`qbank_session_time_anonymous_${sid}`), '42');
 });
+
+test('a rejected session write is reported, not treated as saved', async () => {
+  const { service } = await boot();
+  const { logger } = await import(pathToFileURL(path.join(ASSETS, 'logger.js')).href);
+  const errors = [];
+  const originalError = logger.error;
+  logger.error = (message, data, context) => errors.push({ message, context });
+  const originalSet = globalThis.__MM_LS__.setItem;
+  globalThis.__MM_LS__.setItem = () => false;
+  try {
+    assert.equal(
+      service.cacheSessionToLocalStorage({ id: 's-rejected', title: 'x' }),
+      false,
+      'a rejected write must not be reported as a saved session'
+    );
+  } finally {
+    globalThis.__MM_LS__.setItem = originalSet;
+    logger.error = originalError;
+  }
+  assert.ok(
+    errors.some((e) => e.context === 'qbankSessionService'),
+    'the failure must be logged with its context'
+  );
+});
+
+test('a rejected answer-row write keeps the legacy blob', async () => {
+  const blob = JSON.stringify({ s1: [{ question_id: 1, answered_at: '2026-01-01T00:00:00.000Z' }] });
+  const { service, ls } = await boot({ qbank_answers_cache_anonymous: blob });
+  const originalSet = globalThis.__MM_LS__.setItem;
+  globalThis.__MM_LS__.setItem = () => false;
+  try {
+    service.answersGroupedBySession();
+  } finally {
+    globalThis.__MM_LS__.setItem = originalSet;
+  }
+  assert.equal(
+    ls.getItem('qbank_answers_cache_anonymous'),
+    blob,
+    'the blob is the only copy of the answers that did not land: it must survive a failed lift'
+  );
+  // Once storage accepts writes again the lift completes and drops the blob.
+  service.answersGroupedBySession();
+  assert.equal(ls.getItem('qbank_answers_cache_anonymous'), null, 'the blob is removed after a successful lift');
+  assert.ok(
+    Object.keys(ls).some((k) => k.startsWith('qbank_answers_cache_anonymous_s1__')),
+    'the answer now has its own row'
+  );
+});
