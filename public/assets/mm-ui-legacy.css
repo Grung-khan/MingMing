@@ -5048,6 +5048,17 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   padding-inline: var(--mm-exp-pad);
   border-bottom-width: 1px;
 }
+/* The bar may wrap at narrow widths: the tabs stay on one line and the
+   actions drop to their own line only when there is genuinely no room. */
+.mm-explanation-tabs--inline .mm-explanation-tabs-bar,
+.mm-explanation-tabs--pane .mm-explanation-tabs-bar {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.mm-explanation-tabs-tablist {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
 .mm-explanation-tab {
   padding: 6px 10px;
   margin-bottom: -1px;
@@ -5073,6 +5084,8 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 }
 .mm-explanation-tab-actions {
   min-width: 0;
+  flex-shrink: 0;
+  margin-left: auto;
 }
 .mm-ai-tab-action,
 .mm-ai-library-power {
@@ -5082,6 +5095,11 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 .mm-ai-tab-action {
   min-width: 32px;
   min-height: 32px;
+}
+/* In the split pane the thread sits directly under the tab bar, so its own
+   vertical padding is tightened by 4px to avoid a second visual gap. */
+.mm-explanation-tabs--pane .mm-ai-thread {
+  padding-block: 8px;
 }
 .mm-ai-tab-action:hover:not(:disabled),
 .mm-ai-library-power:hover:not(:disabled) {
