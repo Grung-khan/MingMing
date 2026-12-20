@@ -900,7 +900,7 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
             onSettingsChange: e => {
                 const next = { ...lexiSettings, ...e };
                 setLexiSettings(next);
-                try { window.localStorage.setItem(LS_KEYS.READER_SETTINGS, JSON.stringify(next)); } catch (_) {}
+                try { window.localStorage.setItem(LS_KEYS.READER_SETTINGS, JSON.stringify(next)); } catch (error) { B.error("Failed to save the reader settings", error, "ArticleMode"); } // failure is logged in the catch
             },
             pageThemeOption: true,
             pageTheme: lexiPageTheme,
@@ -910,7 +910,7 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
                 setLexiPageTheme(next);
                 setLexiSettings(prev => {
                     const merged = { ...prev, pageTheme: next };
-                    try { window.localStorage.setItem(LS_KEYS.READER_SETTINGS, JSON.stringify(merged)); } catch (_) {}
+                    try { window.localStorage.setItem(LS_KEYS.READER_SETTINGS, JSON.stringify(merged)); } catch (error) { B.error("Failed to save the reader page theme", error, "ArticleMode"); } // failure is logged in the catch
                     return merged;
                 });
             }
