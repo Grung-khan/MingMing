@@ -1,0 +1,342 @@
+// ai-chat-session.js - the domain-neutral AI chat machine.
+//
+// The question-bank AI tab and the article reader both need the same request
+// lifecycle: one abortable send at a time, a generation guard so a late reply
+// cannot land under the next question or article, one confined library tool
+// session per chat, citation chips, and optional saved-history plumbing. The
+// machine lives here so a reader chat can reuse it without importing qbank.js
+// (qbank imports the reader, so the reverse would be a cycle).
+//
+// The caller supplies its domain through `turnAdapter`:
+//   isReady()                          - is the context ready to send?
+//   readinessError()                   - message shown when it is not.
+//   buildTurn({messages, latestUserMessage})
+//                                      - { systemPrompt, images?, tools?,
+//                                          maxToolRounds?, historyOptions? }.
+//   suggestions()                      - empty-state prompt chips.
+//   citationMeta()                     - { libraryKey, libraryName } snapshot.
+//
+// `history` is optional: { load(scopeId), save(scopeId, messages),
+// clear(scopeId) }. Without it the thread lives in RAM only.
+//
+// This module must never import qbank.js or DatabaseReaderAdapter.js: it is the
+// reader-facing half of the split and has to stay reachable from either side.
+
+import { r as React } from "./vendor.js";
+import { logger } from "./logger.js";
+import { geminiClient } from "./geminiService.js";
+import { dbInvoke } from "./db-invoke.js";
+import { createLibraryToolSession, buildLibraryToolDeclarations } from "./ai-library-tools.js";
+import { wrapLibraryToolData, buildCitationChips, describeToolEvent } from "./ai-library-grounding.js";
+
+const AI_UNAVAILABLE_MESSAGE = "AI features not configured. Please add your Gemini API key in Settings.";
+const NOT_READY_MESSAGE = "AI is not ready yet.";
+
+// Short id for a chat bubble. History stores ids as plain strings.
+function makeMessageId() {
+    return `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function isAbortLikeError(error) {
+    return !!error && ("AbortError" === error.name || "ABORT_ERR" === error.code);
+}
+
+// Short text for the chat bubble: the full reason is logged, never shown.
+function chatErrorText(error) {
+    if (!error) return "Failed to get AI response";
+    if (error.toolLoopExhausted) return "The AI couldn't finish after using the library. Try a narrower question.";
+    const code = typeof error.code === "string" ? error.code : "";
+    const message = error instanceof Error ? error.message : String(error);
+    if (code === "search_unavailable" || /search_unavailable/.test(message)) return "Search index unavailable for this library; you can still browse its table of contents.";
+    if (code === "budget_exhausted" || /budget|tool limit|too many tool/i.test(message)) return "Library lookup limit reached.";
+    if (code === "invoke_failed" || /invoke_failed/.test(message)) return "Couldn't read the library.";
+    return message || "Failed to get AI response";
+}
+
+export function useAiChatSession({ scopeId, library, turnAdapter, history = null, limits, client = geminiClient } = {}) {
+    const [messages, setMessages] = React.useState([]);
+    const [isLoading, setIsLoading] = React.useState(false);
+    const [error, setError] = React.useState(null);
+    const [isAIAvailable, setIsAIAvailable] = React.useState(() => client.isAvailable());
+    const [hasSavedChat, setHasSavedChat] = React.useState(false);
+    const [toolActivity, setToolActivity] = React.useState(null);
+
+    const messagesRef = React.useRef([]);
+    const libraryRef = React.useRef(null);
+    const sessionRef = React.useRef(null);
+    const retrievedDocsRef = React.useRef([]);
+    const abortRef = React.useRef(null);
+    const requestIdRef = React.useRef(0);
+    const scopeIdRef = React.useRef(null);
+    const activeScopeRef = React.useRef("");
+    const turnAdapterRef = React.useRef(turnAdapter);
+    const limitsRef = React.useRef(limits);
+
+    libraryRef.current = library || null;
+    turnAdapterRef.current = turnAdapter || null;
+    limitsRef.current = limits;
+    // Mirrored during render: a reply that lands after the next question (or
+    // article) has rendered is already stale, even before a reset effect runs.
+    scopeIdRef.current = null == scopeId ? "" : String(scopeId);
+
+    React.useEffect(() => {
+        messagesRef.current = messages;
+    }, [messages]);
+
+    React.useEffect(() => {
+        setIsAIAvailable(client.isAvailable());
+        const timer = setInterval(() => {
+            setIsAIAvailable(client.isAvailable());
+        }, 3e3);
+        return () => clearInterval(timer);
+    }, [client]);
+
+    // Suggestions are derived, not stored: the adapter reads its own context
+    // and the wrapper re-renders when that context changes.
+    const suggestedQuestions = turnAdapter?.suggestions?.() ?? [];
+
+    // One confined tool session per chat, bound to the user-selected library.
+    // The session closes over its db id; no other library is ever reachable.
+    // Aborting also bumps the request generation, so a late reply from the old
+    // request is discarded instead of landing under the next question.
+    const abortInFlight = React.useCallback(() => {
+        requestIdRef.current += 1;
+        const controller = abortRef.current;
+        abortRef.current = null;
+        controller && controller.abort();
+    }, []);
+
+    const dropLibrarySession = React.useCallback(() => {
+        abortInFlight();
+        setIsLoading(false);
+        sessionRef.current = null;
+        retrievedDocsRef.current = [];
+        setToolActivity(null);
+    }, [abortInFlight]);
+
+    const openLibrarySession = React.useCallback(() => {
+        // The resolved library must be the one the select shows. While a switch
+        // registers the new library, `selected` still holds the previous one;
+        // opening a session then would ground the answer in the wrong library.
+        // Checked before the cached session: a just-changed key must not reuse it.
+        const selection = libraryRef.current;
+        const dbId = selection?.selected?.dbId;
+        if (!dbId || selection?.busy || !selection?.libraryKey || selection.selected.key !== selection.libraryKey) return null;
+        if (sessionRef.current) return sessionRef.current;
+        const activeLimits = limitsRef.current;
+        const session = createLibraryToolSession({
+            dbId: String(dbId),
+            invoke: (cmd, args) => dbInvoke(cmd, args?.req ?? args),
+            ...(activeLimits ? { limits: activeLimits } : {})
+        });
+        return (sessionRef.current = session), session;
+    }, []);
+
+    const libraryDbId = library?.selected?.dbId ? String(library.selected.dbId) : "";
+    const librarySelectionKey = library?.libraryKey || "";
+    const librarySelectedKey = library?.selected?.key || "";
+    React.useEffect(() => {
+        dropLibrarySession();
+        openLibrarySession();
+        return () => dropLibrarySession();
+    }, [libraryDbId, librarySelectionKey, librarySelectedKey, dropLibrarySession, openLibrarySession]);
+
+    const runTurn = React.useCallback(async ({ text, baseMessages }) => {
+        setMessages(baseMessages);
+        messagesRef.current = baseMessages;
+        setIsLoading(true);
+        setError(null);
+        abortInFlight();
+        const controller = new AbortController();
+        abortRef.current = controller;
+        const myRequestId = requestIdRef.current;
+        const myScopeId = scopeIdRef.current;
+        const isStaleRequest = () => controller.signal.aborted || requestIdRef.current !== myRequestId || scopeIdRef.current !== myScopeId;
+        const session = openLibrarySession();
+        try {
+            const adapter = turnAdapterRef.current;
+            const turn = adapter?.buildTurn?.({ messages: baseMessages, latestUserMessage: text }) || {};
+            const tools = session && turn.tools !== false ? buildLibraryToolDeclarations() : undefined;
+            const historyOptions = turn.historyOptions || {};
+            // Attribution is fixed when the request starts. Reading the live
+            // adapter when the reply lands would relabel old-session doc ids
+            // with the key and name of a library switched in meanwhile.
+            const citationMeta = adapter?.citationMeta?.() || {};
+            // Audit metadata only: tool, selected db id, query prefix, doc id.
+            // Results and article text never reach the log.
+            // Bound to the session captured at send time: a library switch or
+            // an abort fails the tool closed instead of redirecting the request.
+            const executeTool = async (name, args) => {
+                const active = session;
+                if (!active || sessionRef.current !== active || controller.signal.aborted) return {
+                    ok: false,
+                    code: "no_session",
+                    reason: controller.signal.aborted ? "request aborted" : "library session changed"
+                };
+                logger.info("AI library tool call", {
+                    tool: name,
+                    dbId: active.dbId,
+                    query: "string" == typeof args?.query ? args.query.slice(0, 200) : void 0,
+                    docId: args?.doc_id
+                }, "AiTutorChat");
+                const outcome = await active.execute(name, args);
+                if (outcome?.ok) {
+                    retrievedDocsRef.current = active.getRetrievedDocs();
+                    return wrapLibraryToolData(name, outcome.data);
+                }
+                return {
+                    ok: false,
+                    code: outcome?.code || "tool_failed",
+                    reason: outcome?.reason || "tool failed"
+                };
+            };
+            const onToolCall = name => {
+                if (isStaleRequest()) return;
+                setToolActivity(describeToolEvent(name, "call"));
+            };
+            const onToolResult = (name, outcome) => {
+                if (isStaleRequest()) return;
+                setToolActivity(describeToolEvent(name, "result", outcome));
+            };
+            const result = await client.generateChatResponseDetailed(turn.systemPrompt, baseMessages, {
+                ...(turn.images || {}),
+                signal: controller.signal,
+                tools: tools,
+                maxToolRounds: Number.isInteger(turn.maxToolRounds) ? turn.maxToolRounds : 3,
+                maxHistoryMessages: historyOptions.maxHistoryMessages,
+                maxHistoryChars: historyOptions.maxHistoryChars,
+                executeTool: executeTool,
+                onToolCall: onToolCall,
+                onToolResult: onToolResult
+            });
+            if (isStaleRequest()) return;
+            const toolsDropped = result?.toolsDropped === true;
+            const citations = buildCitationChips(result.text, session?.getRetrievedDocs() || [], citationMeta).valid;
+            const assistantMessage = {
+                id: makeMessageId(),
+                role: "assistant",
+                content: result.text,
+                citations: citations,
+                timestamp: Date.now()
+            };
+            const next = [ ...baseMessages, assistantMessage ];
+            setMessages(next);
+            messagesRef.current = next;
+            setHasSavedChat(true);
+            if (activeScopeRef.current) try {
+                history?.save?.(activeScopeRef.current, next);
+            } catch (_) {}
+            return { toolsDropped: toolsDropped };
+        } catch (err) {
+            if (isStaleRequest() || isAbortLikeError(err)) return;
+            logger.warn("AI chat failed", {
+                message: err instanceof Error ? err.message : String(err),
+                code: err?.code,
+                toolLoopExhausted: !!err?.toolLoopExhausted
+            }, "AiTutorChat");
+            setError(chatErrorText(err));
+        } finally {
+            abortRef.current === controller && requestIdRef.current === myRequestId && scopeIdRef.current === myScopeId && (abortRef.current = null, setToolActivity(null), setIsLoading(false));
+        }
+    }, [ abortInFlight, openLibrarySession, client, history ]);
+
+    const sendMessage = React.useCallback(async e => {
+        // A library switch in progress means the selection no longer matches
+        // what is registered; sending then could ground in the previous one.
+        if (!e.trim() || isLoading || libraryRef.current?.busy) return;
+        if (!client.isAvailable()) return void setError(AI_UNAVAILABLE_MESSAGE);
+        if (!turnAdapterRef.current?.isReady?.()) return void setError(turnAdapterRef.current?.readinessError?.() || NOT_READY_MESSAGE);
+        const userMessage = {
+            id: makeMessageId(),
+            role: "user",
+            content: e.trim(),
+            timestamp: Date.now()
+        };
+        return runTurn({ text: e.trim(), baseMessages: [ ...messagesRef.current, userMessage ] });
+    }, [ isLoading, client, runTurn ]);
+
+    const retry = React.useCallback(() => {
+        if (isLoading) return;
+        const thread = messagesRef.current;
+        let lastUserIndex = -1;
+        for (let index = thread.length - 1; index >= 0; index -= 1) {
+            if ("user" === thread[index]?.role) {
+                lastUserIndex = index;
+                break;
+            }
+        }
+        if (lastUserIndex < 0) return;
+        setError(null);
+        return runTurn({ text: thread[lastUserIndex].content, baseMessages: thread.slice(0, lastUserIndex + 1) });
+    }, [ isLoading, runTurn ]);
+
+    const stop = React.useCallback(() => {
+        abortInFlight();
+        setIsLoading(false);
+        setToolActivity(null);
+    }, [ abortInFlight ]);
+
+    const clearChat = React.useCallback(() => {
+        dropLibrarySession();
+        if (activeScopeRef.current) try {
+            history?.clear?.(activeScopeRef.current);
+        } catch (_) {}
+        setMessages([]);
+        messagesRef.current = [];
+        setError(null);
+        setHasSavedChat(false);
+    }, [ dropLibrarySession, history ]);
+
+    // Save the current thread, drop the library session, then load the thread
+    // for `scope` (or go empty when it is absent). The caller owns its own
+    // context: this only moves the chat.
+    const resetThread = React.useCallback(scope => {
+        if (activeScopeRef.current && messagesRef.current.length > 0) try {
+            history?.save?.(activeScopeRef.current, messagesRef.current);
+        } catch (_) {}
+        dropLibrarySession();
+        setMessages([]);
+        messagesRef.current = [];
+        setIsLoading(false);
+        setError(null);
+        const nextScope = null == scope ? "" : String(scope);
+        activeScopeRef.current = nextScope;
+        if (!nextScope) {
+            setHasSavedChat(false);
+            return;
+        }
+        const saved = history?.load?.(nextScope) || [];
+        if (saved.length > 0) {
+            setMessages(saved);
+            messagesRef.current = saved;
+            setHasSavedChat(true);
+        } else setHasSavedChat(false);
+    }, [ dropLibrarySession, history ]);
+
+    // Imperative thread update for callers that seed a message (an AI
+    // explanation, for example) from the latest history, not a render snapshot.
+    const updateThread = React.useCallback(updater => {
+        const current = messagesRef.current;
+        const next = "function" == typeof updater ? updater(current) : updater;
+        if (!Array.isArray(next) || next === current) return current;
+        messagesRef.current = next;
+        setMessages(next);
+        return next;
+    }, []);
+
+    return {
+        messages: messages,
+        isLoading: isLoading,
+        error: error,
+        isAIAvailable: isAIAvailable,
+        hasSavedChat: hasSavedChat,
+        suggestedQuestions: suggestedQuestions,
+        toolActivity: toolActivity,
+        sendMessage: sendMessage,
+        stop: stop,
+        retry: retry,
+        clearChat: clearChat,
+        resetThread: resetThread,
+        updateThread: updateThread
+    };
+}

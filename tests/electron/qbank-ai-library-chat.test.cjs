@@ -1,11 +1,11 @@
 // qbank-ai-library-chat.test.cjs - source anchors for library grounding in the
 // tutor chat.
 //
-// qbank.js imports the real vendor facade at load time, so the hook cannot be
-// instantiated in Node. These tests pin the wiring contract instead: the
-// selection reaches the hook, one confined session is created from a db id,
-// the tool loop is bounded, retrieved data is wrapped, and citations stay out
-// of saved history.
+// qbank.js imports the real vendor facade at load time, so neither the neutral
+// chat machine (ai-chat-session.js) nor the qbank wrapper can be instantiated
+// in Node. These tests pin the wiring contract instead: the selection reaches
+// the wrapper, one confined session is created from a db id, the tool loop is
+// bounded, retrieved data is wrapped, and citations stay out of saved history.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -13,29 +13,34 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const QBNK = fs.readFileSync(path.join(process.cwd(), 'public', 'assets', 'qbank.js'), 'utf8');
+const AI_SESSION = fs.readFileSync(path.join(process.cwd(), 'public', 'assets', 'ai-chat-session.js'), 'utf8');
+
+function sliceBetween(source, startAnchor, endAnchor) {
+    const start = source.indexOf(startAnchor);
+    assert.ok(start >= 0, `${startAnchor} is present`);
+    const end = source.indexOf(endAnchor, start);
+    assert.ok(end > start, `${startAnchor} ends before ${endAnchor}`);
+    return source.slice(start, end);
+}
 
 function tutorChatBody() {
-    const start = QBNK.indexOf('function useAiTutorChat(');
-    assert.ok(start >= 0, 'useAiTutorChat is present');
-    const end = QBNK.indexOf('// ---- AI library selection (per bank) ----', start);
-    assert.ok(end > start, 'the hook ends before the library selection section');
-    return QBNK.slice(start, end);
+    return sliceBetween(QBNK, 'function useAiTutorChat(', '// ---- AI library selection (per bank) ----');
+}
+
+function runTurnBody() {
+    return sliceBetween(AI_SESSION, 'const runTurn = React.useCallback', 'const sendMessage = React.useCallback');
+}
+
+function openSessionBody() {
+    return sliceBetween(AI_SESSION, 'const openLibrarySession = React.useCallback', 'const libraryDbId =');
 }
 
 function aiTabBody() {
-    const start = QBNK.indexOf('function AiTabContent(');
-    assert.ok(start >= 0, 'AiTabContent is present');
-    const end = QBNK.indexOf('// ---- Question Display & Chat Panel ----', start);
-    assert.ok(end > start, 'the tab ends before the question display section');
-    return QBNK.slice(start, end);
+    return sliceBetween(QBNK, 'function AiTabContent(', '// ---- Question Display & Chat Panel ----');
 }
 
 function citationSourcesBody() {
-    const start = QBNK.indexOf('function CitationSources(');
-    assert.ok(start >= 0, 'CitationSources is present');
-    const end = QBNK.indexOf('// ---- AI message actions', start);
-    assert.ok(end > start, 'the chip list ends before the message actions section');
-    return QBNK.slice(start, end);
+    return sliceBetween(QBNK, 'function CitationSources(', '// ---- AI message actions');
 }
 
 // ---- selection into the hook ----------------------------------------------
@@ -53,7 +58,7 @@ test('all three session screens pass the selected library into the chat hook', (
 // ---- confined session lifecycle -------------------------------------------
 
 test('one confined session is created only from a selected db id', () => {
-    const body = tutorChatBody();
+    const body = openSessionBody();
     assert.ok(body.includes('createLibraryToolSession({'), 'the session comes from the allowlisted executor');
     assert.ok(body.includes('dbId: String(dbId)'), 'the selected db id is the only database named');
     assert.ok(
@@ -61,43 +66,51 @@ test('one confined session is created only from a selected db id', () => {
         'commands go through the shared invoke helper'
     );
     assert.ok(
-        body.includes('if (!dbId || !selection?.libraryKey || selection.selected.key !== selection.libraryKey) return null;'),
+        body.includes('if (!dbId || selection?.busy || !selection?.libraryKey || selection.selected.key !== selection.libraryKey) return null;'),
         'never create a session without a db id, for a pending switch, or for a mismatched selection'
     );
     assert.ok(body.includes('sessionRef.current'), 'the session is held in a ref');
     assert.ok(body.includes('libraryRef.current'), 'the library selection is held in a ref');
-    assert.ok(body.includes('retrievedDocsRef'), 'retrieved docs are held in a ref');
-    assert.ok(body.includes('abortRef'), 'the in-flight controller is held in a ref');
+    assert.ok(AI_SESSION.includes('retrievedDocsRef'), 'retrieved docs are held in a ref');
+    assert.ok(AI_SESSION.includes('abortRef'), 'the in-flight controller is held in a ref');
 });
 
 test('library change, reset, clear and unmount abort and drop the session', () => {
-    const body = tutorChatBody();
-    const drops = body.match(/dropLibrarySession\(\)/g) || [];
+    const drops = AI_SESSION.match(/dropLibrarySession\(\)/g) || [];
     assert.ok(drops.length >= 4, 'the effect body, its cleanup, reset and clear all drop the session');
-    assert.ok(body.includes('controller.abort()'), 'the in-flight request is aborted');
-    assert.ok(body.includes('sessionRef.current = null'), 'the session is dropped');
-    assert.ok(body.includes('retrievedDocsRef.current = []'), 'retrieved docs are dropped');
+    assert.ok(AI_SESSION.includes('controller.abort()'), 'the in-flight request is aborted');
+    assert.ok(AI_SESSION.includes('sessionRef.current = null'), 'the session is dropped');
+    assert.ok(AI_SESSION.includes('retrievedDocsRef.current = []'), 'retrieved docs are dropped');
     assert.ok(
-        /return \(\) => dropLibrarySession\(\)/.test(body),
+        /return \(\) => dropLibrarySession\(\)/.test(AI_SESSION),
         'unmount (and db change) runs the same drop path'
     );
+
+    const wrapper = tutorChatBody();
+    assert.ok(wrapper.includes('chat.clearChat()'), 'the wrapper exposes the machine clear');
+    assert.ok(wrapper.includes('chat.resetThread(questionId)'), 'the wrapper resets through the machine');
 });
 
 // ---- bounded tool loop ----------------------------------------------------
 
 test('sendMessage uses the detailed tool loop with library declarations', () => {
-    const body = tutorChatBody();
+    const run = runTurnBody();
     assert.ok(
-        body.includes('const session = openLibrarySession(), tools = session && geminiClient.getSettings().libraryGrounding ? buildLibraryToolDeclarations() : undefined;'),
-        'tools are declared only with a session and the grounding setting'
+        AI_SESSION.includes('const tools = session && turn.tools !== false ? buildLibraryToolDeclarations() : undefined;'),
+        'tools are declared only with a session and the adapter wants them'
     );
-    assert.ok(body.includes('geminiClient.generateChatResponseDetailed('), 'the tool-capable call is used');
-    assert.ok(body.includes('maxToolRounds: 3'), 'three tool rounds at most');
-    assert.ok(body.includes('signal: controller.signal'), 'each send owns an abortable signal');
-    assert.ok(body.includes('const controller = new AbortController();'), 'one controller per send');
-    assert.ok(body.includes('executeTool: executeTool'));
-    assert.ok(body.includes('onToolCall: onToolCall'));
-    assert.ok(body.includes('onToolResult: onToolResult'));
+    assert.ok(run.includes('client.generateChatResponseDetailed('), 'the tool-capable call is used');
+    assert.ok(run.includes('maxToolRounds: Number.isInteger(turn.maxToolRounds)'), 'the adapter sets the round cap');
+    assert.ok(run.includes('signal: controller.signal'), 'each send owns an abortable signal');
+    assert.ok(run.includes('const controller = new AbortController();'), 'one controller per send');
+    assert.ok(run.includes('executeTool: executeTool'));
+    assert.ok(run.includes('onToolCall: onToolCall'));
+    assert.ok(run.includes('onToolResult: onToolResult'));
+
+    const turn = sliceBetween(QBNK, 'function buildQbankTurn(', 'function useAiTutorChat(');
+    assert.ok(turn.includes('maxToolRounds: 3'), 'the tutor keeps three tool rounds');
+    assert.ok(turn.includes('const tools = canUseLibrary && geminiClient.getSettings().libraryGrounding;'), 'grounding stays opt-in');
+    assert.ok(turn.includes('const canUseLibrary = !!selected?.dbId && !selection.busy && selected.key === selection.libraryKey;'));
 });
 
 test('the tool declarations never name a database command', () => {
@@ -105,25 +118,29 @@ test('the tool declarations never name a database command', () => {
         !QBNK.includes('db_ai_'),
         'qbank.js must not hand-roll db_ai_* commands; the executor owns them'
     );
+    assert.ok(
+        !AI_SESSION.includes('db_ai_'),
+        'the chat machine must not hand-roll db_ai_* commands either'
+    );
 });
 
 // ---- executor -------------------------------------------------------------
 
 test('executeTool wraps successful data and returns a short failure', () => {
-    const body = tutorChatBody();
-    assert.ok(body.includes('active.execute(name, args)'), 'the session executor runs the call');
-    assert.ok(body.includes('wrapLibraryToolData(name, outcome.data)'), 'model-visible data is wrapped');
-    assert.ok(body.includes('code: outcome?.code || "tool_failed"'));
-    assert.ok(body.includes('reason: outcome?.reason || "tool failed"'));
+    const run = runTurnBody();
+    assert.ok(run.includes('active.execute(name, args)'), 'the session executor runs the call');
+    assert.ok(run.includes('wrapLibraryToolData(name, outcome.data)'), 'model-visible data is wrapped');
+    assert.ok(run.includes('code: outcome?.code || "tool_failed"'));
+    assert.ok(run.includes('reason: outcome?.reason || "tool failed"'));
 });
 
 test('the audit log carries metadata only, never results or article text', () => {
-    const body = tutorChatBody();
-    const start = body.indexOf('at.info("AI library tool call"');
+    const run = runTurnBody();
+    const start = run.indexOf('logger.info("AI library tool call"');
     assert.ok(start >= 0, 'the audit line exists');
-    const end = body.indexOf('"AiTutorChat");', start);
+    const end = run.indexOf('"AiTutorChat");', start);
     assert.ok(end > start, 'the audit line is complete');
-    const audit = body.slice(start, end);
+    const audit = run.slice(start, end);
     assert.ok(audit.includes('tool: name'));
     assert.ok(audit.includes('dbId: active.dbId'));
     assert.ok(audit.includes('query: "string" == typeof args?.query ? args.query.slice(0, 200) : void 0'));
@@ -134,34 +151,29 @@ test('the audit log carries metadata only, never results or article text', () =>
 // ---- citations ------------------------------------------------------------
 
 test('citations are attached to the message but stripped from saved history', () => {
-    const body = tutorChatBody();
+    const run = runTurnBody();
     assert.ok(
-        body.includes('buildCitationChips(l.text, session?.getRetrievedDocs() || [], {'),
+        run.includes('buildCitationChips(result.text, session?.getRetrievedDocs() || [], citationMeta)'),
         'only doc ids retrieved in this conversation survive'
     );
+    assert.ok(run.includes('citations: citations'), 'the assistant message carries its chips');
+    assert.ok(run.includes('history?.save?.(activeScopeRef.current, next)'), 'the send path saves');
     assert.ok(
-        body.includes('libraryKey: libraryAtSend.libraryKey'),
-        'each chip carries the key captured when the request started'
+        sliceBetween(AI_SESSION, 'const resetThread = React.useCallback', '// Imperative thread update')
+            .includes('history?.save?.(activeScopeRef.current, messagesRef.current)'),
+        'the reset path saves'
     );
-    assert.ok(
-        body.includes('libraryName: libraryAtSend.libraryName'),
-        'each chip carries the name captured when the request started'
-    );
-    assert.ok(body.includes('citations: citations'), 'the assistant message carries its chips');
+
     const stripStart = QBNK.indexOf('function stripChatDecorations(');
     assert.ok(stripStart >= 0, 'saved history is stripped');
-    const stripBody = QBNK.slice(stripStart, QBNK.indexOf('function useAiTutorChat(', stripStart));
+    const stripBody = QBNK.slice(stripStart, QBNK.indexOf('// ---- Tutor chat:', stripStart));
     assert.ok(
         stripBody.includes('const { citations: citations, toolActivity: toolActivity, ...rest } = message;'),
         'citations and their provenance never reach saved history'
     );
     assert.ok(
-        body.includes('geminiClient.saveChatHistory(chatIdRef.current, stripChatDecorations(d))'),
-        'the send path saves without citations'
-    );
-    assert.ok(
-        body.includes('geminiClient.saveChatHistory(chatIdRef.current, stripChatDecorations(messagesHistoryRef.current))'),
-        'the reset path saves without citations'
+        tutorChatBody().includes('stripChatDecorations(messages)'),
+        'the history adapter strips before saving'
     );
 });
 
@@ -189,12 +201,13 @@ test('the AI tab renders tool activity and citation sources', () => {
 
 test('the AI explanation seeds the chat once per explanation id', () => {
     const body = tutorChatBody();
-    assert.ok(body.includes('seedExplanation = i.useCallback(explanation => {'));
+    assert.ok(body.includes('const seedExplanation = i.useCallback(explanation => {'));
     assert.ok(body.includes('const seedId = explanation?.seedId || (questionId && explanation?.promptHash ? `ai-explanation:${questionId}:${explanation.promptHash}` : "");'));
     assert.ok(body.includes('kind: "ai-explanation"'));
-    assert.ok(body.includes('const firstUser = withoutPrevious.findIndex(message => "user" === message?.role);'));
+    assert.ok(body.includes('const firstUser = withoutPrevious.findIndex(previous => "user" === previous?.role);'));
     assert.ok(body.includes('at.info("AI explanation seeded", { questionId: questionId, chars: text.length }, "AI");'));
     assert.ok(body.includes('seedExplanation: seedExplanation'));
+    assert.ok(AI_SESSION.includes('updateThread'), 'the seed writes through the machine');
     assert.ok(QBNK.includes('if (String(aiExplanation.questionId) !== String(currentQuestion.id)) return;'), 'a stale explanation never seeds the next question');
     const seeds = QBNK.match(/aiChat\.seedExplanation\(aiExplanation\);/g) || [];
     assert.equal(seeds.length, 3, 'each session screen seeds its chat from the explanation state');
@@ -203,9 +216,9 @@ test('the AI explanation seeds the chat once per explanation id', () => {
 // ---- error mapping --------------------------------------------------------
 
 test('tool failures map to short chat errors', () => {
-    assert.match(QBNK, /The AI couldn't finish after using the library\. Try a narrower question\./);
-    assert.match(QBNK, /Library lookup limit reached\./);
-    assert.match(QBNK, /Search index unavailable for this library; you can still browse its table of contents\./);
-    assert.match(QBNK, /Couldn't read the library\./);
-    assert.match(QBNK, /at\.warn\("AI chat failed"/, 'the full reason is logged');
+    assert.match(AI_SESSION, /The AI couldn't finish after using the library\. Try a narrower question\./);
+    assert.match(AI_SESSION, /Library lookup limit reached\./);
+    assert.match(AI_SESSION, /Search index unavailable for this library; you can still browse its table of contents\./);
+    assert.match(AI_SESSION, /Couldn't read the library\./);
+    assert.match(AI_SESSION, /logger\.warn\("AI chat failed"/, 'the full reason is logged');
 });
