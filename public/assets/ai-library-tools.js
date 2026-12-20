@@ -98,6 +98,23 @@ const OUTLINE_MAX_HEADINGS = 100;
 // growing with every document the conversation touches.
 const ARTICLE_CACHE_MAX = 2;
 
+// Indexed source text handed back for quote verification. The text is already
+// in memory (a cached index), so this never invokes the library again; the
+// caps only bound how much of it one answer can carry.
+const INDEXED_SOURCE_LIMITS = Object.freeze({ maxDocChars: 60000, maxTotalChars: 100000 });
+
+function resolveIndexedSourceLimits(options) {
+    const limits = { ...INDEXED_SOURCE_LIMITS };
+    if (!options || typeof options !== "object" || Array.isArray(options)) return limits;
+    for (const key of Object.keys(limits)) {
+        const value = Number(options[key]);
+        if (!Number.isFinite(value) || value < 0) continue;
+        // An option can lower a cap, never raise it past the hard bound.
+        limits[key] = Math.min(limits[key], Math.floor(value));
+    }
+    return limits;
+}
+
 const SEARCH_LIMITS = Object.freeze({ def: 10, min: 1, max: 20 });
 const TOC_SEARCH_LIMITS = Object.freeze({ def: 20, min: 1, max: 50 });
 const TOC_CHILD_LIMITS = Object.freeze({ def: 500, min: 1, max: 500 });
@@ -1021,6 +1038,37 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
         });
     }
 
+    // Plain text of the documents already retrieved in THIS session whose
+    // article index is still cached, for verifying quoted text in an answer.
+    // Nothing is invoked: a doc that was never retrieved, or whose index was
+    // evicted, is skipped. One object per doc id, in the caller's id order,
+    // carrying no path - only the id, the title and bounded text.
+    function getIndexedSources(docIds, options) {
+        const limits = resolveIndexedSourceLimits(options);
+        const ids = Array.isArray(docIds) ? docIds : [];
+        const seen = new Set();
+        const sources = [];
+        let remaining = limits.maxTotalChars;
+        for (const value of ids) {
+            const id = normalizeDocId(value);
+            if (!id || seen.has(id)) continue;
+            seen.add(id);
+            if (remaining <= 0) break;
+            const entry = retrieved.get(id) && articleCache.get(id);
+            if (!entry || !entry.index || !Array.isArray(entry.index.blocks)) continue;
+            const text = entry.index.blocks.map((block) => block.text).join("\n");
+            const kept = text.slice(0, Math.min(limits.maxDocChars, remaining));
+            if (!kept) continue;
+            remaining -= kept.length;
+            sources.push({
+                docId: id,
+                title: String(entry.title || retrieved.get(id)?.title || ""),
+                text: kept,
+            });
+        }
+        return sources;
+    }
+
     function reset() {
         calls = 0;
         chars = 0;
@@ -1042,6 +1090,7 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
         canCall,
         isExhausted,
         getRetrievedDocs,
+        getIndexedSources,
         reset,
     };
 }
