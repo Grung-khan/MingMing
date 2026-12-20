@@ -1389,7 +1389,31 @@ function useAiTutorChat({ library: library, chatScope: chatScope } = {}) {
         }
     }, [ isLoading, openLibrarySession, abortInFlight ]), clearChat = i.useCallback(() => {
         dropLibrarySession(), setMessages([]), messagesHistoryRef.current = [], setError(null), chatIdRef.current && geminiClient.deleteChatHistory(chatIdRef.current), setHasSavedChat(!1);
-    }, [ dropLibrarySession ]), chatIdFor = i.useCallback(questionId => {
+    }, [ dropLibrarySession ]), seedExplanation = i.useCallback(explanation => {
+        const questionId = explanation?.questionId ? String(explanation.questionId) : "";
+        const text = typeof explanation?.text === "string" ? explanation.text : "";
+        const seedId = explanation?.seedId || (questionId && explanation?.promptHash ? `ai-explanation:${questionId}:${explanation.promptHash}` : "");
+        if (!questionId || !text || !seedId) return;
+        const current = messagesHistoryRef.current;
+        const existing = current.find(message => message?.id === seedId);
+        if (existing && existing.content === text) return;
+        const seeded = {
+            id: seedId,
+            role: "assistant",
+            content: text,
+            citations: Array.isArray(explanation?.citations) ? explanation.citations : [],
+            kind: "ai-explanation",
+            timestamp: Date.now()
+        };
+        // One seeded explanation per question: a regenerate replaces the
+        // previous message instead of appending a second copy.
+        const withoutPrevious = current.filter(message => !(typeof message?.id === "string" && message.id.startsWith(`ai-explanation:${questionId}:`)));
+        const firstUser = withoutPrevious.findIndex(message => "user" === message?.role);
+        const next = firstUser < 0 ? [ ...withoutPrevious, seeded ] : [ ...withoutPrevious.slice(0, firstUser), seeded, ...withoutPrevious.slice(firstUser) ];
+        messagesHistoryRef.current = next;
+        setMessages(next);
+        at.debug("AI explanation seeded", { questionId: questionId, chars: text.length }, "AI");
+    }, []), chatIdFor = i.useCallback(questionId => {
         const id = null == questionId ? "" : String(questionId);
         return id && chatScope ? `${chatScope}::${id}` : id;
     }, [ chatScope ]), reset = i.useCallback(e => {
@@ -1416,7 +1440,8 @@ function useAiTutorChat({ library: library, chatScope: chatScope } = {}) {
         sendMessage: sendMessage,
         clearChat: clearChat,
         reset: reset,
-        setContext: setContext
+        setContext: setContext,
+        seedExplanation: seedExplanation
     };
 }
 
@@ -1556,7 +1581,12 @@ function aiExplanationIdleState() {
         error: null,
         truncated: !1,
         usage: null,
-        model: null
+        model: null,
+        citations: [],
+        toolActivity: null,
+        questionId: "",
+        promptHash: "",
+        seedId: ""
     };
 }
 
@@ -1584,7 +1614,7 @@ function isAbortLikeError(error) {
     return !!error && ("AbortError" === error.name || "ABORT_ERR" === error.code);
 }
 
-function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, references: references, enabled: enabled = !1 } = {}) {
+function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, references: references, referencesReadyKey: referencesReadyKey = null, library: library = null, libraryGrounding: libraryGrounding = !0, enabled: enabled = !1 } = {}) {
     const [state, setState] = i.useState(aiExplanationIdleState);
     // Disk persistence is a per-install setting, read once. The bank cache is
     // merged into memory once per bank before a prefetch can run.
@@ -1595,11 +1625,15 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
     const bankKeyRef = i.useRef(bankKey);
     const dbIdRef = i.useRef(dbId);
     const referencesRef = i.useRef(references);
+    const libraryRef = i.useRef(library);
+    const libraryGroundingRef = i.useRef(libraryGrounding);
     const loadedDbIdRef = i.useRef(null);
     contextRef.current = context;
     bankKeyRef.current = bankKey;
     dbIdRef.current = dbId;
     referencesRef.current = references;
+    libraryRef.current = library;
+    libraryGroundingRef.current = libraryGrounding;
     const reset = i.useCallback(() => {
         abortRef.current && abortRef.current.abort();
         abortRef.current = null;
@@ -1656,17 +1690,49 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
             ...aiExplanationIdleState(),
             status: "loading"
         });
+        let librarySession = null;
         try {
             const choices = Array.isArray(questionContext.choices) ? questionContext.choices : [];
             const optionsText = choices.map(choice => `${choice?.label ?? ""}. ${choice?.text ?? ""}${choice?.isCorrect ? " (correct)" : ""}`).join("\n");
+            // One confined session per request, bound to the library the
+            // select shows. A pending switch (`busy`) or a mismatched
+            // selection means the registered database is not the chosen one,
+            // so no tools are offered rather than grounding in the wrong one.
+            const selection = libraryRef.current;
+            const selectedLibrary = selection?.selected || null;
+            const canGround = !!selectedLibrary && !selection?.busy && selectedLibrary.key === selection?.libraryKey && !!selectedLibrary.dbId && libraryGroundingRef.current !== !1;
+            if (canGround) {
+                try {
+                    librarySession = createLibraryToolSession({
+                        dbId: String(selectedLibrary.dbId),
+                        invoke: (cmd, args) => dbInvoke(cmd, args?.req ?? args),
+                        limits: { maxCalls: 4, maxTotalChars: 20000, maxArticleChars: 12000 }
+                    });
+                    at.debug("AI library tool session created", { dbId: librarySession.dbId }, "AI");
+                } catch (error) {
+                    librarySession = null;
+                    at.debug("AI library tool session failed", {
+                        dbId: String(selectedLibrary.dbId),
+                        message: error instanceof Error ? error.message : String(error)
+                    }, "AI");
+                }
+            }
+            const libraryAtSend = librarySession ? {
+                libraryKey: selectedLibrary.key,
+                libraryName: selectedLibrary.name
+            } : null;
             const template = getPromptTemplate(PROMPT_IDS.EXPLANATION_STYLE);
-            const prompt = renderPromptTemplate(template, {
+            // The hint is an internal suffix on the rendered prompt, never part
+            // of the editable template.
+            const renderedPrompt = renderPromptTemplate(template, {
                 question: questionContext.questionText ?? "",
                 options: optionsText,
                 correct_answer: questionContext.correctAnswer ?? "",
                 references: formatAiReferences(referencesRef.current),
                 user_message: ""
             });
+            const groundingHint = libraryAtSend?.libraryName ? buildLibraryGroundingHint(libraryAtSend.libraryName) : "";
+            const prompt = groundingHint ? `${renderedPrompt}\n\n${groundingHint}` : renderedPrompt;
             const hash = promptHash(PROMPT_IDS.EXPLANATION_STYLE);
             // The key covers the WHOLE rendered prompt (template, references and
             // user message), not just the context text: a prefetched answer made
@@ -1677,40 +1743,103 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
             // unchanged. If references only become available after submit, no
             // second automatic call is made: the prefetched card stays, and
             // Regenerate renders the richer prompt under its own key.
+            // The library key is part of the hash so two libraries can never
+            // share one cached explanation.
+            const libraryKey = libraryAtSend ? String(libraryAtSend.libraryKey || "") : "";
             const key = cacheKey({
                 bankKey: bankKeyRef.current,
                 questionId: questionContext.questionId,
                 promptHash: hash,
                 model: "auto",
-                contextHash: fnv1aHash(prompt)
+                contextHash: fnv1aHash(prompt + "\u0000" + (libraryKey || ""))
             });
             const cached = !force && key ? getCachedExplanation(key) : null;
             if (cached) {
+                at.debug("AI explanation cache hit", {
+                    questionId: questionContext.questionId,
+                    library: !!libraryKey
+                }, "AI");
                 setState({
                     status: "ready",
                     text: cached.text,
                     error: null,
                     truncated: !1,
                     usage: "number" == typeof cached.tokens ? { totalTokenCount: cached.tokens } : cached.tokens ?? null,
-                    model: cached.model ?? null
+                    model: cached.model ?? null,
+                    citations: [],
+                    toolActivity: null,
+                    questionId: String(questionContext.questionId ?? ""),
+                    promptHash: hash,
+                    seedId: `ai-explanation:${questionContext.questionId}:${hash}`
                 });
                 return;
             }
+            // find_articles is whatever buildLibraryToolDeclarations currently
+            // declares: the explanation never hardcodes a tool name.
+            const tools = librarySession ? buildLibraryToolDeclarations() : void 0;
+            tools && at.debug("AI explanation tools", { count: tools.length }, "AI");
+            const executeTool = async (name, args) => {
+                if (!librarySession || controller.signal.aborted) return {
+                    ok: !1,
+                    code: "no_session",
+                    reason: controller.signal.aborted ? "request aborted" : "no library session"
+                };
+                at.info("AI library tool call", {
+                    tool: name,
+                    dbId: librarySession.dbId,
+                    query: "string" == typeof args?.query ? args.query.slice(0, 200) : void 0,
+                    docId: args?.doc_id
+                }, "AI");
+                const outcome = await librarySession.execute(name, args);
+                if (outcome?.ok) return wrapLibraryToolData(name, outcome.data);
+                return {
+                    ok: !1,
+                    code: outcome?.code || "tool_failed",
+                    reason: outcome?.reason || "tool failed"
+                };
+            }, onToolCall = name => setState(current => "loading" === current.status ? {
+                ...current,
+                toolActivity: describeToolEvent(name, "call")
+            } : current), onToolResult = (name, outcome) => setState(current => "loading" === current.status ? {
+                ...current,
+                toolActivity: describeToolEvent(name, "result", outcome)
+            } : current);
             const result = await geminiClient.generateChatResponseDetailed(prompt, [], {
                 maxOutputTokens: 4096,
                 questionHtml: questionContext.questionText,
                 imageUrls: questionContext.imageUrls || [],
-                signal: controller.signal
+                signal: controller.signal,
+                tools: tools,
+                maxToolRounds: 2,
+                executeTool: executeTool,
+                onToolCall: onToolCall,
+                onToolResult: onToolResult
             });
             if (controller.signal.aborted) return;
+            const citations = librarySession ? buildCitationChips(result.text, librarySession.getRetrievedDocs(), {
+                libraryKey: libraryAtSend?.libraryKey,
+                libraryName: libraryAtSend?.libraryName
+            }).valid : [];
+            const seedId = `ai-explanation:${questionContext.questionId}:${hash}`;
             setState({
                 status: "ready",
                 text: result.text ?? "",
                 error: null,
                 truncated: !!result.truncated,
                 usage: result.usage ?? null,
-                model: result.model ?? null
+                model: result.model ?? null,
+                citations: citations,
+                toolActivity: null,
+                questionId: String(questionContext.questionId ?? ""),
+                promptHash: hash,
+                seedId: seedId
             });
+            at.debug("AI explanation ready", {
+                questionId: questionContext.questionId,
+                chars: (result.text || "").length,
+                toolRounds: result.toolRounds || 0,
+                citations: citations.length
+            }, "AI");
             const entry = {
                 qid: questionContext.questionId,
                 promptHash: hash,
@@ -1727,6 +1856,10 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
             if (key && geminiClient.getSettings().persistExplanations === !0 && dbIdRef.current) persistExplanation(dbIdRef.current, key, entry).catch(() => {});
         } catch (error) {
             if (controller.signal.aborted || isAbortLikeError(error)) return;
+            at.debug("AI explanation failed", {
+                questionId: contextRef.current?.questionId,
+                message: error instanceof Error ? error.message : String(error)
+            }, "AI");
             setState({
                 ...aiExplanationIdleState(),
                 status: "error",
@@ -1734,7 +1867,9 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
             });
         } finally {
             externalSignal && externalSignal.removeEventListener("abort", abortFromExternal),
-            abortRef.current === controller && (abortRef.current = null);
+            abortRef.current === controller && (abortRef.current = null),
+            librarySession && at.debug("AI library tool session dropped", { dbId: librarySession.dbId }, "AI"),
+            librarySession = null;
         }
     }, []);
     const generate = i.useCallback(() => run(!1), [ run ]), regenerate = i.useCallback(() => run(!0), [ run ]);
@@ -1742,13 +1877,33 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
     // Auto setting on, the AI tab usable, and the disk merge finished. The
     // controller aborts the request when the question changes or unmounts.
     i.useEffect(() => {
-        if (!enabled || !cacheReady) return;
-        if (!context?.questionId) return;
-        if (!geminiClient.isAvailable()) return;
+        if (!enabled || !cacheReady) return void at.debug("AI explanation prefetch skipped", {
+            reason: !enabled ? "disabled" : "cache not ready"
+        }, "AI");
+        if (!context?.questionId) return void at.debug("AI explanation prefetch skipped", {
+            reason: "no context"
+        }, "AI");
+        const questionId = String(context.questionId);
+        // The first request must already carry the references: wait for the
+        // screen's fetch to settle for this question (success or failure).
+        if (referencesReadyKey !== null && referencesReadyKey !== questionId) return void at.debug("AI explanation prefetch skipped", {
+            questionId: questionId,
+            reason: "references not ready",
+            references: Array.isArray(referencesRef.current) ? referencesRef.current.length : 0
+        }, "AI");
+        if (!geminiClient.isAvailable()) return void at.debug("AI explanation prefetch skipped", {
+            questionId: questionId,
+            reason: "no key"
+        }, "AI");
+        at.debug("AI explanation prefetch", {
+            questionId: questionId,
+            references: Array.isArray(referencesRef.current) ? referencesRef.current.length : 0,
+            library: !!libraryRef.current?.selected
+        }, "AI");
         const controller = new AbortController();
         run(!1, controller.signal);
         return () => controller.abort();
-    }, [ enabled, cacheReady, context?.questionId, run ]);
+    }, [ enabled, cacheReady, context?.questionId, referencesReadyKey, run ]);
     const clearSaved = i.useCallback(async () => {
         abortRef.current && abortRef.current.abort();
         abortRef.current = null;
@@ -2523,6 +2678,37 @@ function citationChipLabel(citation) {
     return title ? `${title} · ${docLabel}` : docLabel;
 }
 
+// One chip list for both the chat thread and the AI explanation card.
+function CitationSources({citations: citations, onOpenCitation: onOpenCitation}) {
+    if (!Array.isArray(citations) || citations.length === 0) return null;
+    return s.jsxs("div", {
+        className: "mt-1.5",
+        children: [ s.jsx("div", {
+            className: "text-[10px] font-semibold uppercase tracking-wide",
+            style: {
+                color: "var(--mm-exp-muted)"
+            },
+            children: "Sources"
+        }), s.jsx("div", {
+            className: "mt-1 flex flex-wrap gap-1",
+            children: citations.map(citation => s.jsx("button", {
+                type: "button",
+                className: "rounded-full border px-1.5 py-0.5 text-[10px] leading-snug",
+                title: citationChipTitle(citation),
+                disabled: !onOpenCitation,
+                onClick: onOpenCitation ? () => onOpenCitation(citation) : void 0,
+                style: {
+                    color: "var(--mm-exp-muted)",
+                    borderColor: "var(--mm-exp-border)",
+                    background: "var(--mm-exp-surface)",
+                    cursor: onOpenCitation ? "pointer" : "default"
+                },
+                children: citationChipLabel(citation)
+            }, citation.docId))
+        }) ]
+    });
+}
+
 // ---- AI message actions: flashcard prefill and notebook note ----
 // Both actions reuse what the session already owns: the flashcard creator's
 // prefill props and the notes service behind the notebook panel. Neither
@@ -2610,7 +2796,7 @@ function useAiMessageActions({ messages, question, questionIndex, setPendingFlas
 }
 
 function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, error: error = null, questionId: questionId = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveToNote: onSaveToNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], toolActivity: toolActivity = null, aiExplanation: aiExplanation = null, onGenerateExplanation: onGenerateExplanation, onRegenerateExplanation: onRegenerateExplanation, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, libraryOptions: libraryOptions = [], libraryKey: libraryKey = null, libraryEnabled: libraryEnabled = !1, libraryBusy: libraryBusy = !1, libraryMissingKey: libraryMissingKey = null, libraryError: libraryError = null, onSelectLibrary: onSelectLibrary, onToggleLibrary: onToggleLibrary, onOpenCitation: onOpenCitation, className: className = "", style: style, mode: mode = "pane"}) {
-    const [draft, setDraft] = i.useState(""), messages = isAIAvailable ? chatMessages : [], messageListRef = i.useRef(null), textareaRef = i.useRef(null), nearBottomRef = i.useRef(!1), previousMessageCountRef = i.useRef(messages.length), lastUserMessage = [ ...messages ].reverse().find(e => "user" === e.role)?.content || "", explanationStatus = aiExplanation?.status || "idle", explanationText = isAIAvailable ? aiExplanation?.text || "" : "", explanationError = aiExplanation?.error || "", explanationTruncated = !!aiExplanation?.truncated, [explanationCopied, setExplanationCopied] = i.useState(!1), copyExplanation = i.useCallback(async () => {
+    const [draft, setDraft] = i.useState(""), messages = isAIAvailable ? chatMessages : [], messageListRef = i.useRef(null), textareaRef = i.useRef(null), nearBottomRef = i.useRef(!1), previousMessageCountRef = i.useRef(messages.length), lastUserMessage = [ ...messages ].reverse().find(e => "user" === e.role)?.content || "", explanationStatus = aiExplanation?.status || "idle", explanationText = isAIAvailable ? aiExplanation?.text || "" : "", explanationError = aiExplanation?.error || "", explanationTruncated = !!aiExplanation?.truncated, explanationCitations = Array.isArray(aiExplanation?.citations) ? aiExplanation.citations : [], explanationToolActivity = aiExplanation?.toolActivity || null, [explanationCopied, setExplanationCopied] = i.useState(!1), copyExplanation = i.useCallback(async () => {
         if (!explanationText) return;
         try {
             await navigator.clipboard.writeText(explanationText), setExplanationCopied(!0), setTimeout(() => setExplanationCopied(!1), 1500);
@@ -2827,10 +3013,16 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                             borderColor: "var(--mm-exp-border)",
                             borderTopColor: "var(--mm-exp-accent)"
                         }
-                    }), "Generating AI explanation..." ]
-                }), "ready" === explanationStatus && s.jsx("div", {
-                    className: "mm-ai-markdown mm-ai-explanation min-w-0 break-words",
-                    children: RenderAIMessageMarkdown(explanationText)
+                    }), explanationToolActivity ? explanationToolActivity.label : "Generating AI explanation..." ]
+                }), "ready" === explanationStatus && s.jsxs("div", {
+                    className: "min-w-0",
+                    children: [ s.jsx("div", {
+                        className: "mm-ai-markdown mm-ai-explanation min-w-0 break-words",
+                        children: RenderAIMessageMarkdown(explanationText)
+                    }), s.jsx(CitationSources, {
+                        citations: explanationCitations,
+                        onOpenCitation: onOpenCitation
+                    }) ]
                 }), "error" === explanationStatus && s.jsxs("div", {
                     children: [ s.jsx("p", {
                         className: "text-xs",
@@ -2849,6 +3041,12 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                         },
                         children: "Retry"
                     }) ]
+                }), libraryError && "idle" !== explanationStatus && s.jsx("p", {
+                    className: "text-[10px] leading-snug",
+                    style: {
+                        color: "var(--incorrect)"
+                    },
+                    children: libraryError
                 }) ]
             }), isAIAvailable && 0 === messages.length && !isLoading && !explanationText && s.jsxs("div", {
                 className: "flex flex-col items-center justify-center text-center py-6",
@@ -5393,15 +5591,18 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
     }() : null, [prefetchEnabled, setPrefetchEnabled] = i.useState(() => isBankPrefetchEnabled(progressKey)), prefetchEnabledRef = i.useRef(prefetchEnabled), togglePrefetch = i.useCallback(() => {
         const next = !prefetchEnabledRef.current;
         setBankAiSettings(progressKey, { prefetch: next }), prefetchEnabledRef.current = next, setPrefetchEnabled(next);
-    }, [ progressKey ]), prefetchEnabledForTab = prefetchEnabled && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults && !previewMode, aiExplanation = useAiExplanation({
+    }, [ progressKey ]), prefetchEnabledForTab = prefetchEnabled && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults && !previewMode, aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiExplanation = useAiExplanation({
         context: aiExplanationContext,
         bankKey: progressKey,
         dbId: contentDbIdForPath(dbPath),
         references: [],
+        referencesReadyKey: currentQuestion ? String(currentQuestion.id ?? "") : "",
+        library: aiLibrary,
+        libraryGrounding: geminiClient.getSettings().libraryGrounding,
         enabled: prefetchEnabledForTab
     }), perOptionExplanationCount = currentAnswerOptions.reduce((e, t) => e + ((t.explanation || "").trim() ? 1 : 0), 0), matchesSelection = i.useCallback((e, t) => e === t.id || !!e && (e === t.answer_key || e === t.label), []), aiQuestionContainerRef = i.useRef(null), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: aiQuestionContainerRef
-    }), [citationTarget, setCitationTarget] = i.useState(null), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey }), openCitation = i.useCallback(citation => {
+    }), [citationTarget, setCitationTarget] = i.useState(null), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey }), openCitation = i.useCallback(citation => {
         const config = aiLibrary.selected?.config;
         const selectedKey = aiLibrary.selected?.key || aiLibrary.libraryKey;
         // A citation opens only inside the library it was read from: the doc id
@@ -5460,6 +5661,12 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
     i.useEffect(() => {
         aiWalkthrough.reset(currentQuestion?.id), aiChat.reset(currentQuestion?.id);
     }, [ currentQuestionIndex ]), i.useEffect(() => {
+        // The explanation state resets in an effect, so the render after a
+        // question change can still hold the previous question's answer.
+        if (!aiExplanation.seedId || !currentQuestion) return;
+        if (String(aiExplanation.questionId) !== String(currentQuestion.id)) return;
+        aiChat.seedExplanation(aiExplanation);
+    }, [ aiExplanation.seedId, aiExplanation.questionId, aiExplanation.text, currentQuestion, aiChat.seedExplanation ]), i.useEffect(() => {
         aiContext && aiChat.setContext(aiContext);
     }, [ currentQuestion?.id, isAnswered ]), i.useEffect(() => {
         // A library change clears the chat; an open citation must not survive it.
@@ -12484,7 +12691,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         return Array.from({
             length: e.blocks
         }, (e, r) => r < s ? t + 1 : t);
-    }(usmleConfig) : null, totalBlocks = usmleConfig?.blocks ?? 0, [currentBlock, setCurrentBlock] = i.useState(0), [blockTimeRemaining, setBlockTimeRemaining] = i.useState(usmleConfig ? 60 * usmleConfig.blockTimeMinutes : 0), [breakTimeRemaining, setBreakTimeRemaining] = i.useState(usmleConfig ? 60 * usmleConfig.totalBreakMinutes : 0), [examPhase, setExamPhase] = i.useState("block"), [blockAnswers, setBlockAnswers] = i.useState([]), allQuestionsRef = i.useRef([]), allAnswersRef = i.useRef({}), usmleResultsRef = i.useRef([]), [isEndBlockModalOpen, setIsEndBlockModalOpen] = i.useState(!1), [isMediaViewerOpen, setIsMediaViewerOpen] = i.useState(!1), [clickedMedia, setClickedMedia] = i.useState(null), [isMediaGalleryOpen, setIsMediaGalleryOpen] = i.useState(!1), [mediaGalleryItems, setMediaGalleryItems] = i.useState([]), [mediaGalleryIndex, setMediaGalleryIndex] = i.useState(0), [mediaViewedIndexes, setMediaViewedIndexes] = i.useState(new Set), [questionAudioFiles, setQuestionAudioFiles] = i.useState([]), [explanationAudioFiles, setExplanationAudioFiles] = i.useState([]), [referencesByQuestionId, setReferencesByQuestionId] = i.useState({}), [isLibraryArticleOpen, setIsLibraryArticleOpen] = i.useState(!1), [libraryArticleTitle, setLibraryArticleTitle] = i.useState(), [studyRecommendations, setStudyRecommendations] = i.useState([]), [eliminatedAnswers, setEliminatedAnswers] = i.useState({}), [isFlashcardCreatorOpen, setIsFlashcardCreatorOpen] = i.useState(!1), [isFlashcardCreatorMinimized, setIsFlashcardCreatorMinimized] = i.useState(!1), {openNotebook: openNotebook} = _t(), [pendingFlashcard, setPendingFlashcard] = i.useState({
+    }(usmleConfig) : null, totalBlocks = usmleConfig?.blocks ?? 0, [currentBlock, setCurrentBlock] = i.useState(0), [blockTimeRemaining, setBlockTimeRemaining] = i.useState(usmleConfig ? 60 * usmleConfig.blockTimeMinutes : 0), [breakTimeRemaining, setBreakTimeRemaining] = i.useState(usmleConfig ? 60 * usmleConfig.totalBreakMinutes : 0), [examPhase, setExamPhase] = i.useState("block"), [blockAnswers, setBlockAnswers] = i.useState([]), allQuestionsRef = i.useRef([]), allAnswersRef = i.useRef({}), usmleResultsRef = i.useRef([]), [isEndBlockModalOpen, setIsEndBlockModalOpen] = i.useState(!1), [isMediaViewerOpen, setIsMediaViewerOpen] = i.useState(!1), [clickedMedia, setClickedMedia] = i.useState(null), [isMediaGalleryOpen, setIsMediaGalleryOpen] = i.useState(!1), [mediaGalleryItems, setMediaGalleryItems] = i.useState([]), [mediaGalleryIndex, setMediaGalleryIndex] = i.useState(0), [mediaViewedIndexes, setMediaViewedIndexes] = i.useState(new Set), [questionAudioFiles, setQuestionAudioFiles] = i.useState([]), [explanationAudioFiles, setExplanationAudioFiles] = i.useState([]), [referencesByQuestionId, setReferencesByQuestionId] = i.useState({}), [referencesReadyKey, setReferencesReadyKey] = i.useState(""), [isLibraryArticleOpen, setIsLibraryArticleOpen] = i.useState(!1), [libraryArticleTitle, setLibraryArticleTitle] = i.useState(), [studyRecommendations, setStudyRecommendations] = i.useState([]), [eliminatedAnswers, setEliminatedAnswers] = i.useState({}), [isFlashcardCreatorOpen, setIsFlashcardCreatorOpen] = i.useState(!1), [isFlashcardCreatorMinimized, setIsFlashcardCreatorMinimized] = i.useState(!1), {openNotebook: openNotebook} = _t(), [pendingFlashcard, setPendingFlashcard] = i.useState({
         active: !1,
         side: "front"
     }), [uiPreferences, setUiPreferences] = i.useState(() => {
@@ -12676,15 +12883,18 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
     } : null, [prefetchEnabled, setPrefetchEnabled] = i.useState(() => isBankPrefetchEnabled(progressKey)), prefetchEnabledRef = i.useRef(prefetchEnabled), togglePrefetch = i.useCallback(() => {
         const next = !prefetchEnabledRef.current;
         setBankAiSettings(progressKey, { prefetch: next }), prefetchEnabledRef.current = next, setPrefetchEnabled(next);
-    }, [ progressKey ]), prefetchEnabledForTab = prefetchEnabled && ("study" === mode || isReviewMode) && uiSettings.aiChatbot && !showResults && !previewMode, aiExplanation = useAiExplanation({
+    }, [ progressKey ]), prefetchEnabledForTab = prefetchEnabled && ("study" === mode || isReviewMode) && uiSettings.aiChatbot && !showResults && !previewMode, aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiExplanation = useAiExplanation({
         context: aiExplanationContext,
         bankKey: progressKey,
         dbId: contentDbIdForPath(dbPath),
         references: referencesByQuestionId[currentQuestionKey] || [],
+        referencesReadyKey: referencesReadyKey,
+        library: aiLibrary,
+        libraryGrounding: geminiClient.getSettings().libraryGrounding,
         enabled: prefetchEnabledForTab
     }), questionTextRef = i.useRef(null), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: questionTextRef
-    }), [citationTarget, setCitationTarget] = i.useState(null), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey }), openCitation = i.useCallback(citation => {
+    }), [citationTarget, setCitationTarget] = i.useState(null), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey }), openCitation = i.useCallback(citation => {
         const config = aiLibrary.selected?.config;
         const selectedKey = aiLibrary.selected?.key || aiLibrary.libraryKey;
         // A citation opens only inside the library it was read from: the doc id
@@ -12743,6 +12953,12 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
     i.useEffect(() => {
         aiWalkthrough.reset(currentQuestion?.id), aiChat.reset(currentQuestion?.id);
     }, [ currentQuestionIndex ]), i.useEffect(() => {
+        // The explanation state resets in an effect, so the render after a
+        // question change can still hold the previous question's answer.
+        if (!aiExplanation.seedId || !currentQuestion) return;
+        if (String(aiExplanation.questionId) !== String(currentQuestion.id)) return;
+        aiChat.seedExplanation(aiExplanation);
+    }, [ aiExplanation.seedId, aiExplanation.questionId, aiExplanation.text, currentQuestion, aiChat.seedExplanation ]), i.useEffect(() => {
         aiContext && aiChat.setContext(aiContext);
     }, [ currentQuestion?.id, isAnswered ]), i.useEffect(() => {
         // A library change clears the chat; an open citation must not survive it.
@@ -13193,21 +13409,49 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             subtree: !0
         }), () => r.disconnect();
     }, [ dbPath, questions, currentQuestionIndex, answeredByIndex, isReviewMode ]), i.useEffect(() => {
-        currentQuestion && (isAnswered || isLibraryArticleOpen) && currentQuestionKey && !referencesByQuestionId[currentQuestionKey] && dbPath?.toLowerCase().startsWith("local:") && (async () => {
+        if (!currentQuestion || !currentQuestionKey) return;
+        // Keyed by the question id the explanation context uses, so the
+        // prefetch gate compares like with like.
+        const readyKey = String(currentQuestion.id ?? currentQuestionKey);
+        const isLocal = dbPath?.toLowerCase().startsWith("local:");
+        if (referencesByQuestionId[currentQuestionKey] || !isLocal) {
+            referencesReadyKey !== readyKey && setReferencesReadyKey(readyKey);
+            return;
+        }
+        if (referencesReadyKey === readyKey) return;
+        let cancelled = !1;
+        (async () => {
+            let count = 0, error = null;
             try {
-                const e = await resolveDbId();
-                if (!e) return;
-                const t = await ft.getReferences(e, currentQuestionKey);
-                t.length > 0 && setReferencesByQuestionId(e => ({
-                    ...e,
-                    [currentQuestionKey]: t.map(e => ({
-                        title: e.title,
-                        link: e.link
+                const dbId = await resolveDbId();
+                if (!dbId) return;
+                const refs = await ft.getReferences(dbId, currentQuestionKey);
+                count = refs.length;
+                !cancelled && count > 0 && setReferencesByQuestionId(previous => ({
+                    ...previous,
+                    [currentQuestionKey]: refs.map(reference => ({
+                        title: reference.title,
+                        link: reference.link
                     }))
                 }));
-            } catch {}
+            } catch (err) {
+                error = err;
+            } finally {
+                if (!cancelled) {
+                    setReferencesReadyKey(readyKey);
+                    at.debug("AI references", {
+                        questionKey: currentQuestionKey,
+                        count: count,
+                        ready: true,
+                        error: error ? error instanceof Error ? error.message : String(error) : null
+                    }, "AI");
+                }
+            }
         })();
-    }, [ currentQuestion, currentQuestionKey, isAnswered, isLibraryArticleOpen, resolveDbId ]);
+        return () => {
+            cancelled = !0;
+        };
+    }, [ currentQuestion, currentQuestionKey, referencesByQuestionId, referencesReadyKey, resolveDbId, dbPath ]);
     const selectionSnapshotRef = i.useRef(null);
     i.useEffect(() => {
         const e = ".nbme-question-content, .nbme-answer-content, .nbme-answer-choices, .nbme-explanation-content, .mm-ai-markdown", t = () => {
@@ -18154,7 +18398,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
     }(), pageThemeColors = "mingming" === currentAppearance ? MINGMING_PAGE_THEMES[loadUiPreferences().mingmingPageTheme] : null, pageIsDark = pageThemeColors ? pageThemeColors.isDark : isDark, mediaStylesCss = i.useMemo(() => `\n  .uworld-question-content img,\n  .uworld-explanation-content img {\n    max-width: 60% !important;\n    max-height: 350px;\n    width: auto !important;\n    height: auto !important;\n    display: block;\n    margin: 2em auto;\n    border-radius: 8px;\n    box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.15);\n    transition: transform 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), box-shadow 0.3s ease;\n    border: 3px solid ${themeTokens.accent || themeTokens.border};\n    cursor: zoom-in;\n    background-color: ${themeTokens.contentBg};\n    padding: 4px;\n    object-fit: contain;\n  }\n\n  .uworld-question-content img:hover,\n  .uworld-explanation-content img:hover {\n    transform: scale(1.02);\n    box-shadow: 0 20px 40px -12px rgba(0, 0, 0, 0.25);\n  }\n\n  .uworld-answer-content img {\n    max-width: 100% !important;\n    max-height: 200px !important;\n    width: auto !important;\n    height: auto !important;\n    display: block;\n    margin: 1em 0;\n    border-radius: 6px;\n    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);\n    border: 2px solid ${themeTokens.border};\n    cursor: zoom-in;\n    background-color: ${themeTokens.contentBg};\n    padding: 2px;\n    object-fit: contain;\n  }\n\n  .uworld-answer-content img:hover {\n    transform: scale(1.05);\n    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);\n    transition: all 0.2s ease;\n  }\n\n  @media (max-width: 768px) {\n    .uworld-question-content img,\n    .uworld-explanation-content img {\n      max-width: 85vw !important;\n      max-height: 400px;\n      box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.1);\n    }\n  }\n\n  .uworld-question-content,\n  .uworld-question-content *,\n  .uworld-explanation-content,\n  .uworld-explanation-content * {\n    color: ${themeTokens.contentText} !important;\n    -webkit-font-smoothing: antialiased;\n    -moz-osx-font-smoothing: grayscale;\n    text-rendering: optimizeLegibility;\n    font-weight: 400;\n  }\n\n  .uworld-question-content strong,\n  .uworld-explanation-content strong,\n  .uworld-question-content b,\n  .uworld-explanation-content b {\n    font-weight: 600 !important;\n  }\n\n  /* Tables are styled in qbank.css: article-style frames, shaded header\n     rows, zebra stripes and no inner grid, shared by both skins. */\n\n  /* Hide spacer/sizing rows used in NBME table HTML */\n  .uworld-question-content tr[style*="height:1px"],\n  .uworld-question-content tr[style*="height: 1px"],\n  .uworld-question-content tr[style*="height:3px"],\n  .uworld-question-content tr[style*="height: 3px"],\n  .uworld-explanation-content tr[style*="height:1px"],\n  .uworld-explanation-content tr[style*="height: 1px"],\n  .uworld-explanation-content tr[style*="height:3px"],\n  .uworld-explanation-content tr[style*="height: 3px"] {\n    display: none !important;\n  }\n\n  /* Make anchor tags selectable and prevent link-drag behavior */\n  .uworld-question-content a,\n  .uworld-explanation-content a {\n    user-select: text !important;\n    -webkit-user-select: text !important;\n    -webkit-user-drag: none;\n  }\n`, [ themeTokens ]), {user: user} = et(), userId = user?.id || "anonymous", questionContentRef = i.useRef(null), aiQuestionContainerRef = i.useRef(null), rootRef = i.useRef(null), createdObjectUrlsRef = i.useRef([]), transientStateRef = i.useRef(readTransientCache(sessionId)), transientRestoredRef = i.useRef(!1), {showMobileNav: _, setShowMobileNav: P} = useSwipeNavigation({
         edge: "right",
         enabled: isMobile
-    }), [currentQuestionIndex, setCurrentQuestionIndex] = i.useState(0), [questions, setQuestions] = i.useState([]), [answersByQuestionId, setAnswersByQuestionId] = i.useState({}), [selectedAnswerByIndex, setSelectedAnswerByIndex] = i.useState({}), [answeredByIndex, setAnsweredByIndex] = i.useState({}), [submittedInExam, setSubmittedInExam] = i.useState({}), [markedQuestionIndexes, setMarkedQuestionIndexes] = i.useState(new Set), [isLoadingQuestions, setIsLoadingQuestions] = i.useState(!0), [showResults, setShowResults] = i.useState(!1), [finalTotalTime, setFinalTotalTime] = i.useState(0), [isResuming, setIsResuming] = i.useState(!!resumeSessionId || !!readTransientCache(sessionId)), [activeSessionId, setActiveSessionId] = i.useState(null), [scoringResult, setScoringResult] = i.useState(void 0), [isReviewMode, setIsReviewMode] = i.useState(!1), [reviewQueue, setReviewQueue] = i.useState([]), [reviewPosition, setReviewPosition] = i.useState(0), [loadedQuestionCount, setLoadedQuestionCount] = i.useState(0), [isLoadingMore, setIsLoadingMore] = i.useState(!1), [elapsedTime, setElapsedTime] = i.useState(0), totalTimeRef = i.useRef(0), [isTimerPaused, setIsTimerPaused] = i.useState(!1), [isEndBlockModalOpen, setIsEndBlockModalOpen] = i.useState(!1), [timeSpentByIndex, setTimeSpentByIndex] = i.useState({}), [isMediaViewerOpen, setIsMediaViewerOpen] = i.useState(!1), [clickedMedia, setClickedMedia] = i.useState(null), [isMediaGalleryOpen, setIsMediaGalleryOpen] = i.useState(!1), [mediaGalleryItems, setMediaGalleryItems] = i.useState([]), [mediaGalleryIndex, setMediaGalleryIndex] = i.useState(0), [mediaViewedIndexes, setMediaViewedIndexes] = i.useState(new Set), [questionAudioFiles, setQuestionAudioFiles] = i.useState([]), [explanationAudioFiles, setExplanationAudioFiles] = i.useState([]), [referencesByQuestionId, setReferencesByQuestionId] = i.useState({}), [isLibraryArticleOpen, setIsLibraryArticleOpen] = i.useState(!1), [libraryArticleTitle, setLibraryArticleTitle] = i.useState(), [studyRecommendations, setStudyRecommendations] = i.useState([]), [eliminatedAnswers, Je] = i.useState({}), toggleEliminatedAnswer = (e, t) => {
+    }), [currentQuestionIndex, setCurrentQuestionIndex] = i.useState(0), [questions, setQuestions] = i.useState([]), [answersByQuestionId, setAnswersByQuestionId] = i.useState({}), [selectedAnswerByIndex, setSelectedAnswerByIndex] = i.useState({}), [answeredByIndex, setAnsweredByIndex] = i.useState({}), [submittedInExam, setSubmittedInExam] = i.useState({}), [markedQuestionIndexes, setMarkedQuestionIndexes] = i.useState(new Set), [isLoadingQuestions, setIsLoadingQuestions] = i.useState(!0), [showResults, setShowResults] = i.useState(!1), [finalTotalTime, setFinalTotalTime] = i.useState(0), [isResuming, setIsResuming] = i.useState(!!resumeSessionId || !!readTransientCache(sessionId)), [activeSessionId, setActiveSessionId] = i.useState(null), [scoringResult, setScoringResult] = i.useState(void 0), [isReviewMode, setIsReviewMode] = i.useState(!1), [reviewQueue, setReviewQueue] = i.useState([]), [reviewPosition, setReviewPosition] = i.useState(0), [loadedQuestionCount, setLoadedQuestionCount] = i.useState(0), [isLoadingMore, setIsLoadingMore] = i.useState(!1), [elapsedTime, setElapsedTime] = i.useState(0), totalTimeRef = i.useRef(0), [isTimerPaused, setIsTimerPaused] = i.useState(!1), [isEndBlockModalOpen, setIsEndBlockModalOpen] = i.useState(!1), [timeSpentByIndex, setTimeSpentByIndex] = i.useState({}), [isMediaViewerOpen, setIsMediaViewerOpen] = i.useState(!1), [clickedMedia, setClickedMedia] = i.useState(null), [isMediaGalleryOpen, setIsMediaGalleryOpen] = i.useState(!1), [mediaGalleryItems, setMediaGalleryItems] = i.useState([]), [mediaGalleryIndex, setMediaGalleryIndex] = i.useState(0), [mediaViewedIndexes, setMediaViewedIndexes] = i.useState(new Set), [questionAudioFiles, setQuestionAudioFiles] = i.useState([]), [explanationAudioFiles, setExplanationAudioFiles] = i.useState([]), [referencesByQuestionId, setReferencesByQuestionId] = i.useState({}), [referencesReadyKey, setReferencesReadyKey] = i.useState(""), [isLibraryArticleOpen, setIsLibraryArticleOpen] = i.useState(!1), [libraryArticleTitle, setLibraryArticleTitle] = i.useState(), [studyRecommendations, setStudyRecommendations] = i.useState([]), [eliminatedAnswers, Je] = i.useState({}), toggleEliminatedAnswer = (e, t) => {
         Je(s => {
             const r = new Set(s[e] || []);
             return r.has(t) ? r.delete(t) : r.add(t), {
@@ -18767,15 +19011,18 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
     } : null, [prefetchEnabled, setPrefetchEnabled] = i.useState(() => isBankPrefetchEnabled(progressKey)), prefetchEnabledRef = i.useRef(prefetchEnabled), togglePrefetch = i.useCallback(() => {
         const next = !prefetchEnabledRef.current;
         setBankAiSettings(progressKey, { prefetch: next }), prefetchEnabledRef.current = next, setPrefetchEnabled(next);
-    }, [ progressKey ]), prefetchEnabledForTab = prefetchEnabled && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults && !previewMode, aiExplanation = useAiExplanation({
+    }, [ progressKey ]), prefetchEnabledForTab = prefetchEnabled && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults && !previewMode, aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiExplanation = useAiExplanation({
         context: aiExplanationContext,
         bankKey: progressKey,
         dbId: contentDbIdForPath(dbPath),
         references: referencesByQuestionId[currentQuestionKey] || [],
+        referencesReadyKey: referencesReadyKey,
+        library: aiLibrary,
+        libraryGrounding: geminiClient.getSettings().libraryGrounding,
         enabled: prefetchEnabledForTab
     }), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: aiQuestionContainerRef
-    }), [citationTarget, setCitationTarget] = i.useState(null), aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey }), openCitation = i.useCallback(citation => {
+    }), [citationTarget, setCitationTarget] = i.useState(null), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey }), openCitation = i.useCallback(citation => {
         const config = aiLibrary.selected?.config;
         const selectedKey = aiLibrary.selected?.key || aiLibrary.libraryKey;
         // A citation opens only inside the library it was read from: the doc id
@@ -18834,6 +19081,12 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
     i.useEffect(() => {
         aiWalkthrough.reset(currentQuestion?.id), aiChat.reset(currentQuestion?.id);
     }, [ currentQuestionIndex ]), i.useEffect(() => {
+        // The explanation state resets in an effect, so the render after a
+        // question change can still hold the previous question's answer.
+        if (!aiExplanation.seedId || !currentQuestion) return;
+        if (String(aiExplanation.questionId) !== String(currentQuestion.id)) return;
+        aiChat.seedExplanation(aiExplanation);
+    }, [ aiExplanation.seedId, aiExplanation.questionId, aiExplanation.text, currentQuestion, aiChat.seedExplanation ]), i.useEffect(() => {
         aiContext && aiChat.setContext(aiContext);
     }, [ currentQuestion?.id, isAnswered ]), i.useEffect(() => {
         // A library change clears the chat; an open citation must not survive it.
@@ -18880,21 +19133,49 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             setQuestionAudioFiles(e.audio), setExplanationAudioFiles(e.audio);
         } else setQuestionAudioFiles([]), setExplanationAudioFiles([]);
     }, [ currentQuestion ]), i.useEffect(() => {
-        currentQuestion && (isAnswered || isLibraryArticleOpen) && currentQuestionKey && !referencesByQuestionId[currentQuestionKey] && dbPath?.toLowerCase().startsWith("local:") && (async () => {
+        if (!currentQuestion || !currentQuestionKey) return;
+        // Keyed by the question id the explanation context uses, so the
+        // prefetch gate compares like with like.
+        const readyKey = String(currentQuestion.id ?? currentQuestionKey);
+        const isLocal = dbPath?.toLowerCase().startsWith("local:");
+        if (referencesByQuestionId[currentQuestionKey] || !isLocal) {
+            referencesReadyKey !== readyKey && setReferencesReadyKey(readyKey);
+            return;
+        }
+        if (referencesReadyKey === readyKey) return;
+        let cancelled = !1;
+        (async () => {
+            let count = 0, error = null;
             try {
-                const e = await resolveDbId();
-                if (!e) return;
-                const t = await ft.getReferences(e, currentQuestionKey);
-                t.length > 0 && setReferencesByQuestionId(e => ({
-                    ...e,
-                    [currentQuestionKey]: t.map(e => ({
-                        title: e.title,
-                        link: e.link
+                const dbId = await resolveDbId();
+                if (!dbId) return;
+                const refs = await ft.getReferences(dbId, currentQuestionKey);
+                count = refs.length;
+                !cancelled && count > 0 && setReferencesByQuestionId(previous => ({
+                    ...previous,
+                    [currentQuestionKey]: refs.map(reference => ({
+                        title: reference.title,
+                        link: reference.link
                     }))
                 }));
-            } catch {}
+            } catch (err) {
+                error = err;
+            } finally {
+                if (!cancelled) {
+                    setReferencesReadyKey(readyKey);
+                    at.debug("AI references", {
+                        questionKey: currentQuestionKey,
+                        count: count,
+                        ready: true,
+                        error: error ? error instanceof Error ? error.message : String(error) : null
+                    }, "AI");
+                }
+            }
         })();
-    }, [ currentQuestion, currentQuestionKey, isAnswered, isLibraryArticleOpen, resolveDbId ]), i.useEffect(() => () => {
+        return () => {
+            cancelled = !0;
+        };
+    }, [ currentQuestion, currentQuestionKey, referencesByQuestionId, referencesReadyKey, resolveDbId, dbPath ]), i.useEffect(() => () => {
         createdObjectUrlsRef.current.forEach(e => URL.revokeObjectURL(e)), createdObjectUrlsRef.current = [];
     }, []);
     const handleAnswerSelection = e => {
@@ -19704,7 +19985,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                         flex: `1 1 ${mingmingSplitPanePercent}%`
                     },
                     children: s.jsx("div", {
-                        className: "px-4 sm:px-6 md:px-8 py-4 sm:py-6 md:py-8 h-full flex flex-col min-h-0",
+                        className: "px-4 sm:px-6 md:px-8 py-0 h-full flex flex-col min-h-0",
                         style: {
                             fontSize: `${uiPreferences.fontSize}px`,
                             fontFamily: 'Arial, "Helvetica Neue", Helvetica, sans-serif'

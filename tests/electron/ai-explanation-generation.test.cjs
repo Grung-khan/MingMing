@@ -33,7 +33,7 @@ test('AI explanation hook is manual, bounded, prompt-driven and cached', () => {
 
   assert.match(
     hook,
-    /function useAiExplanation\(\{ context: context, bankKey: bankKey, dbId: dbId, references: references, enabled: enabled = !1 \} = \{\}\)/
+    /function useAiExplanation\(\{ context: context, bankKey: bankKey, dbId: dbId, references: references, referencesReadyKey: referencesReadyKey = null, library: library = null, libraryGrounding: libraryGrounding = !0, enabled: enabled = !1 \} = \{\}\)/
   );
   // State shape.
   for (const field of ['status: "idle"', 'text: ""', 'error: null', 'truncated: !1', 'usage: null', 'model: null']) {
@@ -57,7 +57,7 @@ test('AI explanation hook is manual, bounded, prompt-driven and cached', () => {
 
   // Cache key and detailed request.
   assert.match(hook, /model: "auto"/);
-  assert.match(hook, /contextHash: fnv1aHash\(prompt\)/);
+  assert.match(hook, /contextHash: fnv1aHash\(prompt \+ "\\u0000" \+ \(libraryKey \|\| ""\)\)/);
   assert.match(hook, /getCachedExplanation\(key\)/);
   assert.match(hook, /generateChatResponseDetailed\(prompt, \[\], \{/);
   assert.match(hook, /maxOutputTokens: 4096/);
@@ -77,15 +77,55 @@ test('AI explanation hook is manual, bounded, prompt-driven and cached', () => {
 
   // Prefetch stays opt-in and gated, disk persistence is explicit, and the
   // chat is never pushed into or persisted by the explanation hook.
-  assert.match(hook, /if \(!enabled \|\| !cacheReady\) return;/);
-  assert.match(hook, /if \(!context\?\.questionId\) return;/);
+  assert.match(hook, /if \(!enabled \|\| !cacheReady\) return/);
+  assert.match(hook, /if \(!context\?\.questionId\) return/);
   assert.match(hook, /run\(!1, controller\.signal\);/);
   assert.match(hook, /loadBankCache\(dbId\)/);
   assert.match(hook, /persistExplanation\(dbIdRef\.current, key, entry\)/);
   assert.match(hook, /geminiClient\.getSettings\(\)\.persistExplanations === !0/);
   assert.doesNotMatch(hook, /setMessages|saveChatHistory/);
-  assert.doesNotMatch(hook, /stream: !0|tools:/);
+  assert.doesNotMatch(hook, /stream: !0/);
   assert.doesNotMatch(hook, /i\.useEffect\(\(\) => \{\s*generate\(\)/);
+});
+
+test('AI explanation grounds through the confined library session', () => {
+  const src = readQbank();
+  const hook = explanationHook(src);
+
+  // Session creation is per request, from the resolved selection only.
+  assert.match(hook, /librarySession = createLibraryToolSession\(\{/);
+  assert.match(hook, /dbId: String\(selectedLibrary\.dbId\)/);
+  assert.match(hook, /invoke: \(cmd, args\) => dbInvoke\(cmd, args\?\.req \?\? args\)/);
+  assert.match(hook, /limits: \{ maxCalls: 4, maxTotalChars: 20000, maxArticleChars: 12000 \}/);
+  assert.match(
+    hook,
+    /const canGround = !!selectedLibrary && !selection\?\.busy && selectedLibrary\.key === selection\?\.libraryKey && !!selectedLibrary\.dbId && libraryGroundingRef\.current !== !1;/
+  );
+
+  // Declarations come from the shared builder, never a hardcoded tool name.
+  assert.match(hook, /const tools = librarySession \? buildLibraryToolDeclarations\(\) : void 0;/);
+  assert.match(hook, /tools: tools,/);
+  assert.match(hook, /maxToolRounds: 2/);
+  assert.match(hook, /executeTool: executeTool,/);
+  assert.match(hook, /onToolCall: onToolCall,/);
+  assert.match(hook, /onToolResult: onToolResult/);
+
+  // The hint is appended after rendering, never put into the template.
+  assert.match(
+    hook,
+    /const groundingHint = libraryAtSend\?\.libraryName \? buildLibraryGroundingHint\(libraryAtSend\.libraryName\) : "";/
+  );
+  assert.match(hook, /const prompt = groundingHint \? `\$\{renderedPrompt\}\\n\\n\$\{groundingHint\}` : renderedPrompt;/);
+
+  // Citations come only from docs retrieved in this request.
+  assert.match(hook, /buildCitationChips\(result\.text, librarySession\.getRetrievedDocs\(\), \{/);
+
+  // Sessions and tool details are logged as metadata only.
+  assert.match(hook, /at\.debug\("AI library tool session created", \{ dbId: librarySession\.dbId \}, "AI"\)/);
+  assert.match(hook, /at\.debug\("AI library tool session dropped", \{ dbId: librarySession\.dbId \}, "AI"\)/);
+  assert.match(hook, /at\.debug\("AI explanation tools", \{ count: tools\.length \}, "AI"\)/);
+  assert.match(hook, /at\.debug\("AI explanation ready", \{/);
+  assert.match(hook, /at\.debug\("AI explanation cache hit", \{/);
 });
 
 test('AI tab renders the explanation card above the chat with every state', () => {
@@ -108,6 +148,9 @@ test('AI tab renders the explanation card above the chat with every state', () =
   assert.match(ui, /children: "Regenerate"/);
   assert.match(ui, /children: "Retry"/);
   assert.match(ui, /RenderAIMessageMarkdown\(explanationText\)/);
+  assert.match(ui, /explanationToolActivity \? explanationToolActivity\.label : "Generating AI explanation\.\.\."/);
+  assert.match(ui, /citations: explanationCitations/);
+  assert.match(ui, /explanationCitations = Array\.isArray\(aiExplanation\?\.citations\) \? aiExplanation\.citations : \[\]/);
 
   // The card sits before the message list; the chat stays below it.
   assert.ok(
