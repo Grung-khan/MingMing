@@ -8,7 +8,7 @@
 // that silently broke db_query/db_register in settings-config.js and
 // ArticleMode.js.
 
-const REQ_COMMANDS = new Set(["db_query", "db_exec", "db_register", "db_search", "db_search_questions", "db_toc_search", "db_toc_index", "qbank_question_meta", "qbank_questions", "qbank_systems", "qbank_category_counts", "qbank_category_map", "qbank_answer_choices", "qbank_question_sets"]);
+const REQ_COMMANDS = new Set(["db_query", "db_exec", "db_register", "db_search", "db_search_questions", "db_toc_search", "db_toc_index", "db_ai_search", "db_ai_toc_search", "db_ai_toc_children", "db_ai_read_document", "qbank_question_meta", "qbank_questions", "qbank_systems", "qbank_category_counts", "qbank_category_map", "qbank_answer_choices", "qbank_question_sets"]);
 
 function toSnakeArgs(args) {
     const out = {};
