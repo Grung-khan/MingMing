@@ -318,7 +318,7 @@ const PARTIAL_INDEXES: &[(&str, &str, &str)] = &[
 /// Does an object with this name exist? Covers tables, FTS virtual tables
 /// (sqlite_master type='table') and regular indexes (type='index') - the
 /// bootstrap has to see both kinds to stay idempotent.
-fn object_exists(conn: &Connection, name: &str) -> Result<bool, String> {
+pub(crate) fn object_exists(conn: &Connection, name: &str) -> Result<bool, String> {
     let n: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE name = ?1 AND type IN ('table', 'index')",
@@ -541,7 +541,7 @@ fn escape_like(query: &str) -> String {
 ///
 /// The renderer used to hardcode `WHERE content MATCH ?` against the table
 /// named by the schema, which silently returned nothing for 2 and 3.
-fn search_rows(conn: &Connection, query: &str, limit: u32) -> Result<Vec<serde_json::Value>, String> {
+pub(crate) fn search_rows(conn: &Connection, query: &str, limit: u32) -> Result<Vec<serde_json::Value>, String> {
     let limit = limit.clamp(1, 200);
     let mut out = Vec::new();
 
@@ -999,7 +999,7 @@ fn search_content(pool: &DbPool, req: &SearchRequest) -> Result<Vec<serde_json::
 ///
 /// Falls back to a LIKE scan when the database has no TOC table or the FTS
 /// index cannot be built.
-fn toc_search_rows(
+pub(crate) fn toc_search_rows(
     conn: &Connection,
     query: &str,
     limit: u32,
@@ -1108,7 +1108,7 @@ pub struct TocIndexRequest {
 }
 
 /// Real column names of a table; empty when the table is missing.
-fn table_columns(conn: &Connection, table: &str) -> Vec<String> {
+pub(crate) fn table_columns(conn: &Connection, table: &str) -> Vec<String> {
     let sql = format!("PRAGMA table_info({})", table);
     let Ok(mut stmt) = conn.prepare(&sql) else {
         return Vec::new();
@@ -1119,7 +1119,7 @@ fn table_columns(conn: &Connection, table: &str) -> Vec<String> {
     rows.filter_map(|r| r.ok()).collect()
 }
 
-fn column_named<'a>(columns: &'a [String], name: &str) -> Option<&'a str> {
+pub(crate) fn column_named<'a>(columns: &'a [String], name: &str) -> Option<&'a str> {
     columns
         .iter()
         .find(|c| c.eq_ignore_ascii_case(name))

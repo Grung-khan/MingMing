@@ -1,3 +1,4 @@
+mod ai_library;
 mod anki;
 pub mod backup;
 pub mod commands;
@@ -198,6 +199,10 @@ pub fn run() {
             db_commands::db_search_questions,
             db_commands::db_toc_search,
             db_commands::db_toc_index,
+            ai_library::db_ai_search,
+            ai_library::db_ai_toc_search,
+            ai_library::db_ai_toc_children,
+            ai_library::db_ai_read_document,
             notes::notes_list_topics,
             notes::notes_create_topic,
             notes::notes_rename_topic,
