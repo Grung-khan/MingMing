@@ -72,7 +72,7 @@ test('exact invoke command names and req argument shapes', async () => {
         const key = 'bankA::42::h1::model-x::ctx1';
         assert.deepEqual(await cache.loadBankCache('local:bankA'), { loaded: 0, skipped: 0 });
         assert.deepEqual(await cache.persistExplanation('local:bankA', key, entry('42')), { written: true });
-        assert.deepEqual(await cache.clearBankCache('local:bankA', 'bankA'), { removed: true });
+        assert.deepEqual(await cache.clearBankCache('local:bankA', 'bankA'), { removed: true, supported: true });
         assert.deepEqual(await cache.compactBankCache('local:bankA'), { kept: 2, dropped: 1 });
 
         assert.deepEqual(calls.map((call) => call.command), [
@@ -193,6 +193,34 @@ test('load merges the newest entry per key and skips malformed rows', async () =
     }
 });
 
+test('load never replaces a newer memory entry with an older disk row', async () => {
+    const rows = [
+        // Memory is newer than disk: memory wins.
+        { qid: '1', promptHash: 'h', model: 'm', text: 'disk old', createdAt: 5, cacheKey: 'bank::1::h::m::c' },
+        // Disk is newer than memory: disk wins.
+        { qid: '2', promptHash: 'h', model: 'm', text: 'disk new', createdAt: 9, cacheKey: 'bank::2::h::m::c' },
+        // Equal timestamps: memory stays (only a strictly older memory entry is replaced).
+        { qid: '3', promptHash: 'h', model: 'm', text: 'disk tie', createdAt: 4, cacheKey: 'bank::3::h::m::c' },
+    ];
+    installTauri((command) => {
+        assert.equal(command, 'db_ai_cache_read');
+        return rows;
+    });
+    try {
+        const cache = await freshModule();
+        cache.putCachedExplanation('bank::1::h::m::c', entry('1', 'memory new', { createdAt: 8 }));
+        cache.putCachedExplanation('bank::2::h::m::c', entry('2', 'memory old', { createdAt: 3 }));
+        cache.putCachedExplanation('bank::3::h::m::c', entry('3', 'memory tie', { createdAt: 4 }));
+
+        assert.deepEqual(await cache.loadBankCache('local:bank'), { loaded: 1, skipped: 0 });
+        assert.equal(cache.getCachedExplanation('bank::1::h::m::c').text, 'memory new');
+        assert.equal(cache.getCachedExplanation('bank::2::h::m::c').text, 'disk new');
+        assert.equal(cache.getCachedExplanation('bank::3::h::m::c').text, 'memory tie');
+    } finally {
+        removeWindow();
+    }
+});
+
 test('append failure reason is propagated; memory keeps the entry', async () => {
     installTauri(() => ({ written: false, bytes: 0, reason: 'cache full' }));
     try {
@@ -231,10 +259,44 @@ test('clear drops the bank memory rows and passes the disk result through', asyn
         cache.putCachedExplanation('bankA::2::h::m::c', entry('2'));
         cache.putCachedExplanation('bankB::1::h::m::c', entry('1'));
 
-        assert.deepEqual(await cache.clearBankCache('local:bankA', 'bankA'), { removed: true });
+        assert.deepEqual(await cache.clearBankCache('local:bankA', 'bankA'), { removed: true, supported: true });
         assert.equal(cache.getCachedExplanation('bankA::1::h::m::c'), null);
         assert.equal(cache.getCachedExplanation('bankA::2::h::m::c'), null);
         assert.ok(cache.getCachedExplanation('bankB::1::h::m::c'), 'other banks are untouched');
+    } finally {
+        removeWindow();
+    }
+});
+
+test('clear keeps memory rows and reports the reason when the disk clear fails', async () => {
+    installTauri(() => {
+        throw new Error('AI cache: bank folder is read-only');
+    });
+    try {
+        const cache = await freshModule();
+        cache.putCachedExplanation('bankA::1::h::m::c', entry('1'));
+        cache.putCachedExplanation('bankA::2::h::m::c', entry('2'));
+
+        assert.deepEqual(await cache.clearBankCache('local:bankA', 'bankA'), {
+            removed: false,
+            supported: true,
+            error: 'AI cache: bank folder is read-only'
+        });
+        assert.ok(cache.getCachedExplanation('bankA::1::h::m::c'), 'memory is not dropped on a failed clear');
+        assert.ok(cache.getCachedExplanation('bankA::2::h::m::c'));
+    } finally {
+        removeWindow();
+    }
+});
+
+test('clear is idempotent: a missing disk file still clears memory', async () => {
+    installTauri(() => ({ removed: false }));
+    try {
+        const cache = await freshModule();
+        cache.putCachedExplanation('bankA::1::h::m::c', entry('1'));
+
+        assert.deepEqual(await cache.clearBankCache('local:bankA', 'bankA'), { removed: false, supported: true });
+        assert.equal(cache.getCachedExplanation('bankA::1::h::m::c'), null);
     } finally {
         removeWindow();
     }

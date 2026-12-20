@@ -146,6 +146,24 @@ test('corrupt or foreign stored data reads as defaults', async () => {
   assert.deepEqual(m.getBankAiSettings('stringEntry'), { prefetch: false, libraryKey: null });
 });
 
+test('set reports the write outcome through a non-enumerable persisted flag', async () => {
+  const m = await load();
+
+  const stored = m.setBankAiSettings('bank-ok', { prefetch: true });
+  assert.deepEqual(stored, { prefetch: true, libraryKey: null });
+  assert.equal(stored.persisted, true);
+  assert.equal(Object.keys(stored).includes('persisted'), false, 'the flag is not enumerable');
+  assert.deepEqual({ ...stored }, { prefetch: true, libraryKey: null }, 'spreading never stores the flag');
+
+  // No document stub here: notifyStorageWriteFailure must not render, so this
+  // test cannot consume the warning banner throttle of the test that follows.
+  globalThis.localStorage = failingStorage();
+  const failed = m.setBankAiSettings('bank-x', { prefetch: true });
+  assert.deepEqual(failed, { prefetch: true, libraryKey: null }, 'the merged settings are still returned');
+  assert.equal(failed.persisted, false);
+  assert.equal('persisted' in { ...failed }, false);
+});
+
 test('storage write failure returns false, notifies, and never throws', async () => {
   const m = await load();
   globalThis.localStorage = failingStorage();
