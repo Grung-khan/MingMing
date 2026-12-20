@@ -210,6 +210,46 @@ test('path-like and placeholder doc ids are omitted', async () => {
     }
 });
 
+test('dot, dot-dot, drive letters and file extensions are omitted as doc ids', async () => {
+    const { buildReaderAiContext } = await load();
+    for (const articleDocId of [
+        '.',
+        '..',
+        'C:',
+        'C:article-12',
+        'notes.htm',
+        'page.xhtml',
+        'library.sqlite',
+        'library.sqlite3',
+        'paper.pdf',
+        'readme.md',
+        'data.json',
+        'feed.xml',
+        'notes.txt',
+        'rows.csv',
+    ]) {
+        const result = buildReaderAiContext(fullInput({ articleDocId }));
+        assert.equal(result.included.docId, false, `${articleDocId} should be omitted`);
+        assert.ok(!result.text.includes('## Document id'), articleDocId);
+    }
+});
+
+test('a library display name keeps its slash; a real path collapses', async () => {
+    const { buildReaderAiContext } = await load();
+    const nameOf = libraryName => bodyOf(
+        buildReaderAiContext(fullInput({ libraryName })).text,
+        'Library'
+    );
+
+    assert.equal(nameOf('MSK / Rheumatology'), 'MSK / Rheumatology');
+    assert.equal(nameOf('Cardiology'), 'Cardiology');
+    assert.equal(nameOf('/home/me/Cardio Library'), 'Cardio Library');
+    assert.equal(nameOf('C:\\Data\\Neuro Library'), 'Neuro Library');
+    assert.equal(nameOf('Cardio/Heart Failure'), 'Heart Failure');
+    assert.equal(nameOf('Cardio/'), 'Cardio');
+});
+
+
 test('a normal doc id is kept, numeric or string', async () => {
     const { buildReaderAiContext } = await load();
     const numeric = buildReaderAiContext(fullInput({ articleDocId: 42 }));

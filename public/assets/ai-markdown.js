@@ -11,53 +11,148 @@
 
 import { b as s, R as j } from "./vendor.js";
 
+// Model output is untrusted and can be arbitrarily long. The parser is linear,
+// but rendering 100 MB of markdown still freezes the pane, so the input is
+// capped and the cut is visible.
+export const MAX_MARKDOWN_CHARS = 50000;
+const TRUNCATED_MARKER = "\n\n[truncated]";
+
+function capMarkdown(value) {
+    const text = String(value ?? "");
+    if (text.length <= MAX_MARKDOWN_CHARS) return text;
+    return `${text.slice(0, MAX_MARKDOWN_CHARS)}${TRUNCATED_MARKER}`;
+}
+
+function textNode(value, key) {
+    return s.jsx(j.Fragment, { children: value }, key);
+}
+
+// Each finder returns the first match at or after `from` (relative to the
+// current remainder, so a lookbehind at `from` sees nothing) or null. They only
+// move forward through the source, which keeps the whole render linear.
+function findBold(source, from) {
+    const open = source.indexOf("**", from);
+    if (open < 0) return null;
+    // Content is at least one character, so the closing pair starts at open+3.
+    const close = source.indexOf("**", open + 3);
+    if (close < 0) return null;
+    return { index: open, length: close + 2 - open, content: source.slice(open + 2, close) };
+}
+
+function findItalic(source, from) {
+    let open = source.indexOf("*", from);
+    while (open >= 0) {
+        const blockedOpen = (open > from && source[open - 1] === "*") || source[open + 1] === "*";
+        if (blockedOpen) {
+            open = source.indexOf("*", open + 1);
+            continue;
+        }
+        let close = source.indexOf("*", open + 2);
+        while (close >= 0) {
+            if (source[close - 1] !== "*" && source[close + 1] !== "*") {
+                return { index: open, length: close + 1 - open, content: source.slice(open + 1, close) };
+            }
+            close = source.indexOf("*", close + 1);
+        }
+        // No valid closing star after this opener means none for a later one.
+        return null;
+    }
+    return null;
+}
+
+function findCode(source, from) {
+    const open = source.indexOf("`", from);
+    if (open < 0) return null;
+    const close = source.indexOf("`", open + 2);
+    if (close < 0) return null;
+    return { index: open, length: close + 1 - open, content: source.slice(open + 1, close) };
+}
+
+function findLink(source, from) {
+    let open = source.indexOf("[", from);
+    while (open >= 0) {
+        // The label is `[^\]]+`: an immediate "]" fails this opener.
+        const labelEnd = source[open + 1] === "]" ? -1 : source.indexOf("]", open + 2);
+        if (labelEnd < 0) {
+            open = source.indexOf("[", open + 1);
+            continue;
+        }
+        if (source[labelEnd + 1] === "(") {
+            const targetStart = labelEnd + 2;
+            const targetEnd = source.indexOf(")", targetStart);
+            const target = targetEnd < 0 ? "" : source.slice(targetStart, targetEnd);
+            if (target && !/\s/.test(target)) {
+                return {
+                    index: open,
+                    length: targetEnd + 1 - open,
+                    label: source.slice(open + 1, labelEnd),
+                    href: target
+                };
+            }
+        }
+        // Every "[" before this "]" would find the same "]" and fail the same way.
+        open = source.indexOf("[", Math.max(open + 1, labelEnd + 1));
+    }
+    return null;
+}
+
+const INLINE_FINDERS = [
+    [ "bold", findBold ],
+    [ "italic", findItalic ],
+    [ "code", findCode ],
+    [ "link", findLink ]
+];
+
 export function RenderInlineMarkdown(text) {
+    const source = capMarkdown(text);
     const nodes = [];
-    let rest = text;
+    const cache = INLINE_FINDERS.map(() => ({ match: null }));
+    let cursor = 0;
     let key = 0;
 
-    while (rest.length > 0) {
-        const matches = [
-            [ "bold", rest.match(/\*\*(.+?)\*\*/) ],
-            [ "italic", rest.match(/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/) ],
-            [ "code", rest.match(/`(.+?)`/) ],
-            [ "link", rest.match(/\[([^\]]+)\]\(([^)\s]+)\)/) ]
-        ];
-
+    while (cursor < source.length) {
         let hit = null;
-        for (const [ type, match ] of matches) {
-            if (void 0 !== match?.index && (!hit || match.index < hit.index)) {
-                hit = { type: type, index: match.index, match: match };
-            }
+        for (let index = 0; index < INLINE_FINDERS.length; index += 1) {
+            const [ type, find ] = INLINE_FINDERS[index];
+            const state = cache[index];
+            // A cached match is reused while it is still ahead of the cursor;
+            // once passed, the search restarts from the cursor and never
+            // re-reads the part it already scanned. Italic is the one pattern
+            // with a lookbehind: a match found at an older cursor may have been
+            // blocked by a star that is now outside the remainder, so an opener
+            // exactly at the cursor is re-evaluated.
+            const stale = !state.match || state.match.index < cursor;
+            const italicEdge = "italic" === type && cursor > 0 && source[cursor - 1] === "*";
+            if (stale || italicEdge) state.match = find(source, cursor);
+            const match = state.match;
+            if (match && (!hit || match.index < hit.match.index)) hit = { type, match };
         }
 
         if (!hit) {
-            nodes.push(s.jsx(j.Fragment, { children: rest }, key++));
+            nodes.push(textNode(source.slice(cursor), key++));
             break;
         }
 
-        if (hit.index > 0) {
-            nodes.push(s.jsx(j.Fragment, { children: rest.slice(0, hit.index) }, key++));
-        }
+        if (hit.match.index > cursor) nodes.push(textNode(source.slice(cursor, hit.match.index), key++));
 
         if ("bold" === hit.type) {
-            nodes.push(s.jsx("strong", { children: hit.match[1] }, key++));
+            nodes.push(s.jsx("strong", { children: hit.match.content }, key++));
         } else if ("italic" === hit.type) {
-            nodes.push(s.jsx("em", { children: hit.match[1] }, key++));
+            nodes.push(s.jsx("em", { children: hit.match.content }, key++));
         } else if ("code" === hit.type) {
-            nodes.push(s.jsx("code", { className: "mm-ai-inline-code", children: hit.match[1] }, key++));
+            nodes.push(s.jsx("code", { className: "mm-ai-inline-code", children: hit.match.content }, key++));
         } else {
-            const href = /^(https?:|mailto:)/i.test(hit.match[2]) ? hit.match[2] : null;
+            const href = /^(https?:|mailto:)/i.test(hit.match.href) ? hit.match.href : null;
             nodes.push(href ? s.jsx("a", {
                 className: "mm-ai-link",
                 href: href,
                 target: "_blank",
                 rel: "noreferrer noopener",
-                children: hit.match[1]
-            }, key++) : s.jsx(j.Fragment, { children: hit.match[1] }, key++));
+                children: hit.match.label
+            }, key++) : textNode(hit.match.label, key++));
         }
 
-        rest = rest.slice(hit.index + hit.match[0].length);
+        cursor = hit.match.index + hit.match.length;
     }
 
     return nodes;
@@ -126,7 +221,7 @@ export function RenderMarkdownTable(lines, key) {
 }
 
 export function RenderAIMessageMarkdown(markdown) {
-    const lines = String(markdown ?? "").split("\n");
+    const lines = capMarkdown(markdown).split("\n");
     const nodes = [];
     let nodeId = 0;
     let pendingList = null;

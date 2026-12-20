@@ -49,10 +49,17 @@ function loadChatUi(markdown) {
     return factory(jsxRuntime, markdown.RenderAIMessageMarkdown);
 }
 
-function loadPane(chatUi) {
+function loadPane(chatUi, options = {}) {
     const source = stripModule(readSource('reader-ai-pane.js'));
+    const stateQueue = Array.isArray(options.states) ? [ ...options.states ] : [];
+    const stateSetters = [];
     const hooks = {
-        useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}]
+        useState: initial => {
+            const value = stateQueue.length
+                ? stateQueue.shift()
+                : (typeof initial === 'function' ? initial() : initial);
+            return [ value, next => stateSetters.push(next) ];
+        }
     };
     const factory = new Function(
         's',
@@ -62,12 +69,13 @@ function loadPane(chatUi) {
         'ToolActivityLine',
         `${source}\nreturn { ReaderAiPane };`
     );
-    return factory(jsxRuntime, hooks, chatUi.AiMessageList, chatUi.AiComposer, chatUi.ToolActivityLine);
+    const pane = factory(jsxRuntime, hooks, chatUi.AiMessageList, chatUi.AiComposer, chatUi.ToolActivityLine);
+    return { pane, stateSetters };
 }
 
-function paneApi() {
+function paneApi(options) {
     const chatUi = loadChatUi(loadMarkdown());
-    return { chatUi, pane: loadPane(chatUi) };
+    return { chatUi, ...loadPane(chatUi, options) };
 }
 
 // ---- tree helpers ---------------------------------------------------------
@@ -137,6 +145,41 @@ test('reader-ai-pane carries no medical disclaimer (it lives in Settings)', () =
     assert.doesNotMatch(textOf(tree), /medical advice|diagnosis|treatment/i);
 });
 
+// ---- layout --------------------------------------------------------------
+
+test('assistant messages take the full thread width and the thread never scrolls sideways', () => {
+    const chatUiSource = readSource('ai-chat-ui.js');
+    assert.match(chatUiSource, /mm-ai-msg w-full max-w-none min-w-0 break-words/);
+    assert.match(chatUiSource, /max-w-\[85%\] min-w-0 break-words/);
+    assert.match(chatUiSource, /overflowX:\s*["']hidden["']/);
+
+    const { pane } = paneApi();
+    const tree = pane.ReaderAiPane({
+        isAIAvailable: true,
+        onSendMessage: () => {},
+        messages: [
+            { id: 'u1', role: 'user', content: 'question' },
+            { id: 'a1', role: 'assistant', content: 'answer', citations: [] }
+        ]
+    });
+
+    const assistant = first(tree, node => typeof node.props?.className === 'string' && node.props.className.startsWith('mm-ai-msg'));
+    assert.ok(assistant, 'the assistant bubble exists');
+    assert.match(assistant.props.className, /w-full/);
+    assert.match(assistant.props.className, /max-w-none/);
+    assert.match(assistant.props.className, /min-w-0/);
+    assert.match(assistant.props.className, /break-words/);
+
+    const user = first(tree, node => node.props?.className === 'max-w-[85%] min-w-0 break-words');
+    assert.ok(user, 'the user bubble stays capped at 85%');
+
+    const thread = first(tree, node => typeof node.props?.className === 'string' && node.props.className.includes('mm-ai-thread'));
+    assert.deepEqual(thread.props.style, { overflowX: 'hidden' });
+    // Markdown keeps wrapping text anywhere; only table/code wrappers scroll.
+    assert.match(readSource('ai-chat-ui.js'), /className: "mm-ai-markdown"/);
+    assert.match(fs.readFileSync(path.join(ASSETS, 'mm-ui-legacy.css'), 'utf8'), /\.mm-ai-markdown \{[^}]*overflow-wrap: anywhere;/s);
+});
+
 // ---- region + header ------------------------------------------------------
 
 test('the pane is a labelled complementary region with the stable id', () => {
@@ -163,7 +206,7 @@ test('header shows the library chip, badges and wired clear/close actions', () =
     const tree = pane.ReaderAiPane({
         libraryName: 'Cardiology',
         libraryGrounding: true,
-        independentReview: true,
+        independentReviewActive: true,
         onClearChat: () => { cleared += 1; },
         onClose: () => { closed += 1; }
     });
@@ -176,6 +219,23 @@ test('header shows the library chip, badges and wired clear/close actions', () =
 
     first(tree, node => node.type === 'button' && node.props['aria-label'] === 'Close AI chat').props.onClick();
     assert.equal(closed, 1);
+});
+
+test('the library chip is honest when grounding is off and the review badge is opt-in', () => {
+    const { pane } = paneApi();
+
+    const ungrounded = pane.ReaderAiPane({ libraryName: 'Cardiology', libraryGrounding: false });
+    assert.match(textOf(ungrounded), /Library: Cardiology/);
+    assert.doesNotMatch(textOf(ungrounded), /Grounded in/);
+
+    const grounded = pane.ReaderAiPane({ libraryName: 'Cardiology', libraryGrounding: true });
+    assert.match(textOf(grounded), /Grounded in Cardiology/);
+
+    // The adapter still passes the old prop; the badge only trusts the new one.
+    const legacy = pane.ReaderAiPane({ independentReview: true });
+    assert.doesNotMatch(textOf(legacy), /Independent review/);
+    const active = pane.ReaderAiPane({ independentReviewActive: true });
+    assert.match(textOf(active), /Independent review/);
 });
 
 // ---- no-key state ---------------------------------------------------------
@@ -335,4 +395,81 @@ test('tool activity is a polite live region with the activity label', () => {
     assert.equal(status.props['aria-live'], 'polite');
     assert.equal(status.props['aria-atomic'], 'true');
     assert.match(textOf(status), /Searching library/);
+});
+
+// ---- draft lifecycle ------------------------------------------------------
+
+function sendButton(tree) {
+    return first(tree, node => node.type === 'button' && node.props['aria-label'] === 'Send message');
+}
+
+test('a refused send keeps the draft', () => {
+    const { pane, stateSetters } = paneApi({ states: [ 'hello' ] });
+    const sent = [];
+    const tree = pane.ReaderAiPane({
+        isAIAvailable: true,
+        onSendMessage: text => { sent.push(text); return undefined; }
+    });
+
+    sendButton(tree).props.onClick();
+    assert.deepEqual(sent, [ 'hello' ]);
+    assert.deepEqual(stateSetters, [], 'the draft is not cleared when nothing started');
+});
+
+test('a started send clears the draft', () => {
+    const { pane, stateSetters } = paneApi({ states: [ 'hello' ] });
+    const tree = pane.ReaderAiPane({
+        isAIAvailable: true,
+        onSendMessage: () => Promise.resolve()
+    });
+
+    sendButton(tree).props.onClick();
+    assert.deepEqual(stateSetters, [ '' ]);
+});
+
+// ---- composer Enter handling ---------------------------------------------
+
+test('Enter sends only a sendable message and never during IME composition', () => {
+    const { chatUi } = paneApi();
+    const sent = [];
+    const composer = chatUi.AiComposer({
+        value: 'hello',
+        onChange: () => {},
+        onSend: () => sent.push('hello'),
+        isLoading: false,
+        disabled: false
+    });
+    const textarea = first(composer, node => node.type === 'textarea');
+
+    const press = overrides => {
+        const event = {
+            key: 'Enter',
+            shiftKey: false,
+            prevented: false,
+            preventDefault() { event.prevented = true; },
+            ...overrides
+        };
+        textarea.props.onKeyDown(event);
+        return event;
+    };
+
+    assert.equal(press({ nativeEvent: { isComposing: true } }).prevented, false);
+    assert.equal(press({ keyCode: 229 }).prevented, false);
+    assert.equal(press({ shiftKey: true }).prevented, false);
+    assert.equal(sent.length, 0);
+
+    const event = press({});
+    assert.equal(event.prevented, true);
+    assert.deepEqual(sent, [ 'hello' ]);
+
+    const emptyComposer = chatUi.AiComposer({ value: '   ', onChange: () => {}, onSend: () => sent.push('empty') });
+    const emptyEvent = {
+        key: 'Enter',
+        shiftKey: false,
+        prevented: false,
+        preventDefault() { emptyEvent.prevented = true; }
+    };
+    first(emptyComposer, node => node.type === 'textarea').props.onKeyDown(emptyEvent);
+    assert.equal(emptyEvent.prevented, false, 'an unsendable message never blocks the default');
+    assert.equal(sent.length, 1);
 });
