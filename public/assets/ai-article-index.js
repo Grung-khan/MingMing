@@ -8,8 +8,10 @@
 //
 // Pure: no DOM, no network, no storage. HTML is split on block-level tags only
 // and each block is cleaned by stripHtmlForAi, which keeps table cell
-// separators and decodes entities. Every entry point is defensive - bad input
-// yields null or an empty result, never a throw.
+// separators and decodes entities. Inline <img> tags are captured off the raw
+// block HTML (the stripper drops them) and paired with a nearby caption, so a
+// later query can reach only the figures whose caption matches. Every entry
+// point is defensive - bad input yields null or an empty result, never a throw.
 
 import { stripHtmlForAi } from "./ai-context.js";
 
@@ -39,6 +41,60 @@ function resolveSettings(options) {
 }
 
 // ---------------------------------------------------------------------------
+// Figures
+// ---------------------------------------------------------------------------
+
+// A figure is one <img>: source, alt text, a resolved caption and where it
+// lives in the article. The caps keep a pathological page from bloating the
+// index; a data: URL is kept (the tool layer decides how to render it) but
+// flagged so a caller can avoid sending it inline.
+const MAX_FIGURES = 100;
+const MAX_FIGURE_SRC = 500;
+const MAX_FIGURE_CAPTION = 500;
+const MAX_FIGURE_ALT = 200;
+const FIGURE_SEARCH_DEFAULT_LIMIT = 3;
+const FIGURE_SEARCH_MAX_LIMIT = 5;
+const FIGURE_CAPTION_PARAGRAPH_WINDOW = 2;
+// A caption paragraph opens with one of these words.
+const CAPTION_LEAD_RE = /^\s*(?:figure|fig\.?|table|image|photograph)\b/i;
+const FIGURE_FIELD_WEIGHTS = Object.freeze({ caption: 3, alt: 2, heading: 1 });
+
+const IMG_TAG_RE = /<img\b(?:"[^"]*"|'[^']*'|[^>])*>/gi;
+const IMG_ATTR_RE = /([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
+
+// Pull src/alt/title off every <img> in a chunk of raw HTML. Comments and
+// script/style bodies are removed first so a quoted tag is never mistaken for
+// a real image.
+function extractImages(html) {
+    const source = String(html ?? "");
+    if (!/img\b/i.test(source)) return [];
+    const cleaned = source
+        .replace(/<!--[\s\S]*?-->/g, " ")
+        .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ");
+
+    const images = [];
+    IMG_TAG_RE.lastIndex = 0;
+    let match;
+    while ((match = IMG_TAG_RE.exec(cleaned))) {
+        const tag = match[0];
+        const attributes = {};
+        IMG_ATTR_RE.lastIndex = 0;
+        let attribute;
+        while ((attribute = IMG_ATTR_RE.exec(tag))) {
+            const name = attribute[1].toLowerCase();
+            const value = attribute[2] ?? attribute[3] ?? attribute[4] ?? "";
+            if (name === "src" || name === "alt" || name === "title") attributes[name] = value;
+        }
+        images.push({
+            src: attributes.src ?? "",
+            alt: attributes.alt ?? "",
+            title: attributes.title ?? "",
+        });
+    }
+    return images;
+}
+
+// ---------------------------------------------------------------------------
 // Blocks
 // ---------------------------------------------------------------------------
 
@@ -49,35 +105,51 @@ const BLOCK_TAGS =
 const BLOCK_RE = new RegExp(`<\\/?(${BLOCK_TAGS})\\b[^>]*>`, "gi");
 
 function blockMeta(tag) {
-    if (/^h[1-6]$/.test(tag)) return { type: "heading", level: Number(tag[1]) };
-    if (tag === "li") return { type: "list" };
-    if (tag === "tr") return { type: "table" };
-    return { type: "paragraph" };
+    if (/^h[1-6]$/.test(tag)) return { type: "heading", level: Number(tag[1]), tag };
+    if (tag === "li") return { type: "list", tag };
+    if (tag === "tr") return { type: "table", tag };
+    return { type: "paragraph", tag };
 }
 
 // Split HTML into ordered blocks at block-level tags. Text outside any block
 // becomes a paragraph. Empty blocks (a container that only held other blocks)
-// are dropped after stripping.
+// are dropped after stripping - unless they held an image, which carries no
+// text but still has to reach the figure index.
 function parseBlocks(html) {
     const blocks = [];
     let raw = "";
     let current = null;
+    // Blocks that belong to the same <figure>/<table> share a group id, so a
+    // caption is only ever paired with an image from its own figure or table.
+    let group = 0;
+    let groupCount = 0;
 
     function push(block) {
-        if (block.text) blocks.push(block);
+        if (block.text || (Array.isArray(block.images) && block.images.length)) blocks.push(block);
     }
 
     function flushRaw() {
-        const text = stripHtmlForAi(raw);
+        const source = raw;
         raw = "";
-        if (text) push({ type: "paragraph", text });
+        const text = stripHtmlForAi(source);
+        const images = extractImages(source);
+        if (!text && images.length === 0) return;
+        const block = { type: "paragraph", text };
+        if (group) block.group = group;
+        if (images.length) block.images = images;
+        push(block);
     }
 
     function flushCurrent() {
         if (!current) return;
-        const text = stripHtmlForAi(current.html);
+        const source = current.html;
+        const text = stripHtmlForAi(source);
         const block = { type: current.type, text };
         if (current.level) block.level = current.level;
+        if (current.tag) block.tag = current.tag;
+        if (current.group) block.group = current.group;
+        const images = extractImages(source);
+        if (images.length) block.images = images;
         current = null;
         push(block);
     }
@@ -103,13 +175,18 @@ function parseBlocks(html) {
 
         if (closing) {
             flushCurrent();
+            if (tag === "figure" || tag === "table") group = 0;
             continue;
         }
 
         flushRaw();
         flushCurrent();
+        if (tag === "figure" || tag === "table") {
+            groupCount += 1;
+            group = groupCount;
+        }
         const meta = blockMeta(tag);
-        current = { type: meta.type, level: meta.level, html: "" };
+        current = { type: meta.type, level: meta.level, tag: meta.tag, group, html: "" };
     }
 
     const tail = html.slice(lastIndex);
@@ -136,6 +213,8 @@ function splitOversized(block, passageChars) {
 
     const base = { type: block.type };
     if (block.level) base.level = block.level;
+    if (block.tag) base.tag = block.tag;
+    if (block.group) base.group = block.group;
 
     const pieces = [];
     let buffer = "";
@@ -157,6 +236,12 @@ function splitOversized(block, passageChars) {
         buffer += sentence;
     }
     push();
+
+    // A split block keeps its images on the first piece only, so one <img> is
+    // never counted twice.
+    if (pieces.length && Array.isArray(block.images) && block.images.length) {
+        pieces[0].images = block.images;
+    }
 
     return pieces.length ? pieces : [block];
 }
@@ -243,7 +328,72 @@ function buildPassages(blocks, settings) {
 // Index
 // ---------------------------------------------------------------------------
 
-function buildOutline(blocks, passages, textLength, truncated) {
+function passageIdAt(passages, position) {
+    const passage = passages.find((item) => item.startBlock <= position && position <= item.endBlock);
+    return passage ? passage.id : "";
+}
+
+// The caption of the image in `position`, if one can be pinned to it:
+//  1. the <figcaption>/<caption> of its own figure or table (the parse groups
+//     the blocks, so a neighbouring figure's caption can never leak in);
+//  2. else the next paragraph within two blocks that opens with Figure/Fig./
+//     Table/Image/Photograph;
+//  3. else nothing (the caller falls back to the alt text).
+function captionFor(blocks, position, groupCaptions) {
+    const group = Number(blocks[position].group) || 0;
+    if (group && groupCaptions && groupCaptions.has(group)) return groupCaptions.get(group);
+
+    for (let offset = 1; offset <= FIGURE_CAPTION_PARAGRAPH_WINDOW; offset += 1) {
+        const candidate = blocks[position + offset];
+        if (!candidate) break;
+        if (candidate.type !== "paragraph") continue;
+        const text = String(candidate.text ?? "").trim();
+        if (CAPTION_LEAD_RE.test(text)) return text;
+    }
+    return "";
+}
+
+// Turn the captured images into figures, in document order. Every field is
+// capped, an empty src is dropped, and a data: URL is kept but flagged.
+function buildFigures(blocks, passages, headings) {
+    const figures = [];
+
+    // One caption per figure/table group, first one wins.
+    const groupCaptions = new Map();
+    for (const block of blocks) {
+        const group = Number(block.group) || 0;
+        if (!group) continue;
+        if (block.tag !== "figcaption" && block.tag !== "caption") continue;
+        const text = String(block.text ?? "").trim();
+        if (text && !groupCaptions.has(group)) groupCaptions.set(group, text);
+    }
+
+    for (let position = 0; position < blocks.length && figures.length < MAX_FIGURES; position += 1) {
+        const images = blocks[position].images;
+        if (!Array.isArray(images) || images.length === 0) continue;
+        for (const image of images) {
+            if (figures.length >= MAX_FIGURES) break;
+            const src = String(image.src ?? "").trim().slice(0, MAX_FIGURE_SRC);
+            if (!src) continue;
+            const alt = String(image.alt ?? "").trim().slice(0, MAX_FIGURE_ALT);
+            const caption = (captionFor(blocks, position, groupCaptions) || alt)
+                .slice(0, MAX_FIGURE_CAPTION);
+            figures.push({
+                id: `f${figures.length + 1}`,
+                src,
+                alt,
+                caption,
+                blockIndex: position,
+                passageId: passageIdAt(passages, position),
+                heading: headings[position] ?? "",
+                isDataUrl: /^data:/i.test(src),
+            });
+        }
+    }
+    return figures;
+}
+
+function buildOutline(blocks, passages, textLength, truncated, figureCount) {
     const headings = [];
     for (let position = 0; position < blocks.length; position += 1) {
         const block = blocks[position];
@@ -259,6 +409,7 @@ function buildOutline(blocks, passages, textLength, truncated) {
         chars: textLength,
         blocks: blocks.length,
         passages: passages.length,
+        figures: figureCount,
         headings,
         truncated: Boolean(truncated),
     };
@@ -298,12 +449,24 @@ export function indexArticle(html, options) {
         const textLength = expanded.reduce((total, block) => total + block.text.length, 0)
             + Math.max(0, expanded.length - 1);
 
+        const headings = headingMap(expanded);
+        const figures = buildFigures(expanded, built.passages, headings);
+        const outline = buildOutline(expanded, built.passages, textLength, truncated, figures.length);
+
+        // Parsing metadata has served its purpose; keep the public block shape.
+        for (const block of expanded) {
+            delete block.tag;
+            delete block.group;
+            delete block.images;
+        }
+
         return {
             docId,
             textLength,
             blocks: expanded,
             passages: built.passages,
-            outline: buildOutline(expanded, built.passages, textLength, truncated),
+            figures,
+            outline,
         };
     } catch (_) {
         return null;
@@ -576,6 +739,7 @@ export function getOutline(index) {
             chars: Number(outline.chars) || 0,
             blocks: Number(outline.blocks) || 0,
             passages: Number(outline.passages) || 0,
+            figures: Number(outline.figures) || 0,
             headings: Array.isArray(outline.headings)
                 ? outline.headings.map((heading) => ({
                     level: Number(heading.level) || 1,
@@ -587,5 +751,118 @@ export function getOutline(index) {
         };
     } catch (_) {
         return null;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Figure lookup and search
+// ---------------------------------------------------------------------------
+
+function copyFigure(figure) {
+    return {
+        id: String(figure.id ?? ""),
+        src: String(figure.src ?? ""),
+        alt: String(figure.alt ?? ""),
+        caption: String(figure.caption ?? ""),
+        blockIndex: Number(figure.blockIndex) || 0,
+        passageId: String(figure.passageId ?? ""),
+        heading: String(figure.heading ?? ""),
+        isDataUrl: Boolean(figure.isDataUrl),
+    };
+}
+
+function normalizeFigureId(value) {
+    if (typeof value === "number") {
+        return Number.isInteger(value) && value > 0 ? `f${value}` : null;
+    }
+    if (typeof value !== "string") return null;
+    const id = value.trim().toLowerCase();
+    return /^f\d+$/.test(id) ? id : null;
+}
+
+// A safe copy of every indexed figure.
+export function getFigures(index) {
+    try {
+        if (!index || !Array.isArray(index.figures)) return [];
+        return index.figures.map(copyFigure);
+    } catch (_) {
+        return [];
+    }
+}
+
+// One figure by id ("f1", or the number 1), or null.
+export function getFigure(index, id) {
+    try {
+        if (!index || !Array.isArray(index.figures)) return null;
+        const key = normalizeFigureId(id);
+        if (!key) return null;
+        const figure = index.figures.find((item) => item.id === key);
+        return figure ? copyFigure(figure) : null;
+    } catch (_) {
+        return null;
+    }
+}
+
+// Rank figures against a query. A term in the caption is worth 3, in the alt
+// text 2 and in the heading 1; ties keep document order. The limit is 1-5,
+// default 3. Returns [] when nothing matches.
+export function searchFigures(index, query, options) {
+    try {
+        if (!index || !Array.isArray(index.figures) || index.figures.length === 0) return [];
+
+        const { terms } = extractQueryTerms(query);
+        if (terms.length === 0) return [];
+
+        const source = options && typeof options === "object" ? options : {};
+        const limitNumber = Number(source.limit);
+        const limit = Number.isFinite(limitNumber) && limitNumber > 0
+            ? Math.min(FIGURE_SEARCH_MAX_LIMIT, Math.max(1, Math.floor(limitNumber)))
+            : FIGURE_SEARCH_DEFAULT_LIMIT;
+
+        const scored = [];
+        for (let position = 0; position < index.figures.length; position += 1) {
+            const figure = index.figures[position];
+            const caption = new Set(tokenize(figure.caption));
+            const alt = new Set(tokenize(figure.alt));
+            const heading = new Set(tokenize(figure.heading));
+
+            let score = 0;
+            const matchedTerms = [];
+            for (const term of terms) {
+                let matched = false;
+                if (caption.has(term)) {
+                    score += FIGURE_FIELD_WEIGHTS.caption;
+                    matched = true;
+                }
+                if (alt.has(term)) {
+                    score += FIGURE_FIELD_WEIGHTS.alt;
+                    matched = true;
+                }
+                if (heading.has(term)) {
+                    score += FIGURE_FIELD_WEIGHTS.heading;
+                    matched = true;
+                }
+                if (matched) matchedTerms.push(term);
+            }
+            if (matchedTerms.length === 0) continue;
+            scored.push({ figure, position, score, matchedTerms });
+        }
+
+        scored.sort((a, b) => {
+            if (b.score !== a.score) return b.score - a.score;
+            return a.position - b.position;
+        });
+
+        return scored.slice(0, limit).map((entry) => ({
+            id: entry.figure.id,
+            src: entry.figure.src,
+            alt: entry.figure.alt,
+            caption: entry.figure.caption,
+            heading: entry.figure.heading,
+            score: entry.score,
+            matchedTerms: entry.matchedTerms,
+        }));
+    } catch (_) {
+        return [];
     }
 }

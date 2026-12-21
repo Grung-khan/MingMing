@@ -338,6 +338,196 @@ test('the outline lists headings with levels and their passage ids', async () =>
     assert.equal(getOutline(index).headings.length, 3);
 });
 
+// ---- figures --------------------------------------------------------------
+
+test('an image inside a figure takes the figcaption as its caption', async () => {
+    const { indexArticle, getFigures } = await load();
+    const index = indexArticle(`
+        <h1>Imaging</h1>
+        <figure>
+            <img src="https://example.test/chest.png" alt="Chest radiograph" title="PA view">
+            <figcaption>Figure 1. Enlarged cardiac silhouette.</figcaption>
+        </figure>
+    `);
+
+    assert.equal(index.figures.length, 1);
+    const [figure] = getFigures(index);
+    assert.equal(figure.id, 'f1');
+    assert.equal(figure.src, 'https://example.test/chest.png');
+    assert.equal(figure.alt, 'Chest radiograph');
+    assert.equal(figure.caption, 'Figure 1. Enlarged cardiac silhouette.');
+    assert.equal(figure.heading, 'Imaging');
+    assert.equal(figure.isDataUrl, false);
+    assert.match(figure.passageId, /^p\d+$/);
+
+    // An image-only block has no text but is still kept.
+    assert.equal(index.blocks[figure.blockIndex].text, '');
+});
+
+test('a following caption paragraph is used when there is no figcaption', async () => {
+    const { indexArticle } = await load();
+
+    const withCaption = indexArticle('<p><img src="a.png" alt="Alt text"></p><p>Figure 2. Gross specimen.</p>');
+    assert.equal(withCaption.figures[0].caption, 'Figure 2. Gross specimen.');
+
+    // Prose that does not open like a caption is ignored; alt is the fallback.
+    const plain = indexArticle('<p><img src="b.png" alt="Alt text"></p><p>Ordinary prose.</p>');
+    assert.equal(plain.figures[0].caption, 'Alt text');
+});
+
+test('a table caption pairs with an image in the table', async () => {
+    const { indexArticle } = await load();
+    const index = indexArticle(
+        '<table><caption>Table 1. Findings.</caption><tr><td><img src="t.png" alt=""></td></tr></table>',
+    );
+    assert.equal(index.figures[0].caption, 'Table 1. Findings.');
+});
+
+test('an image with no caption falls back to its alt text', async () => {
+    const { indexArticle } = await load();
+    const index = indexArticle('<p><img src="x.png" alt="Gross specimen"></p>');
+    assert.equal(index.figures[0].caption, 'Gross specimen');
+});
+
+test('a figure belongs to the passage and heading that contain its block', async () => {
+    const { indexArticle } = await load();
+    const index = indexArticle(
+        `<h1>Heart</h1><p>${'a'.repeat(60)}</p><h2>Lungs</h2><p>${'b'.repeat(60)}</p><p><img src="lung.png" alt="Lung"></p>`,
+        { passageChars: 60, overlapBlocks: 0, minPassageChars: 0 },
+    );
+
+    const figure = index.figures[0];
+    assert.equal(figure.heading, 'Lungs');
+    const passage = index.passages.find(
+        (item) => item.startBlock <= figure.blockIndex && figure.blockIndex <= item.endBlock,
+    );
+    assert.ok(passage);
+    assert.equal(figure.passageId, passage.id);
+});
+
+test('a data: URL is kept and flagged', async () => {
+    const { indexArticle, getFigure } = await load();
+    const src = 'data:image/png;base64,iVBORw0KGgo=';
+    const index = indexArticle(`<p><img src="${src}" alt="inline"></p>`);
+
+    const figure = getFigure(index, 'f1');
+    assert.equal(figure.src, src);
+    assert.equal(figure.isDataUrl, true);
+});
+
+test('figures and their fields are capped', async () => {
+    const { indexArticle } = await load();
+
+    const many = Array.from(
+        { length: 120 },
+        (_, i) => `<p><img src="img${i}.png" alt="alt ${i}"></p>`,
+    ).join('');
+    const capped = indexArticle(many);
+    assert.equal(capped.figures.length, 100);
+    assert.equal(capped.figures[0].id, 'f1');
+    assert.equal(capped.figures[99].id, 'f100');
+    assert.equal(capped.outline.figures, 100);
+
+    const long = indexArticle(
+        `<figure><img src="${'s'.repeat(700)}" alt="${'a'.repeat(300)}">`
+        + `<figcaption>${'c'.repeat(700)}</figcaption></figure>`,
+    );
+    const figure = long.figures[0];
+    assert.equal(figure.src.length, 500);
+    assert.equal(figure.alt.length, 200);
+    assert.equal(figure.caption.length, 500);
+});
+
+test('an image with an empty src is rejected', async () => {
+    const { indexArticle } = await load();
+    const index = indexArticle('<p><img src="" alt="none"><img alt="also none"></p>');
+    assert.deepEqual(index.figures, []);
+});
+
+test('searchFigures ranks caption above alt above heading', async () => {
+    const { indexArticle, searchFigures } = await load();
+    const index = indexArticle(`
+        <figure><img src="alt.png" alt="chest"><figcaption>ECG tracing</figcaption></figure>
+        <figure><img src="caption.png" alt=""><figcaption>Chest radiograph</figcaption></figure>
+        <h1>Chest</h1><p><img src="heading.png" alt=""></p>
+    `);
+
+    const results = searchFigures(index, 'chest');
+    assert.deepEqual(results.map((result) => result.id), ['f2', 'f1', 'f3']);
+    assert.deepEqual(results.map((result) => result.score), [3, 2, 1]);
+    assert.deepEqual(results[0].matchedTerms, ['chest']);
+});
+
+test('searchFigures clamps the limit to 1-5 with a default of 3', async () => {
+    const { indexArticle, searchFigures } = await load();
+    const index = indexArticle(
+        Array.from({ length: 6 }, (_, i) => `<p><img src="i${i}.png" alt="heart"></p>`).join(''),
+    );
+
+    assert.equal(searchFigures(index, 'heart').length, 3);
+    assert.equal(searchFigures(index, 'heart', { limit: 1 }).length, 1);
+    assert.equal(searchFigures(index, 'heart', { limit: 2 }).length, 2);
+    assert.equal(searchFigures(index, 'heart', { limit: 99 }).length, 5);
+    assert.equal(searchFigures(index, 'heart', { limit: 0 }).length, 3);
+    assert.deepEqual(searchFigures(index, 'nothingmatches'), []);
+});
+
+test('getFigure resolves an id and is defensive', async () => {
+    const { indexArticle, getFigure } = await load();
+    const index = indexArticle('<p><img src="a.png" alt="A"></p><p><img src="b.png" alt="B"></p>');
+
+    assert.equal(getFigure(index, 'f1').id, 'f1');
+    assert.equal(getFigure(index, 'F2').id, 'f2');
+    assert.equal(getFigure(index, 1).id, 'f1');
+    for (const id of ['f9', 'nope', '', null, undefined, 0, -1, 1.5, {}]) {
+        assert.equal(getFigure(index, id), null);
+    }
+    assert.equal(getFigure(null, 'f1'), null);
+    assert.equal(getFigure({}, 'f1'), null);
+});
+
+test('getFigures returns a safe copy', async () => {
+    const { indexArticle, getFigures } = await load();
+    const index = indexArticle('<p><img src="a.png" alt="A"></p>');
+
+    const figures = getFigures(index);
+    figures[0].caption = 'mutated';
+    assert.equal(index.figures[0].caption, 'A');
+
+    assert.deepEqual(getFigures(null), []);
+    assert.deepEqual(getFigures({}), []);
+});
+
+test('the outline reports the figure count', async () => {
+    const { indexArticle, getOutline } = await load();
+
+    const none = indexArticle('<p>plain text</p>');
+    assert.equal(getOutline(none).figures, 0);
+
+    const some = indexArticle('<p><img src="a.png" alt="A"></p><p><img src="b.png" alt="B"></p>');
+    assert.equal(getOutline(some).figures, 2);
+});
+
+test('figure helpers never throw on bad input', async () => {
+    const { indexArticle, searchFigures, getFigure, getFigures } = await load();
+
+    for (const value of [null, undefined, '', '   ', 5, {}, [], true]) {
+        assert.equal(indexArticle(value), null);
+    }
+    for (const value of [null, undefined, {}, [], 5, 'text']) {
+        assert.deepEqual(searchFigures(value, 'heart'), []);
+        assert.deepEqual(getFigures(value), []);
+        assert.equal(getFigure(value, 'f1'), null);
+    }
+    // A figure list shaped wrong is still searched safely.
+    assert.deepEqual(searchFigures({ figures: [{ id: 'f1' }] }, 'heart'), []);
+
+    // Malformed markup does not throw and yields no figure for an unusable img.
+    const messy = indexArticle('<p><img src=><img alt="x"><img></p>');
+    assert.ok(messy);
+    assert.deepEqual(messy.figures, []);
+});
+
 // ---- caps, empties and bad input -------------------------------------------
 
 test('block and passage caps mark the outline truncated', async () => {
