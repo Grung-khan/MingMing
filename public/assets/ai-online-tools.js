@@ -33,7 +33,7 @@ import {
 // `maxArticleChars` caps one article or abstract.
 export const ONLINE_TOOL_LIMITS = Object.freeze({
     maxNetworkCalls: 8,
-    maxCalls: 6,
+    maxCalls: 10,
     maxTotalChars: 20000,
     maxArticleChars: 15000,
 });
