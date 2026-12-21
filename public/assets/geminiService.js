@@ -93,8 +93,17 @@ function trimChatHistory(e, t) {
 }
 
 // The known Gemini model chain, in fallback order. The user may prefer one of
-// these; anything else falls back to Automatic (the chain order).
+// these or any other safe model id discovered from the API; an unusable
+// preference simply falls back through the chain.
 const GEMINI_MODEL_CHAIN = [ "gemini-3.1-flash-lite-preview", "gemini-2.5-flash", "gemini-2.5-flash-lite" ];
+
+// A preferred model id is written into a URL and stored in localStorage, so it
+// must be a short, plain id. Anything else means Auto.
+const MODEL_ID_PATTERN = /^[A-Za-z0-9._-]{1,80}$/;
+
+function sanitizePreferredModel(value) {
+    return "string" == typeof value && MODEL_ID_PATTERN.test(value) ? value : "";
+}
 
 // The full shape of MM_ai_settings. Anything stored is merged over these, so a
 // caller saving only { enabled, apiKey } can never erase the other fields.
@@ -127,8 +136,8 @@ function sanitizeAiSettings(e) {
         else if (Array.isArray(a)) n[i] = Array.isArray(s) ? s.filter(e => "string" == typeof e) : a.slice();
         else n[i] = s;
     }
-    // Only a known model id is a valid preference; everything else means Auto.
-    return n.preferredModel = GEMINI_MODEL_CHAIN.includes(n.preferredModel) ? n.preferredModel : "", n;
+    // Only a safe model id is a valid preference; everything else means Auto.
+    return n.preferredModel = sanitizePreferredModel(n.preferredModel), n;
 }
 
 function isAbortError(e) {
@@ -401,12 +410,57 @@ const GeminiClientClass = class e {
     getModelOptions() {
         return [ ...GEMINI_MODEL_CHAIN ];
     }
+    // The model list discovered from the API in this session, or [] when it has
+    // never been refreshed. Session-only: nothing is persisted.
+    getDiscoveredModels() {
+        return Array.isArray(this.discoveredModels) ? this.discoveredModels.map(e => ({ ...e })) : [];
+    }
+    // Asks the Gemini API which models this key can use. Cached in memory for the
+    // session unless `force` is set. Errors are short and never contain the key.
+    async listRemoteModels(force) {
+        if (!force && Array.isArray(this.discoveredModels)) return this.getDiscoveredModels();
+        const key = this.getApiKey();
+        if (!key || key.length <= 10) throw new Error("No Gemini API key configured. Please add your API key in Settings → AI Features.");
+        const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 1e4),
+            collected = new Map();
+        try {
+            let pageToken = "";
+            for (let page = 0; page < 3 && collected.size < 200; page += 1) {
+                const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`,
+                    response = await fetch(url, { signal: controller.signal });
+                if (401 === response.status || 403 === response.status) throw new Error("Invalid or unauthorized Gemini API key.");
+                if (!response.ok) throw new Error(`Could not load Gemini models (HTTP ${response.status}).`);
+                const payload = await response.json(),
+                    models = Array.isArray(payload?.models) ? payload.models : [];
+                for (const model of models) {
+                    const id = String(model?.name || "").replace(/^models\//, "");
+                    if (!id.startsWith("gemini")) continue;
+                    if (!Array.isArray(model?.supportedGenerationMethods) || !model.supportedGenerationMethods.includes("generateContent")) continue;
+                    if (/embedding|aqa|imagen|veo/.test(id)) continue;
+                    collected.has(id) || collected.set(id, {
+                        id: id,
+                        displayName: "string" == typeof model?.displayName && model.displayName ? model.displayName : id
+                    });
+                    if (collected.size >= 200) break;
+                }
+                pageToken = "string" == typeof payload?.nextPageToken ? payload.nextPageToken : "";
+                if (!pageToken) break;
+            }
+            return this.discoveredModels = [ ...collected.values() ].sort((e, t) => e.id.localeCompare(t.id)), this.getDiscoveredModels();
+        } catch (error) {
+            if (isAbortError(error)) throw new Error("Loading Gemini models timed out.");
+            if (error instanceof Error && /^(Invalid or unauthorized Gemini API key|Could not load Gemini models)/.test(error.message)) throw error;
+            throw new Error("Could not load Gemini models. Check your connection.");
+        } finally {
+            clearTimeout(timer);
+        }
+    }
     // A valid preferred model goes first (unless it is rate-limited), then the
-    // rest of the chain in order, with no duplicates. An unknown preference is
-    // ignored, and rate-limited models are still filtered out.
+    // rest of the chain in order, with no duplicates. A preference outside the
+    // chain is still tried first: a 404 on it falls back to the chain.
     getAvailableModels() {
         const e = Date.now(), t = this.getSettings().preferredModel,
-            n = GEMINI_MODEL_CHAIN.includes(t) ? [ t, ...GEMINI_MODEL_CHAIN ] : [ ...GEMINI_MODEL_CHAIN ];
+            n = t ? [ t, ...GEMINI_MODEL_CHAIN ] : [ ...GEMINI_MODEL_CHAIN ];
         return [ ...new Set(n) ].filter(t => {
             const n = this.rateLimitedUntil.get(t);
             return !n || e >= n;
