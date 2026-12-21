@@ -142,7 +142,7 @@ import { AiStatusLine, AiDiagnostics } from "./ai-chat-ui.js";
 import { buildQbankDiagnosticGroups } from "./ai-diagnostics.js";
 import { dbInvoke } from "./db-invoke.js";
 import { useAiChatSession, isAbortLikeError, emptyToolStats } from "./ai-chat-session.js";
-import { createOnlineToolSession } from "./ai-online-tools.js";
+import { createOnlineToolSession, buildOnlineToolDeclarations } from "./ai-online-tools.js";
 import { buildOnlineGroundingHint } from "./reader-ai-chat.js";
 
 import { interceptImagesInElement as interceptImagesInElement, processImagesInHtml as processImagesInHtml, imageLoader as imageLoader, loadMediaFromLocal as loadMediaFromLocal } from "./imageInterceptor.js";
@@ -1314,6 +1314,11 @@ function priorExplanationContext(messages) {
     return `Prior AI explanation (context):\n${latest.content.trim().slice(0, 6000)}`;
 }
 
+// Extra online rule on top of the shared hint (reader-ai-chat.js owns that
+// text): with online sources active the literature is tried before the model
+// answers from memory. It names no host, no id and no query.
+const QBANK_ONLINE_ANSWER_RULE = "When no local excerpt answers the question, call search_pubmed before answering, then read the abstract of a returned PMID. Cite only ids returned in this conversation.";
+
 // Pure turn assembly: the adapter decides what goes to the model, the neutral
 // machine decides when and how the request runs.
 function buildQbankTurn({ messages, latestUserMessage, context, library, sendImages = !0, onlineGrounding = !1 }) {
@@ -1329,11 +1334,20 @@ function buildQbankTurn({ messages, latestUserMessage, context, library, sendIma
     const walkthroughSummary = savedWalkthrough
         ? savedWalkthrough.steps.slice(0, 4).map((step, index) => `${index + 1}. ${step.title}: ${step.content.replace(/\s+/g, " ").trim()}`).join("\n")
         : null;
+    // Online sources are independent of any local library: the confined NCBI
+    // session exists only when the setting is on and the Tauri bridge is there.
+    const onlineTools = onlineGrounding === !0;
+    // Count only: which tools were declared, never a query or a result.
+    onlineTools && at.info("AI online tools", { count: buildOnlineToolDeclarations().length }, "AI");
     const modeInstructions = [
         chatModeSnippet(chatModeForIntent(intent)),
         walkthroughSummary ? `Saved walkthrough grounding:\n${walkthroughSummary}` : "",
         memory ? `Rolling tutoring memory:\n- What the student asked: ${memory.studentAskSummary}\n- What has already been explained: ${memory.explainedSummary}\n- Unresolved misconception: ${memory.unresolvedMisconceptions}\n- Current teaching goal: ${memory.teachingGoal}` : "",
-        priorExplanationContext(messages)
+        priorExplanationContext(messages),
+        // The shared online hint is appended to the library context below;
+        // this is the question-bank rule that makes a question with no local
+        // answer search the literature first.
+        onlineTools ? QBANK_ONLINE_ANSWER_RULE : ""
     ].filter(Boolean).join("\n\n");
     const selection = library || {};
     const selected = selection.selected || null;
@@ -1341,9 +1355,6 @@ function buildQbankTurn({ messages, latestUserMessage, context, library, sendIma
     // cannot be opened for this turn (pending switch or mismatched selection).
     const canUseLibrary = !!selected?.dbId && !selection.busy && selected.key === selection.libraryKey;
     const tools = canUseLibrary && geminiClient.getSettings().libraryGrounding;
-    // Online sources are independent of any local library: the confined NCBI
-    // session exists only when the setting is on and the Tauri bridge is there.
-    const onlineTools = onlineGrounding === !0;
     // Both sources may be active: the local hint is kept verbatim and the
     // online rules are appended, never substituted for it.
     const libraryContext = [
@@ -1374,10 +1385,12 @@ function qbankOnlineSourcesEnabled() {
 }
 
 // One confined online session per enabled span, shared by the whole chat. The
-// setting is read on mount and when the question changes - never per render,
-// because a fresh object each render would reopen the chat's tool router
-// forever. A question change is a new conversation, so its network and
-// character budgets start over (the reader does the same per article).
+// setting is re-read on an interval and on window focus (Settings is a modal,
+// so the screen is never remounted), but the session object is rebuilt only
+// when the enabled key actually flips - a fresh object each render would
+// reopen the chat's tool router forever. A question change is a new
+// conversation, so its network and character budgets start over (the reader
+// does the same per article).
 function useQbankOnlineSession(scopeKey) {
     const onlineSessionRef = i.useRef({ key: null, session: null });
     const readOnlineKey = () => qbankOnlineSourcesEnabled() ? "online" : "";
@@ -1386,11 +1399,42 @@ function useQbankOnlineSession(scopeKey) {
         onlineSessionRef.current.session?.reset?.();
         setOnlineKey(readOnlineKey());
     }, [ scopeKey ]);
+    // Settings are not reactive and the Settings modal does not remount this
+    // screen: poll the toggle and re-read it when the window regains focus.
+    // An unchanged value is returned as-is, so React bails out of the update
+    // and the session keyed below is reused; only a flip rebuilds it.
+    i.useEffect(() => {
+        const sync = () => setOnlineKey(current => {
+            const next = readOnlineKey();
+            return next === current ? current : next;
+        });
+        const timer = setInterval(sync, 2e3);
+        window.addEventListener("focus", sync);
+        return () => {
+            clearInterval(timer);
+            window.removeEventListener("focus", sync);
+        };
+    }, []);
+    // One line per real change: whether the user enabled it, whether the
+    // desktop bridge exists, and whether a session is actually active.
+    const onlineLogRef = i.useRef(null);
+    i.useEffect(() => {
+        const state = {
+            enabled: geminiClient.getSettings().onlineSources === !0,
+            available: isAiLibraryAvailable(),
+            active: !!onlineSessionRef.current.session
+        };
+        const signature = `${state.enabled}:${state.available}:${state.active}`;
+        if (onlineLogRef.current === signature) return;
+        onlineLogRef.current = signature;
+        at.info("AI online session", state, "AI");
+    }, [ onlineKey ]);
     if (onlineSessionRef.current.key !== onlineKey) {
         onlineSessionRef.current = {
             key: onlineKey,
             session: onlineKey ? createOnlineToolSession({
-                invoke: (cmd, args) => window.__TAURI__.core.invoke(cmd, args)
+                invoke: (cmd, args) => window.__TAURI__.core.invoke(cmd, args),
+                logger: at
             }) : null
         };
     }

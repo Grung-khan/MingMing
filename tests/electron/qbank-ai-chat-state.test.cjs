@@ -475,3 +475,61 @@ test('the explanation keeps its final summary until the next send', () => {
     assert.match(hook, /const reset = i\.useCallback\(\(\) => \{[\s\S]*?setState\(aiExplanationIdleState\(\)\)/);
     assert.match(hook, /\}, \[ context\?\.questionId \]\);/);
 });
+
+// ---- online session reactivity -----------------------------------------
+
+function onlineSessionHookBody() {
+    return sliceBetween(QBNK, 'function useQbankOnlineSession(', 'function useAiTutorChat(');
+}
+
+test('the online setting is re-read on an interval and on focus, without a question change', () => {
+    const body = onlineSessionHookBody();
+    assert.match(body, /const readOnlineKey = \(\) => qbankOnlineSourcesEnabled\(\) \? "online" : "";/, 'the setting and the bridge are re-read together');
+    assert.match(body, /const sync = \(\) => setOnlineKey\(current => \{/);
+    assert.match(body, /const next = readOnlineKey\(\);/);
+    assert.match(body, /return next === current \? current : next;/, 'an unchanged value keeps the state, so nothing re-renders');
+    assert.match(body, /const timer = setInterval\(sync, 2e3\);/, 'polled while the screen is mounted');
+    assert.match(body, /window\.addEventListener\("focus", sync\);/, 'and re-read when Settings closes back to the window');
+    assert.match(body, /clearInterval\(timer\);/);
+    assert.match(body, /window\.removeEventListener\("focus", sync\);/);
+});
+
+test('an unchanged key reuses the session and a flip rebuilds it', () => {
+    const body = onlineSessionHookBody();
+    assert.match(body, /if \(onlineSessionRef\.current\.key !== onlineKey\) \{/, 'the ref is compared by value');
+    assert.match(body, /key: onlineKey,/, 'the session records the key it was built for');
+    assert.match(body, /session: onlineKey \? createOnlineToolSession\(\{/, 'no key, no session');
+    assert.match(body, /logger: at/, 'the qbank logger reaches the confined executor');
+    assert.match(body, /onlineSessionRef\.current\.session\?\.reset\?\.\(\);/, 'a question change starts the budgets over instead of rebuilding');
+});
+
+test('the online session state is logged with three flags, one line per change', () => {
+    const body = onlineSessionHookBody();
+    assert.match(body, /at\.info\("AI online session", state, "AI"\)/);
+    assert.match(body, /enabled: geminiClient\.getSettings\(\)\.onlineSources === !0/);
+    assert.match(body, /available: isAiLibraryAvailable\(\)/);
+    assert.match(body, /active: !!onlineSessionRef\.current\.session/);
+    assert.match(body, /if \(onlineLogRef\.current === signature\) return;/, 'only a real change logs');
+});
+
+test('no Tauri bridge means no online session', () => {
+    const gate = sliceBetween(QBNK, 'function qbankOnlineSourcesEnabled(', 'function useQbankOnlineSession(');
+    assert.match(gate, /geminiClient\.getSettings\(\)\.onlineSources === !0 && isAiLibraryAvailable\(\)/, 'the setting alone is not enough');
+    assert.match(onlineSessionHookBody(), /onlineKey \? createOnlineToolSession\(\{[\s\S]*?\}\) : null/, 'an empty key creates no session');
+});
+
+test('the online answer rule rides with the turn when online tools are active', () => {
+    const turn = sliceBetween(QBNK, 'function buildQbankTurn(', 'function useAiTutorChat(');
+    assert.match(turn, /const onlineTools = onlineGrounding === !0;/);
+    assert.match(turn, /onlineTools \? QBANK_ONLINE_ANSWER_RULE : ""/);
+    assert.match(
+        QBNK,
+        /const QBANK_ONLINE_ANSWER_RULE = "When no local excerpt answers the question, call search_pubmed before answering, then read the abstract of a returned PMID\. Cite only ids returned in this conversation\.";/
+    );
+    assert.match(QBNK, /import \{ buildOnlineGroundingHint \} from "\.\/reader-ai-chat\.js";/, 'the shared hint keeps its one home');
+});
+
+test('a turn that declares online tools logs the count only', () => {
+    const turn = sliceBetween(QBNK, 'function buildQbankTurn(', 'function useAiTutorChat(');
+    assert.match(turn, /onlineTools && at\.info\("AI online tools", \{ count: buildOnlineToolDeclarations\(\)\.length \}, "AI"\);/);
+});

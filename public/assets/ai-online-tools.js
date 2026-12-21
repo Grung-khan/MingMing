@@ -12,8 +12,10 @@
 //   reach an article already cached by read_pmc_article.
 // - Network calls, model-facing calls and retrieved characters are budgeted.
 //
-// Nothing here logs. Upstream text is returned to the caller only, wrapped as
-// untrusted source data.
+// Logging is opt-in through an injected `logger` (the caller owns it). Only
+// fixed metadata is ever emitted - the op name, HTTP status, body size, cache
+// flag, or one error code - never the query/term or any upstream text. Upstream
+// text is returned to the caller only, wrapped as untrusted source data.
 
 import { wrapUntrustedSource } from "./ai-library-tools.js";
 import {
@@ -624,12 +626,24 @@ function normalizeArgs(spec, args) {
     return { args: out };
 }
 
-export function createOnlineToolSession({ invoke, limits } = {}) {
+export function createOnlineToolSession({ invoke, limits, logger } = {}) {
     if (typeof invoke !== "function") {
         throw new TypeError("invoke must be a function");
     }
 
     const budget = resolveLimits(limits);
+
+    // Metadata-only audit line for the caller's logger. The op is one of this
+    // module's fixed names and the code is a fixed ncbi_* token, so no model
+    // text can reach it. A logger that throws never fails a tool call.
+    function emitLog(level, event, data) {
+        if (!logger || typeof logger !== "object") return;
+        const emit = typeof logger[level] === "function" ? logger[level] : typeof logger.info === "function" ? logger.info : null;
+        if (!emit) return;
+        try {
+            emit.call(logger, event, data, "AI");
+        } catch (_) {}
+    }
 
     let calls = 0;
     let networkCalls = 0;
@@ -701,9 +715,17 @@ export function createOnlineToolSession({ invoke, limits } = {}) {
         networkCalls += cost;
         try {
             const value = await invoke(NCBI_COMMAND, { req: { op, ...data } });
+            emitLog("info", "AI online request", {
+                op,
+                status: Number(value?.status) || 0,
+                bytes: typeof value?.body === "string" ? value.body.length : 0,
+                cached: value?.cached === !0
+            });
             return { value };
         } catch (error) {
-            return { error: codedError(error) };
+            const coded = codedError(error);
+            emitLog("warn", "AI online request failed", { op, code: coded.code });
+            return { error: coded };
         }
     }
 
