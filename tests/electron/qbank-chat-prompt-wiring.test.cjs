@@ -36,9 +36,14 @@ test('sendMessage builds the system prompt from the bounded context', () => {
   // Grounding is opt-in and needs a session: no tools means no library context.
   assert.ok(body.includes('const tools = canUseLibrary && geminiClient.getSettings().libraryGrounding;'));
   assert.ok(
-    body.includes('library_context: tools && selected?.name ? buildLibraryGroundingHint(selected.name) : ""'),
-    'library context is empty without a tool session and carries the hint when one is grounded'
+    body.includes('tools && selected?.name ? buildLibraryGroundingHint(selected.name) : ""'),
+    'the local hint is still tied to a grounded tool session'
   );
+  assert.ok(
+    body.includes('onlineTools ? buildOnlineGroundingHint() : ""'),
+    'the online hint is appended when an online session exists'
+  );
+  assert.ok(body.includes('library_context: libraryContext'));
   assert.ok(body.includes('latest_user_message: latestUserMessage.trim()'));
 });
 

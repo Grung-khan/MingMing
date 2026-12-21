@@ -142,6 +142,8 @@ import { AiStatusLine, AiDiagnostics } from "./ai-chat-ui.js";
 import { buildQbankDiagnosticGroups } from "./ai-diagnostics.js";
 import { dbInvoke } from "./db-invoke.js";
 import { useAiChatSession, isAbortLikeError, emptyToolStats } from "./ai-chat-session.js";
+import { createOnlineToolSession } from "./ai-online-tools.js";
+import { buildOnlineGroundingHint } from "./reader-ai-chat.js";
 
 import { interceptImagesInElement as interceptImagesInElement, processImagesInHtml as processImagesInHtml, imageLoader as imageLoader, loadMediaFromLocal as loadMediaFromLocal } from "./imageInterceptor.js";
 
@@ -1314,7 +1316,7 @@ function priorExplanationContext(messages) {
 
 // Pure turn assembly: the adapter decides what goes to the model, the neutral
 // machine decides when and how the request runs.
-function buildQbankTurn({ messages, latestUserMessage, context, library, sendImages = !0 }) {
+function buildQbankTurn({ messages, latestUserMessage, context, library, sendImages = !0, onlineGrounding = !1 }) {
     if (!context) return { systemPrompt: "" };
     // Send question images is read per request by the caller. The context text
     // never carries images (ai-context.js has no image section), so the toggle
@@ -1339,10 +1341,19 @@ function buildQbankTurn({ messages, latestUserMessage, context, library, sendIma
     // cannot be opened for this turn (pending switch or mismatched selection).
     const canUseLibrary = !!selected?.dbId && !selection.busy && selected.key === selection.libraryKey;
     const tools = canUseLibrary && geminiClient.getSettings().libraryGrounding;
+    // Online sources are independent of any local library: the confined NCBI
+    // session exists only when the setting is on and the Tauri bridge is there.
+    const onlineTools = onlineGrounding === !0;
+    // Both sources may be active: the local hint is kept verbatim and the
+    // online rules are appended, never substituted for it.
+    const libraryContext = [
+        tools && selected?.name ? buildLibraryGroundingHint(selected.name) : "",
+        onlineTools ? buildOnlineGroundingHint() : ""
+    ].filter(Boolean).join("\n\n");
     const systemPrompt = composeChatSystemPrompt({
         question_context: buildAiContext(context).text,
         mode_instructions: modeInstructions,
-        library_context: tools && selected?.name ? buildLibraryGroundingHint(selected.name) : "",
+        library_context: libraryContext,
         latest_user_message: latestUserMessage.trim()
     });
     return {
@@ -1351,12 +1362,42 @@ function buildQbankTurn({ messages, latestUserMessage, context, library, sendIma
             questionHtml: context.questionText,
             imageUrls: context.imageUrls
         } : {},
-        tools: tools,
+        tools: tools || onlineTools,
         maxToolRounds: 3
     };
 }
 
-function useAiTutorChat({ library: library, chatScope: chatScope, questionId: questionId = null } = {}) {
+// Online sources need both the user setting and the Tauri invoke bridge the
+// NCBI tools call. The web build has no bridge, so it never opens a session.
+function qbankOnlineSourcesEnabled() {
+    return geminiClient.getSettings().onlineSources === !0 && isAiLibraryAvailable();
+}
+
+// One confined online session per enabled span, shared by the whole chat. The
+// setting is read on mount and when the question changes - never per render,
+// because a fresh object each render would reopen the chat's tool router
+// forever. A question change is a new conversation, so its network and
+// character budgets start over (the reader does the same per article).
+function useQbankOnlineSession(scopeKey) {
+    const onlineSessionRef = i.useRef({ key: null, session: null });
+    const readOnlineKey = () => qbankOnlineSourcesEnabled() ? "online" : "";
+    const [ onlineKey, setOnlineKey ] = i.useState(readOnlineKey);
+    i.useEffect(() => {
+        onlineSessionRef.current.session?.reset?.();
+        setOnlineKey(readOnlineKey());
+    }, [ scopeKey ]);
+    if (onlineSessionRef.current.key !== onlineKey) {
+        onlineSessionRef.current = {
+            key: onlineKey,
+            session: onlineKey ? createOnlineToolSession({
+                invoke: (cmd, args) => window.__TAURI__.core.invoke(cmd, args)
+            }) : null
+        };
+    }
+    return onlineSessionRef.current.session;
+}
+
+function useAiTutorChat({ library: library, chatScope: chatScope, questionId: questionId = null, onlineSession: onlineSession = null } = {}) {
     const questionContextRef = i.useRef(null);
     const suggestionsRef = i.useRef([]);
     const [ , setContextVersion ] = i.useState(0);
@@ -1389,6 +1430,7 @@ function useAiTutorChat({ library: library, chatScope: chatScope, questionId: qu
         scopeId: questionId,
         library: library,
         history: history,
+        onlineSession: onlineSession,
         turnAdapter: {
             isReady: () => !!questionContextRef.current,
             readinessError: () => "Question context not available.",
@@ -1397,7 +1439,8 @@ function useAiTutorChat({ library: library, chatScope: chatScope, questionId: qu
                 latestUserMessage: latestUserMessage,
                 context: questionContextRef.current,
                 library: library,
-                sendImages: sendImagesRef.current
+                sendImages: sendImagesRef.current,
+                onlineGrounding: !!onlineSession
             }),
             suggestions: () => suggestionsRef.current,
             citationMeta: () => ({
@@ -2856,7 +2899,50 @@ function ExplanationTabs({activeTab: activeTab, onTabChange: onTabChange, explan
 // A citation chip names the document and, when the retrieval recorded it,
 // where it came from: the library plus the search query or the article read.
 // The provenance is UI metadata only - it is never persisted with the chat.
+function isOnlineCitation(citation) {
+    return !!citation && typeof citation === "object" && citation.source === "online";
+}
+
+// The URL is rebuilt here from the validated id, never read from model text.
+// The online session already does this for its retrieved docs; repeating the
+// two accepted shapes keeps the opener honest even for a stale message.
+function onlineCitationUrl(citation) {
+    const pmid = typeof citation?.pmid === "string" ? citation.pmid.trim() : "";
+    const pmcid = typeof citation?.pmcid === "string" ? citation.pmcid.trim().toUpperCase() : "";
+    if (/^\d{1,9}$/.test(pmid)) return `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`;
+    if (/^PMC\d{1,9}$/.test(pmcid)) return `https://www.ncbi.nlm.nih.gov/pmc/articles/${pmcid}/`;
+    return "";
+}
+
+function onlineCitationLabel(citation) {
+    const barePmcid = typeof citation?.docId === "string" && /^PMC\d{1,9}$/i.test(citation.docId)
+        ? citation.docId.toUpperCase()
+        : "";
+    const pmcid = citation?.pmcid || barePmcid;
+    if (citation?.kind === "pmc" || pmcid) return pmcid ? `PMC · PMCID ${pmcid}` : "PMC";
+    const pmid = citation?.pmid || citation?.docId || "";
+    return pmid ? `PubMed · PMID ${pmid}` : "PubMed";
+}
+
+// Decorative external-link mark: the chip label already names the source.
+function onlineCitationIcon() {
+    return s.jsxs("svg", {
+        className: "w-2.5 h-2.5 flex-shrink-0",
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: 2,
+        "aria-hidden": "true",
+        children: [
+            s.jsx("path", { strokeLinecap: "round", strokeLinejoin: "round", d: "M14 4h6v6" }),
+            s.jsx("path", { strokeLinecap: "round", strokeLinejoin: "round", d: "M20 4 10 14" }),
+            s.jsx("path", { strokeLinecap: "round", strokeLinejoin: "round", d: "M19 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h6" })
+        ]
+    });
+}
+
 function citationChipTitle(citation) {
+    if (isOnlineCitation(citation)) return onlineCitationUrl(citation);
     const docLabel = `Docs #${citation?.docId}`;
     const via = citation && typeof citation === "object" ? citation.via : null;
     if (!via || typeof via.tool !== "string") return docLabel;
@@ -2870,6 +2956,7 @@ function citationChipTitle(citation) {
 }
 
 function citationChipLabel(citation) {
+    if (isOnlineCitation(citation)) return onlineCitationLabel(citation);
     const docLabel = `Docs #${citation?.docId}`;
     const title = citation?.title ? String(citation.title).trim() : "";
     const libraryName = citation?.libraryName ? String(citation.libraryName).trim() : "";
@@ -2903,8 +2990,13 @@ function CitationSources({citations: citations, onOpenCitation: onOpenCitation})
                     background: "var(--mm-exp-surface)",
                     cursor: onOpenCitation ? "pointer" : "default"
                 },
-                children: citationChipLabel(citation)
-            }, citation.docId))
+                children: isOnlineCitation(citation)
+                    ? s.jsxs("span", {
+                        className: "inline-flex items-center gap-1",
+                        children: [ citationChipLabel(citation), onlineCitationIcon() ]
+                    })
+                    : citationChipLabel(citation)
+            }, isOnlineCitation(citation) ? `online-${citation.pmcid || citation.pmid || citation.docId}` : citation.docId))
         }) ]
     });
 }
@@ -3028,12 +3120,12 @@ const questionReferencesForDiagnostics = ({ references: references, readyKey: re
 // explanation's, never a sum. Rounds, characters and sources are read from the
 // chat stats when the machine exposes them, otherwise from the explanation's
 // last result; an absent value stays an honest zero.
-const buildQbankDiagnostics = ({ available, explanation, prefetchEnabled, references, independentReview, library, chatToolStats, lastError } = {}) => {
+const buildQbankDiagnostics = ({ available, explanation, prefetchEnabled, references, independentReview, library, chatToolStats, onlineStats, lastModel, lastError } = {}) => {
     const chatStats = chatToolStats && "object" === typeof chatToolStats ? chatToolStats : {};
     const explanationStats = explanation?.toolStats && "object" === typeof explanation.toolStats ? explanation.toolStats : {};
     const chatDocs = Number(chatStats.docs) > 0 ? Number(chatStats.docs) : 0;
     const explanationDocs = Number(explanationStats.docs) > 0 ? Number(explanationStats.docs) : 0;
-    return buildQbankDiagnosticGroups({
+    const groups = buildQbankDiagnosticGroups({
         available: available,
         explanation: explanation,
         prefetch: {
@@ -3056,6 +3148,28 @@ const buildQbankDiagnostics = ({ available, explanation, prefetchEnabled, refere
         quote: explanation?.quote,
         lastError: lastError
     });
+    // Online rows mirror the reader pane: presence, bounded counts and one
+    // tool code - never a query, a URL or a result payload.
+    const online = onlineStats && "object" === typeof onlineStats ? onlineStats : {};
+    const onlineError = "string" == typeof online.lastError && /^[a-z][a-z0-9_]{0,40}$/i.test(online.lastError.trim())
+        ? online.lastError.trim()
+        : "none";
+    groups.push({
+        title: "Online",
+        rows: [
+            ["Online sources", online.enabled ? "on" : "off"],
+            ["Online tool calls", String(Math.max(0, Math.floor(Number(online.calls) || 0)))],
+            ["Online records", String(Math.max(0, Math.floor(Number(online.records) || 0)))],
+            ["Last NCBI error", onlineError]
+        ]
+    });
+    // The model comes from the explanation result when one ran; the chat
+    // machine does not expose its own model through the session surface.
+    const modelText = "string" == typeof lastModel && lastModel.trim() ? lastModel.trim() : "none";
+    const statusGroup = groups.find(group => group && group.title === "Status");
+    if (statusGroup) statusGroup.rows.push([ "Last model", modelText ]);
+    else groups.push({ title: "Status", rows: [ [ "Last model", modelText ] ] });
+    return groups;
 };
 
 function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, error: error = null, questionId: questionId = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onStopChat: onStopChat, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveToNote: onSaveToNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], toolActivity: toolActivity = null, toolsDropped: toolsDropped = !1, aiExplanation: aiExplanation = null, onGenerateExplanation: onGenerateExplanation, onRegenerateExplanation: onRegenerateExplanation, onStopExplanation: onStopExplanation, independentReview: independentReview = !1, onTabChange: onTabChange, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, libraryOptions: libraryOptions = [], libraryKey: libraryKey = null, libraryEnabled: libraryEnabled = !1, libraryBusy: libraryBusy = !1, libraryMissingKey: libraryMissingKey = null, libraryError: libraryError = null, onSelectLibrary: onSelectLibrary, onToggleLibrary: onToggleLibrary, onOpenCitation: onOpenCitation, className: className = "", style: style, mode: mode = "pane", quoteSources: quoteSources = null}) {
@@ -3583,8 +3697,13 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                                     background: "var(--mm-exp-surface)",
                                     cursor: onOpenCitation ? "pointer" : "default"
                                 },
-                                children: citationChipLabel(citation)
-                            }, citation.docId))
+                                children: isOnlineCitation(citation)
+                                    ? s.jsxs("span", {
+                                        className: "inline-flex items-center gap-1",
+                                        children: [ citationChipLabel(citation), onlineCitationIcon() ]
+                                    })
+                                    : citationChipLabel(citation)
+                            }, isOnlineCitation(citation) ? `online-${citation.pmcid || citation.pmid || citation.docId}` : citation.docId))
                         }) ]
                     }) ]
                 }) ]
@@ -6149,7 +6268,23 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         enabled: prefetchEnabledForTab
     }), perOptionExplanationCount = currentAnswerOptions.reduce((e, t) => e + ((t.explanation || "").trim() ? 1 : 0), 0), matchesSelection = i.useCallback((e, t) => e === t.id || !!e && (e === t.answer_key || e === t.label), []), aiQuestionContainerRef = i.useRef(null), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: aiQuestionContainerRef
-    }), [citationTarget, setCitationTarget] = i.useState(null), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey, questionId: currentQuestion?.id }), openCitation = i.useCallback(citation => {
+    }), [citationTarget, setCitationTarget] = i.useState(null), onlineChatSession = useQbankOnlineSession(currentQuestion?.id), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey, questionId: currentQuestion?.id, onlineSession: onlineChatSession }), openCitation = i.useCallback(citation => {
+        // Online citations are not documents: the URL is rebuilt from the
+        // validated id the confined NCBI session returned, then handed to the
+        // platform opener. A model-supplied URL is never opened.
+        if (citation && typeof citation === "object" && citation.source === "online") {
+            const url = onlineCitationUrl(citation);
+            if (!url) return;
+            const runtime = typeof window !== "undefined" && typeof window.getRuntime === "function" ? window.getRuntime() : null;
+            if (runtime && typeof runtime.openExternalUrl === "function") {
+                try {
+                    runtime.openExternalUrl(url);
+                    return;
+                } catch (_) {}
+            }
+            if (typeof window !== "undefined" && typeof window.open === "function") window.open(url, "_blank", "noopener,noreferrer");
+            return;
+        }
         const config = aiLibrary.selected?.config;
         const selectedKey = aiLibrary.selected?.key || aiLibrary.libraryKey;
         // A citation opens only inside the library it was read from: the doc id
@@ -6183,6 +6318,8 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
             independentReview: independentReview,
             library: aiLibrary,
             chatToolStats: aiChat.toolStats,
+            onlineStats: aiChat.onlineStats,
+            lastModel: aiExplanation.model,
             lastError: aiChat.error || aiExplanation.error
         }),
         diagnosticsError: aiChat.error || aiExplanation.error,
@@ -13468,7 +13605,23 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         enabled: prefetchEnabledForTab
     }), questionTextRef = i.useRef(null), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: questionTextRef
-    }), [citationTarget, setCitationTarget] = i.useState(null), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey, questionId: currentQuestion?.id }), openCitation = i.useCallback(citation => {
+    }), [citationTarget, setCitationTarget] = i.useState(null), onlineChatSession = useQbankOnlineSession(currentQuestion?.id), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey, questionId: currentQuestion?.id, onlineSession: onlineChatSession }), openCitation = i.useCallback(citation => {
+        // Online citations are not documents: the URL is rebuilt from the
+        // validated id the confined NCBI session returned, then handed to the
+        // platform opener. A model-supplied URL is never opened.
+        if (citation && typeof citation === "object" && citation.source === "online") {
+            const url = onlineCitationUrl(citation);
+            if (!url) return;
+            const runtime = typeof window !== "undefined" && typeof window.getRuntime === "function" ? window.getRuntime() : null;
+            if (runtime && typeof runtime.openExternalUrl === "function") {
+                try {
+                    runtime.openExternalUrl(url);
+                    return;
+                } catch (_) {}
+            }
+            if (typeof window !== "undefined" && typeof window.open === "function") window.open(url, "_blank", "noopener,noreferrer");
+            return;
+        }
         const config = aiLibrary.selected?.config;
         const selectedKey = aiLibrary.selected?.key || aiLibrary.libraryKey;
         // A citation opens only inside the library it was read from: the doc id
@@ -13506,6 +13659,8 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             independentReview: independentReview,
             library: aiLibrary,
             chatToolStats: aiChat.toolStats,
+            onlineStats: aiChat.onlineStats,
+            lastModel: aiExplanation.model,
             lastError: aiChat.error || aiExplanation.error || referencesError
         }),
         diagnosticsError: aiChat.error || aiExplanation.error || referencesError,
@@ -19625,7 +19780,23 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         enabled: prefetchEnabledForTab
     }), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: aiQuestionContainerRef
-    }), [citationTarget, setCitationTarget] = i.useState(null), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey, questionId: currentQuestion?.id }), openCitation = i.useCallback(citation => {
+    }), [citationTarget, setCitationTarget] = i.useState(null), onlineChatSession = useQbankOnlineSession(currentQuestion?.id), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey, questionId: currentQuestion?.id, onlineSession: onlineChatSession }), openCitation = i.useCallback(citation => {
+        // Online citations are not documents: the URL is rebuilt from the
+        // validated id the confined NCBI session returned, then handed to the
+        // platform opener. A model-supplied URL is never opened.
+        if (citation && typeof citation === "object" && citation.source === "online") {
+            const url = onlineCitationUrl(citation);
+            if (!url) return;
+            const runtime = typeof window !== "undefined" && typeof window.getRuntime === "function" ? window.getRuntime() : null;
+            if (runtime && typeof runtime.openExternalUrl === "function") {
+                try {
+                    runtime.openExternalUrl(url);
+                    return;
+                } catch (_) {}
+            }
+            if (typeof window !== "undefined" && typeof window.open === "function") window.open(url, "_blank", "noopener,noreferrer");
+            return;
+        }
         const config = aiLibrary.selected?.config;
         const selectedKey = aiLibrary.selected?.key || aiLibrary.libraryKey;
         // A citation opens only inside the library it was read from: the doc id
@@ -19663,6 +19834,8 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             independentReview: independentReview,
             library: aiLibrary,
             chatToolStats: aiChat.toolStats,
+            onlineStats: aiChat.onlineStats,
+            lastModel: aiExplanation.model,
             lastError: aiChat.error || aiExplanation.error || referencesError
         }),
         diagnosticsError: aiChat.error || aiExplanation.error || referencesError,

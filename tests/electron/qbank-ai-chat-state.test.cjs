@@ -109,8 +109,10 @@ test('chat history is keyed by the bank scope, not a bare question id', () => {
 });
 
 test('all three session screens pass the bank scope and the question id', () => {
-    const mounts = QBNK.match(/useAiTutorChat\(\{ library: aiLibrary, chatScope: progressKey, questionId: currentQuestion\?\.id \}\)/g) || [];
+    const mounts = QBNK.match(/useAiTutorChat\(\{ library: aiLibrary, chatScope: progressKey, questionId: currentQuestion\?\.id, onlineSession: onlineChatSession \}\)/g) || [];
     assert.equal(mounts.length, 3, 'every session screen scopes the chat to its bank and mirrors the question');
+    const online = QBNK.match(/onlineChatSession = useQbankOnlineSession\(currentQuestion\?\.id\)/g) || [];
+    assert.equal(online.length, 3, 'every session screen owns its online session');
 });
 
 // ---- captured tool session ---------------------------------------------
@@ -316,7 +318,8 @@ test('the diagnostics mount in the action bar, not the thread', () => {
 
 test('the shared builder owns the exact row labels and honest zeros', () => {
     assert.match(QBNK, /import \{ buildQbankDiagnosticGroups \} from "\.\/ai-diagnostics\.js";/);
-    assert.match(QBNK, /return buildQbankDiagnosticGroups\(\{/);
+    assert.match(QBNK, /const groups = buildQbankDiagnosticGroups\(\{/);
+    assert.match(QBNK, /return groups;/);
     // The old bare rows are gone from every surface: the shared builder names them.
     for (const label of [ 'References', 'References ready', 'Tools declared', 'Retrieved docs' ]) {
         assert.ok(!QBNK.includes(`[ "${label}"`), `${label} is not hand-rendered`);
@@ -343,6 +346,62 @@ test('the tool session row follows selection, resolution and grounding', () => {
     assert.match(helper, /geminiClient\.getSettings\(\)\.libraryGrounding/, 'grounding must be on');
     assert.match(QBNK, /toolsOffered: declaredLibraryToolCount\(library\)/, 'the offered count mirrors the guard');
     assert.match(QBNK, /grounding: geminiClient\.getSettings\(\)\.libraryGrounding/);
+});
+
+// ---- online diagnostics and citations -----------------------------------
+
+function diagnosticsBuilderBody() {
+    return sliceBetween(QBNK, 'const buildQbankDiagnostics =', 'function AiTabContent(');
+}
+
+function citationHelperBody() {
+    return sliceBetween(QBNK, 'function isOnlineCitation(', '// One chip list');
+}
+
+test('the online diagnostics rows are counts and one code, plus the last model', () => {
+    const body = diagnosticsBuilderBody();
+    assert.match(body, /onlineStats, lastModel/, 'the builder accepts both snapshots');
+    assert.match(body, /\["Online sources", online\.enabled \? "on" : "off"\]/);
+    assert.match(body, /\["Online tool calls", String\(Math\.max\(0, Math\.floor\(Number\(online\.calls\) \|\| 0\)\)\)\]/);
+    assert.match(body, /\["Online records", String\(Math\.max\(0, Math\.floor\(Number\(online\.records\) \|\| 0\)\)\)\]/);
+    assert.match(body, /\["Last NCBI error", onlineError\]/);
+    assert.match(body, /\^\[a-z\]\[a-z0-9_\]\{0,40\}\$\/i\.test\(online\.lastError\.trim\(\)\)/, 'the error is a plain code or none');
+    assert.match(body, /\[ "Last model", modelText \]/);
+    assert.match(body, /const modelText = "string" == typeof lastModel && lastModel\.trim\(\) \? lastModel\.trim\(\) : "none";/);
+    assert.ok(!/online\.(query|url|text|results)/.test(body), 'no query, URL or result payload row');
+});
+
+test('all three session screens feed online counters and the last model', () => {
+    assert.equal((QBNK.match(/onlineStats: aiChat\.onlineStats,/g) || []).length, 3);
+    assert.equal((QBNK.match(/lastModel: aiExplanation\.model,/g) || []).length, 3);
+});
+
+test('online citation chips name the source and keep local chips unchanged', () => {
+    const helper = citationHelperBody();
+    assert.match(helper, /return pmcid \? `PMC · PMCID \$\{pmcid\}` : "PMC";/);
+    assert.match(helper, /return pmid \? `PubMed · PMID \$\{pmid\}` : "PubMed";/);
+    assert.match(helper, /if \(isOnlineCitation\(citation\)\) return onlineCitationUrl\(citation\);/);
+    assert.match(helper, /if \(isOnlineCitation\(citation\)\) return onlineCitationLabel\(citation\);/);
+    assert.match(helper, /if \(title && libraryName\) return `\$\{title\} · \$\{libraryName\} · \$\{docLabel\}`;/, 'the local label is untouched');
+
+    const chips = sliceBetween(QBNK, 'function CitationSources(', '// ---- AI message actions');
+    assert.match(chips, /onlineCitationIcon\(\)/, 'an online chip carries the external-link mark');
+    assert.match(chips, /title: citationChipTitle\(citation\)/);
+    assert.match(chips, /`online-\$\{citation\.pmcid \|\| citation\.pmid \|\| citation\.docId\}`/, 'online keys never collide with a local doc id');
+});
+
+test('an online citation opens the validated URL, a local one the article reader', () => {
+    assert.equal((QBNK.match(/if \(citation && typeof citation === "object" && citation\.source === "online"\) \{/g) || []).length, 3, 'every session screen branches');
+    assert.equal((QBNK.match(/const url = onlineCitationUrl\(citation\);/g) || []).length, 3);
+    assert.equal((QBNK.match(/runtime\.openExternalUrl\(url\);/g) || []).length, 3, 'the platform opener is preferred');
+    assert.equal((QBNK.match(/window\.open\(url, "_blank", "noopener,noreferrer"\)/g) || []).length, 3);
+    assert.equal((QBNK.match(/setCitationTarget\(\{\s*config: config,\s*docId: citation\.docId,/g) || []).length, 3, 'the local branch still opens the in-app reader');
+
+    const helper = citationHelperBody();
+    assert.match(helper, /\^\\d\{1,9\}\$\/\.test\(pmid\)/, 'a pmid is validated before a URL is built');
+    assert.match(helper, /\^PMC\\d\{1,9\}\$\/\.test\(pmcid\)/, 'a pmcid is validated before a URL is built');
+    assert.match(helper, /https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\$\{pmid\}\//);
+    assert.match(helper, /https:\/\/www\.ncbi\.nlm\.nih\.gov\/pmc\/articles\/\$\{pmcid\}\//);
 });
 
 // ---- stop controls ------------------------------------------------------

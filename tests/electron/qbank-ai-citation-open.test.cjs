@@ -78,7 +78,8 @@ test('citation chips are buttons wired to onOpenCitation', () => {
   assert.match(src, /onClick: onOpenCitation \? \(\) => onOpenCitation\(citation\) : void 0/);
 
   // Label and tooltip name the document and where it was read from.
-  assert.ok(src.includes('children: citationChipLabel(citation)'));
+  assert.ok(src.includes('citationChipLabel(citation)'), 'chips label the document or the online source');
+  assert.ok(src.includes('onlineCitationIcon()'), 'online chips carry the external-link mark');
   assert.ok(src.includes('title: citationChipTitle(citation)'));
   assert.ok(src.includes('return title ? `${title} · ${docLabel}` : docLabel;'));
   assert.ok(src.includes('if (!via || typeof via.tool !== "string") return docLabel;'));
