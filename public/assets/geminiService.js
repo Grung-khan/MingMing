@@ -386,6 +386,7 @@ function createAttemptLog() {
         rateLimitedModels: new Set(),
         lastRateLimitMessage: "",
         models429ByKey: new Map(),
+        triedModels: new Set(),
         unauthorized: null,
         badRequest: null,
         lastError: null
@@ -400,13 +401,21 @@ function recordAttemptFailure(log, error) {
 }
 
 // Priority: context-length and invalid-key errors are thrown where they happen,
-// then all-rate-limited (a later 500 must never hide an earlier 429), then
-// authorization, then other 400s, then 5xx/network, then a cooldown notice.
+// then all-rate-limited (only when EVERY model that got an HTTP response was
+// 429'd), then authorization, then other 400s, then 5xx/network, then a
+// cooldown notice. A mixed outcome keeps the last real error and appends a
+// short rate-limit note, so one 429 can never claim "all models" or hide a 500.
 function finalAttemptError(log, models, cooldownMs) {
-    if (log.rateLimitedModels.size > 0) return allModelsRateLimitedError(models.length > 0 ? models : [ ...log.rateLimitedModels ], log.lastRateLimitMessage);
+    const rateLimited = log.rateLimitedModels, tried = log.triedModels || new Set(),
+        everyTriedRateLimited = rateLimited.size > 0 && [ ...tried ].every(model => rateLimited.has(model));
+    if (everyTriedRateLimited) return allModelsRateLimitedError(models.length > 0 ? models : [ ...rateLimited ], log.lastRateLimitMessage);
     if (log.unauthorized) return log.unauthorized;
     if (log.badRequest) return log.badRequest;
-    if (log.lastError) return log.lastError;
+    if (log.lastError) {
+        if (rateLimited.size > 0) log.lastError.message = `${log.lastError.message} (Rate limited on ${[ ...rateLimited ].join(", ")})`;
+        return log.lastError;
+    }
+    if (rateLimited.size > 0) return allModelsRateLimitedError([ ...rateLimited ], log.lastRateLimitMessage);
     return rateLimitCooldownError(cooldownMs);
 }
 
@@ -466,7 +475,7 @@ async function readSseStream(body, onToken, state) {
 const GeminiClientClass = class e {
     constructor() {
         t(this, "cache", new Map), t(this, "rateLimitedUntil", new Map), t(this, "generatingPromises", new Map), 
-        t(this, "rateLimitedKeys", new Map);
+        t(this, "rateLimitedKeys", new Map), t(this, "rateLimitedModelKeys", new Map);
     }
     static getInstance() {
         return e.instance || (e.instance = new e), e.instance;
@@ -566,9 +575,9 @@ const GeminiClientClass = class e {
     // model. The key is benched only once every candidate model has 429'd for
     // it in this call.
     noteRateLimited(log, candidateCount, key, model, message) {
-        log.rateLimitedModels.add(model), message && (log.lastRateLimitMessage = message);
+        log.rateLimitedModels.add(model), log.triedModels.add(model), message && (log.lastRateLimitMessage = message);
         const hit = log.models429ByKey.get(key) || new Set();
-        hit.add(model), log.models429ByKey.set(key, hit), this.markRateLimited(model),
+        hit.add(model), log.models429ByKey.set(key, hit), this.markModelKeyRateLimited(model, key),
         hit.size >= candidateCount && this.markKeyRateLimited(key);
     }
     // The soonest moment any model or key cooldown expires, in ms.
@@ -576,6 +585,7 @@ const GeminiClientClass = class e {
         const now = Date.now();
         let soonest = Infinity;
         for (const until of this.rateLimitedUntil.values()) until > now && until < soonest && (soonest = until);
+        for (const until of this.rateLimitedModelKeys.values()) until > now && until < soonest && (soonest = until);
         for (const until of this.rateLimitedKeys.values()) until > now && until < soonest && (soonest = until);
         return Number.isFinite(soonest) ? soonest - now : 0;
     }
@@ -642,6 +652,23 @@ const GeminiClientClass = class e {
     }
     markRateLimited(e) {
         this.rateLimitedUntil.set(e, Date.now() + 6e4);
+    }
+    // A 429 is a per-key quota, so its cooldown is keyed by model AND key: a
+    // second key can still use the same model. Only a 404 benches the model
+    // itself (markRateLimited / rateLimitedUntil above).
+    modelKeyCooldownId(model, key) {
+        return `${model}\u0000${key}`;
+    }
+    markModelKeyRateLimited(model, key) {
+        this.rateLimitedModelKeys.set(this.modelKeyCooldownId(model, key), Date.now() + 6e4);
+    }
+    isModelKeyRateLimited(model, key) {
+        const until = this.rateLimitedModelKeys.get(this.modelKeyCooldownId(model, key));
+        return !!until && Date.now() < until;
+    }
+    isKeyRateLimited(key) {
+        const until = this.rateLimitedKeys.get(key);
+        return !!until && Date.now() < until;
     }
     // Never throws: an image that is not allowed, not an image, or too large is
     // skipped (null) and the request continues without it.
@@ -719,7 +746,8 @@ const GeminiClientClass = class e {
                 ok: !1,
                 status: 429,
                 rateLimited: !0,
-                message: e.message
+                message: e.message,
+                retryAfterMs: retryHintMs(o, e.raw)
             };
         }
         if (!o.ok) {
@@ -737,10 +765,18 @@ const GeminiClientClass = class e {
                 unauthorized: !0,
                 message: e.message
             };
-            throw i.error("Gemini API error", {
+            i.error("Gemini API error", {
                 status: o.status,
                 body: e.message
-            }, "GeminiService"), new Error("AI service temporarily unavailable. Please try again later.");
+            }, "GeminiService");
+            if (400 === o.status) {
+                const error = new Error(`AI request failed: ${e.message || "Unknown error"}`);
+                error.status = 400;
+                throw error;
+            }
+            const error = o.status >= 500 && e.message ? new Error(`AI service error (${o.status}): ${e.message}`) : new Error("AI service temporarily unavailable. Please try again later.");
+            error.status = o.status, error.retryAfterMs = retryHintMs(o, e.raw);
+            throw error;
         }
         const r = await o.json(), l = r?.candidates?.[0]?.content?.parts?.[0]?.text;
         return {
@@ -749,14 +785,14 @@ const GeminiClientClass = class e {
             text: l || void 0
         };
     }
-    async generateWalkthrough(e) {
+    async generateWalkthrough(e, opts) {
         const t = this.cache.get(e.questionId);
         if (t) return t;
         const n = this.getSavedWalkthrough(e.questionId);
         if (n) return this.cache.set(e.questionId, n), n;
         const i = this.generatingPromises.get(e.questionId);
         if (i) return i;
-        const a = this._executeWalkthroughGeneration(e);
+        const a = this._executeWalkthroughGeneration(e, opts);
         this.generatingPromises.set(e.questionId, a);
         try {
             return await a;
@@ -764,7 +800,7 @@ const GeminiClientClass = class e {
             this.generatingPromises.delete(e.questionId);
         }
     }
-    async _executeWalkthroughGeneration(e) {
+    async _executeWalkthroughGeneration(e, opts) {
         const t = this.getAllApiKeys();
         if (0 === t.length) throw new Error("No Gemini API key configured. Please add your API key in Settings → AI Features.");
         const n = function(e) {
@@ -806,10 +842,12 @@ const GeminiClientClass = class e {
         let i = [];
         const a = e.imageUrls ?? this.extractImageUrls(e.questionText);
         a.length > 0 && (i = (await Promise.all(a.slice(0, 3).map(e => this.fetchImageAsBase64(e)))).filter(e => null !== e));
-        const s = this.getAvailableModels(), log = createAttemptLog();
+        const s = this.getAvailableModels(), log = createAttemptLog(),
+            retryState = { pendingDelayMs: 0, pendingSource: "", waitedMs: 0 };
         for (const l of s) for (const a of t) {
-            const t = this.rateLimitedKeys.get(a);
-            if (!(t && Date.now() < t)) try {
+            if (this.isKeyRateLimited(a) || this.isModelKeyRateLimited(l, a)) continue;
+            try {
+                await waitBeforeRetry(retryState, opts);
                 log.attempts += 1;
                 const t = await this.callModel(l, n, a, i.length > 0 ? i : void 0);
                 if (t.modelNotFound) {
@@ -821,7 +859,7 @@ const GeminiClientClass = class e {
                     break;
                 }
                 if (t.rateLimited) {
-                    this.noteRateLimited(log, s.length, a, l, t.message);
+                    this.noteRateLimited(log, s.length, a, l, t.message), noteRetryableFailure(retryState, t.retryAfterMs, log.attempts);
                     continue;
                 }
                 if (!t.text) throw new Error("Empty response from Gemini API. Please try again.");
@@ -833,14 +871,17 @@ const GeminiClientClass = class e {
                 return this.cache.set(e.questionId, s), this.saveWalkthrough(e.questionId, s), s;
             } catch (r) {
                 const o = r instanceof Error ? r : new Error(String(r));
+                if (isAbortError(o) || opts?.signal?.aborted) throw createAbortError(o);
                 if (o.message.includes("API key")) throw o;
+                if (400 === o.status) throw o;
+                "number" == typeof o.status && (log.triedModels.add(l), o.status >= 500 && noteRetryableFailure(retryState, o.retryAfterMs, log.attempts));
                 recordAttemptFailure(log, o);
                 continue;
             }
         }
         throw finalAttemptError(log, s, this.getRateLimitCooldownMs());
     }
-    async generateFlashcard(e) {
+    async generateFlashcard(e, opts) {
         const t = this.getAllApiKeys();
         if (0 === t.length) throw new Error("No Gemini API key configured. Please add your API key in Settings → AI Features.");
         const n = function(e) {
@@ -908,10 +949,12 @@ const GeminiClientClass = class e {
         let i = [];
         const a = e.imageUrls ?? this.extractImageUrls(e.questionText);
         a.length > 0 && (i = (await Promise.all(a.slice(0, 3).map(e => this.fetchImageAsBase64(e)))).filter(e => null !== e));
-        const s = this.getAvailableModels(), log = createAttemptLog();
+        const s = this.getAvailableModels(), log = createAttemptLog(),
+            retryState = { pendingDelayMs: 0, pendingSource: "", waitedMs: 0 };
         for (const l of s) for (const e of t) {
-            const t = this.rateLimitedKeys.get(e);
-            if (!(t && Date.now() < t)) try {
+            if (this.isKeyRateLimited(e) || this.isModelKeyRateLimited(l, e)) continue;
+            try {
+                await waitBeforeRetry(retryState, opts);
                 log.attempts += 1;
                 const t = await this.callModel(l, n, e, i.length > 0 ? i : void 0);
                 if (t.modelNotFound) {
@@ -923,14 +966,17 @@ const GeminiClientClass = class e {
                     break;
                 }
                 if (t.rateLimited) {
-                    this.noteRateLimited(log, s.length, e, l, t.message);
+                    this.noteRateLimited(log, s.length, e, l, t.message), noteRetryableFailure(retryState, t.retryAfterMs, log.attempts);
                     continue;
                 }
                 if (!t.text) throw new Error("Empty response from Gemini API. Please try again.");
                 return this.parseFlashcardResponse(t.text);
             } catch (r) {
                 const o = r instanceof Error ? r : new Error(String(r));
+                if (isAbortError(o) || opts?.signal?.aborted) throw createAbortError(o);
                 if (o.message.includes("API key")) throw o;
+                if (400 === o.status) throw o;
+                "number" == typeof o.status && (log.triedModels.add(l), o.status >= 500 && noteRetryableFailure(retryState, o.retryAfterMs, log.attempts));
                 recordAttemptFailure(log, o);
                 continue;
             }
@@ -1237,8 +1283,8 @@ const GeminiClientClass = class e {
         const s = this.getAvailableModels(), log = createAttemptLog(),
             retryState = { pendingDelayMs: 0, pendingSource: "", waitedMs: 0 };
         for (const l of s) for (const key of i) {
-            const cooling = this.rateLimitedKeys.get(key);
-            if (!(cooling && Date.now() < cooling)) try {
+            if (this.isKeyRateLimited(key) || this.isModelKeyRateLimited(l, key)) continue;
+            try {
                 await waitBeforeRetry(retryState, opts);
                 log.attempts += 1;
                 const attempt = await this.callModelChat(l, e, t, key, a.length > 0 ? a : void 0, { maxOutputTokens: maxOutputTokens, maxHistoryMessages: maxHistoryMessages, maxHistoryChars: maxHistoryChars, signal: opts.signal });
@@ -1261,7 +1307,7 @@ const GeminiClientClass = class e {
                 if (isAbortError(o) || opts.signal?.aborted) throw createAbortError(o);
                 if (o.contextLengthExceeded) throw o;
                 if (o.message.includes("API key")) throw o;
-                "number" == typeof o.status && o.status >= 500 && noteRetryableFailure(retryState, o.retryAfterMs, log.attempts);
+                "number" == typeof o.status && (log.triedModels.add(l), o.status >= 500 && noteRetryableFailure(retryState, o.retryAfterMs, log.attempts));
                 recordAttemptFailure(log, o);
                 continue;
             }
@@ -1282,8 +1328,7 @@ const GeminiClientClass = class e {
             retryState = { pendingDelayMs: 0, pendingSource: "", waitedMs: 0 };
         let streamMode = !!opts.stream && !tools;
         for (const model of models) keyLoop: for (const key of keys) {
-            const limitedUntil = this.rateLimitedKeys.get(key);
-            if (limitedUntil && Date.now() < limitedUntil) continue;
+            if (this.isKeyRateLimited(key) || this.isModelKeyRateLimited(model, key)) continue;
             // Tool rounds have real side effects (library queries, retrieved
             // documents, the session budget), so once one has run this attempt
             // is terminal: a retry would re-execute the same tools from the
@@ -1329,7 +1374,7 @@ const GeminiClientClass = class e {
                         if (streamMode && "number" == typeof streamError.emittedTokens) {
                             if (streamError.emittedTokens > 0) throw streamError;
                             streamMode = !1, recordAttemptFailure(log, streamError);
-                            "number" == typeof streamError.status && streamError.status >= 500 && noteRetryableFailure(retryState, streamError.retryAfterMs, log.attempts);
+                            "number" == typeof streamError.status && (log.triedModels.add(model), streamError.status >= 500 && noteRetryableFailure(retryState, streamError.retryAfterMs, log.attempts));
                             continue keyLoop;
                         }
                         throw streamError;
@@ -1479,7 +1524,7 @@ const GeminiClientClass = class e {
                 // A malformed request fails the same way on every model/key.
                 // After the one optional no-tools retry (above), stop the chain.
                 if (400 === normalized.status) throw normalized;
-                "number" == typeof normalized.status && normalized.status >= 500 && noteRetryableFailure(retryState, normalized.retryAfterMs, log.attempts);
+                "number" == typeof normalized.status && (log.triedModels.add(model), normalized.status >= 500 && noteRetryableFailure(retryState, normalized.retryAfterMs, log.attempts));
                 recordAttemptFailure(log, normalized);
                 continue;
             }
