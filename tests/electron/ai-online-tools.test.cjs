@@ -1,0 +1,545 @@
+// ai-online-tools.test.cjs - behavioural tests for the confined online-source
+// tool executor.
+//
+// The module is pure apart from the injected `invoke`, so a fake invoke records
+// exactly what would cross the Tauri boundary. These tests cover confinement
+// (fixed command and op shapes, no URL, no host), the read-after-search gate,
+// the budgets, provenance, JATS normalization, the passage cache and the
+// citation helper.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('path');
+const { pathToFileURL } = require('node:url');
+
+const MODULE = path.join(process.cwd(), 'public', 'assets', 'ai-online-tools.js');
+let loaded = null;
+
+function load() {
+    if (!loaded) loaded = import(pathToFileURL(MODULE).href);
+    return loaded;
+}
+
+// Records every (command, args) pair and answers from `handlers` by op.
+function fakeInvoke(handlers = {}) {
+    const calls = [];
+    const invoke = async (command, args) => {
+        calls.push({ command, args });
+        if (command !== 'ncbi_request') throw new Error(`unexpected command: ${command}`);
+        const op = args && args.req ? args.req.op : undefined;
+        const handler = handlers[op];
+        if (handler === undefined) throw new Error(`unexpected op: ${op}`);
+        return typeof handler === 'function' ? handler(args.req, calls) : handler;
+    };
+    invoke.calls = calls;
+    return invoke;
+}
+
+function ok(body) {
+    return { status: 200, body, truncated: false, cached: false };
+}
+
+const PUBMED_SUMMARY = JSON.stringify({
+    result: {
+        uids: ['111', '222'],
+        '111': {
+            uid: '111',
+            title: 'Heart <i>failure</i> review',
+            fulljournalname: 'Cardiology Today',
+            pubdate: '2021 Mar',
+            authors: [{ name: 'A One' }, { name: 'B Two' }, { name: 'C Three' }, { name: 'D Four' }],
+            articleids: [
+                { idtype: 'doi', value: '10.1000/x' },
+                { idtype: 'pmc', value: 'PMC555' },
+            ],
+        },
+        '222': {
+            uid: '222',
+            title: 'Second article',
+            source: 'J',
+            pubdate: '2019',
+            authors: [{ name: 'E Five' }],
+            articleids: [],
+        },
+    },
+});
+
+const PMC_ESEARCH = JSON.stringify({ esearchresult: { idlist: ['333'] } });
+
+const JATS = `<?xml version="1.0" encoding="UTF-8"?>
+<article>
+  <front>
+    <article-title>Heart &amp; Lung Study</article-title>
+    <abstract><p>Heart failure outcomes in 100 patients.</p></abstract>
+  </front>
+  <body>
+    <sec>
+      <title>Methods</title>
+      <p>We studied heart failure carefully.</p>
+      <table-wrap>
+        <table>
+          <tr><th>Group</th><th>N</th></tr>
+          <tr><td>A</td><td>50</td></tr>
+        </table>
+      </table-wrap>
+    </sec>
+  </body>
+</article>`;
+
+function defaultHandlers() {
+    return {
+        pubmed_search: ok(PUBMED_SUMMARY),
+        pubmed_abstract: ok('The abstract <b>text</b>.\nSecond line.'),
+        pmc_search: ok(PMC_ESEARCH),
+        pmc_fulltext: ok(JATS),
+    };
+}
+
+async function sessionWith(handlers = defaultHandlers(), limits) {
+    const { createOnlineToolSession } = await load();
+    const invoke = fakeInvoke(handlers);
+    const session = createOnlineToolSession({ invoke, limits });
+    return { session, invoke };
+}
+
+// ---- declarations ---------------------------------------------------------
+
+test('declarations: exactly seven tools, data arguments only', async () => {
+    const { buildOnlineToolDeclarations, ONLINE_TOOL_LIMITS } = await load();
+    const declarations = buildOnlineToolDeclarations();
+
+    assert.deepEqual(declarations.map((d) => d.name), [
+        'search_pubmed',
+        'read_pubmed_abstract',
+        'search_pmc',
+        'read_pmc_article',
+        'outline_pmc_article',
+        'search_pmc_passage',
+        'read_pmc_passage',
+    ]);
+    assert.equal(declarations.length, 7);
+
+    assert.deepEqual(ONLINE_TOOL_LIMITS, {
+        maxNetworkCalls: 4,
+        maxCalls: 6,
+        maxTotalChars: 20000,
+        maxArticleChars: 15000,
+    });
+    assert.ok(Object.isFrozen(ONLINE_TOOL_LIMITS));
+
+    const forbidden = ['host', 'url', 'uri', 'db_id', 'dbId', 'path', 'sql', 'file', 'database'];
+    for (const declaration of declarations) {
+        assert.equal(declaration.parameters.type, 'OBJECT');
+        assert.ok(Array.isArray(declaration.parameters.required));
+
+        const keys = [];
+        (function walk(node) {
+            if (!node || typeof node !== 'object') return;
+            for (const [key, value] of Object.entries(node)) {
+                keys.push(key);
+                walk(value);
+            }
+        })(declaration);
+
+        for (const key of forbidden) {
+            assert.ok(!keys.includes(key), `${declaration.name} leaks ${key}`);
+        }
+    }
+
+    const byName = Object.fromEntries(declarations.map((d) => [d.name, d]));
+    assert.deepEqual(Object.keys(byName.search_pubmed.parameters.properties), ['query', 'limit']);
+    assert.deepEqual(Object.keys(byName.read_pubmed_abstract.parameters.properties), ['pmid']);
+    assert.deepEqual(Object.keys(byName.search_pmc.parameters.properties), ['query', 'limit']);
+    assert.deepEqual(Object.keys(byName.read_pmc_article.parameters.properties), ['pmcid']);
+    assert.deepEqual(Object.keys(byName.outline_pmc_article.parameters.properties), ['pmcid']);
+    assert.deepEqual(Object.keys(byName.search_pmc_passage.parameters.properties), [
+        'pmcid',
+        'query',
+        'limit',
+    ]);
+    assert.deepEqual(Object.keys(byName.read_pmc_passage.parameters.properties), [
+        'pmcid',
+        'passage_id',
+        'context',
+    ]);
+});
+
+// ---- query derivation -----------------------------------------------------
+
+test('deriveOnlineQuery: lowercase, stopwords and short tokens dropped', async () => {
+    const { deriveOnlineQuery } = await load();
+    assert.equal(
+        deriveOnlineQuery('The patient with Heart Failure and the Lung'),
+        'heart failure lung',
+    );
+    assert.equal(deriveOnlineQuery('a b cd ef heart'), 'heart');
+    assert.equal(deriveOnlineQuery('heart heart failure HEART'), 'heart failure');
+    assert.equal(deriveOnlineQuery(''), '');
+    assert.equal(deriveOnlineQuery(null), '');
+});
+
+test('deriveOnlineQuery: at most eight terms and at most 160 characters', async () => {
+    const { deriveOnlineQuery } = await load();
+
+    const eight = deriveOnlineQuery(
+        'alpha bravo charlie delta echo foxtrot golf hotel india juliet',
+    );
+    assert.equal(eight, 'alpha bravo charlie delta echo foxtrot golf hotel');
+
+    // Eight distinct 30-character tokens would join to 247 characters.
+    const long = Array.from({ length: 8 }, (_, i) => `${String.fromCharCode(97 + i).repeat(29)}${i}`).join(' ');
+    const capped = deriveOnlineQuery(long);
+    assert.ok(capped.length <= 160, `length ${capped.length}`);
+    assert.ok(!capped.endsWith(' '));
+    // Never a half token: the cut lands on a term boundary.
+    for (const term of capped.split(' ')) assert.equal(term.length, 30);
+});
+
+// ---- invoke shape ---------------------------------------------------------
+
+test('every invoke is ncbi_request with a fixed op shape and no URL', async () => {
+    // Four upstream requests: two for the PubMed search plus two reads.
+    const { session, invoke } = await sessionWith(defaultHandlers(), { maxNetworkCalls: 8 });
+
+    await session.execute('search_pubmed', { query: 'heart failure' });
+    await session.execute('read_pubmed_abstract', { pmid: '111' });
+    await session.execute('search_pmc', { query: 'heart failure' });
+    await session.execute('read_pmc_article', { pmcid: 'PMC333' });
+
+    assert.deepEqual(
+        invoke.calls.map((call) => call.command),
+        ['ncbi_request', 'ncbi_request', 'ncbi_request', 'ncbi_request'],
+    );
+
+    const reqs = invoke.calls.map((call) => call.args.req);
+    assert.deepEqual(reqs.map((req) => req.op), [
+        'pubmed_search',
+        'pubmed_abstract',
+        'pmc_search',
+        'pmc_fulltext',
+    ]);
+    assert.deepEqual(reqs[0], { op: 'pubmed_search', term: 'heart failure', retmax: 5 });
+    assert.deepEqual(reqs[1], { op: 'pubmed_abstract', id: '111' });
+    assert.deepEqual(reqs[2], { op: 'pmc_search', term: 'heart failure', retmax: 5 });
+    assert.deepEqual(reqs[3], { op: 'pmc_fulltext', pmcid: 'PMC333' });
+
+    const allowed = new Set(['op', 'term', 'retmax', 'id', 'ids', 'pmcid']);
+    for (const call of invoke.calls) {
+        assert.deepEqual(Object.keys(call.args), ['req']);
+        for (const key of Object.keys(call.args.req)) assert.ok(allowed.has(key), key);
+        assert.doesNotMatch(JSON.stringify(call.args), /https?:\/\//);
+        assert.equal(call.args.req.host, undefined);
+        assert.equal(call.args.req.url, undefined);
+        assert.equal(call.args.req.db_id, undefined);
+        assert.equal(call.args.req.path, undefined);
+        assert.equal(call.args.req.sql, undefined);
+    }
+});
+
+test('host, url, db_id, path and sql arguments are rejected before any invoke', async () => {
+    const { session, invoke } = await sessionWith();
+
+    for (const key of ['host', 'url', 'db_id', 'path', 'sql']) {
+        const result = await session.execute('search_pubmed', { query: 'x', [key]: 'evil' });
+        assert.equal(result.ok, false, key);
+        assert.equal(result.code, 'forbidden_arg', key);
+    }
+    assert.equal(invoke.calls.length, 0);
+    assert.equal(session.calls, 0);
+    assert.equal(session.networkCalls, 0);
+});
+
+// ---- read after search ----------------------------------------------------
+
+test('read before search is rejected without a network call', async () => {
+    const { session, invoke } = await sessionWith();
+
+    const abstract = await session.execute('read_pubmed_abstract', { pmid: '111' });
+    assert.equal(abstract.ok, false);
+    assert.equal(abstract.code, 'id_not_searched');
+
+    const article = await session.execute('read_pmc_article', { pmcid: 'PMC333' });
+    assert.equal(article.ok, false);
+    assert.equal(article.code, 'id_not_searched');
+
+    const outline = await session.execute('outline_pmc_article', { pmcid: 'PMC333' });
+    assert.equal(outline.ok, false);
+    assert.equal(outline.code, 'article_not_loaded');
+
+    assert.equal(invoke.calls.length, 0);
+    assert.equal(session.networkCalls, 0);
+});
+
+test('an id not returned by the search cannot be read', async () => {
+    const { session } = await sessionWith();
+    await session.execute('search_pubmed', { query: 'heart' });
+
+    const result = await session.execute('read_pubmed_abstract', { pmid: '999' });
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 'id_not_searched');
+});
+
+// ---- budgets --------------------------------------------------------------
+
+test('network budget: a PubMed search costs two calls and is refused when it cannot fit', async () => {
+    const { session, invoke } = await sessionWith(defaultHandlers(), { maxNetworkCalls: 1 });
+
+    const refused = await session.execute('search_pubmed', { query: 'heart' });
+    assert.equal(refused.ok, false);
+    assert.equal(refused.code, 'budget_exhausted');
+    assert.equal(invoke.calls.length, 0);
+
+    // One request still fits.
+    const pmc = await session.execute('search_pmc', { query: 'heart' });
+    assert.equal(pmc.ok, true);
+    assert.equal(session.networkCalls, 1);
+
+    const after = await session.execute('search_pmc', { query: 'lung' });
+    assert.equal(after.ok, false);
+    assert.equal(after.code, 'budget_exhausted');
+    assert.equal(invoke.calls.length, 1);
+});
+
+test('network budget: two PubMed searches exhaust the default four', async () => {
+    const { session } = await sessionWith();
+    assert.equal((await session.execute('search_pubmed', { query: 'heart' })).ok, true);
+    assert.equal(session.networkCalls, 2);
+    assert.equal((await session.execute('search_pubmed', { query: 'lung' })).ok, true);
+    assert.equal(session.networkCalls, 4);
+
+    const third = await session.execute('search_pubmed', { query: 'kidney' });
+    assert.equal(third.ok, false);
+    assert.equal(third.code, 'budget_exhausted');
+});
+
+test('call budget: maxCalls counts model-facing calls', async () => {
+    const { session } = await sessionWith(defaultHandlers(), { maxCalls: 1 });
+
+    assert.equal((await session.execute('search_pubmed', { query: 'heart' })).ok, true);
+    const second = await session.execute('search_pmc', { query: 'heart' });
+    assert.equal(second.ok, false);
+    assert.equal(second.code, 'budget_exhausted');
+    assert.equal(session.calls, 1);
+    assert.equal(session.isExhausted(), true);
+    assert.equal(session.canCall('search_pmc'), false);
+});
+
+test('character budget: abstract text is cut to what is left', async () => {
+    const handlers = {
+        pubmed_search: ok(
+            JSON.stringify({ result: { uids: ['111'], '111': { uid: '111', title: 'Hi' } } }),
+        ),
+        pubmed_abstract: ok('abcdefghijklmnopqrstuvwxyz'),
+    };
+    const { session } = await sessionWith(handlers, { maxTotalChars: 20 });
+
+    await session.execute('search_pubmed', { query: 'heart' }); // charges "Hi" = 2
+    const result = await session.execute('read_pubmed_abstract', { pmid: '111' });
+    assert.equal(result.ok, true);
+    assert.equal(result.data.charCount, 18);
+    assert.equal(result.data.truncated, true);
+    assert.match(result.data.text, /^<untrusted_source/);
+    assert.ok(result.data.text.includes('abcdefghijklmnopqr'));
+    assert.ok(!result.data.text.includes('abcdefghijklmnopqrs'));
+    assert.equal(session.chars, 20);
+});
+
+test('article cap: maxArticleChars caps one abstract', async () => {
+    const { session } = await sessionWith(defaultHandlers(), { maxArticleChars: 5 });
+    await session.execute('search_pubmed', { query: 'heart' });
+    const result = await session.execute('read_pubmed_abstract', { pmid: '111' });
+    assert.equal(result.ok, true);
+    assert.equal(result.data.charCount, 5);
+    assert.equal(result.data.truncated, true);
+});
+
+// ---- provenance -----------------------------------------------------------
+
+test('provenance is unique, ordered and its URL is built from the id', async () => {
+    const { session } = await sessionWith(defaultHandlers(), { maxNetworkCalls: 8 });
+
+    await session.execute('search_pubmed', { query: 'heart' });
+    await session.execute('read_pubmed_abstract', { pmid: '111' });
+    await session.execute('search_pubmed', { query: 'heart again' });
+    await session.execute('search_pmc', { query: 'heart' });
+    await session.execute('read_pmc_article', { pmcid: 'PMC333' });
+
+    const docs = session.getRetrievedDocs();
+    assert.deepEqual(docs.map((doc) => doc.docId), ['111', '222', 'PMC333']);
+    assert.deepEqual(docs.map((doc) => doc.kind), ['pubmed', 'pubmed', 'pmc']);
+    for (const doc of docs) assert.equal(doc.source, 'online');
+
+    assert.equal(docs[0].pmid, '111');
+    assert.equal(docs[0].title, 'Heart failure review');
+    assert.equal(docs[0].url, 'https://pubmed.ncbi.nlm.nih.gov/111/');
+
+    assert.equal(docs[2].pmcid, 'PMC333');
+    assert.equal(docs[2].title, 'Heart & Lung Study');
+    assert.equal(docs[2].url, 'https://www.ncbi.nlm.nih.gov/pmc/articles/PMC333/');
+
+    // A copy: mutating it does not touch the session.
+    docs[0].title = 'changed';
+    assert.equal(session.getRetrievedDocs()[0].title, 'Heart failure review');
+});
+
+// ---- JATS -----------------------------------------------------------------
+
+test('normalizeJatsToText: sections, table and entities become plain text', async () => {
+    const { normalizeJatsToText } = await load();
+    const text = normalizeJatsToText(JATS);
+
+    assert.ok(text.includes('Heart & Lung Study'), text);
+    assert.ok(text.includes('Heart failure outcomes in 100 patients.'), text);
+    assert.ok(text.includes('Methods'), text);
+    assert.ok(text.includes('We studied heart failure carefully.'), text);
+    assert.ok(text.includes('Group'), text);
+    assert.ok(text.includes('50'), text);
+    assert.ok(text.includes('|'), 'table cells separated');
+    assert.ok(!text.includes('<'), 'no tags survive');
+    assert.ok(!text.includes('&amp;'), 'entities decoded');
+});
+
+test('normalizeJatsToText: bad input yields an empty string and output is capped', async () => {
+    const { normalizeJatsToText } = await load();
+    assert.equal(normalizeJatsToText(''), '');
+    assert.equal(normalizeJatsToText(null), '');
+    assert.equal(normalizeJatsToText(42), '');
+
+    const long = `<p>${'word '.repeat(500)}</p>`;
+    const capped = normalizeJatsToText(long, 100);
+    assert.equal(capped.length, 100);
+});
+
+test('a long PMC article returns an outline, a 2k preview and a hint', async () => {
+    const paragraphs = Array.from(
+        { length: 40 },
+        () => `<p>${'heart failure evidence '.repeat(20)}</p>`,
+    ).join('');
+    const longJats = `<article><front><article-title>Long Study</article-title></front><body><sec><title>Section One</title>${paragraphs}</sec></body></article>`;
+
+    const { session } = await sessionWith({
+        ...defaultHandlers(),
+        pmc_fulltext: ok(longJats),
+    });
+
+    await session.execute('search_pmc', { query: 'heart' });
+    const result = await session.execute('read_pmc_article', { pmcid: 'PMC333' });
+    assert.equal(result.ok, true);
+    assert.equal(result.data.truncated, true);
+    const inner = result.data.text
+        .replace(/^<untrusted_source[^>]*>\n/, '')
+        .replace(/\n<\/untrusted_source>$/, '');
+    assert.ok(inner.length <= 2000, `preview ${inner.length}`);
+    assert.match(result.data.hint, /read_pmc_passage/);
+    assert.ok(result.data.outline.chars > 8000);
+    assert.ok(result.data.outline.passages >= 1);
+    assert.ok(inner.includes('Section One'), 'preview keeps the section title');
+});
+
+// ---- passage tools use the cache ------------------------------------------
+
+test('passage tools use the cached index and make no second network call', async () => {
+    // The passage sequence is longer than the default six model-facing calls.
+    const { session, invoke } = await sessionWith(defaultHandlers(), { maxCalls: 10 });
+
+    await session.execute('search_pmc', { query: 'heart' });
+    const read = await session.execute('read_pmc_article', { pmcid: 'PMC333' });
+    assert.equal(read.ok, true);
+    const invokesAfterRead = invoke.calls.length;
+    assert.equal(invokesAfterRead, 2);
+    assert.equal(session.networkCalls, 2);
+
+    const again = await session.execute('read_pmc_article', { pmcid: 'PMC333' });
+    assert.equal(again.ok, true);
+
+    const outline = await session.execute('outline_pmc_article', { pmcid: 'PMC333' });
+    assert.equal(outline.ok, true);
+    assert.equal(outline.data.passages >= 1, true);
+
+    const search = await session.execute('search_pmc_passage', {
+        pmcid: 'PMC333',
+        query: 'heart',
+    });
+    assert.equal(search.ok, true);
+    assert.ok(search.data.matches.length >= 1);
+    assert.match(search.data.matches[0].text, /^<untrusted_source/);
+
+    const passage = await session.execute('read_pmc_passage', {
+        pmcid: 'PMC333',
+        passage_id: search.data.matches[0].passageId,
+    });
+    assert.equal(passage.ok, true);
+    assert.match(passage.data.text, /^<untrusted_source/);
+
+    const unknown = await session.execute('read_pmc_passage', {
+        pmcid: 'PMC333',
+        passage_id: 'p999',
+    });
+    assert.equal(unknown.ok, false);
+    assert.equal(unknown.code, 'unknown_passage');
+
+    // Nothing after the first read reached the transport.
+    assert.equal(invoke.calls.length, invokesAfterRead);
+    assert.equal(session.networkCalls, 2);
+});
+
+// ---- citations ------------------------------------------------------------
+
+test('extractOnlineCitedIds: every form, deduped and in text order', async () => {
+    const { extractOnlineCitedIds } = await load();
+
+    assert.deepEqual(extractOnlineCitedIds('[pmid:123]'), [{ kind: 'pmid', id: '123' }]);
+    assert.deepEqual(extractOnlineCitedIds('PMID 456'), [{ kind: 'pmid', id: '456' }]);
+    assert.deepEqual(extractOnlineCitedIds('PubMed 789'), [{ kind: 'pmid', id: '789' }]);
+    assert.deepEqual(extractOnlineCitedIds('[pmcid:PMC111]'), [{ kind: 'pmcid', id: 'PMC111' }]);
+    assert.deepEqual(extractOnlineCitedIds('PMCID PMC222'), [{ kind: 'pmcid', id: 'PMC222' }]);
+    assert.deepEqual(extractOnlineCitedIds('PMC333'), [{ kind: 'pmcid', id: 'PMC333' }]);
+
+    assert.deepEqual(
+        extractOnlineCitedIds('PMC333, then [pmid:123], then PMID 123 again, and PMCID pmc444'),
+        [
+            { kind: 'pmcid', id: 'PMC333' },
+            { kind: 'pmid', id: '123' },
+            { kind: 'pmcid', id: 'PMC444' },
+        ],
+    );
+});
+
+test('extractOnlineCitedIds: negatives', async () => {
+    const { extractOnlineCitedIds } = await load();
+    assert.deepEqual(extractOnlineCitedIds('PMID abc'), []);
+    assert.deepEqual(extractOnlineCitedIds('PMC'), []);
+    assert.deepEqual(extractOnlineCitedIds('PMC1234567890'), []);
+    assert.deepEqual(extractOnlineCitedIds('PMID 1234567890'), []);
+    assert.deepEqual(extractOnlineCitedIds('(choice 123)'), []);
+    assert.deepEqual(extractOnlineCitedIds(''), []);
+    assert.deepEqual(extractOnlineCitedIds(null), []);
+});
+
+// ---- errors ---------------------------------------------------------------
+
+test('errors are coded and short, never a URL or a body', async () => {
+    const handlers = {
+        ...defaultHandlers(),
+        pmc_search: () => {
+            throw new Error('ncbi_http_429');
+        },
+    };
+    const { session } = await sessionWith(handlers);
+
+    const result = await session.execute('search_pmc', { query: 'heart' });
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 'ncbi_http_429');
+    assert.equal(result.reason, 'ncbi_http_429');
+    assert.ok(result.reason.length <= 200);
+    assert.doesNotMatch(JSON.stringify(result), /https?:\/\//);
+
+    const unknown = await session.execute('delete_everything', {});
+    assert.equal(unknown.ok, false);
+    assert.equal(unknown.code, 'unknown_tool');
+
+    const badId = await session.execute('read_pubmed_abstract', { pmid: 'not-an-id' });
+    assert.equal(badId.ok, false);
+    assert.equal(badId.code, 'invalid_id');
+    assert.ok(badId.reason.length <= 200);
+});
