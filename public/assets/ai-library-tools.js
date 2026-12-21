@@ -127,6 +127,19 @@ const FIND_SEARCH_LIMIT = 10;
 const FIND_TOC_LIMIT = 20;
 const FIND_SNIPPET_MAX = 400;
 
+// Ranking policy. A candidate must cover at least half of the question's
+// terms and score at least this fraction of the best one; the best candidate
+// is always kept. TOC-only rows are navigation, not content: they need two
+// title terms and at most two of them survive.
+const FIND_MIN_COVERAGE = 0.5;
+const FIND_SCORE_BAND = 0.6;
+const FIND_TOC_ONLY_MAX = 2;
+const FIND_TOC_ONLY_TITLE_MATCHES = 2;
+
+// Said instead of a silent empty list when the question is all filler.
+const FIND_NO_TERMS_NOTE =
+    "No searchable terms in the question. Ask with specific clinical words.";
+
 // Question filler. Dropped during term extraction along with any token shorter
 // than three characters. General English stopwords plus the words every
 // vignette shares ("which of the following", "most likely", "patient").
@@ -312,7 +325,7 @@ export function buildLibraryToolDeclarations() {
         {
             name: "find_articles",
             description:
-                "Find the on-disk articles that best answer a natural-language question. Use this first: it searches the library several ways, merges and ranks the candidates, and returns the best ones to read. Each candidate carries a docId: pass that exact value to read_article or search_article. After it returns candidates, read the best one; for a long article prefer search_article then read_passage instead of reading the whole document. Use search_toc only when it returns no candidates. Use search_library only when you already know an exact term to match.",
+                "Find the on-disk articles that best answer a natural-language question. Use this first: it searches the library several ways, merges and ranks the candidates, and returns the best ones to read. It may return fewer than the limit when the remaining candidates are weak, so do not treat an empty slot as an error. Each candidate carries a docId plus its ranking fields (score, matchedTerms, sources, coverage), and the result reports returned, pool and cutoff: pass the docId exact value to read_article or search_article. After it returns candidates, read the best one; for a long article prefer search_article then read_passage instead of reading the whole document. Use search_toc only when it returns no candidates. Use search_library only when you already know an exact term to match.",
             parameters: {
                 type: "OBJECT",
                 properties: {
@@ -845,6 +858,25 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
     async function runFindArticles(args) {
         const terms = extractQuestionTerms(args.question);
         const limit = clamp(args.limit, FIND_LIMITS.min, FIND_LIMITS.max);
+
+        // A question made only of filler has nothing to search for. Say so
+        // instead of running queries that cannot match and returning [].
+        if (terms.length === 0) {
+            return {
+                ok: true,
+                data: {
+                    available: true,
+                    candidates: [],
+                    queriesTried: [],
+                    returned: 0,
+                    pool: 0,
+                    cutoff: 0,
+                    truncated: false,
+                    note: FIND_NO_TERMS_NOTE,
+                },
+            };
+        }
+
         const queriesTried = [];
         const index = new Map();
         const searchIds = new Set();
@@ -906,18 +938,19 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
         // 4. the two strongest terms against the TOC names.
         await tocVariant(topTwo);
 
-        // available:false only when every full-text search said unavailable.
+        // available:false when every full-text search said unavailable. TOC
+        // rows, when there are any, are still ranked and returned below: they
+        // are the only candidates left, and [] would hide them.
+        let available = true;
         if (searchAttempted && !searchAvailable) {
             if (searchFailure && index.size === 0) {
                 return { ok: false, code: "invoke_failed", reason: searchFailure };
             }
-            return {
-                ok: true,
-                data: { available: false, candidates: [], queriesTried, truncated: false },
-            };
+            available = false;
         }
 
         const normalizedQuestion = normalizePhrase(args.question);
+        const tocOnlyTitleFloor = Math.min(FIND_TOC_ONLY_TITLE_MATCHES, terms.length);
         const ranked = [];
         for (const entry of index.values()) {
             const titleText = entry.title.toLowerCase();
@@ -928,12 +961,23 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
                 (term) => titleMatches.includes(term) || snippetMatches.includes(term),
             );
 
+            // No matched term means nothing ties this row to the question: a
+            // TOC or exact-phrase bonus alone must not float it.
+            if (matchedTerms.length === 0) continue;
+
+            const fromSearch = entry.sources.has("search");
+            const fromToc = entry.sources.has("toc");
+            // A TOC-only row is navigation, not content: it needs at least
+            // two title terms to stand on its own.
+            if (fromToc && !fromSearch && titleMatches.length < tocOnlyTitleFloor) continue;
+
             let score = titleMatches.length * 3 + snippetMatches.length;
             // The exact question phrase in the title is the strongest signal.
             if (normalizedQuestion && normalizePhrase(entry.title).includes(normalizedQuestion)) {
                 score += 4;
             }
-            if (entry.sources.has("toc")) score += 2;
+            // The TOC bonus only reinforces a row full-text search found too.
+            if (fromToc && fromSearch) score += 2;
             // A small bonus for covering more distinct terms.
             if (matchedTerms.length > 1) score += matchedTerms.length - 1;
 
@@ -944,19 +988,51 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
                 score,
                 matchedTerms,
                 sources: Array.from(entry.sources),
+                coverage: matchedTerms.length / terms.length,
             });
         }
+        // Score, then breadth of coverage, then doc id: a deterministic order
+        // that never depends on the title's alphabet.
         ranked.sort((a, b) => {
             if (b.score !== a.score) return b.score - a.score;
-            return a.title < b.title ? -1 : a.title > b.title ? 1 : 0;
+            if (b.matchedTerms.length !== a.matchedTerms.length) {
+                return b.matchedTerms.length - a.matchedTerms.length;
+            }
+            return a.docId < b.docId ? -1 : a.docId > b.docId ? 1 : 0;
         });
+
+        // Relative cutoff: the best candidate is always kept, then only those
+        // covering half the terms and scoring at least 60% of the best.
+        const bestScore = ranked.length ? ranked[0].score : 0;
+        const cutoff = bestScore * FIND_SCORE_BAND;
+
+        const seenTitles = new Set();
+        let tocOnlyKept = 0;
+        const selected = [];
+        for (let position = 0; position < ranked.length; position += 1) {
+            const candidate = ranked[position];
+            if (position > 0 && (candidate.coverage < FIND_MIN_COVERAGE || candidate.score < cutoff)) {
+                continue;
+            }
+            // One candidate per normalized title: near-duplicate rows must
+            // not fill the list.
+            const titleKey = normalizePhrase(candidate.title) || `doc:${candidate.docId}`;
+            if (seenTitles.has(titleKey)) continue;
+            const tocOnly = candidate.sources.length === 1 && candidate.sources[0] === "toc";
+            if (tocOnly) {
+                if (tocOnlyKept >= FIND_TOC_ONLY_MAX) continue;
+                tocOnlyKept += 1;
+            }
+            seenTitles.add(titleKey);
+            selected.push(candidate);
+        }
 
         // Only the snippets that actually reach the model are charged: capped
         // at 400 each, then cut to the remaining session budget.
         let remaining = budget.maxTotalChars - chars;
         let cut = false;
         const candidates = [];
-        for (const candidate of ranked.slice(0, limit)) {
+        for (const candidate of selected.slice(0, limit)) {
             let snippet = candidate.snippet;
             if (snippet.length > FIND_SNIPPET_MAX) {
                 snippet = snippet.slice(0, FIND_SNIPPET_MAX);
@@ -975,10 +1051,13 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
         return {
             ok: true,
             data: {
-                available: true,
+                available,
                 candidates,
                 queriesTried,
-                truncated: cut || ranked.length > candidates.length,
+                returned: candidates.length,
+                pool: ranked.length,
+                cutoff,
+                truncated: cut || selected.length > candidates.length,
             },
         };
     }

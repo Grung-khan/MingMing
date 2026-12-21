@@ -372,6 +372,9 @@ const SEARCH_DEFAULT_LIMIT = 5;
 const SEARCH_MAX_LIMIT = 5;
 const SEARCH_DEFAULT_CHARS = 800;
 const ELLIPSIS = "\u2026";
+// When more passages match than the limit can return, a passage scoring below
+// this fraction of the best one is too weak to be worth a slot.
+const SEARCH_SCORE_BAND = 0.6;
 
 function resolveSearchOptions(options) {
     const source = options && typeof options === "object" ? options : {};
@@ -493,7 +496,16 @@ export function searchPassages(index, query, options) {
             return a.passage.index - b.passage.index;
         });
 
-        return scored.slice(0, limit).map((entry) => ({
+        // Only trim the tail when the pool is wider than the limit: with a
+        // short pool every match is worth returning, and the band must never
+        // hide the best one.
+        let ranked = scored;
+        if (scored.length > limit) {
+            const cutoff = scored[0].score * SEARCH_SCORE_BAND;
+            ranked = scored.filter((entry, position) => position === 0 || entry.score >= cutoff);
+        }
+
+        return ranked.slice(0, limit).map((entry) => ({
             id: entry.passage.id,
             score: entry.score,
             matchedTerms: entry.matchedTerms,
