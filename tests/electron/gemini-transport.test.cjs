@@ -569,3 +569,75 @@ test('a non-tool 400 does not trigger the drop-tools retry', async () => {
   assert.equal(calls[1].body.tools, undefined);
   assert.equal(result.text, 'fallback answer');
 });
+
+// ---------------------------------------------------------------
+// Server-side failure reasons survive into the surfaced error.
+// ---------------------------------------------------------------
+
+test('a 429 surfaces the API message in the final error', async () => {
+  const client = await loadClient();
+  const detail = 'This model is experiencing high demand. Please try again later.';
+  stubFetch([jsonResponse({ error: { code: 429, message: detail } }, 429)]);
+
+  await assert.rejects(client.generateChatResponseDetailed('p', [], {}), error => {
+    assert.match(error.message, /^Rate limited on /);
+    assert.ok(error.message.includes(detail), error.message);
+    return true;
+  });
+});
+
+test('a 503 surfaces the status and the API message', async () => {
+  const client = await loadClient();
+  const detail = 'The model is overloaded. Please try again later.';
+  stubFetch([jsonResponse({ error: { code: 503, message: detail } }, 503)]);
+
+  await assert.rejects(
+    client.callModelChatDetailed('gemini-2.5-flash', 'p', [], API_KEY, undefined, {}),
+    error => {
+      assert.match(error.message, /AI service error \(503\)/);
+      assert.ok(error.message.includes(detail), error.message);
+      return true;
+    }
+  );
+});
+
+test('every key 429 keeps the last detail in the final error', async () => {
+  const client = await loadClient({
+    enabled: true,
+    apiKey: API_KEY,
+    additionalApiKeys: ['AIzaSy_second_key_1234567890'],
+  });
+  stubFetch([
+    jsonResponse({ error: { message: 'quota exhausted for the first key' } }, 429),
+    jsonResponse({ error: { message: 'quota exhausted for the second key' } }, 429),
+  ]);
+
+  await assert.rejects(client.generateChatResponseDetailed('p', [], {}), error => {
+    assert.match(error.message, /^Rate limited on /);
+    assert.ok(error.message.includes('quota exhausted for the second key'), error.message);
+    assert.ok(!error.message.includes('quota exhausted for the first key'), 'the last detail wins');
+    return true;
+  });
+});
+
+test('the API key never appears in a surfaced error', async () => {
+  const client = await loadClient();
+  const leaky = () => ({ error: { message: `Quota exceeded for key ${API_KEY}` } });
+
+  stubFetch([jsonResponse(leaky(), 429)]);
+  await assert.rejects(client.generateChatResponseDetailed('p', [], {}), error => {
+    assert.ok(!error.message.includes(API_KEY), error.message);
+    assert.match(error.message, /\[redacted\]/);
+    return true;
+  });
+
+  stubFetch([jsonResponse(leaky(), 503)]);
+  await assert.rejects(
+    client.callModelChatDetailed('gemini-2.5-flash', 'p', [], API_KEY, undefined, {}),
+    error => {
+      assert.ok(!error.message.includes(API_KEY), error.message);
+      assert.match(error.message, /\[redacted\]/);
+      return true;
+    }
+  );
+});
