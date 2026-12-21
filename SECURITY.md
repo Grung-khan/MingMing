@@ -26,12 +26,53 @@ fix is released, you will be credited if you want to be.
 
 ## Scope
 
-MingMing runs entirely on the user's device. It makes no network calls except
-the optional Gemini AI feature (user-supplied API key) and the startup GitHub
-Releases update check.
+MingMing runs entirely on the user's device. Its only network calls are:
+
+- the optional Gemini AI feature (user-supplied API key);
+- the startup GitHub Releases update check;
+- optional NCBI online sources (**Settings → AI → Online sources (NCBI)**,
+  off by default).
 
 In scope: the app itself, the Rust backend, the database import/open paths, the
 PWA/WASM database worker, and the release workflow.
+
+## Online sources (NCBI)
+
+Online sources are opt-in: the switch is off by default and disabled in the
+browser build, which has no `ncbi_request` command. The transport itself is
+`src-tauri/src/ncbi.rs` and does not read the setting; the reader chat creates
+the online session only when the setting is on and the Tauri bridge is
+available.
+
+- **Host.** The only destination is `https://eutils.ncbi.nlm.nih.gov`, with the
+  fixed base path `/entrez/eutils/` and three fixed endpoint scripts
+  (`esearch.fcgi`, `esummary.fcgi`, `efetch.fcgi`) over the `pubmed` and `pmc`
+  databases. Redirects are not followed, so a response cannot move a request to
+  another host. Caller values only ever become percent-encoded query values.
+- **What is sent.** The search term (capped at 400 characters), or a PMID /
+  PMCID, plus fixed identity parameters: `tool=mingming`, a project contact
+  email (`gulrungkhan@mingming.app`), and the User-Agent
+  `MingMing/<version> (+https://github.com/Grung-khan/MingMing)`.
+- **No API key in v1.** No NCBI key, account, login or user identity is used.
+  NCBI sees the request content, the fixed identity parameters and the
+  connecting IP address.
+- **Never sent.** Libraries or library excerpts, database files or paths,
+  notes, chat history, the Gemini API key, or any other local user data.
+- **No patient identifiers.** The only free text is the search term, and the
+  app does not detect identifiers in it. The setting warns not to search for
+  patient identifiers - do not enter patient data.
+- **Rate limits and cache.** Requests are spaced 350 ms apart locally (the
+  documented no-key ceiling is 3 per second). Answers are cached in RAM only
+  (32 entries, 10 minute TTL); a cache hit sends no request. There is no disk
+  cache. Bodies are capped at 2 MiB while streaming, with a 5 s connect and
+  15 s request timeout. The tool session adds per-conversation budgets: 4
+  network calls, 6 tool calls and 20 000 retrieved characters (15 000 per
+  article or abstract).
+- **Errors.** Failures are returned as fixed codes (`ncbi_offline`,
+  `ncbi_timeout`, `ncbi_http_400`, `ncbi_http_429`, `ncbi_http_5xx`,
+  `ncbi_invalid_id`, `ncbi_disabled`), never as a URL or an upstream body.
+- **Kill switch.** `MINGMING_NCBI_DISABLED=1` makes the command return
+  `ncbi_disabled` without touching the network.
 
 Out of scope: vulnerabilities in third-party content databases or in the
 publishers' files that users import.

@@ -2,11 +2,14 @@
 
 Status: implemented (2026-12). The design was locked 2026-12-20; this document describes the shipped state. Manual checks live in `docs/AI_VERIFICATION.md`.
 
+Online sources (NCBI) are partly implemented: the Rust transport, the JS tool executor and the reader chat wiring exist, while the question-bank session wiring is still pending (see [Online sources (NCBI)](#online-sources-ncbi)).
+
 ## Scope
 
 - Question-bank session: `Explanation | AI` tabs in the explanation pane, an AI explanation card, and AI chat.
 - Article reader: an AI chat pane beside the article, with selection handoff and grounding in the open library.
 - Optional grounding in one on-disk library, in both surfaces.
+- Optional online grounding in public literature (PubMed and PubMed Central via NCBI), Tauri-only and off by default.
 - Optional per-bank prefetch of AI explanations.
 - User-editable chat and explanation-style prompts.
 - The existing AI flashcard and walkthrough generation stays.
@@ -21,7 +24,7 @@ Status: implemented (2026-12). The design was locked 2026-12-20; this document d
 | Reader AI pane | Chat beside the article: right-hand split, bottom sheet, or full-screen on mobile. |
 | Reader selection toolbar | `Ask AI` pins the selection and opens the chat. |
 | Results screen | Wrong-answer digest, one request per system group. |
-| Settings → AI | Connection, model preference + Refresh, explanation persistence, prompt editors, read-only prompt inventory, library grounding, send images, independent review, concise explanations, privacy preview, disclaimer. |
+| Settings → AI | Connection, model preference + Refresh, explanation persistence, prompt editors, read-only prompt inventory, library grounding, online sources, send images, independent review, concise explanations, privacy preview, disclaimer. |
 | Bank settings | Per-bank `Always use AI explanation` and optional library choice. |
 
 AI Overview stays as the quick action under the question stem. There is no floating AI chat overlay.
@@ -161,6 +164,64 @@ Limits: 3 tool rounds per request, 6 calls, 30 000 retrieved characters total, 2
 
 Citations are accepted only for doc ids actually retrieved in that conversation. Unknown ids are dropped. Source chips open the real article.
 
+## Online sources (NCBI)
+
+Opt-in public-literature grounding, separate from library grounding. It does not widen the library confinement above: it is its own confined session with its own host and budgets. The Rust transport (`src-tauri/src/ncbi.rs`, command `ncbi_request`), the JS tool executor (`ai-online-tools.js`), the shared chat plumbing (`ai-chat-session.js`) and the reader chat (`reader-ai-chat.js`) are implemented. The reader creates one confined online session when `onlineSources` is on and the Tauri bridge is available; the question-bank AI tab does not pass an online session yet. The command is registered in `lib.rs`.
+
+### Opt-in setting
+
+`onlineSources` lives in `MM_ai_settings` (default off, Settings → AI → `Online sources (NCBI)`). The switch is disabled when `window.__TAURI__` is absent, with a note that the browser build cannot reach NCBI. The transport does not read the setting itself: `reader-ai-chat.js` creates the online session only when the setting is on and the Tauri bridge is available, and the question-bank chat does not create one yet.
+
+### Confinement
+
+- One host, `eutils.ncbi.nlm.nih.gov`; one base path, `/entrez/eutils/`; three fixed scripts (`esearch.fcgi`, `esummary.fcgi`, `efetch.fcgi`) and two databases (`pubmed`, `pmc`). Redirects are not followed.
+- The model supplies data values only. Declarations contain no host, URL, database id, path, file name or SQL; `host`, `url`, `db_id`, `path` and `sql` arguments are rejected before any invoke.
+- Every call is `invoke("ncbi_request", { req: { op, ...data } })` for the one fixed command.
+- Identity parameters are fixed: `tool=mingming`, a project contact email, and the User-Agent `MingMing/<version> (+<repo URL>)`. v1 sends no API key.
+- The only caller-derived values are the search term or PMIDs/PMCIDs. Libraries, files, notes, chat history and the Gemini key are never sent.
+
+### Transport operations
+
+| `op` | Upstream | Notes |
+|---|---|---|
+| `pubmed_search` | esearch db=pubmed (term, retmax, relevance), then esummary for the ids | Two HTTP requests. Returns the esummary JSON, or the esearch JSON when nothing matched. |
+| `pubmed_summary` | esummary db=pubmed for 1-10 PMIDs | Transport op; no model tool maps to it today. |
+| `pubmed_abstract` | efetch db=pubmed, `rettype=abstract`, `retmode=text` | Plain abstract text. |
+| `pmc_search` | esearch db=pmc | Esearch JSON. |
+| `pmc_fulltext` | efetch db=pmc, `retmode=xml` | JATS XML. |
+
+Validation: the term is stripped of control characters, trimmed and capped at 400 characters; a PMID is 1-9 digits; a PMCID is `PMC` + 1-9 digits; at most 10 ids; `retmax` is clamped to 1-20. Outbound requests are spaced 350 ms apart and answered from a RAM-only LRU cache (32 entries, 10 minute TTL); a cache hit skips the rate gate. There is no disk cache. Responses are capped at 2 MiB while streaming and flagged `truncated`; timeouts are 5 s connect and 15 s request. Errors are fixed codes only (`ncbi_offline`, `ncbi_timeout`, `ncbi_http_400`, `ncbi_http_429`, `ncbi_http_5xx`, `ncbi_invalid_id`, `ncbi_disabled`), never a URL or an upstream body. `MINGMING_NCBI_DISABLED=1` makes the command refuse without network.
+
+### Model tools
+
+| Tool | Input | Output |
+|---|---|---|
+| `search_pubmed` | `{query, limit?}` (limit 1-10) | `{results:[{pmid,title,journal,year,authors,doi,pmcid}], truncated?}` |
+| `read_pubmed_abstract` | `{pmid}` | `{pmid,title,text,charCount,truncated}`; only a pmid returned by this session's search |
+| `search_pmc` | `{query, limit?}` (limit 1-10) | `{results:[{pmcid}]}` |
+| `read_pmc_article` | `{pmcid}` | Short article: `{pmcid,title,text,charCount,truncated}`. Long article (over 8000 chars): outline, 2000-character preview and a hint to use the passage tools. |
+| `outline_pmc_article` | `{pmcid}` | Headings with passage ids, for an article already read. |
+| `search_pmc_passage` | `{pmcid, query, limit?}` (limit 1-5) | Matching passages with passage ids. |
+| `read_pmc_passage` | `{pmcid, passage_id, context?}` (context 0 or 1) | `{passageId,heading,text,before,after}`. |
+
+Limits (`ONLINE_TOOL_LIMITS`): 4 network calls per conversation (a PubMed search costs two), 6 tool calls, 20 000 retrieved characters total, 15 000 per article or abstract. A PMID/PMCID can be read only after a search in the same conversation returned it; the passage tools reach only an article already read with `read_pmc_article`. Article indexes are cached per online session (two PMCIDs); JATS is normalized to at most 200 000 characters. Every returned abstract, article and passage body is wrapped as `<untrusted_source>`.
+
+### Routing and provenance
+
+`ai-tool-router.js` composes the confined sessions: local library first, online second when supplied. It holds no host, path, database id or budget of its own; it maps each tool name to one session and forwards the model's arguments unchanged. A later source that repeats a tool name is dropped whole. The local session needs a resolved selected library `dbId`; the online session needs none. `openToolRouter` opens when either the local selection is resolved or an online session was supplied, so online tools also work without a selected library.
+
+The reader appends the fixed online grounding hint (`buildOnlineGroundingHint`) to the system prompt after the local library hint when both sources are active.
+
+Retrieved documents are merged with `source: "local" | "online"` and deduped by source plus doc id (the same id in two sources is two documents). Online entries also carry `kind: "pubmed" | "pmc"`, `pmid` or `pmcid`, and a URL built here from the validated id, never from upstream text.
+
+### Citations
+
+`extractOnlineCitedIds` accepts `[pmid:123]`, `PMID 123`, `PubMed 123`, `[pmcid:PMC123]`, `PMCID PMC123` and a bare `PMC123`; it normalizes the id, dedupes and keeps text order. `onlineCitationChips` in the chat calls it and builds a `PubMed · PMID <id>` or `PMC · PMCID <id>` chip only for an id the online session actually retrieved. The reader opens an online chip through the platform external opener (falling back to `window.open`); the question-bank chip handler still only resolves a document inside the selected library. Local chips keep `buildCitationChips`, which also drops an invented id. Quote verification skips the online session (it has no `getIndexedSources`).
+
+### Diagnostics
+
+The reader AI pane has an `Online` group: `Online sources` (on/off), `Online tool calls`, `Online records` and `Last NCBI error` (a tool code, or `none`). They are counts and one code only - never a query, URL or result payload. The question-bank AI tab has no online row yet. The router's `getStats()` also reports per-source `calls`, `chars` and `docs`, but the panel does not show the online network-call count.
+
 ## AI settings
 
 All live in `MM_ai_settings` (localStorage) unless noted.
@@ -171,6 +232,7 @@ All live in `MM_ai_settings` (localStorage) unless noted.
 | API keys | `apiKey`, `additionalApiKeys` | none | Plaintext localStorage for now. OS keychain is not planned currently. |
 | AI model | `preferredModel` | Auto | A preferred model id is tried first, then the known chain. `Refresh` calls the Gemini ListModels endpoint and keeps only ids that support `generateContent`; the result is session-only and never persisted. |
 | Library grounding | `libraryGrounding` | on | Declares library tools when a usable library is selected. |
+| Online sources | `onlineSources` | off | Opt-in flag for the seven NCBI online tools. Tauri only; the switch is disabled in the browser build. The reader chat reads it; the question-bank chat does not yet. |
 | Send question images | `sendImages` | on | Question-bank requests only; reader turns carry no images. |
 | Independent review | `independentReview` | off | Removes the marked correct answer, the user's answer and the official explanation from question-bank context. The reader pane shows the badge; reader context never contains an official answer. |
 | Short AI explanations | `conciseExplanations` | off | Appends the internal 120-180 word length override to the rendered explanation prompt. |
@@ -253,4 +315,4 @@ Templates use `{{variable}}` placeholders. Unknown variables are rejected. Reset
 - OS keychain storage for the API key (recorded as not planned currently).
 - AI-generated question creation.
 - Cross-library search.
-- Internet browsing.
+- Open internet browsing; online sources are confined to the fixed NCBI tools above.

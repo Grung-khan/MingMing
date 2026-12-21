@@ -35,6 +35,11 @@ otherwise. Record the diagnostic row or log line, not just "it failed".
 | LIB-03 | Saved library then removed/renamed on disk (or point `MM_qbank_ai_map.libraryKey` at a bogus id) | Reopen the AI tab | Message `Saved library "<key>" is not installed. Choose another library.`; no silent fallback to another library | Screenshot; `MM_qbank_ai_map` |
 | TOOL-01 | Library selected, grounding on | Ask a question that needs the library | Activity line `Finding articles...` → `Found N candidate articles`, then `Reading article...` → `Article read`; diagnostics `Tool calls` > 0 and `Retrieved docs` > 0 | `AI library tool call { tool, dbId, query, docId }`; diagnostics counts |
 | TOOL-02 | After TOOL-01 | Inspect Sources chips, click one | Chip label `title · Docs #id`; title names the library and provenance; click opens that article in the library viewer | Screenshot; console error `Library changed; reopen the source` |
+| ONL-01 | Settings → AI | Inspect Online sources (NCBI) | Off by default; toggling writes `MM_ai_settings.onlineSources` and survives reload; in the web/PWA build the switch is disabled with the note that the browser build cannot reach NCBI | Screenshot; `MM_ai_settings` |
+| ONL-02 | Tauri, key saved, Online sources On, reader AI chat open on an article | Ask for a PubMed topic, read one abstract, click the online chip | `search_pubmed` lists articles; `read_pubmed_abstract` returns untrusted-wrapped text; the chip reads `PubMed · PMID <id>` and opens the PubMed page externally | AI tool call logs; diagnostics `Online tool calls` / `Online records`; request to `eutils.ncbi.nlm.nih.gov` |
+| ONL-03 | Same, an open-access PMC article | Ask for detail from a PMC full text | `search_pmc` → `read_pmc_article` → outline/search/read passage; the cached article index serves the passage tools without a second HTTP request | Same; count requests (max 4 network calls per chat) |
+| ONL-04 | Tauri devtools, fresh app start | `await window.__TAURI__.core.invoke("ncbi_request", { req: { op: "pubmed_search", term: "heart failure", retmax: 5 } })` twice, then a different req | First answer `cached:false`; the repeat `cached:true` with no HTTP request; two consecutive real requests stay at least 350 ms apart | Response JSON (`status`, `cached`, `truncated`); devtools network timing |
+| ONL-05 | `npm run dev` (web/PWA) | Open Settings → AI | The Online sources row is visible but disabled with the browser-build note; the app has no NCBI request path | Screenshot |
 | PF-01 | AI tab Auto (sparkle) On, study mode | Open an unanswered question | Prefetch starts before submit but the explanation is not revealed until the answer is submitted | `AI explanation prefetch { questionId, references, library }` |
 | PF-02 | Auto Off | Open an unanswered question | No prefetch request, no explanation card work; diagnostics `Prefetch off`; no network call until Generate or Send | `AI explanation prefetch skipped { reason: "disabled" }` |
 | PF-03 | Auto On, exam mode | Open a question | No prefetch; exam mode pauses automatic AI | `AI explanation prefetch skipped { reason }`; devtools network |
@@ -61,6 +66,8 @@ otherwise. Record the diagnostic row or log line, not just "it failed".
 - **Tool session** — the confined, read-only executor bound to one selected library's `dbId`. It is
   `active` only when the resolved library matches the one the select shows, it is not mid-switch, and
   Settings → AI → Library grounding is on.
+- **Online session** — the confined NCBI executor (`ai-online-tools.js`) over the fixed
+  `ncbi_request` command. It has no database id, and its retrieved docs carry `source: online`.
 - Where diagnostics lives: the collapsible **AI diagnostics** block in the AI tab (counts and state
   only, never a stem, article body, or key), the devtools console via `logger` (`AI`,
   `AiTutorChat` contexts), the optional `ai-explanations.jsonl` sidecar, and Settings → AI for the
@@ -73,6 +80,10 @@ otherwise. Record the diagnostic row or log line, not just "it failed".
   `tauri:dev` run.
 - In the web/PWA build library grounding is hidden on purpose: the read-only AI library commands
   exist only in the desktop runtime.
+- Online sources are Tauri-only; the web/PWA build disables the switch. The question-bank AI tab
+  does not pass an online session yet, so ONL-02 and ONL-03 run in the reader chat.
+- v1 sends no NCBI API key: the local gate spaces requests 350 ms apart and a RAM-only cache answers
+  repeats.
 - The API key lives in localStorage (`MM_ai_settings`) **by design** for now. OS keychain storage is
   not planned currently; never copy the key into a report, log, screenshot, or backup.
 - A question-bank session needs the Tauri DB bridge, so browser-based verification can only cover
@@ -85,6 +96,9 @@ otherwise. Record the diagnostic row or log line, not just "it failed".
 - References: the count matches the bank and a `0` is stated explicitly, never blank.
 - Independent review: while On, no correct answer or official explanation reaches the AI context.
 - Library: only the selected library is reachable; power off means zero tools declared.
+- Online (reader): off unless enabled; only `eutils.ncbi.nlm.nih.gov` is contacted; no library,
+  file, note, chat or API-key content leaves; every online chip maps to an id retrieved in that
+  conversation.
 - Tools: every source chip maps to a document retrieved in that same conversation.
 - Prefetch: zero automatic calls unless Auto is On in study/review mode.
 - Persistence: the sidecar exists only when opted in, only in the bank folder, and Clear saved removes it.
