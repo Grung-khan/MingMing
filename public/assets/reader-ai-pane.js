@@ -22,6 +22,7 @@ export function ReaderAiPane({
     isLoading = false,
     error = null,
     toolActivity = null,
+    diagnostics = null,
     isAIAvailable = false,
     suggestedQuestions = [],
     onSendMessage,
@@ -65,6 +66,27 @@ export function ReaderAiPane({
         : resolvedLibraryName
             ? `Library: ${resolvedLibraryName}`
             : "";
+
+    // A collapsible snapshot of what the chat actually received. It renders
+    // only when the caller supplies it, and it is closed by default so it
+    // never competes with the thread. Same muted small-text style as the
+    // header chips; no disclaimer (that lives in Settings -> AI).
+    const diag = diagnostics && typeof diagnostics === "object" ? diagnostics : null;
+    const yesNo = value => value ? "yes" : "no";
+    const diagnosticRows = diag ? [
+        [ "Article", [ diag.articleId, diag.articleTitle ].filter(Boolean).join(" · ") || "(none)" ],
+        [ "Section", diag.sectionLabel || "(none)" ],
+        [ "Section chars", `${diag.sectionChars || 0} · source ${diag.sectionSource || "none"}` ],
+        [ "Library", [ diag.libraryName, diag.libraryKey ].filter(Boolean).join(" · ") || "(none)" ],
+        [ "DB id", diag.dbIdPresent ? "present" : "missing" ],
+        [ "Registered", yesNo(diag.registered) ],
+        [ "Grounding", diag.grounding ? "on" : "off" ],
+        [ "Independent review", diag.independentReview ? "on" : "off" ],
+        [ "Tools declared", yesNo(diag.toolsDeclared) ],
+        [ "Tool calls", String(diag.toolCalls || 0) ],
+        [ "Docs retrieved", String(diag.docsRetrieved || 0) ],
+        [ "Last AI error", diag.lastAiError || "none" ]
+    ] : [];
 
     const emptyState = s.jsxs("div", {
         className: "mm-reader-ai-empty flex flex-col items-center justify-center px-3 py-6 text-center",
@@ -156,6 +178,33 @@ export function ReaderAiPane({
                                 children: "×"
                             })
                         ]
+                    })
+                ]
+            }),
+            diagnosticRows.length > 0 && s.jsxs("details", {
+                className: "mm-reader-ai-diagnostics border-b px-2 py-1 text-[10px] leading-snug",
+                style: {
+                    borderColor: "var(--mm-exp-border)",
+                    color: "var(--mm-exp-muted)"
+                },
+                children: [
+                    s.jsx("summary", {
+                        className: "cursor-pointer select-none font-semibold uppercase tracking-wide",
+                        children: "AI diagnostics"
+                    }),
+                    s.jsx("dl", {
+                        className: "mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5",
+                        children: diagnosticRows.flatMap(([ label, value ]) => [
+                            s.jsx("dt", {
+                                className: "opacity-70",
+                                children: label
+                            }, `dt-${label}`),
+                            s.jsx("dd", {
+                                className: "truncate",
+                                title: value,
+                                children: value
+                            }, `dd-${label}`)
+                        ])
                     })
                 ]
             }),

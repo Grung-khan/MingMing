@@ -14,6 +14,14 @@ const ASSETS = path.join(process.cwd(), 'public', 'assets');
 const MODULE = path.join(ASSETS, 'reader-ai-chat.js');
 const REGISTRY_MODULE = path.join(ASSETS, 'ai-prompt-registry.js');
 
+function between(source, start, end) {
+    const from = source.indexOf(start);
+    assert.ok(from >= 0, `missing start marker: ${start}`);
+    const to = source.indexOf(end, from + start.length);
+    assert.ok(to > from, `missing end marker: ${end}`);
+    return source.slice(from, to);
+}
+
 let loaded = null;
 function load() {
     if (!loaded) loaded = import(pathToFileURL(MODULE).href);
@@ -173,6 +181,23 @@ test('a selected library with grounding on enables tools, the hint and bounded r
     assert.ok(turn.systemPrompt.includes('Cardio Library'));
     assert.equal(turn.maxToolRounds, 3);
     assert.deepEqual(turn.historyOptions, {}, 'the reader adds no history override; transport defaults apply');
+});
+
+// ---- turn diagnostics ----------------------------------------------------
+
+test('the turn logs its shape, never the prompt or article text', () => {
+    const source = fs.readFileSync(MODULE, 'utf8');
+    assert.match(source, /import \{ logger \} from "\.\/logger\.js";/);
+    const log = between(source, 'logger.info("AI reader turn"', '}, "AI");');
+    for (const field of [
+        'articleId: articleDocIdOf(article)',
+        'sectionChars: trimmed(sectionText).length',
+        'library: canUseLibrary(library)',
+        'tools: turn.tools'
+    ]) {
+        assert.ok(log.includes(field), `missing ${field}`);
+    }
+    assert.doesNotMatch(log, /systemPrompt|sectionText:|articleText|latestUserMessage|selectedText/);
 });
 
 // ---- modes ---------------------------------------------------------------
