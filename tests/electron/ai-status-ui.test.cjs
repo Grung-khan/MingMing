@@ -168,6 +168,42 @@ test('ToolActivityLine stays as a backward-compatible export', () => {
     assert.equal(ToolActivityLine({ activity: null }), null, 'nothing renders when idle');
 });
 
+test('the tool tag renders once, before the label, inside the single live region', () => {
+    const { AiStatusLine } = loadChatUi();
+    const tree = AiStatusLine({
+        activity: { label: 'Searching PubMed for "sepsis"', tone: 'neutral', tool: 'search_pubmed' },
+    });
+
+    const regions = findAll(tree, node => node.props?.role === 'status');
+    assert.equal(regions.length, 1, 'one live region per surface');
+    assert.equal(regions[0].props['aria-live'], 'polite');
+
+    const tags = findAll(tree, hasClass('mm-ai-status-tool'));
+    assert.equal(tags.length, 1, 'one tag');
+    const tag = tags[0];
+    assert.equal(textOf(tag), 'search_pubmed');
+    assert.equal(tag.props.style.fontSize, '10px');
+    assert.match(String(tag.props.style.fontFamily), /monospace/);
+    assert.equal(tag.props.style.whiteSpace, 'nowrap');
+    assert.equal(tag.props.style.color, 'var(--mm-exp-muted)');
+
+    const children = tree.props.children.filter(Boolean);
+    assert.ok(hasClass('mm-ai-status-tool')(children[0]), 'tag comes before the label');
+    assert.ok(hasClass('mm-ai-status-label')(children[1]));
+});
+
+test('the tool tag is bounded and absent when the activity has no tool', () => {
+    const { AiStatusLine } = loadChatUi();
+
+    const long = AiStatusLine({ activity: { label: 'x', tone: 'neutral', tool: 't'.repeat(80) } });
+    const tags = findAll(long, hasClass('mm-ai-status-tool'));
+    assert.equal(tags.length, 1);
+    assert.equal(textOf(tags[0]).length, 40);
+
+    const none = AiStatusLine({ activity: { label: 'Searching library...', tone: 'neutral' } });
+    assert.equal(findAll(none, hasClass('mm-ai-status-tool')).length, 0);
+});
+
 // ---- diagnostics ----------------------------------------------------------
 
 const GROUPS = [

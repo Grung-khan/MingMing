@@ -13,9 +13,23 @@ const { pathToFileURL } = require('node:url');
 const MODULE = path.join(process.cwd(), 'public', 'assets', 'ai-library-grounding.js');
 let loaded = null;
 
-function load() {
+function loadRaw() {
     if (!loaded) loaded = import(pathToFileURL(MODULE).href);
     return loaded;
+}
+
+// describeToolEvent also reports the tool name. The legacy assertions below
+// pin only the label/tone contract, so this wrapper drops the extra field;
+// the online-tool tests use loadRaw() to check it.
+async function load() {
+    const module = await loadRaw();
+    return {
+        ...module,
+        describeToolEvent: (...args) => {
+            const { label, tone } = module.describeToolEvent(...args);
+            return { label, tone };
+        },
+    };
 }
 
 // Run `fn` with globalThis.window temporarily replaced.
@@ -518,7 +532,7 @@ test('unknown tools and bad input get a safe default event', async () => {
     const { describeToolEvent } = await load();
 
     assert.deepEqual(describeToolEvent('nope', 'call'), {
-        label: 'Using library tool...',
+        label: 'Using nope...',
         tone: 'neutral',
     });
 
@@ -1081,4 +1095,154 @@ test('the figure tools have their own activity labels', async () => {
         assert.ok(failed.label.length <= 120);
     }
     assert.ok(describeToolEvent('read_figure', 'result', { ok: false }).label.startsWith('Figure read failed'));
+});
+
+// ---- online source tools --------------------------------------------------
+
+test('online tool calls name their source and target', async () => {
+    const { describeToolEvent } = await loadRaw();
+
+    const cases = [
+        ['search_pubmed', { query: 'heart failure' }, 'Searching PubMed for "heart failure"'],
+        ['read_pubmed_abstract', { pmid: '12345' }, 'Reading PubMed abstract #12345'],
+        ['search_pmc', { query: 'sepsis trial' }, 'Searching PubMed Central for "sepsis trial"'],
+        ['read_pmc_article', { pmcid: 'PMC1234' }, 'Reading online article PMC1234'],
+        ['outline_pmc_article', { pmcid: 'PMC1234' }, 'Checking structure of PMC1234'],
+        ['search_pmc_passage', { pmcid: 'PMC1234', query: 'mortality' }, 'Searching online article for "mortality"'],
+        ['read_pmc_passage', { pmcid: 'PMC1234', passage_id: 'p3' }, 'Reading online passage #p3'],
+    ];
+
+    for (const [ tool, args, label ] of cases) {
+        const event = describeToolEvent(tool, 'call', undefined, { args });
+        assert.equal(event.label, label, tool);
+        assert.equal(event.tone, 'neutral', tool);
+        assert.equal(event.tool, tool);
+    }
+});
+
+test('online tool results report counts and ids, never content', async () => {
+    const { describeToolEvent } = await loadRaw();
+    const secret = 'SECRET_ARTICLE_BODY';
+
+    const cases = [
+        [ 'search_pubmed', { ok: true, data: { results: [{ pmid: '1' }, { pmid: '2' }, { pmid: '3' }] } }, 'PubMed: 3 articles' ],
+        [ 'search_pubmed', { ok: true, data: { results: [] } }, 'PubMed: 0 articles' ],
+        [
+            'read_pubmed_abstract',
+            { ok: true, data: { pmid: '12345', title: secret, text: secret } },
+            'Read PubMed abstract #12345',
+        ],
+        [ 'search_pmc', { ok: true, data: { results: [{ pmcid: 'PMC1' }] } }, 'PubMed Central: 1 article' ],
+        [
+            'read_pmc_article',
+            { ok: true, data: { pmcid: 'PMC1', title: secret, text: secret, charCount: 1200 } },
+            'Read online article · 1200 chars',
+        ],
+        [
+            'read_pmc_article',
+            { ok: true, data: { pmcid: 'PMC1', title: secret, text: secret, outline: { passages: 30, headings: [{ text: secret }] } } },
+            'Read online article · 30 passages',
+        ],
+        [ 'outline_pmc_article', { ok: true, data: { pmcid: 'PMC1', headings: [{ text: secret }, {}] } }, 'Outline: 2 headings' ],
+        [ 'search_pmc_passage', { ok: true, data: { matches: [{ text: secret }, {}] } }, 'Online article: 2 passages matched' ],
+        [
+            'read_pmc_passage',
+            { ok: true, data: { passageId: 'p3', heading: secret, text: secret, before: secret, after: secret } },
+            'Read online passage #p3',
+        ],
+    ];
+
+    for (const [ tool, outcome, label ] of cases) {
+        const event = describeToolEvent(tool, 'result', outcome);
+        assert.equal(event.label, label, tool);
+        assert.equal(event.tone, 'success', tool);
+        assert.equal(event.tool, tool);
+        assert.ok(!event.label.includes(secret), `${tool} leaked content: ${event.label}`);
+    }
+});
+
+test('online tool failures name the source and stay one bounded line', async () => {
+    const { describeToolEvent } = await loadRaw();
+
+    const verbs = {
+        search_pubmed: 'PubMed search',
+        read_pubmed_abstract: 'PubMed abstract',
+        search_pmc: 'PubMed Central search',
+        read_pmc_article: 'Online article read',
+        outline_pmc_article: 'Online article outline',
+        search_pmc_passage: 'Online article search',
+        read_pmc_passage: 'Online passage read',
+    };
+
+    for (const [ tool, verb ] of Object.entries(verbs)) {
+        const event = describeToolEvent(tool, 'result', {
+            ok: false,
+            reason: 'open /home/alice/secret.db failed\nncbi_http_429',
+        });
+        assert.equal(event.tone, 'error', tool);
+        assert.ok(event.label.startsWith(`${verb} failed`), `${tool}: ${event.label}`);
+        assert.ok(!event.label.includes('/home/alice'), event.label);
+        assert.ok(!event.label.includes('\n'), event.label);
+        assert.ok(event.label.length <= 120, `${tool}: ${event.label.length} chars`);
+        assert.equal(event.tool, tool);
+    }
+
+    assert.equal(describeToolEvent('search_pubmed', 'result', { ok: false }).label, 'PubMed search failed');
+});
+
+test('online query and id values are bounded and sanitized', async () => {
+    const { describeToolEvent } = await loadRaw();
+    const raw = `<b>${'a'.repeat(200)}</b>\n\t${'b'.repeat(50)}`;
+
+    const searches = [
+        [ 'search_pubmed', { query: raw }, 'Searching PubMed for "' ],
+        [ 'search_pmc', { query: raw }, 'Searching PubMed Central for "' ],
+        [ 'search_pmc_passage', { pmcid: 'PMC1', query: raw }, 'Searching online article for "' ],
+    ];
+    for (const [ tool, args, prefix ] of searches) {
+        const event = describeToolEvent(tool, 'call', undefined, { args });
+        assert.ok(event.label.startsWith(prefix), event.label);
+        assert.ok(event.label.endsWith('"'), event.label);
+        const quoted = event.label.slice(prefix.length, -1);
+        assert.ok(quoted.length <= 48, `${tool} query was ${quoted.length} chars`);
+        assert.ok(!/[<>\n\t]/.test(event.label), event.label);
+    }
+
+    const longId = 'x'.repeat(300);
+    const read = describeToolEvent('read_pubmed_abstract', 'call', undefined, { args: { pmid: longId } });
+    assert.ok(read.label.length <= 120);
+    const id = read.label.slice('Reading PubMed abstract #'.length);
+    assert.ok(id.length <= 24, `id was ${id.length} chars`);
+
+    const long = describeToolEvent(
+        'read_pmc_article',
+        'result',
+        { ok: true, data: { outline: { passages: 999999 } } },
+        { round: 3, maxRounds: 3 },
+    );
+    assert.ok(long.label.length <= 120);
+});
+
+test('every event carries a safe tool name', async () => {
+    const { describeToolEvent } = await loadRaw();
+
+    assert.equal(describeToolEvent('search_pubmed', 'call').tool, 'search_pubmed');
+    assert.equal(describeToolEvent('nope', 'call').tool, 'nope');
+    assert.equal(describeToolEvent(null, 'call').tool, 'tool');
+    assert.equal(describeToolEvent(undefined, 'result').tool, 'tool');
+
+    const long = describeToolEvent(`<b>${'t'.repeat(100)}</b>`, 'call');
+    assert.ok(long.tool.length <= 40, `${long.tool.length} chars`);
+    assert.ok(!long.tool.includes('<'));
+    assert.ok(long.label.length <= 120);
+
+    // The legacy fields are unchanged; tool is the only addition.
+    assert.deepEqual(Object.keys(describeToolEvent('search_library', 'call')).sort(), ['label', 'tone', 'tool']);
+});
+
+test('an unlabelled tool still names itself in the fallback', async () => {
+    const { describeToolEvent } = await loadRaw();
+
+    assert.equal(describeToolEvent('mystery_tool', 'call').label, 'Using mystery_tool...');
+    assert.equal(describeToolEvent('mystery_tool', 'result', { ok: true }).tool, 'mystery_tool');
 });

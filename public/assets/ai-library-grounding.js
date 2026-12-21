@@ -385,6 +385,43 @@ const TOOL_EVENT_TEXT = Object.freeze({
         success: "Figure read",
         failure: "Figure read failed",
     }),
+    // Online source tools (NCBI). Each string names its source so an
+    // unlabelled online call is still identifiable in the status line.
+    search_pubmed: Object.freeze({
+        call: "Searching PubMed...",
+        success: "PubMed search finished",
+        failure: "PubMed search failed",
+    }),
+    read_pubmed_abstract: Object.freeze({
+        call: "Reading PubMed abstract...",
+        success: "PubMed abstract read",
+        failure: "PubMed abstract failed",
+    }),
+    search_pmc: Object.freeze({
+        call: "Searching PubMed Central...",
+        success: "PubMed Central search finished",
+        failure: "PubMed Central search failed",
+    }),
+    read_pmc_article: Object.freeze({
+        call: "Reading online article...",
+        success: "Online article read",
+        failure: "Online article read failed",
+    }),
+    outline_pmc_article: Object.freeze({
+        call: "Checking online article structure...",
+        success: "Online article outline ready",
+        failure: "Online article outline failed",
+    }),
+    search_pmc_passage: Object.freeze({
+        call: "Searching online article...",
+        success: "Online article search finished",
+        failure: "Online article search failed",
+    }),
+    read_pmc_passage: Object.freeze({
+        call: "Reading online passage...",
+        success: "Online passage read",
+        failure: "Online passage read failed",
+    }),
     default: Object.freeze({
         call: "Using library tool...",
         success: "Library tool finished",
@@ -400,6 +437,20 @@ const QUERY_MAX_CHARS = 48;
 const DOC_TITLE_MAX_CHARS = 40;
 const ID_MAX_CHARS = 24;
 const REASON_MAX_CHARS = 80;
+// A tool name is shown as a tag next to the label; it is a fixed identifier,
+// but it is still bounded in case a caller passes something else.
+const TOOL_NAME_MAX_CHARS = 40;
+
+// The online source tools report their counts even without a context object.
+const ONLINE_TOOL_NAMES = Object.freeze([
+    "search_pubmed",
+    "read_pubmed_abstract",
+    "search_pmc",
+    "read_pmc_article",
+    "outline_pmc_article",
+    "search_pmc_passage",
+    "read_pmc_passage",
+]);
 
 // The verb in "{verb} failed: ...", per tool.
 const TOOL_VERB = Object.freeze({
@@ -413,6 +464,13 @@ const TOOL_VERB = Object.freeze({
     read_passage: "Passage read",
     search_figures: "Figure search",
     read_figure: "Figure read",
+    search_pubmed: "PubMed search",
+    read_pubmed_abstract: "PubMed abstract",
+    search_pmc: "PubMed Central search",
+    read_pmc_article: "Online article read",
+    outline_pmc_article: "Online article outline",
+    search_pmc_passage: "Online article search",
+    read_pmc_passage: "Online passage read",
     default: "Library tool",
 });
 
@@ -455,6 +513,13 @@ function sanitizeId(value) {
 // paths masked, bounded so an activity line stays one line.
 function sanitizeReason(value) {
     return stripPathRuns(flattenLine(value, REASON_MAX_CHARS));
+}
+
+// The tool tag carried alongside the label. Identifiers are minimal tokens:
+// flattened to one line, path-like runs masked, capped.
+function safeToolName(value) {
+    const name = flattenLine(stripPathRuns(flattenLine(value)), TOOL_NAME_MAX_CHARS);
+    return name || "tool";
 }
 
 // The fixed sentence carried by outcome.error, or "" when there is none.
@@ -555,6 +620,34 @@ function richCallLabel(toolName, args) {
             if (passageId) return `Reading passage #${passageId}`;
             return "";
         }
+        case "search_pubmed": {
+            const query = sanitizeQuery(a.query);
+            return query ? `Searching PubMed for "${query}"` : "";
+        }
+        case "read_pubmed_abstract": {
+            const pmid = sanitizeId(a.pmid);
+            return pmid ? `Reading PubMed abstract #${pmid}` : "";
+        }
+        case "search_pmc": {
+            const query = sanitizeQuery(a.query);
+            return query ? `Searching PubMed Central for "${query}"` : "";
+        }
+        case "read_pmc_article": {
+            const pmcid = sanitizeId(a.pmcid);
+            return pmcid ? `Reading online article ${pmcid}` : "";
+        }
+        case "outline_pmc_article": {
+            const pmcid = sanitizeId(a.pmcid);
+            return pmcid ? `Checking structure of ${pmcid}` : "";
+        }
+        case "search_pmc_passage": {
+            const query = sanitizeQuery(a.query);
+            return query ? `Searching online article for "${query}"` : "";
+        }
+        case "read_pmc_passage": {
+            const id = sanitizeId(a.passage_id ?? a.passageId);
+            return id ? `Reading online passage #${id}` : "";
+        }
         default:
             return "";
     }
@@ -613,13 +706,40 @@ function richResultLabel(toolName, outcome) {
             const figureId = sanitizeId(data.figureId ?? data.figure_id);
             return figureId ? `Read figure ${figureId}` : "Read figure";
         }
+        case "search_pubmed":
+            return `PubMed: ${counted(listLength(data, "results"), "article", "articles")}`;
+        case "read_pubmed_abstract": {
+            const pmid = sanitizeId(data.pmid);
+            return pmid ? `Read PubMed abstract #${pmid}` : "Read PubMed abstract";
+        }
+        case "search_pmc":
+            return `PubMed Central: ${counted(listLength(data, "results"), "article", "articles")}`;
+        case "read_pmc_article": {
+            // A long article returns an outline with its passage count; a short
+            // one only its character count. Neither body text is read.
+            const outline = data.outline && typeof data.outline === "object" ? data.outline : null;
+            const passages = outline ? Number(outline.passages) : NaN;
+            if (Number.isFinite(passages)) return `Read online article · ${counted(passages, "passage", "passages")}`;
+            const charCount = Number(data.charCount);
+            if (Number.isFinite(charCount) && charCount > 0) return `Read online article · ${charCount} chars`;
+            return "Read online article";
+        }
+        case "outline_pmc_article":
+            return `Outline: ${counted(listLength(data, "headings"), "heading", "headings")}`;
+        case "search_pmc_passage":
+            return `Online article: ${counted(listLength(data, "matches"), "passage", "passages")} matched`;
+        case "read_pmc_passage": {
+            const passageId = sanitizeId(data.passageId ?? data.passage_id);
+            return passageId ? `Read online passage #${passageId}` : "Read online passage";
+        }
         default:
             return "";
     }
 }
 
-// The activity line for one tool call or its result. It carries a label and a
-// tone only: never article text, and never more than 120 characters.
+// The activity line for one tool call or its result. It carries a label, a
+// tone and the tool name: never article text, and never more than 120
+// characters.
 //
 // `context` is optional: { args, round, maxRounds }. Without it the legacy
 // labels are kept verbatim. With it, the line names the operation and its
@@ -627,6 +747,7 @@ function richResultLabel(toolName, outcome) {
 export function describeToolEvent(toolName, phase, outcome, context) {
     const known = typeof toolName === "string" && Object.prototype.hasOwnProperty.call(TOOL_EVENT_TEXT, toolName);
     const tool = known ? TOOL_EVENT_TEXT[toolName] : TOOL_EVENT_TEXT.default;
+    const toolTag = safeToolName(toolName);
     const hasContext = Boolean(context && typeof context === "object" && !Array.isArray(context));
     const prefix = roundPrefix(context);
 
@@ -635,10 +756,13 @@ export function describeToolEvent(toolName, phase, outcome, context) {
         const room = Math.max(0, LABEL_MAX_CHARS - prefix.length);
         return `${prefix}${text.slice(0, room)}`.slice(0, LABEL_MAX_CHARS);
     };
+    const event = (label, tone) => ({ label: bounded(label), tone, tool: toolTag });
 
     if (phase !== "result") {
         const rich = hasContext ? richCallLabel(toolName, context.args) : "";
-        return { label: bounded(rich || tool.call), tone: "neutral" };
+        // An unknown tool still names itself: never a generic "Working...".
+        const fallback = known ? tool.call : `Using ${toolTag}...`;
+        return event(rich || fallback, "neutral");
     }
 
     const failed =
@@ -648,21 +772,27 @@ export function describeToolEvent(toolName, phase, outcome, context) {
     if (!failed) {
         if (hasContext) {
             const rich = richResultLabel(toolName, outcome);
-            if (rich) return { label: bounded(rich), tone: "success" };
+            if (rich) return event(rich, "success");
         }
         if (toolName === "find_articles") {
-            return { label: bounded(`Found ${counted(candidateCount(outcome), "candidate article", "candidate articles")}`), tone: "success" };
+            return event(`Found ${counted(candidateCount(outcome), "candidate article", "candidate articles")}`, "success");
         }
         // The figure tools report their count or figure id even without a
         // context object: that is their success label.
         if (toolName === "search_figures" || toolName === "read_figure") {
             const rich = richResultLabel(toolName, outcome);
-            if (rich) return { label: bounded(rich), tone: "success" };
+            if (rich) return event(rich, "success");
         }
-        return { label: bounded(tool.success), tone: "success" };
+        // The online source tools likewise report their counts and ids
+        // without a context object.
+        if (ONLINE_TOOL_NAMES.includes(toolName)) {
+            const rich = richResultLabel(toolName, outcome);
+            if (rich) return event(rich, "success");
+        }
+        return event(tool.success, "success");
     }
 
-    const verb = known ? TOOL_VERB[toolName] : TOOL_VERB.default;
+    const verb = known ? TOOL_VERB[toolName] : toolTag;
     const reason = eventReason(outcome);
-    return { label: bounded(reason ? `${verb} failed: ${reason}` : `${verb} failed`), tone: "error" };
+    return event(reason ? `${verb} failed: ${reason}` : `${verb} failed`, "error");
 }
