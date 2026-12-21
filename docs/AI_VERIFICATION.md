@@ -44,7 +44,7 @@ otherwise. Record the diagnostic row or log line, not just "it failed".
 | BK-01 | Prompt override + per-bank AI map set | Export backup, inspect JSON | `aiPrompts` and `qbankAiMap` present; no `apiKey`, no `MM_ai_settings` | `Data exported successfully`; grep the file for `apiKey` |
 | BK-02 | Backup that contains `MM_ai_settings` | Import it | Stored key is unchanged; secret store refused | `Backup import: refused a secret AI store { key }` |
 | RS-01 | Key, prompt override, per-bank map set | Reset Progress, confirm, reload | Progress gone; `MM_ai_settings`, `MM_ai_prompts`, `MM_qbank_ai_map` still present; AI still configured | localStorage listing after reload |
-| RD-01 | Reader AI chat | Open the reader AI pane and send one prompt | **PENDING** until the feature is declared shipped; do not fail a build on this row | n/a |
+| RD-01 | Reader AI chat | Open an article, open the AI pane, send one prompt | Right-hand split above 680px (sheet below, fullscreen on mobile); tools declared once the library is registered; the answer cites only documents retrieved in that chat | `AI reader library { id, registered, grounding }`; `AI reader turn { library, tools, sectionChars }`; `AI chat send { library, tools, scopeId }` |
 | MOB-01 | Android build | Focus the composer with the soft keyboard open | Composer and send button stay visible above the keyboard; typing works; Enter sends, Shift+Enter inserts a newline | Screenshot; `AI chat failed { message, code }` |
 | MOB-02 | Android build | Tap the library select | Native picker opens; choosing a library registers it; send stays disabled while it is busy | Screenshot; diagnostics `Library … busy` |
 | MOB-03 | Android build | Long-press an AI answer, then a chip | Native selection/copy works on the text; chips and buttons still respond to tap, no stuck context menu | Screenshot |
@@ -89,5 +89,5 @@ otherwise. Record the diagnostic row or log line, not just "it failed".
 - Prefetch: zero automatic calls unless Auto is On in study/review mode.
 - Persistence: the sidecar exists only when opted in, only in the bank folder, and Clear saved removes it.
 - Backup/reset: the key is never exported or imported; Reset Progress keeps all three AI stores.
-- Reader chat: deferred (PENDING row).
+- Reader chat: right-hand split above 680px, sheet below, fullscreen on mobile; history per article in RAM only.
 - Mobile: composer usable with the keyboard open; native select and long-press behave.
