@@ -59,6 +59,11 @@ function loadSanitizer() {
     return new Function(`${source}\n}; return sanitizeRegistrationError;`)();
 }
 
+function loadLibraryIdNormalizer() {
+    const source = between(ADAPTER, 'function normalizeAiLibraryId', '\n}');
+    return new Function(`${source}\n}; return normalizeAiLibraryId;`)();
+}
+
 // ---- module wiring -------------------------------------------------------
 
 test('the reader imports the neutral chat hook and pane, never qbank', () => {
@@ -184,9 +189,11 @@ test('the AI toggle lives in the top bar and is gated by the aiChatbot setting',
 // ---- library + context binding -------------------------------------------
 
 test('grounding is bound to this database only, or to nothing', () => {
-    assert.match(ADAPTER, /const aiLibraryKey = databaseConfig\?\.id \|\| "";/);
+    // One normalized id feeds the key, the selection and the registration.
+    assert.match(ADAPTER, /const aiLibraryId = normalizeAiLibraryId\(databaseConfig\);/);
+    assert.match(ADAPTER, /const aiLibraryKey = aiLibraryId;/);
     assert.match(ADAPTER, /const aiLibraryName = libraryName \|\| databaseConfig\?\.name \|\| "";/);
-    assert.match(ADAPTER, /const aiLibraryDbId = databaseConfig\?\.id \|\| "";/);
+    assert.match(ADAPTER, /const aiLibraryDbId = aiLibraryId;/);
     assert.match(ADAPTER, /selected: \{\n            key: aiLibraryKey,\n            name: aiLibraryName,\n            dbId: aiLibraryDbId\n        \},\n        busy: !1/);
     assert.match(ADAPTER, /aiChatOpen && aiLibraryKey && aiLibraryName && aiLibraryDbId && libraryRegisteredFor === aiLibraryDbId \?/);
     assert.match(ADAPTER, /library: aiLibrary,/);
@@ -196,7 +203,9 @@ test('grounding is bound to this database only, or to nothing', () => {
 
 test('the local library is registered with the pool before grounding is exposed', () => {
     const effect = between(ADAPTER, 'const [libraryRegisteredFor, setLibraryRegisteredFor] = r.useState("");', 'const aiLibrary = aiChatOpen');
-    // Registration is gated on the open chat and a local:<name> id.
+    // Registration runs for the normalized id (local:<name>), gated on the
+    // open chat.
+    assert.match(effect, /const id = aiLibraryId;/);
     assert.match(effect, /if \(!aiChatOpen \|\| !\/\^local:\/i\.test\(id\)\) \{/);
     assert.match(effect, /const name = id\.replace\(\/\^local:\/i, ""\);/);
     // Reuses the existing index.js import pattern, not a new static import.
@@ -231,7 +240,7 @@ test('library status is off, pending, ready or unavailable, with a retry', () =>
     assert.match(retry, /setLibraryRegistrationFailedFor\(""\);/);
     assert.match(retry, /setLibraryRegistrationError\(\{ id: "", reason: "" \}\);/);
     assert.match(retry, /setLibraryRegistrationAttempt\(attempt => attempt \+ 1\);/);
-    assert.match(ADAPTER, /\}, \[ aiChatOpen, databaseConfig\?\.id, databaseConfig\?\.manifest\?\.primaryDb, libraryRegistrationAttempt \]\);/);
+    assert.match(ADAPTER, /\}, \[ aiChatOpen, aiLibraryId, databaseConfig\?\.manifest\?\.primaryDb, libraryRegistrationAttempt \]\);/);
 
     const status = between(ADAPTER, 'const aiLibraryRegistered =', '// Read-only snapshot');
     for (const value of [ '"off"', '"ready"', '"unavailable"', '"pending"' ]) {
@@ -421,7 +430,18 @@ test('a failed service registration falls back to a direct db_register for the s
     assert.match(effect, /markFailed\("direct"/);
 });
 
-test('the diagnostics expose the registration error for the selected id', () => {
+test('the AI library id is normalized once from the path or a bare id', () => {
+    const normalize = loadLibraryIdNormalizer();
+
+    assert.equal(normalize({ path: 'local:uworld-step1', id: 'ignored' }), 'local:uworld-step1', 'a local: path wins');
+    assert.equal(normalize({ id: 'uworldstep1library-september-2026' }), 'local:uworldstep1library-september-2026');
+    assert.equal(normalize({ id: 'local:already' }), 'local:already', 'an already-prefixed id is kept');
+    assert.equal(normalize({ path: '/abs/path.db', id: 'bare' }), 'local:bare', 'a non-local path is never used');
+    assert.equal(normalize({}), '');
+    assert.equal(normalize(null), '');
+});
+
+test('the diagnostics expose the real db id and the registration error', () => {
     assert.match(ADAPTER, /libraryRegistrationError: aiLibraryRegistrationError/);
     const reason = between(ADAPTER, 'const aiLibraryRegistrationError =', ';');
     assert.match(reason, /libraryRegistrationError\.id === aiLibraryDbId/);
@@ -468,7 +488,7 @@ test('the diagnostics snapshot mirrors what the next turn will see', () => {
         'sectionSource: aiSectionText.source',
         'libraryName: aiLibraryName',
         'libraryKey: aiLibraryKey',
-        'dbIdPresent: !!aiLibraryDbId',
+        'dbId: aiLibraryDbId',
         'registered: !!libraryRegisteredFor && libraryRegisteredFor === aiLibraryDbId',
         'libraryStatus: aiLibraryStatus',
         'grounding: aiSettings.libraryGrounding === !0',

@@ -6027,6 +6027,20 @@ function readAiChatWidth() {
 // ----------------------------------------------------------------
 // ReaderLayout — main reader layout with sidebar & content
 // ----------------------------------------------------------------
+// One normalized AI library id. The Rust pool addresses every content DB as
+// `local:<name>`, while databaseConfig.id can be the bare resource id and
+// databaseConfig.path may already carry the `local:` form. Prefer the path only
+// when it is a local id, otherwise prefix the id. An empty result means no
+// library: a different one is never invented.
+function normalizeAiLibraryId(databaseConfig) {
+    const path = typeof databaseConfig?.path === "string" ? databaseConfig.path.trim() : "";
+    if (/^local:/i.test(path)) return path;
+    const rawId = databaseConfig?.id;
+    const id = rawId === null || rawId === undefined ? "" : String(rawId).trim();
+    if (!id) return "";
+    return /^local:/i.test(id) ? id : `local:${id}`;
+}
+
 // Registration errors can carry an absolute file path or a raw database id.
 // The log and the diagnostics row get a short, path-free sentence instead:
 // absolute paths become <path>, whitespace collapses, and the text is capped.
@@ -6479,9 +6493,12 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
     }, [ articleNavItems, activeNavItem ]);
     // Grounding is bound to this one database or to nothing: a missing id,
     // name or db id passes null instead of quietly using another library.
-    const aiLibraryKey = databaseConfig?.id || "";
+    // The key, the selection and the registration all use this one normalized
+    // id, so a bare databaseConfig.id can never diverge from the pool id.
+    const aiLibraryId = normalizeAiLibraryId(databaseConfig);
+    const aiLibraryKey = aiLibraryId;
     const aiLibraryName = libraryName || databaseConfig?.name || "";
-    const aiLibraryDbId = databaseConfig?.id || "";
+    const aiLibraryDbId = aiLibraryId;
     // The read-only AI tools resolve the library through the Rust pool, which
     // only knows a path after db_register. Normal article reads have path
     // heuristics; the AI commands do not. Register the same local id when the
@@ -6501,7 +6518,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         setLibraryRegistrationAttempt(attempt => attempt + 1);
     }, []);
     r.useEffect(() => {
-        const id = databaseConfig?.id || "";
+        const id = aiLibraryId;
         if (!aiChatOpen || !/^local:/i.test(id)) {
             setLibraryRegisteredFor(previous => previous ? "" : previous);
             setLibraryRegistrationFailedFor("");
@@ -6560,7 +6577,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         return () => {
             cancelled = !0;
         };
-    }, [ aiChatOpen, databaseConfig?.id, databaseConfig?.manifest?.primaryDb, libraryRegistrationAttempt ]);
+    }, [ aiChatOpen, aiLibraryId, databaseConfig?.manifest?.primaryDb, libraryRegistrationAttempt ]);
     const aiLibrary = aiChatOpen && aiLibraryKey && aiLibraryName && aiLibraryDbId && libraryRegisteredFor === aiLibraryDbId ? {
         libraryKey: aiLibraryKey,
         selected: {
@@ -6613,7 +6630,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         sectionSource: aiSectionText.source,
         libraryName: aiLibraryName,
         libraryKey: aiLibraryKey,
-        dbIdPresent: !!aiLibraryDbId,
+        dbId: aiLibraryDbId,
         registered: !!libraryRegisteredFor && libraryRegisteredFor === aiLibraryDbId,
         libraryStatus: aiLibraryStatus,
         libraryRegistrationError: aiLibraryRegistrationError,

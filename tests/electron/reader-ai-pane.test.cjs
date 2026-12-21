@@ -262,7 +262,7 @@ test('the diagnostics block renders every probe row and is absent without data',
         sectionSource: 'none',
         libraryName: 'GI Library',
         libraryKey: 'lib-gi',
-        dbIdPresent: true,
+        dbId: 'local:gi-library',
         registered: true,
         libraryStatus: 'ready',
         libraryRegistrationError: 'No such file: <path>',
@@ -295,7 +295,7 @@ test('the diagnostics block renders every probe row and is absent without data',
             'Annular pancreas',
             '0 · source none',
             'GI Library · lib-gi',
-            'present',
+            'local:gi-library',
             'yes',
             'ready',
             'No such file: <path>',
@@ -516,6 +516,31 @@ test('tool activity is a polite live region with the activity label', () => {
     assert.equal(status.props['aria-live'], 'polite');
     assert.equal(status.props['aria-atomic'], 'true');
     assert.match(textOf(status), /Searching library/);
+    assert.doesNotMatch(textOf(status), /Thinking/, 'tool activity wins over the plain loading line');
+    assert.equal(status.props.style.color, 'var(--mm-exp-muted)');
+    assert.ok(first(status, node => /animate-spin/.test(node.props?.className || '')), 'the spinner is shown');
+
+    const errorTree = pane.ReaderAiPane({
+        isAIAvailable: true,
+        onSendMessage: () => {},
+        toolActivity: { label: 'Library lookup failed', tone: 'error' }
+    });
+    const errorStatus = first(errorTree, node => node.type === 'div' && node.props.role === 'status');
+    assert.equal(errorStatus.props.style.color, 'var(--incorrect)', 'the tone colours the line');
+});
+
+test('plain loading shows a Thinking line above the composer', () => {
+    const { pane } = paneApi();
+    const tree = pane.ReaderAiPane({ isAIAvailable: true, isLoading: true, onSendMessage: () => {} });
+
+    const status = first(tree, node => node.type === 'div' && node.props.role === 'status');
+    assert.ok(status, 'the activity line exists while loading');
+    assert.equal(status.props['aria-live'], 'polite');
+    assert.match(textOf(status), /Thinking\.\.\./);
+    assert.ok(first(status, node => /animate-spin/.test(node.props?.className || '')), 'the spinner is shown');
+
+    const idle = pane.ReaderAiPane({ isAIAvailable: true, onSendMessage: () => {} });
+    assert.equal(first(idle, node => node.type === 'div' && node.props.role === 'status'), undefined, 'no line when idle');
 });
 
 // ---- draft lifecycle ------------------------------------------------------
