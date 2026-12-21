@@ -28,7 +28,7 @@ test('AI explanation hook is manual, bounded, prompt-driven and cached', () => {
   );
   assert.match(
     src,
-    /import \{ cacheKey, getCachedExplanation, putCachedExplanation, loadBankCache, persistExplanation, clearBankCache \} from "\.\/ai-explanation-cache\.js";/
+    /import \{ cacheKey, getCachedExplanation, putCachedExplanation, loadBankCache, persistExplanation, clearBankCache, modeHash, stableHash, pinBankCache \} from "\.\/ai-explanation-cache\.js";/
   );
 
   assert.match(
@@ -55,16 +55,37 @@ test('AI explanation hook is manual, bounded, prompt-driven and cached', () => {
   assert.match(hook, /references: formatAiReferences\(referencesRef\.current\)/);
   assert.match(hook, /user_message: ""/);
 
-  // Cache key and detailed request.
-  assert.match(hook, /model: "auto"/);
-  assert.match(hook, /contextHash: fnv1aHash\(prompt \+ "\\u0000" \+ \(libraryKey \|\| ""\)\)/);
-  assert.match(hook, /getCachedExplanation\(key\)/);
+  // Cache identity: bank db id, question, prompt template, requested model and
+  // mode hash. References/grounding/library live in provenance, not identity.
+  const keyBlock = sliceBetween(hook, 'const key = cacheKey({', '});');
+  assert.match(keyBlock, /bankKey: dbIdRef\.current \|\| ""/);
+  assert.doesNotMatch(keyBlock, /bankKeyRef\.current|progressKey/, 'never the display-name-derived progress key');
+  assert.match(keyBlock, /questionId: questionContext\.questionId/);
+  assert.match(keyBlock, /promptHash: hash/);
+  assert.match(keyBlock, /model: preferredModel/);
+  assert.match(keyBlock, /contextHash: modeSignature/);
+  assert.doesNotMatch(keyBlock, /references|libraryKey|grounding|librarySession|result\.model|prompt \+/, 'identity ignores provenance and the served model');
+  assert.match(hook, /const preferredModel = String\(geminiClient\.getSettings\(\)\.preferredModel \|\| ""\)\.trim\(\) \|\| "auto";/);
+  assert.match(
+    hook,
+    /const modeSignature = modeHash\(\{\s*independentReview: independentReview,\s*conciseExplanations: conciseExplanation,\s*sendImages: sendImages\s*\}\);/
+  );
+  // Provenance records the variant so a late reference list or a library that
+  // finishes registering still reuses the answer.
+  assert.match(hook, /const contextSignature = stableHash\(JSON\.stringify\(\[/);
+  assert.match(hook, /const referencesSignature = stableHash\(formatAiReferences\(referencesRef\.current\)\);/);
+  assert.match(hook, /const provenance = \{/);
+  for (const field of ['contextSignature: contextSignature', 'referencesSignature: referencesSignature', 'libraryKey: libraryAtSend ?', 'grounding: !!librarySession', 'model: preferredModel']) {
+    assert.ok(hook.includes(field), `provenance keeps ${field}`);
+  }
+  assert.match(hook, /getCachedExplanation\(key, provenance\)/);
   assert.match(hook, /generateChatResponseDetailed\(prompt, \[\], \{/);
   assert.match(hook, /maxOutputTokens: 4096/);
   assert.match(hook, /questionHtml: questionContext\.questionText/);
   assert.match(hook, /imageUrls: questionContext\.imageUrls \|\| \[\]/);
   assert.match(hook, /signal: controller\.signal/);
   assert.match(hook, /const entry = \{/);
+  assert.match(hook, /provenance: \{\s*\.\.\.provenance,\s*model: result\.model \|\| preferredModel,\s*createdAt: createdAt\s*\}/);
   assert.match(hook, /key && putCachedExplanation\(key, entry\)/);
   assert.match(hook, /qid: questionContext\.questionId/);
   assert.match(hook, /tokens: result\.usage\?\.totalTokenCount/);

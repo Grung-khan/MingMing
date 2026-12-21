@@ -193,14 +193,14 @@ test('load merges the newest entry per key and skips malformed rows', async () =
     }
 });
 
-test('load never replaces a newer memory entry with an older disk row', async () => {
+test('load never replaces a newer memory variant with an older disk row', async () => {
     const rows = [
         // Memory is newer than disk: memory wins.
-        { qid: '1', promptHash: 'h', model: 'm', text: 'disk old', createdAt: 5, cacheKey: 'bank::1::h::m::c' },
+        { qid: '1', promptHash: 'h', model: 'model-x', text: 'disk old', createdAt: 5, cacheKey: 'bank::1::h::m::c' },
         // Disk is newer than memory: disk wins.
-        { qid: '2', promptHash: 'h', model: 'm', text: 'disk new', createdAt: 9, cacheKey: 'bank::2::h::m::c' },
+        { qid: '2', promptHash: 'h', model: 'model-x', text: 'disk new', createdAt: 9, cacheKey: 'bank::2::h::m::c' },
         // Equal timestamps: memory stays (only a strictly older memory entry is replaced).
-        { qid: '3', promptHash: 'h', model: 'm', text: 'disk tie', createdAt: 4, cacheKey: 'bank::3::h::m::c' },
+        { qid: '3', promptHash: 'h', model: 'model-x', text: 'disk tie', createdAt: 4, cacheKey: 'bank::3::h::m::c' },
     ];
     installTauri((command) => {
         assert.equal(command, 'db_ai_cache_read');
@@ -354,4 +354,180 @@ test('a normal bank key still round-trips through cacheKey and clear', async () 
 
     await cache.clearBankCache('local:bank', 'uworld-step2-2025');
     assert.equal(cache.getCachedExplanation(key), null);
+});
+
+// ---------------------------------------------------------------------------
+// Stable identity + provenance-aware lookup
+// ---------------------------------------------------------------------------
+
+const identity = (cache, overrides = {}) =>
+    cache.cacheKey({
+        bankKey: 'local:bank-a',
+        questionId: '7',
+        promptHash: 'template-hash',
+        model: 'auto',
+        contextHash: 'mode-hash',
+        ...overrides
+    });
+
+const provenance = (overrides = {}) => ({
+    contextSignature: 'ctx-1',
+    referencesSignature: 'refs-1',
+    libraryKey: 'local:library-a',
+    grounding: true,
+    model: 'auto',
+    ...overrides
+});
+
+test('same question twice in one session is a hit', async () => {
+    removeWindow();
+    const cache = await freshModule();
+    const key = identity(cache);
+    const prov = provenance();
+
+    assert.equal(cache.getCachedExplanation(key, prov), null, 'first run is a miss');
+    cache.putCachedExplanation(key, entry('7', 'first answer', { provenance: prov }));
+    assert.equal(cache.getCachedExplanation(key, prov).text, 'first answer', 'second run hits');
+});
+
+test('relaunch loads the bank cache and hits', async () => {
+    const key = 'local%3Abank-a::7::template-hash::auto::mode-hash';
+    const prov = provenance();
+    installTauri((command) => {
+        assert.equal(command, 'db_ai_cache_read');
+        return [{ qid: '7', promptHash: 'template-hash', model: 'model-x', text: 'saved answer', createdAt: 10, cacheKey: key, provenance: prov }];
+    });
+    try {
+        const cache = await freshModule();
+        assert.deepEqual(await cache.loadBankCache('local:bank-a'), { loaded: 1, skipped: 0 });
+        assert.equal(cache.getCachedExplanation(key, prov).text, 'saved answer');
+    } finally {
+        removeWindow();
+    }
+});
+
+test('references arriving late still hit through the context signature', async () => {
+    removeWindow();
+    const cache = await freshModule();
+    const key = identity(cache);
+    cache.putCachedExplanation(key, entry('7', 'early answer', {
+        provenance: provenance({ referencesSignature: 'no-references', grounding: false, libraryKey: '' })
+    }));
+
+    const late = provenance({ referencesSignature: 'late-references', grounding: true, libraryKey: 'local:library-b' });
+    assert.equal(cache.getCachedExplanation(key, late).text, 'early answer');
+});
+
+test('grounding toggled still hits', async () => {
+    removeWindow();
+    const cache = await freshModule();
+    const key = identity(cache);
+    cache.putCachedExplanation(key, entry('7', 'grounded', { provenance: provenance({ grounding: true }) }));
+    assert.equal(cache.getCachedExplanation(key, provenance({ grounding: false })).text, 'grounded');
+});
+
+test('a library registration race still hits', async () => {
+    removeWindow();
+    const cache = await freshModule();
+    const key = identity(cache);
+    cache.putCachedExplanation(key, entry('7', 'registered later', { provenance: provenance({ libraryKey: '' }) }));
+    assert.equal(cache.getCachedExplanation(key, provenance({ libraryKey: 'local:library-a' })).text, 'registered later');
+    assert.equal(cache.getCachedExplanation(key, provenance({ libraryKey: 'local:library-z' })).text, 'registered later');
+});
+
+test('a model fallback still hits: the actual model is provenance, not identity', async () => {
+    removeWindow();
+    const cache = await freshModule();
+    const key = identity(cache);
+    // The request asked for auto; the fallback served model-b.
+    cache.putCachedExplanation(key, entry('7', 'fallback answer', { provenance: provenance({ model: 'model-b' }) }));
+    assert.equal(cache.getCachedExplanation(key, provenance({ model: 'auto' })).text, 'fallback answer');
+});
+
+test('exact provenance wins over a newer context-only variant', async () => {
+    removeWindow();
+    const cache = await freshModule();
+    const key = identity(cache);
+    const exact = provenance({ referencesSignature: 'same-refs', createdAt: 1 });
+    cache.putCachedExplanation(key, entry('7', 'exact old', { provenance: exact }));
+    cache.putCachedExplanation(key, entry('7', 'context newer', {
+        provenance: provenance({ referencesSignature: 'other-refs', createdAt: 9 })
+    }));
+
+    assert.equal(cache.getCachedExplanation(key, exact).text, 'exact old', 'exact beats newest');
+    assert.equal(cache.getCachedExplanation(key, provenance({ contextSignature: 'ctx-2', referencesSignature: 'other-refs' })).text, 'context newer', 'newest is the last resort');
+});
+
+test('a different bank never cross-hits, and a prompt edit misses', async () => {
+    removeWindow();
+    const cache = await freshModule();
+    const prov = provenance();
+    cache.putCachedExplanation(identity(cache), entry('7', 'bank a', { provenance: prov }));
+
+    assert.equal(cache.getCachedExplanation(identity(cache, { bankKey: 'local:bank-b' }), prov), null, 'other bank');
+    assert.equal(cache.getCachedExplanation(identity(cache, { promptHash: 'edited-template' }), prov), null, 'prompt edit');
+});
+
+test('a bank rename stays reachable: identity uses the db id, not the display name', async () => {
+    removeWindow();
+    const cache = await freshModule();
+    const prov = provenance();
+    // The display name lives in the progress key and changes on rename; the db
+    // id does not. The cache only ever sees the db id.
+    const before = identity(cache);
+    cache.putCachedExplanation(before, entry('7', 'renamed bank', { provenance: prov }));
+    const after = identity(cache);
+    assert.equal(before, after);
+    assert.equal(cache.getCachedExplanation(after, prov).text, 'renamed bank');
+});
+
+test('modeHash covers only independent review, concise mode and send images', async () => {
+    removeWindow();
+    const cache = await freshModule();
+    const base = { independentReview: false, conciseExplanations: false, sendImages: true };
+
+    assert.equal(cache.modeHash(base), cache.modeHash({ ...base }));
+    assert.notEqual(cache.modeHash(base), cache.modeHash({ ...base, independentReview: true }));
+    assert.notEqual(cache.modeHash(base), cache.modeHash({ ...base, conciseExplanations: true }));
+    assert.notEqual(cache.modeHash(base), cache.modeHash({ ...base, sendImages: false }));
+    // Anything else is not an input.
+    assert.equal(cache.modeHash(base), cache.modeHash({ ...base, preferredModel: 'model-b', libraryKey: 'x', grounding: true }));
+});
+
+test('the LRU never evicts the pinned active bank', async () => {
+    removeWindow();
+    const cache = await freshModule();
+    const active = [];
+    cache.pinBankCache('local:active');
+    for (let i = 1; i <= 5; i += 1) {
+        const key = cache.cacheKey({ bankKey: 'local:active', questionId: String(i), promptHash: 'h', model: 'auto', contextHash: 'm' });
+        active.push(key);
+        cache.putCachedExplanation(key, entry(String(i)));
+    }
+    // Another bank loads far past the cap.
+    for (let i = 1; i <= 400; i += 1) {
+        const key = cache.cacheKey({ bankKey: 'local:other', questionId: String(i), promptHash: 'h', model: 'auto', contextHash: 'm' });
+        cache.putCachedExplanation(key, entry(String(i)));
+    }
+    for (const key of active) assert.ok(cache.getCachedExplanation(key), 'the active bank survived');
+});
+
+test('persisted entries carry provenance and never a citation or quote', async () => {
+    const calls = installTauri(() => ({ written: true, bytes: 10 }));
+    try {
+        const cache = await freshModule();
+        const prov = provenance();
+        const result = await cache.persistExplanation('local:bank-a', identity(cache), entry('7', 'answer', {
+            provenance: prov,
+            citations: [{ docId: 'doc-1', title: 'A source' }],
+            quote: { marks: [{ text: 'quote' }], sources: 1 }
+        }));
+        assert.deepEqual(result, { written: true });
+        const disk = calls[0].args.req.entry;
+        assert.deepEqual(disk.provenance, { ...prov, createdAt: 1 });
+        assert.equal(disk.citations, undefined);
+        assert.equal(disk.quote, undefined);
+    } finally {
+        removeWindow();
+    }
 });

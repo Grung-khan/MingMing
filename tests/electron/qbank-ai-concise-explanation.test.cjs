@@ -77,14 +77,18 @@ test('the editable explanation template is not modified', () => {
   assert.doesNotMatch(render, /AI_CONCISE_EXPLANATION_OVERRIDE|LENGTH OVERRIDE|concise/i);
 });
 
-test('concise mode does not change the cache key or add a request', () => {
+test('concise mode is part of the mode hash and adds no request', () => {
   const hook = explanationHook(readQbank());
   const run = runBody(hook);
 
-  // The key still hashes the whole final prompt, so the two modes cache apart.
-  assert.match(run, /contextHash: fnv1aHash\(prompt \+ "\\u0000" \+ \(libraryKey \|\| ""\)\)/);
+  // Concise mode shapes the answer, so it changes identity on purpose; the
+  // rendered prompt text and references do not.
+  assert.match(
+    run,
+    /const modeSignature = modeHash\(\{\s*independentReview: independentReview,\s*conciseExplanations: conciseExplanation,\s*sendImages: sendImages\s*\}\);/
+  );
   const keyBlock = sliceBetween(run, 'const key = cacheKey({', '});');
-  assert.doesNotMatch(keyBlock, /concise|lengthOverride/i);
+  assert.doesNotMatch(keyBlock, /lengthOverride|referencesSignature|libraryKey|grounding|renderedPrompt|prompt \+/);
 
   // One request per run, whatever the mode.
   assert.equal((run.match(/generateChatResponseDetailed\(/g) || []).length, 1);

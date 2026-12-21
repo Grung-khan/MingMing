@@ -31,7 +31,7 @@ test('the AI cache and per-bank preference modules are imported', () => {
 
   assert.match(
     src,
-    /import \{ cacheKey, getCachedExplanation, putCachedExplanation, loadBankCache, persistExplanation, clearBankCache \} from "\.\/ai-explanation-cache\.js";/
+    /import \{ cacheKey, getCachedExplanation, putCachedExplanation, loadBankCache, persistExplanation, clearBankCache, modeHash, stableHash, pinBankCache \} from "\.\/ai-explanation-cache\.js";/
   );
   assert.match(
     src,
@@ -176,19 +176,21 @@ test('prefetch effect is opt-in, references-gated, availability-gated and aborts
   );
 });
 
-test('the explanation cache key covers the fully rendered prompt', () => {
+test('the explanation cache identity ignores the rendered prompt', () => {
   const hook = explanationHook(readQbank());
 
-  // The rendered prompt is the key input: template, references, user message.
+  // The rendered prompt is still what the model receives...
   assert.match(hook, /const renderedPrompt = renderPromptTemplate\(template, \{/);
   assert.match(hook, /references: formatAiReferences\(referencesRef\.current\)/);
   assert.match(hook, /user_message: ""/);
-  assert.match(hook, /contextHash: fnv1aHash\(prompt \+ "\\u0000" \+ \(libraryKey \|\| ""\)\)/);
-  assert.doesNotMatch(
-    hook,
-    /fnv1aHash\(builtContext\.text\)/,
-    'the raw context text no longer decides the key'
-  );
+  // ...but it is no longer the identity: references, grounding, the library
+  // and the served model are provenance.
+  const keyBlock = sliceBetween(hook, 'const key = cacheKey({', '});');
+  assert.doesNotMatch(keyBlock, /prompt \+|fnv1aHash|referencesSignature|libraryKey|grounding|result\.model/);
+  assert.match(keyBlock, /contextHash: modeSignature/);
+  assert.match(keyBlock, /model: preferredModel/);
+  assert.match(hook, /stableHash\(formatAiReferences\(referencesRef\.current\)\)/);
+  assert.match(hook, /getCachedExplanation\(key, provenance\)/);
 
   // A cached entry reports the model that actually generated it, never the
   // model that happens to be current.
@@ -247,17 +249,36 @@ test('an external abort signal aborts the request and is detached afterwards', (
   assert.match(hook, /if \(externalSignal\.aborted\) return;/);
 });
 
-test('disk persistence loads once, gates prefetch on the merge and never breaks generation', () => {
+test('disk persistence reacts to the setting, retries a failed read and reports outcomes', () => {
   const hook = explanationHook(readQbank());
 
-  assert.match(hook, /geminiClient\.getSettings\(\)\.persistExplanations === !0/);
-  assert.match(hook, /loadBankCache\(dbId\)/);
-  assert.match(hook, /loadedDbIdRef\.current === dbId/, 'one load per bank, not per render');
-  assert.match(hook, /setCacheReady\(!0\)/, 'the merge releases the prefetch wait');
-  assert.match(hook, /persistExplanation\(dbIdRef\.current, key, entry\)\.catch\(\(\) => \{\}\)/);
-  assert.match(hook, /key && putCachedExplanation\(key, entry\)/, 'memory is written before disk');
+  // The setting is state, re-read while mounted: the Settings modal does not
+  // remount the session.
+  assert.match(hook, /const \[persistenceEnabled, setPersistenceEnabled\] = i\.useState\(\(\) => geminiClient\.getSettings\(\)\.persistExplanations === !0\)/);
+  assert.match(hook, /const sync = \(\) => setPersistenceEnabled\(geminiClient\.getSettings\(\)\.persistExplanations === !0\);/);
+  assert.match(hook, /setInterval\(sync, 1000\)/);
+  assert.match(hook, /globalThis\.addEventListener\?\.\("focus", sync\)/);
 
-  // No modal or state error for a failed disk write; the result is ignored.
+  // Load when turned on mid-session, and retry on the next question/toggle.
+  assert.match(hook, /loadBankCache\(dbId\)/);
+  assert.match(hook, /\}, \[ dbId, persistenceEnabled, context\?\.questionId \]\);/);
+  assert.match(hook, /if \("loaded" === status\) loadedDbIdRef\.current = dbId;/, 'the marker follows a successful read only');
+  assert.match(hook, /if \(loadedDbIdRef\.current === dbId\) return void setCacheReady\(!0\);/);
+  assert.match(hook, /setCacheReady\(!0\)/, 'the merge releases the prefetch wait');
+  assert.match(hook, /pinBankCache\(dbId\)/, 'the active bank is pinned against another bank evicting it');
+
+  // Writes read the setting per request and surface the outcome.
+  assert.match(hook, /persistExplanation\(dbIdRef\.current, key, entry\)\.then\(outcome => \{/);
+  assert.match(hook, /geminiClient\.getSettings\(\)\.persistExplanations === !0/);
+  assert.match(hook, /status: outcome\.written \? "written" : "failed",\s*reason: outcome\.reason \|\| null/, 'the {written:false, reason} text is kept');
+  assert.match(hook, /at\.warn\("AI explanation cache write failed"/);
+
+  // A RAM hit backfills the disk copy, but only a successful append stops the
+  // retry on the next hit.
+  assert.match(hook, /backfilledRef\.current\.get\(key\) !== "written"/);
+  assert.match(hook, /backfilledRef\.current\.set\(key, outcome\.written \? "written" : "failed"\)/);
+
+  // No modal or state error for a failed disk write.
   assert.doesNotMatch(hook, /ConfirmationModal|showModal/);
 });
 
@@ -265,10 +286,12 @@ test('clearSaved clears the bank cache and resets the card', () => {
   const hook = explanationHook(readQbank());
 
   assert.match(hook, /const clearSaved = i\.useCallback\(async \(\) => \{/);
-  assert.match(hook, /await clearBankCache\(dbIdRef\.current, bankKeyRef\.current\)/);
+  assert.match(hook, /await clearBankCache\(dbIdRef\.current, dbIdRef\.current \|\| bankKeyRef\.current\)/);
   assert.match(hook, /setState\(aiExplanationIdleState\(\)\)/);
   assert.match(hook, /clearSaved: clearSaved/);
   assert.match(hook, /persistenceEnabled: persistenceEnabled/);
+  assert.match(hook, /cacheRead: cacheRead/);
+  assert.match(hook, /cacheWrite: cacheWrite/);
 });
 
 test('chat is never persisted', () => {
