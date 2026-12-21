@@ -482,7 +482,7 @@ const AiPrivacyCard = () => {
 function AiSettingsPanel() {
     // Write-only key field: `i` is the unsaved draft, never the stored key.
     // `keyConfigured` only records that the saved AI settings already hold one.
-    const t = Ae.getSettings(), [a, s] = r.useState(t.enabled), [i, n] = r.useState(""), [keyConfigured, setKeyConfigured] = r.useState(!!t.apiKey), [l, h] = r.useState(t.additionalApiKeys ?? []), [v, g] = r.useState(!1), [b, y] = r.useState(!1), [f, j] = r.useState(!1), [w, N] = r.useState(!1), [persistExplanations, setPersistExplanations] = r.useState(!!t.persistExplanations), [libraryGrounding, setLibraryGrounding] = r.useState(t.libraryGrounding !== !1), [sendImages, setSendImages] = r.useState(t.sendImages !== !1), [independentReview, setIndependentReview] = r.useState(!!t.independentReview), [preferredModel, setPreferredModel] = r.useState(t.preferredModel || ""), k = r.useCallback(e => {
+    const t = Ae.getSettings(), [a, s] = r.useState(t.enabled), [i, n] = r.useState(""), [keyConfigured, setKeyConfigured] = r.useState(!!t.apiKey), [l, h] = r.useState(t.additionalApiKeys ?? []), [v, g] = r.useState(!1), [b, y] = r.useState(!1), [f, j] = r.useState(!1), [w, N] = r.useState(!1), [persistExplanations, setPersistExplanations] = r.useState(!!t.persistExplanations), [libraryGrounding, setLibraryGrounding] = r.useState(t.libraryGrounding !== !1), [sendImages, setSendImages] = r.useState(t.sendImages !== !1), [independentReview, setIndependentReview] = r.useState(!!t.independentReview), [conciseExplanations, setConciseExplanations] = r.useState(!!t.conciseExplanations), [preferredModel, setPreferredModel] = r.useState(t.preferredModel || ""), k = r.useCallback(e => {
         s(e), Ae.saveSettings({
             enabled: e,
             apiKey: Ae.getSettings().apiKey,
@@ -790,6 +790,37 @@ function AiSettingsPanel() {
                                 });
                             },
                             "aria-label": "Independent review"
+                        })
+                    }) ]
+                }), e.jsxs("div", {
+                    className: "flex items-center justify-between gap-4 pt-3",
+                    style: {
+                        borderTop: "1px solid var(--border-color)"
+                    },
+                    children: [ e.jsxs("div", {
+                        children: [ e.jsx("div", {
+                            className: "text-[var(--text-primary)] font-medium",
+                            children: "Short AI explanations"
+                        }), e.jsx("div", {
+                            className: "text-[var(--text-secondary)] text-sm",
+                            children: conciseExplanations ? "On" : "Off"
+                        }), e.jsx("p", {
+                            className: "text-[11px] leading-relaxed mt-0.5",
+                            style: {
+                                color: "var(--text-secondary)"
+                            },
+                            children: "Aim for 120-180 words instead of 300-500, keeping the same structure, tone and teaching method. The educational objective and references stay."
+                        }) ]
+                    }), e.jsx("div", {
+                        className: "shrink-0 ml-4",
+                        children: e.jsx(Ce, {
+                            checked: conciseExplanations,
+                            onCheckedChange: next => {
+                                setConciseExplanations(next), Ae.saveSettings({
+                                    conciseExplanations: next
+                                });
+                            },
+                            "aria-label": "Short AI explanations"
                         })
                     }) ]
                 }) ]

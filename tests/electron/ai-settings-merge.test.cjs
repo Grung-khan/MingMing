@@ -25,6 +25,7 @@ const DEFAULTS = {
   sendImages: true,
   preferredModel: '',
   independentReview: false,
+  conciseExplanations: false,
 };
 
 const loggerStub = { info() {}, warn() {}, error() {}, action() {}, debug() {} };
