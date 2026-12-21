@@ -264,10 +264,64 @@ async function readApiError(response, secret) {
     };
 }
 
-// The final error of a rate-limited attempt: the model name plus whatever the
-// API said about it, when it said anything.
+// A rate-limited attempt carries a marker so the fallback loops can rank it
+// above a later 5xx instead of letting the last failure win.
 function rateLimitError(model, detail) {
-    return new Error(detail ? `Rate limited on ${model}: ${detail}` : `Rate limited on ${model}`);
+    const error = new Error(detail ? `Rate limited on ${model}: ${detail}` : `Rate limited on ${model}`);
+    return error.rateLimited = !0, error;
+}
+
+// 403 is authorization, not a quota: it never benches a key or a model.
+function unauthorizedError(model, detail) {
+    const error = new Error(`Not authorized for ${model}${detail ? `: ${detail}` : ""}`);
+    return error.unauthorized = !0, error;
+}
+
+// The final error when nothing succeeded but at least one model was rate
+// limited: name the models and keep the last server reason. The prefix stays
+// "Rate limited on" so callers that match it keep working.
+function allModelsRateLimitedError(models, lastMessage) {
+    const tried = models.join(", ");
+    return new Error(`Rate limited on all models${tried ? ` (tried ${tried})` : ""}${lastMessage ? `: ${lastMessage}` : ""}`);
+}
+
+// Zero attempts can only mean every model and key is cooling down. Say so and
+// give the soonest expiry instead of a contentless generic error.
+function rateLimitCooldownError(waitMs) {
+    const seconds = Math.max(1, Math.ceil((Number.isFinite(waitMs) ? waitMs : 0) / 1000));
+    return new Error(`All AI models are rate-limited right now. Try again in ${seconds} second${1 === seconds ? "" : "s"}.`);
+}
+
+// One log per fallback call. It keeps every attempt failure so the final error
+// is chosen by priority, never by which failure happened last.
+function createAttemptLog() {
+    return {
+        attempts: 0,
+        rateLimitedModels: new Set(),
+        lastRateLimitMessage: "",
+        models429ByKey: new Map(),
+        unauthorized: null,
+        badRequest: null,
+        lastError: null
+    };
+}
+
+function recordAttemptFailure(log, error) {
+    if (!error) return;
+    if (error.unauthorized) log.unauthorized = error;
+    else if (400 === error.status) log.badRequest = error;
+    else log.lastError = error;
+}
+
+// Priority: context-length and invalid-key errors are thrown where they happen,
+// then all-rate-limited (a later 500 must never hide an earlier 429), then
+// authorization, then other 400s, then 5xx/network, then a cooldown notice.
+function finalAttemptError(log, models, cooldownMs) {
+    if (log.rateLimitedModels.size > 0) return allModelsRateLimitedError(models.length > 0 ? models : [ ...log.rateLimitedModels ], log.lastRateLimitMessage);
+    if (log.unauthorized) return log.unauthorized;
+    if (log.badRequest) return log.badRequest;
+    if (log.lastError) return log.lastError;
+    return rateLimitCooldownError(cooldownMs);
 }
 
 // Parses an SSE body from :streamGenerateContent?alt=sse. Non-`data:` lines,
@@ -422,6 +476,23 @@ const GeminiClientClass = class e {
     markKeyRateLimited(e) {
         this.rateLimitedKeys.set(e, Date.now() + 6e4);
     }
+    // A 429 limits the MODEL first: the same key may still work on another
+    // model. The key is benched only once every candidate model has 429'd for
+    // it in this call.
+    noteRateLimited(log, candidateCount, key, model, message) {
+        log.rateLimitedModels.add(model), message && (log.lastRateLimitMessage = message);
+        const hit = log.models429ByKey.get(key) || new Set();
+        hit.add(model), log.models429ByKey.set(key, hit), this.markRateLimited(model),
+        hit.size >= candidateCount && this.markKeyRateLimited(key);
+    }
+    // The soonest moment any model or key cooldown expires, in ms.
+    getRateLimitCooldownMs() {
+        const now = Date.now();
+        let soonest = Infinity;
+        for (const until of this.rateLimitedUntil.values()) until > now && until < soonest && (soonest = until);
+        for (const until of this.rateLimitedKeys.values()) until > now && until < soonest && (soonest = until);
+        return Number.isFinite(soonest) ? soonest - now : 0;
+    }
     // The known model chain in fallback order. A copy, so callers cannot
     // mutate the module constant.
     getModelOptions() {
@@ -556,14 +627,18 @@ const GeminiClientClass = class e {
                 }
             })
         });
-        if (429 === o.status) return {
-            ok: !1,
-            status: 429,
-            rateLimited: !0
-        };
+        if (429 === o.status) {
+            const e = await readApiError(o, n);
+            return {
+                ok: !1,
+                status: 429,
+                rateLimited: !0,
+                message: e.message
+            };
+        }
         if (!o.ok) {
-            const e = await o.text().catch(() => "");
-            if (400 === o.status && e.includes("API_KEY_INVALID")) throw new Error("Invalid Gemini API key. Please check your key in Settings → AI Features.");
+            const e = await readApiError(o, n);
+            if (400 === o.status && e.raw.includes("API_KEY_INVALID")) throw new Error("Invalid Gemini API key. Please check your key in Settings → AI Features.");
             if (404 === o.status) return {
                 ok: !1,
                 status: 404,
@@ -573,11 +648,12 @@ const GeminiClientClass = class e {
             if (403 === o.status) return {
                 ok: !1,
                 status: 403,
-                rateLimited: !0
+                unauthorized: !0,
+                message: e.message
             };
             throw i.error("Gemini API error", {
                 status: o.status,
-                body: e.slice(0, 200)
+                body: e.message
             }, "GeminiService"), new Error("AI service temporarily unavailable. Please try again later.");
         }
         const r = await o.json(), l = r?.candidates?.[0]?.content?.parts?.[0]?.text;
@@ -644,19 +720,22 @@ const GeminiClientClass = class e {
         let i = [];
         const a = e.imageUrls ?? this.extractImageUrls(e.questionText);
         a.length > 0 && (i = (await Promise.all(a.slice(0, 3).map(e => this.fetchImageAsBase64(e)))).filter(e => null !== e));
-        const s = this.getAvailableModels();
-        0 === s.length && (this.rateLimitedUntil.clear(), s.push(...GEMINI_MODEL_CHAIN));
-        let o = null;
+        const s = this.getAvailableModels(), log = createAttemptLog();
         for (const l of s) for (const a of t) {
             const t = this.rateLimitedKeys.get(a);
             if (!(t && Date.now() < t)) try {
+                log.attempts += 1;
                 const t = await this.callModel(l, n, a, i.length > 0 ? i : void 0);
                 if (t.modelNotFound) {
-                    this.markRateLimited(l), o = new Error(`Model ${l} not available`);
+                    this.markRateLimited(l), log.lastError = new Error(`Model ${l} not available`);
+                    break;
+                }
+                if (t.unauthorized) {
+                    log.unauthorized = unauthorizedError(l, t.message);
                     break;
                 }
                 if (t.rateLimited) {
-                    this.markKeyRateLimited(a), this.markRateLimited(l), o = rateLimitError(l, t.message);
+                    this.noteRateLimited(log, s.length, a, l, t.message);
                     continue;
                 }
                 if (!t.text) throw new Error("Empty response from Gemini API. Please try again.");
@@ -667,11 +746,13 @@ const GeminiClientClass = class e {
                 };
                 return this.cache.set(e.questionId, s), this.saveWalkthrough(e.questionId, s), s;
             } catch (r) {
-                if (o = r instanceof Error ? r : new Error(String(r)), o.message.includes("API key")) throw o;
+                const o = r instanceof Error ? r : new Error(String(r));
+                if (o.message.includes("API key")) throw o;
+                recordAttemptFailure(log, o);
                 continue;
             }
         }
-        throw o ?? new Error("All AI models are rate-limited. Please wait a minute and try again.");
+        throw finalAttemptError(log, s, this.getRateLimitCooldownMs());
     }
     async generateFlashcard(e) {
         const t = this.getAllApiKeys();
@@ -741,29 +822,34 @@ const GeminiClientClass = class e {
         let i = [];
         const a = e.imageUrls ?? this.extractImageUrls(e.questionText);
         a.length > 0 && (i = (await Promise.all(a.slice(0, 3).map(e => this.fetchImageAsBase64(e)))).filter(e => null !== e));
-        const s = this.getAvailableModels();
-        0 === s.length && (this.rateLimitedUntil.clear(), s.push(...GEMINI_MODEL_CHAIN));
-        let o = null;
+        const s = this.getAvailableModels(), log = createAttemptLog();
         for (const l of s) for (const e of t) {
             const t = this.rateLimitedKeys.get(e);
             if (!(t && Date.now() < t)) try {
+                log.attempts += 1;
                 const t = await this.callModel(l, n, e, i.length > 0 ? i : void 0);
                 if (t.modelNotFound) {
-                    this.markRateLimited(l), o = new Error(`Model ${l} not available`);
+                    this.markRateLimited(l), log.lastError = new Error(`Model ${l} not available`);
+                    break;
+                }
+                if (t.unauthorized) {
+                    log.unauthorized = unauthorizedError(l, t.message);
                     break;
                 }
                 if (t.rateLimited) {
-                    this.markKeyRateLimited(e), this.markRateLimited(l), o = rateLimitError(l, t.message);
+                    this.noteRateLimited(log, s.length, e, l, t.message);
                     continue;
                 }
                 if (!t.text) throw new Error("Empty response from Gemini API. Please try again.");
                 return this.parseFlashcardResponse(t.text);
             } catch (r) {
-                if (o = r instanceof Error ? r : new Error(String(r)), o.message.includes("API key")) throw o;
+                const o = r instanceof Error ? r : new Error(String(r));
+                if (o.message.includes("API key")) throw o;
+                recordAttemptFailure(log, o);
                 continue;
             }
         }
-        throw o ?? new Error("All AI models are rate-limited. Please wait a minute and try again.");
+        throw finalAttemptError(log, s, this.getRateLimitCooldownMs());
     }
     parseFlashcardResponse(e) {
         let t, n = e.trim();
@@ -876,7 +962,7 @@ const GeminiClientClass = class e {
             if (403 === r.status) return {
                 ok: !1,
                 status: 403,
-                rateLimited: !0,
+                unauthorized: !0,
                 message: apiError.message
             };
             i.error("Gemini API error", {
@@ -991,7 +1077,7 @@ const GeminiClientClass = class e {
             if (403 === response.status) return {
                 ok: !1,
                 status: 403,
-                rateLimited: !0,
+                unauthorized: !0,
                 message: apiError.message
             };
             i.error("Gemini API error", {
@@ -1056,30 +1142,35 @@ const GeminiClientClass = class e {
             const e = n?.imageUrls?.length ? n.imageUrls : this.extractImageUrls(n?.questionHtml || "");
             e.length > 0 && (a = (await Promise.all(e.slice(0, 3).map(e => this.fetchImageAsBase64(e, n?.signal)))).filter(e => null !== e));
         }
-        const s = this.getAvailableModels();
-        0 === s.length && (this.rateLimitedUntil.clear(), s.push(...GEMINI_MODEL_CHAIN));
-        let o = null;
+        const s = this.getAvailableModels(), log = createAttemptLog();
         for (const l of s) for (const n of i) {
             const i = this.rateLimitedKeys.get(n);
             if (!(i && Date.now() < i)) try {
+                log.attempts += 1;
                 const i = await this.callModelChat(l, e, t, n, a.length > 0 ? a : void 0, { maxOutputTokens: maxOutputTokens, maxHistoryMessages: maxHistoryMessages, maxHistoryChars: maxHistoryChars });
                 if (i.modelNotFound) {
-                    this.markRateLimited(l), o = new Error(`Model ${l} not available`);
+                    this.markRateLimited(l), log.lastError = new Error(`Model ${l} not available`);
+                    break;
+                }
+                if (i.unauthorized) {
+                    log.unauthorized = unauthorizedError(l, i.message);
                     break;
                 }
                 if (i.rateLimited) {
-                    this.markKeyRateLimited(n), this.markRateLimited(l), o = rateLimitError(l, i.message);
+                    this.noteRateLimited(log, s.length, n, l, i.message);
                     continue;
                 }
                 if (!i.text) throw new Error("Empty response from AI. Please try again.");
                 return i.text;
             } catch (r) {
-                if (o = r instanceof Error ? r : new Error(String(r)), o.contextLengthExceeded) throw o;
+                const o = r instanceof Error ? r : new Error(String(r));
+                if (o.contextLengthExceeded) throw o;
                 if (o.message.includes("API key")) throw o;
+                recordAttemptFailure(log, o);
                 continue;
             }
         }
-        throw o ?? new Error("All AI models are rate-limited. Please wait a minute and try again.");
+        throw finalAttemptError(log, s, this.getRateLimitCooldownMs());
     }
     async generateChatResponseDetailed(e, t, n) {
         const opts = n || {}, keys = this.getAllApiKeys();
@@ -1091,9 +1182,8 @@ const GeminiClientClass = class e {
         }
         const tools = Array.isArray(opts.tools) && opts.tools.length > 0 ? opts.tools : null,
             maxToolRounds = Number.isInteger(opts.maxToolRounds) && opts.maxToolRounds >= 0 ? opts.maxToolRounds : 3,
-            models = this.getAvailableModels();
-        0 === models.length && (this.rateLimitedUntil.clear(), models.push(...GEMINI_MODEL_CHAIN));
-        let lastError = null, streamMode = !!opts.stream && !tools;
+            models = this.getAvailableModels(), log = createAttemptLog();
+        let streamMode = !!opts.stream && !tools;
         for (const model of models) keyLoop: for (const key of keys) {
             const limitedUntil = this.rateLimitedKeys.get(key);
             if (limitedUntil && Date.now() < limitedUntil) continue;
@@ -1109,6 +1199,7 @@ const GeminiClientClass = class e {
                 for (;;) {
                     let result;
                     try {
+                        log.attempts += 1;
                         result = await this.callModelChatDetailed(model, e, t, key, images.length > 0 ? images : void 0, {
                             stream: streamMode,
                             signal: opts.signal,
@@ -1139,19 +1230,27 @@ const GeminiClientClass = class e {
                         // candidate (streamMode stays off for the rest of the call).
                         if (streamMode && "number" == typeof streamError.emittedTokens) {
                             if (streamError.emittedTokens > 0) throw streamError;
-                            streamMode = !1, lastError = streamError;
+                            streamMode = !1, recordAttemptFailure(log, streamError);
                             continue keyLoop;
                         }
                         throw streamError;
                     }
                     if (result.modelNotFound) {
-                        this.markRateLimited(model), lastError = new Error(`Model ${model} not available`);
-                        if (toolRounds > 0) throw lastError;
+                        const notFound = new Error(`Model ${model} not available`);
+                        this.markRateLimited(model), log.lastError = notFound;
+                        if (toolRounds > 0) throw notFound;
+                        break keyLoop;
+                    }
+                    if (result.unauthorized) {
+                        const forbidden = unauthorizedError(model, result.message);
+                        log.unauthorized = forbidden;
+                        if (toolRounds > 0) throw forbidden;
                         break keyLoop;
                     }
                     if (result.rateLimited) {
-                        this.markKeyRateLimited(key), this.markRateLimited(model), lastError = rateLimitError(model, result.message);
-                        if (toolRounds > 0) throw lastError;
+                        this.noteRateLimited(log, models.length, key, model, result.message);
+                        const limited = rateLimitError(model, result.message);
+                        if (toolRounds > 0) throw limited;
                         continue keyLoop;
                     }
                     const finishReason = result.finishReason ?? null, truncated = finishReason === TRUNCATING_FINISH_REASON,
@@ -1274,12 +1373,14 @@ const GeminiClientClass = class e {
                 if (toolRounds > 0) throw error;
                 if ("number" == typeof error.emittedTokens && error.emittedTokens > 0) throw error;
                 if (error?.toolLoopExhausted) throw error;
-                if (lastError = error instanceof Error ? error : new Error(String(error)), lastError.contextLengthExceeded) throw lastError;
-                if (lastError.message.includes("API key")) throw lastError;
+                const normalized = error instanceof Error ? error : new Error(String(error));
+                if (normalized.contextLengthExceeded) throw normalized;
+                if (normalized.message.includes("API key")) throw normalized;
+                recordAttemptFailure(log, normalized);
                 continue;
             }
         }
-        throw lastError ?? new Error("All AI models are rate-limited. Please wait a minute and try again.");
+        throw finalAttemptError(log, models, this.getRateLimitCooldownMs());
     }
     async testApiKey(e) {
         try {
