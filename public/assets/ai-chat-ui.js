@@ -1,14 +1,16 @@
 // ai-chat-ui.js - presentational AI chat pieces shared by the question-bank AI
 // tab and the reader AI pane.
 //
-// Every component is a pure function of its props: no storage, no network, no
-// library access and no hooks. The caller owns the chat state (ai-chat-session)
-// and the domain wiring. Styling reuses the existing mm-ai-* class contract and
-// the --mm-exp-* explanation tokens, so no new CSS is required.
+// Every component is a pure function of its props: no storage, no network and
+// no library access. The caller owns the chat state (ai-chat-session) and the
+// domain wiring. The one exception is AiMessageList's scroll-follow effect,
+// which only reads and writes its own DOM refs. Styling reuses the existing
+// mm-ai-* class contract and the --mm-exp-* explanation tokens, so no new CSS
+// is required.
 //
-// Vendor aliases match qbank.js: s = jsx runtime.
+// Vendor aliases match qbank.js: s = jsx runtime, React = React (hooks).
 
-import { b as s } from "./vendor.js";
+import { b as s, r as React } from "./vendor.js";
 import { RenderAIMessageMarkdown } from "./ai-markdown.js";
 
 // ---- citations -----------------------------------------------------------
@@ -130,11 +132,22 @@ function aiSparkleIcon(className) {
     });
 }
 
-function userMessageBubble(message, index) {
+// Stable row identity: the stored message id when there is one, otherwise a
+// role+index fallback, so a row can always be found again for scrolling.
+function messageRowId(message, index) {
+    const id = message?.id;
+    if (id !== undefined && id !== null && String(id) !== "") return String(id);
+    return `${message?.role || "message"}-${index}`;
+}
+
+function userMessageBubble(message, index, rowRef) {
+    const rowId = messageRowId(message, index);
     const timestamp = Number.isFinite(Number(message?.timestamp))
         ? new Date(message.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
         : "";
     return s.jsx("div", {
+        "data-message-id": rowId,
+        ref: rowRef,
         className: "flex justify-end",
         children: s.jsxs("div", {
             className: "max-w-[85%] min-w-0 break-words",
@@ -154,11 +167,14 @@ function userMessageBubble(message, index) {
                 })
             ]
         })
-    }, message?.id || `user-${index}`);
+    }, rowId);
 }
 
-function assistantMessageBubble(message, index, onOpenCitation) {
+function assistantMessageBubble(message, index, onOpenCitation, rowRef) {
+    const rowId = messageRowId(message, index);
     return s.jsxs("div", {
+        "data-message-id": rowId,
+        ref: rowRef,
         className: "mm-ai-msg w-full max-w-none min-w-0 break-words",
         children: [
             s.jsxs("div", {
@@ -187,7 +203,62 @@ function assistantMessageBubble(message, index, onOpenCitation) {
                 ]
             })
         ]
-    }, message?.id || `ai-${index}`);
+    }, rowId);
+}
+
+// ---- scroll follow -------------------------------------------------------
+
+// A reader within this many pixels of the bottom is still "following" a
+// streaming answer; further away they are reading and must not be moved.
+export const CHAT_NEAR_BOTTOM_PX = 80;
+
+// Distance in pixels between the bottom of the viewport and the bottom of the
+// content. Infinity when the element cannot report geometry.
+export function distanceFromBottom(element) {
+    if (!element) return Infinity;
+    const scrollHeight = Number(element.scrollHeight);
+    const scrollTop = Number(element.scrollTop);
+    const clientHeight = Number(element.clientHeight);
+    if (![ scrollHeight, scrollTop, clientHeight ].every(Number.isFinite)) return Infinity;
+    return scrollHeight - scrollTop - clientHeight;
+}
+
+export function isNearBottom(element, threshold = CHAT_NEAR_BOTTOM_PX) {
+    return distanceFromBottom(element) < threshold;
+}
+
+// Smooth by default, instant when the user asked for reduced motion. A missing
+// or throwing matchMedia (older webviews, tests) falls back to smooth.
+export function resolveScrollBehavior(matchMediaFn) {
+    try {
+        if (typeof matchMediaFn === "function" && matchMediaFn("(prefers-reduced-motion: reduce)")?.matches) return "auto";
+    } catch {
+        // Never let a media-query failure block the scroll.
+    }
+    return "smooth";
+}
+
+function currentMatchMedia() {
+    return typeof globalThis !== "undefined" && typeof globalThis.matchMedia === "function"
+        ? globalThis.matchMedia.bind(globalThis)
+        : null;
+}
+
+// Both helpers only move the viewport: focus stays where it is, so the
+// composer keeps the caret while the thread follows.
+function scrollThreadToBottom(container, behavior) {
+    if (!container) return;
+    const top = Number(container.scrollHeight) || 0;
+    if (typeof container.scrollTo === "function") container.scrollTo({ top, behavior });
+    else container.scrollTop = top;
+}
+
+function scrollRowIntoView(container, row, block, behavior) {
+    if (row && typeof row.scrollIntoView === "function") {
+        row.scrollIntoView({ block, inline: "nearest", behavior });
+        return;
+    }
+    scrollThreadToBottom(container, behavior);
 }
 
 // The thread. `emptyState` is rendered only when there is nothing else to
@@ -200,7 +271,60 @@ export function AiMessageList({ messages, isLoading, error, onRetry, onOpenCitat
             : error.message || String(error)
         : "";
     const showEmpty = list.length === 0 && !isLoading && !errorText;
+
+    const scrollRef = React.useRef(null);
+    const rowRefs = React.useRef(null);
+    if (rowRefs.current === null) rowRefs.current = new Map();
+    const previousRef = React.useRef({ count: 0, lastId: null, lastContentLength: 0 });
+
+    const lastMessage = list.length > 0 ? list[list.length - 1] : null;
+    const lastId = lastMessage ? messageRowId(lastMessage, list.length - 1) : null;
+    const lastContentLength = typeof lastMessage?.content === "string" ? lastMessage.content.length : 0;
+
+    const setRowRef = id => node => {
+        const rows = rowRefs.current;
+        if (!rows) return;
+        if (node) rows.set(id, node);
+        else rows.delete(id);
+    };
+
+    React.useEffect(() => {
+        const previous = previousRef.current;
+        const countGrew = list.length > previous.count;
+        // Same row, longer text: the answer is streaming.
+        const contentGrew = !countGrew
+            && list.length > 0
+            && list.length === previous.count
+            && lastId === previous.lastId
+            && lastContentLength > previous.lastContentLength;
+        previousRef.current = { count: list.length, lastId, lastContentLength };
+
+        const container = scrollRef.current;
+        // A hidden panel has no viewport; scrolling now would jump the thread
+        // when it is opened later.
+        if (!container || container.clientHeight === 0) return;
+        if (!countGrew && !contentGrew) return;
+
+        const behavior = resolveScrollBehavior(currentMatchMedia());
+        const row = lastId && rowRefs.current ? rowRefs.current.get(lastId) : null;
+
+        if (countGrew) {
+            // A new answer is brought to its start; a new question jumps to the
+            // bottom, where its answer will appear.
+            const newestIsAssistant = lastMessage?.role === "assistant" && lastMessage?.kind !== "ai-explanation";
+            if (newestIsAssistant) scrollRowIntoView(container, row, "start", behavior);
+            else scrollThreadToBottom(container, behavior);
+            return;
+        }
+
+        // Streaming growth follows only a reader who is already at the bottom.
+        if (lastMessage?.role === "assistant" && isNearBottom(container)) {
+            scrollRowIntoView(container, row, "end", behavior);
+        }
+    }, [ list.length, lastId, lastContentLength ]);
+
     return s.jsxs("div", {
+        ref: scrollRef,
         className: "mm-ai-thread mm-ai-message-list min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain",
         // The thread never scrolls sideways: only a table or a code block
         // inside a message may, through its own wrapper.
@@ -212,9 +336,9 @@ export function AiMessageList({ messages, isLoading, error, onRetry, onOpenCitat
             showEmpty && emptyState
                 ? emptyState
                 : list.map((message, index) => {
-                    if (message?.role === "user") return userMessageBubble(message, index);
+                    if (message?.role === "user") return userMessageBubble(message, index, setRowRef(messageRowId(message, index)));
                     if (message?.kind === "ai-explanation") return null;
-                    return assistantMessageBubble(message, index, onOpenCitation);
+                    return assistantMessageBubble(message, index, onOpenCitation, setRowRef(messageRowId(message, index)));
                 }),
             isLoading && s.jsxs("div", {
                 className: "mm-ai-loading flex items-center gap-2 text-xs",
