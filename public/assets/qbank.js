@@ -130,7 +130,7 @@ import { buildAiContext } from "./ai-context.js";
 import { PROMPT_IDS, getPromptTemplate, renderPromptTemplate, promptHash } from "./ai-prompt-registry.js";
 import { chatModeSnippet, composeChatSystemPrompt, getInternalPrompt } from "./ai-prompt-registry.js";
 import { groupIncorrectAnswers, buildDigestPayloads, summarizeDigestResults } from "./ai-block-digest.js";
-import { cacheKey, getCachedExplanation, putCachedExplanation, loadBankCache, persistExplanation, clearBankCache } from "./ai-explanation-cache.js";
+import { cacheKey, getCachedExplanation, putCachedExplanation, loadBankCache, persistExplanation, clearBankCache, modeHash, stableHash, pinBankCache } from "./ai-explanation-cache.js";
 import { isBankPrefetchEnabled, setBankAiSettings } from "./qbank-ai-map.js";
 import { getBankLibraryKey } from "./qbank-ai-map.js";
 import { isAiLibraryAvailable, libraryOptionsFromResources, resolveSavedLibrary } from "./ai-library-grounding.js";
@@ -1614,17 +1614,6 @@ function aiExplanationIdleState() {
 // carries this sentinel instead of the real one.
 const INDEPENDENT_REVIEW_CORRECT_ANSWER = "Not provided (independent review). Reason from the question, options and any supplied sources.";
 
-// Stable local hash (FNV-1a) for the context part of the cache key.
-function fnv1aHash(value) {
-    const input = String(value ?? "");
-    let hash = 0x811c9dc5;
-    for (let index = 0; index < input.length; index += 1) {
-        hash ^= input.charCodeAt(index);
-        hash = Math.imul(hash, 0x01000193);
-    }
-    return (hash >>> 0).toString(16).padStart(8, "0");
-}
-
 function formatAiReferences(references) {
     return (Array.isArray(references) ? references : []).map(reference => {
         const title = reference?.title ?? reference?.name ?? "";
@@ -1640,10 +1629,14 @@ const AI_CONCISE_EXPLANATION_OVERRIDE = "LENGTH OVERRIDE (applies over the templ
 
 function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, references: references, referencesReadyKey: referencesReadyKey = null, library: library = null, libraryGrounding: libraryGrounding = !0, enabled: enabled = !1 } = {}) {
     const [state, setState] = i.useState(aiExplanationIdleState);
-    // Disk persistence is a per-install setting, read once. The bank cache is
-    // merged into memory once per bank before a prefetch can run.
-    const [persistenceEnabled] = i.useState(() => geminiClient.getSettings().persistExplanations === !0);
+    // Disk persistence is a per-install setting, re-read while the hook stays
+    // mounted: the Settings modal does not remount the session.
+    const [persistenceEnabled, setPersistenceEnabled] = i.useState(() => geminiClient.getSettings().persistExplanations === !0);
     const [cacheReady, setCacheReady] = i.useState(() => !persistenceEnabled);
+    // Last cache read/write outcome for AI diagnostics: state and counts only,
+    // never explanation text.
+    const [cacheRead, setCacheRead] = i.useState({ status: "idle" });
+    const [cacheWrite, setCacheWrite] = i.useState({ status: "idle" });
     // Per-request tool counters: calls made and distinct docs retrieved.
     const [toolStats, setToolStats] = i.useState(emptyToolStats);
     const abortRef = i.useRef(null);
@@ -1654,6 +1647,9 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
     const libraryRef = i.useRef(library);
     const libraryGroundingRef = i.useRef(libraryGrounding);
     const loadedDbIdRef = i.useRef(null);
+    // identity key -> "written" | "failed": a failed disk append is retried on
+    // the next memory hit, a successful one is not repeated.
+    const backfilledRef = i.useRef(new Map());
     contextRef.current = context;
     bankKeyRef.current = bankKey;
     dbIdRef.current = dbId;
@@ -1676,24 +1672,75 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
     i.useEffect(() => () => {
         abortRef.current && abortRef.current.abort();
     }, []);
-    // Merge the bank's saved explanations into the memory cache once per
-    // bank. A failed or unsupported disk read only skips the merge: the
-    // prefetch still runs against the memory cache.
+    // The setting can change while the session stays mounted, so it is polled
+    // (and re-read when the window regains focus) instead of captured once.
     i.useEffect(() => {
-        if (!persistenceEnabled) return;
+        const sync = () => setPersistenceEnabled(geminiClient.getSettings().persistExplanations === !0);
+        const timer = setInterval(sync, 1000);
+        globalThis.addEventListener?.("focus", sync);
+        return () => {
+            clearInterval(timer);
+            globalThis.removeEventListener?.("focus", sync);
+        };
+    }, []);
+    // The open bank is pinned: another bank's entries can never evict it.
+    i.useEffect(() => {
+        if (!dbId) return;
+        pinBankCache(dbId);
+        return () => pinBankCache(null);
+    }, [ dbId ]);
+    // Merge the bank's saved explanations into memory. The loaded marker is set
+    // only after a successful read, so a failed read is retried on the next
+    // question or when the setting is toggled. Turning persistence on
+    // mid-session loads the bank right away.
+    i.useEffect(() => {
+        // Read the setting again at load time: the poll can lag one tick, and
+        // a question change or remount must not load with a stale value.
+        const persistNow = geminiClient.getSettings().persistExplanations === !0;
+        if (persistNow !== persistenceEnabled) {
+            setPersistenceEnabled(persistNow);
+            return;
+        }
+        if (!persistenceEnabled) {
+            setCacheReady(!0);
+            setCacheRead(current => "idle" === current.status ? { status: "off" } : current);
+            return;
+        }
         if (!dbId) return void setCacheReady(!0);
-        if (loadedDbIdRef.current === dbId) return;
-        loadedDbIdRef.current = dbId;
+        if (loadedDbIdRef.current === dbId) return void setCacheReady(!0);
         let cancelled = !1;
-        loadBankCache(dbId).then(() => {
-            cancelled || setCacheReady(!0);
-        }, () => {
-            cancelled || setCacheReady(!0);
+        setCacheReady(!1);
+        setCacheRead({ status: "loading" });
+        loadBankCache(dbId).then(outcome => {
+            if (cancelled) return;
+            const status = outcome.reason ? "failed" : !1 === outcome.supported ? "unsupported" : "loaded";
+            if ("loaded" === status) loadedDbIdRef.current = dbId;
+            setCacheRead({
+                status: status,
+                loaded: Number(outcome.loaded) || 0,
+                skipped: Number(outcome.skipped) || 0,
+                reason: outcome.reason || null
+            });
+            outcome.reason ? at.warn("AI explanation cache read failed", {
+                dbId: dbId,
+                reason: outcome.reason
+            }, "AI") : at.info("AI explanation cache read", {
+                dbId: dbId,
+                loaded: Number(outcome.loaded) || 0,
+                skipped: Number(outcome.skipped) || 0
+            }, "AI");
+            setCacheReady(!0);
+        }, error => {
+            if (cancelled) return;
+            const reason = error instanceof Error ? error.message : String(error);
+            setCacheRead({ status: "failed", loaded: 0, skipped: 0, reason: reason });
+            at.warn("AI explanation cache read failed", { dbId: dbId, reason: reason }, "AI");
+            setCacheReady(!0);
         });
         return () => {
             cancelled = !0;
         };
-    }, [ dbId, persistenceEnabled ]);
+    }, [ dbId, persistenceEnabled, context?.questionId ]);
     const run = i.useCallback(async (force, externalSignal) => {
         const questionContext = contextRef.current;
         if (!questionContext) return void setState({
@@ -1780,30 +1827,50 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
             const lengthOverride = conciseExplanation ? `\n\n${AI_CONCISE_EXPLANATION_OVERRIDE}` : "";
             const prompt = (groundingHint ? `${renderedPrompt}\n\n${groundingHint}` : renderedPrompt) + lengthOverride;
             const hash = promptHash(PROMPT_IDS.EXPLANATION_STYLE);
-            // The key covers the WHOLE rendered prompt (template, references and
-            // user message), not just the context text: a prefetched answer made
-            // without references must never be served for a references-bearing
-            // prompt, or the reverse, and regenerate must not overwrite across
-            // them. The context itself stays answer-independent (no userAnswer /
-            // isCorrect), so submitting reuses this key while references are
-            // unchanged. If references only become available after submit, no
-            // second automatic call is made: the prefetched card stays, and
-            // Regenerate renders the richer prompt under its own key.
-            // The library key is part of the hash so two libraries can never
-            // share one cached explanation.
-            const libraryKey = libraryAtSend ? String(libraryAtSend.libraryKey || "") : "";
+            // Identity covers only what makes a different answer: the bank db
+            // id (never its display name), the question, the prompt template,
+            // the requested model and the answer-shaping mode. References,
+            // grounding state, the selected library and the model that actually
+            // served the request are PROVENANCE, matched separately: a late
+            // reference list or a library finishing registration must not turn
+            // a reusable explanation into a miss. The context stays
+            // answer-independent (no userAnswer / isCorrect), so submitting
+            // reuses this identity.
+            const preferredModel = String(geminiClient.getSettings().preferredModel || "").trim() || "auto";
+            const modeSignature = modeHash({
+                independentReview: independentReview,
+                conciseExplanations: conciseExplanation,
+                sendImages: sendImages
+            });
+            const contextSignature = stableHash(JSON.stringify([
+                String(questionContext.questionId ?? ""),
+                questionContext.questionText ?? "",
+                choices.map(choice => [ choice?.label ?? "", choice?.text ?? "", !independentReview && choice?.isCorrect ? 1 : 0 ]),
+                independentReview ? "" : questionContext.correctAnswer ?? "",
+                independentReview ? "" : questionContext.explanation ?? "",
+                questionContext.labData ?? ""
+            ]));
+            const referencesSignature = stableHash(formatAiReferences(referencesRef.current));
+            const provenance = {
+                contextSignature: contextSignature,
+                referencesSignature: referencesSignature,
+                libraryKey: libraryAtSend ? String(libraryAtSend.libraryKey || "") : "",
+                grounding: !!librarySession,
+                model: preferredModel
+            };
             const key = cacheKey({
-                bankKey: bankKeyRef.current,
+                bankKey: dbIdRef.current || "",
                 questionId: questionContext.questionId,
                 promptHash: hash,
-                model: "auto",
-                contextHash: fnv1aHash(prompt + "\u0000" + (libraryKey || ""))
+                model: preferredModel,
+                contextHash: modeSignature
             });
-            const cached = !force && key ? getCachedExplanation(key) : null;
+            const cached = !force && key ? getCachedExplanation(key, provenance) : null;
             if (cached) {
                 at.info("AI explanation cache hit", {
                     questionId: questionContext.questionId,
-                    library: !!libraryKey
+                    library: !!provenance.libraryKey,
+                    grounding: provenance.grounding
                 }, "AI");
                 setState({
                     status: "ready",
@@ -1820,6 +1887,25 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                     promptHash: hash,
                     seedId: `ai-explanation:${questionContext.questionId}:${hash}`
                 });
+                // A memory hit with persistence now on backfills the disk copy.
+                // A failed append stays retryable: only "written" is recorded.
+                if (key && dbIdRef.current && geminiClient.getSettings().persistExplanations === !0 && backfilledRef.current.get(key) !== "written") {
+                    persistExplanation(dbIdRef.current, key, cached).then(outcome => {
+                        backfilledRef.current.set(key, outcome.written ? "written" : "failed");
+                        setCacheWrite({
+                            status: outcome.written ? "written" : "failed",
+                            reason: outcome.reason || null,
+                            backfill: !0
+                        });
+                        outcome.written ? at.info("AI explanation cache written", {
+                            questionId: questionContext.questionId,
+                            backfill: !0
+                        }, "AI") : at.warn("AI explanation cache write failed", {
+                            reason: outcome.reason || "not written",
+                            backfill: !0
+                        }, "AI");
+                    });
+                }
                 return;
             }
             // find_articles is whatever buildLibraryToolDeclarations currently
@@ -1925,20 +2011,44 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                 toolRounds: result.toolRounds || 0,
                 citations: citations.length
             }, "AI");
+            const createdAt = Date.now();
             const entry = {
                 qid: questionContext.questionId,
                 promptHash: hash,
                 model: result.model ?? "",
                 text: result.text ?? "",
                 tokens: result.usage?.totalTokenCount,
-                createdAt: Date.now()
+                createdAt: createdAt,
+                // Provenance, not identity: the same answer can be produced
+                // with different references, grounding or library state, and
+                // the lookup still reuses it.
+                provenance: {
+                    ...provenance,
+                    model: result.model || preferredModel,
+                    createdAt: createdAt
+                }
             };
             key && putCachedExplanation(key, entry);
             // A disk failure must never break generation: the memory entry is
-            // already stored and the cache reports the failure in its result.
-            // The setting is read at call time so a toggle applies without a
-            // session remount; the mount-time value only decides the cache load.
-            if (key && geminiClient.getSettings().persistExplanations === !0 && dbIdRef.current) persistExplanation(dbIdRef.current, key, entry).catch(() => {});
+            // already stored. The setting is read per request, so a toggle
+            // applies without a session remount. The outcome is reported (never
+            // swallowed) and a failure stays retryable on the next hit.
+            if (key && dbIdRef.current && geminiClient.getSettings().persistExplanations === !0) {
+                setCacheWrite({ status: "writing", reason: null, backfill: !1 });
+                persistExplanation(dbIdRef.current, key, entry).then(outcome => {
+                    backfilledRef.current.set(key, outcome.written ? "written" : "failed");
+                    setCacheWrite({
+                        status: outcome.written ? "written" : "failed",
+                        reason: outcome.reason || null,
+                        backfill: !1
+                    });
+                    outcome.written ? at.info("AI explanation cache written", {
+                        questionId: questionContext.questionId
+                    }, "AI") : at.warn("AI explanation cache write failed", {
+                        reason: outcome.reason || "not written"
+                    }, "AI");
+                });
+            }
         } catch (error) {
             if (controller.signal.aborted || isAbortLikeError(error)) {
                 // A cancelled prefetch must not leave the card on
@@ -1998,7 +2108,11 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
         abortRef.current && abortRef.current.abort();
         abortRef.current = null;
         setToolStats(emptyToolStats());
-        await clearBankCache(dbIdRef.current, bankKeyRef.current);
+        // Identity uses the bank db id; the progress key is only a fallback
+        // for a bank that is not registered yet.
+        await clearBankCache(dbIdRef.current, dbIdRef.current || bankKeyRef.current);
+        backfilledRef.current.clear();
+        setCacheWrite({ status: "cleared", reason: null });
         setState(aiExplanationIdleState());
     }, []);
     return {
@@ -2008,6 +2122,8 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
         reset: reset,
         clearSaved: clearSaved,
         toolStats: toolStats,
+        cacheRead: cacheRead,
+        cacheWrite: cacheWrite,
         persistenceEnabled: persistenceEnabled
     };
 }
@@ -2825,6 +2941,19 @@ const mergeToolStats = (...entries) => entries.reduce((total, entry) => ({
     calls: total.calls + (Number(entry?.calls) > 0 ? Number(entry.calls) : 0),
     docs: total.docs + (Number(entry?.docs) > 0 ? Number(entry.docs) : 0)
 }), emptyToolStats());
+// Cache outcomes are rendered as state and counts only: a stored reason never
+// carries explanation text.
+const aiCacheReadLabel = cache => {
+    const status = cache?.status || "idle";
+    if ("loaded" === status) return `loaded · ${Number(cache.loaded) || 0} entries · ${Number(cache.skipped) || 0} skipped`;
+    if ("failed" === status) return `failed · ${cache.reason || "unknown"}`;
+    return status;
+};
+const aiCacheWriteLabel = cache => {
+    const status = cache?.status || "idle";
+    if ("failed" === status) return `failed · ${cache.reason || "unknown"}`;
+    return status;
+};
 const buildAiDiagnostics = ({ references: references, library: library, explanation: explanation, prefetch: prefetch, lastError: lastError, toolStats: toolStats } = {}) => ({
     references: {
         count: Number(references?.count) > 0 ? Number(references.count) : 0,
@@ -2846,6 +2975,18 @@ const buildAiDiagnostics = ({ references: references, library: library, explanat
     explanation: {
         status: explanation?.status || "idle",
         error: explanation?.error ? String(explanation.error) : null
+    },
+    cache: {
+        read: {
+            status: explanation?.cacheRead?.status || "idle",
+            loaded: Number(explanation?.cacheRead?.loaded) > 0 ? Number(explanation.cacheRead.loaded) : 0,
+            skipped: Number(explanation?.cacheRead?.skipped) > 0 ? Number(explanation.cacheRead.skipped) : 0,
+            reason: explanation?.cacheRead?.reason ? String(explanation.cacheRead.reason) : null
+        },
+        write: {
+            status: explanation?.cacheWrite?.status || "idle",
+            reason: explanation?.cacheWrite?.reason ? String(explanation.cacheWrite.reason) : null
+        }
     },
     quote: {
         sources: Number(explanation?.quote?.sources) > 0 ? Number(explanation.quote.sources) : 0,
@@ -2986,6 +3127,8 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
         [ "Retrieved docs", String(aiDiagnostics.toolStats.docs) ],
         [ "Tool session", aiDiagnostics.toolSessionActive ? "active" : "inactive" ],
         [ "Explanation", `${aiDiagnostics.explanation.status}${aiDiagnostics.explanation.error ? ` · ${aiDiagnostics.explanation.error}` : ""}` ],
+        [ "Cache read", aiCacheReadLabel(aiDiagnostics.cache?.read) ],
+        [ "Cache write", aiCacheWriteLabel(aiDiagnostics.cache?.write) ],
         [ "Quote sources", String(aiDiagnostics.quote.sources) ],
         [ "Quotes matched", String(aiDiagnostics.quote.matched) ],
         [ "Unverified quotes", String(aiDiagnostics.quote.unverified) ],

@@ -121,6 +121,8 @@ test('the key AI markers log at info level', () => {
         'AI explanation prefetch skipped',
         'AI explanation prefetch"',
         'AI explanation cache hit',
+        'AI explanation cache read',
+        'AI explanation cache written',
         'AI explanation ready',
         'AI explanation failed',
         'AI library tool session created',
