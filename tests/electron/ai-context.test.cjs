@@ -121,7 +121,7 @@ test('buildAiContext renders sections in the documented order', async () => {
         'Your answer',
         'Laboratory data',
         'Table summary',
-        'Official explanation',
+        'Provided explanation',
         'Attempt history',
     ];
     let previous = -1;
@@ -160,7 +160,7 @@ test('options disable fields and mark them omitted', async () => {
         assert.equal(result.included[key], false, `${key} should be excluded`);
         assert.ok(result.omitted.includes(key), `${key} should be omitted`);
     }
-    assert.ok(!result.text.includes('Official explanation'));
+    assert.ok(!result.text.includes('Provided explanation'));
     assert.ok(!result.text.includes('Laboratory data'));
     assert.ok(!result.text.includes('Attempt history'));
     assert.equal(result.hasImage, false);
@@ -191,7 +191,7 @@ test('budget drops optional sections before protected ones', async () => {
     assert.ok(result.omitted.includes('explanation'));
     assert.ok(result.text.includes('Question stem'));
     assert.ok(result.text.includes('Answer choices'));
-    assert.ok(!result.text.includes('Official explanation'));
+    assert.ok(!result.text.includes('Provided explanation'));
     // Lower priority than the dropped explanation, so it still fits.
     assert.ok(result.text.includes('Normal labs.'));
 });

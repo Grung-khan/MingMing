@@ -1723,7 +1723,7 @@ function aiExplanationIdleState() {
     };
 }
 
-// Independent review hides the official answer from the AI, so the prompt
+// Independent review hides the marked answer from the AI, so the prompt
 // carries this sentinel instead of the real one.
 const INDEPENDENT_REVIEW_CORRECT_ANSWER = "Not provided (independent review). Reason from the question, options and any supplied sources.";
 
@@ -3603,12 +3603,12 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                         }), independentReview && "function" == typeof onTabChange && s.jsx("button", {
                             type: "button",
                             onClick: () => onTabChange("explanation"),
-                            title: "View official explanation",
+                            title: "View provided explanation",
                             className: "text-[10px] font-semibold underline truncate",
                             style: {
                                 color: "var(--mm-exp-accent)"
                             },
-                            children: "View official explanation"
+                            children: "View provided explanation"
                         }) ]
                     }), "ready" === explanationStatus && s.jsxs("div", {
                         className: "flex items-center gap-1",

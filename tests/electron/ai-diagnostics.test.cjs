@@ -28,7 +28,7 @@ function valuesOf(groups) {
 
 const QBANK_REQUIRED = {
     Status: ['AI status', 'AI explanation', 'Prefetch'],
-    Question: ['Question references', 'Independent review', 'Official context'],
+    Question: ['Question references', 'Independent review', 'Provided context'],
     Library: [
         'Library',
         'Tools offered',
@@ -186,7 +186,7 @@ test('buildQbankDiagnosticGroups: renders counts and state', async () => {
     assert.equal(rows['Prefetch'], 'on · done');
     assert.equal(rows['Question references'], '3 · loaded');
     assert.equal(rows['Independent review'], 'on');
-    assert.equal(rows['Official context'], 'hidden');
+    assert.equal(rows['Provided context'], 'hidden');
     assert.equal(rows['Library'], 'Library A · lib-a · resolved');
     assert.equal(rows['Tools offered'], '5');
     assert.equal(rows['Tool session'], 'active');
@@ -209,7 +209,7 @@ test('buildQbankDiagnosticGroups: missing input is honest, never undefined', asy
     assert.equal(rows['Prefetch'], 'off');
     assert.equal(rows['Question references'], 'not loaded');
     assert.equal(rows['Independent review'], 'off');
-    assert.equal(rows['Official context'], 'shown');
+    assert.equal(rows['Provided context'], 'shown');
     assert.equal(rows['Library'], 'not selected');
     assert.equal(rows['Tools offered'], '0');
     assert.equal(rows['Tool session'], 'inactive');

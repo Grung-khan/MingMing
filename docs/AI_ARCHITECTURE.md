@@ -18,7 +18,7 @@ Online sources (NCBI) are implemented in both AI surfaces: the Rust transport, t
 
 | Surface | Contents |
 |---|---|
-| Explanation pane (qbank) | `Explanation` tab (official DB text) and `AI` tab (AI explanation + chat). |
+| Explanation pane (qbank) | `Explanation` tab (provided DB text) and `AI` tab (AI explanation + chat). |
 | AI tab header | Availability dot, selected library + power switch, prefetch state, clear chat, saved-explanation trash, and the compact AI diagnostics toggle. |
 | AI tab body | AI explanation card with figure cards, chat thread, composer, suggested prompts. |
 | AI status line | One shared `AiStatusLine` in both surfaces: the tool tag, the source (`chat` / `reader`) and a bounded label naming the current query or document id. |
@@ -93,7 +93,7 @@ The article title and document id are included (a doc id that looks like a path 
 | Answer choices | on | Rendered labels from the app, not DB row order. |
 | Correct answer | on | Concept and label. |
 | User answer | on | Selected label. |
-| Official explanation | on | Grounding reference, not text to copy. |
+| Provided explanation | on | Grounding reference, not text to copy. |
 | Lab/table summary | on | Cleaned text. |
 | Image attachments | on | Sent only when the request allows images. |
 | Attempt history | on | Count, prior choice, time, hint. No other question text. |
@@ -136,7 +136,7 @@ The AI disclaimer lives only in Settings → AI. It is not rendered in the chat 
 
 Text:
 
-> AI-generated content can be wrong, incomplete, or outdated. It is for medical education and study only, not medical advice, diagnosis, or treatment. Always verify against the official explanation, the source article, or a clinician.
+> AI-generated content can be wrong, incomplete, or outdated. It is for medical education and study only, not medical advice, diagnosis, or treatment. Always verify against the provided explanation, the source article, or a clinician.
 
 The chat still labels AI output as AI-generated and marks unverified references, but it does not repeat the disclaimer.
 
@@ -260,7 +260,7 @@ All live in `MM_ai_settings` (localStorage) unless noted.
 | Library grounding | `libraryGrounding` | on | Declares library tools when a usable library is selected. |
 | Online sources | `onlineSources` | off | Opt-in flag for the seven NCBI online tools. Tauri only; the switch is disabled in the browser build. Both the question-bank chat and the reader chat read it. |
 | Send question images | `sendImages` | on | Question-bank requests only; reader turns carry no images. |
-| Independent review | `independentReview` | off | Removes the marked correct answer, the user's answer and the official explanation from question-bank context. The reader pane shows the badge; reader context never contains an official answer. |
+| Independent review | `independentReview` | off | Removes the marked answer, the user's answer and the provided explanation from question-bank context. The reader pane shows the badge; reader context never contains a marked answer. |
 | Short AI explanations | `conciseExplanations` | off | Appends the internal 120-180 word length override to the rendered explanation prompt. |
 | Save AI explanations | `persistExplanations` | off | Writes the explanation sidecar into the bank folder. |
 
@@ -283,7 +283,7 @@ Question-bank AI tab (`AI diagnostics`):
 | `Prefetch` | `off`, or `on · <status>` (prefetch only when the run was a prefetch). |
 | `Last model` | Model that produced the last explanation, or `none`. |
 | `Question references` | Reference state: `loading`, `<n> · loaded`, `none in bank`, `not loaded (bank not local)`, or a bounded error. |
-| `Independent review` / `Official context` | Setting state and whether the official answer/explanation was hidden (`shown` / `hidden`). |
+| `Independent review` / `Provided context` | Setting state and whether the marked answer/provided explanation was hidden (`shown` / `hidden`). |
 | `Library` | Selected library name · key · `resolved`/`unresolved`. |
 | `Tools offered` | Number of library tool declarations offered on this request. |
 | `Tool session` | `active` only when the confined executor is bound to the resolved selection, not mid-switch, with grounding on. |

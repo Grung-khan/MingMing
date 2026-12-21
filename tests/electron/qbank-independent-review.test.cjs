@@ -115,7 +115,7 @@ test('the AI tab shows the badge, the reveal button and the no-library note', ()
     !SRC.includes('Official answer and explanation are hidden from the AI.'),
     'the duplicate one-line notice is gone'
   );
-  assert.match(SRC, /children: "View official explanation"/, 'reveal button');
+  assert.match(SRC, /children: "View provided explanation"/, 'reveal button');
   assert.match(
     SRC,
     /onClick: \(\) => onTabChange\("explanation"\)/,

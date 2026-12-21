@@ -302,7 +302,7 @@ const SECTION_LABELS = {
     userAnswer: "Your answer",
     labData: "Laboratory data",
     tables: "Table summary",
-    explanation: "Official explanation",
+    explanation: "Provided explanation",
     attempts: "Attempt history",
     notes: "Notes",
 };
