@@ -41,7 +41,20 @@ tags, icon). Without a manifest the resource still imports, but gets a generic
 name and no attribution.
 
 All user data stays on the device. The only network calls are the optional
-Gemini AI features (your own API key) and the startup update check.
+Gemini AI features (your own API key), the startup update check, and the
+opt-in online sources described below.
+
+### Online sources (optional)
+
+Settings → AI → **Online sources (NCBI)** is the opt-in switch for PubMed and
+PubMed Central searches. It is off by default and available only in the
+desktop or mobile app; the browser build cannot reach NCBI. The confined NCBI
+layer sends only search terms and public article ids (PMID / PMCID), plus the
+tool name, app version and a project contact email, to NCBI (US) - no API key,
+no account identity, and nothing from your libraries, files, notes or chat
+history. Local library grounding keeps working alongside it. Do not search for
+patient identifiers. The reader AI chat exposes these tools; the question-bank
+AI tab does not yet.
 
 ## Requirements
 
