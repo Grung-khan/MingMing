@@ -50,6 +50,7 @@ import { prepareArticleHtml, collectExternalGraphics, isExternalGraphicMediaIdx,
 
 import { useReaderAiChat } from "./reader-ai-chat.js";
 import { ReaderAiPane } from "./reader-ai-pane.js";
+import { dbInvoke } from "./db-invoke.js";
 
 import { findNotesCategory as Xe, readNotebookCategories as Je, getSelectedDeckId as Ze, setSelectedDeckId as et, findCategoryById as tt, addNotebookCategory as rt, updateCategoryById as nt, addDeckCategory as ot, updateNotebookCategory as at, removeNotebookCategory as st, patchNotebookCategory as it, removeCategoryById as lt, readDeckCategories as ct, FlashcardViewer as dt } from "./FlashcardViewer.js";
 
@@ -6026,6 +6027,20 @@ function readAiChatWidth() {
 // ----------------------------------------------------------------
 // ReaderLayout — main reader layout with sidebar & content
 // ----------------------------------------------------------------
+// Registration errors can carry an absolute file path or a raw database id.
+// The log and the diagnostics row get a short, path-free sentence instead:
+// absolute paths become <path>, whitespace collapses, and the text is capped.
+function sanitizeRegistrationError(error) {
+    const raw = error instanceof Error ? error.message : String(error ?? "");
+    const sanitized = raw
+        .replace(/\bfile:\/\/[^\s"'`]+/gi, "<path>")
+        .replace(/\b[A-Za-z]:[\\/][^\s"'`]*/g, "<path>")
+        .replace(/(^|[\s("'`])\/[^\s"'`),:;]*/g, (match, prefix) => `${prefix}<path>`)
+        .replace(/\s+/g, " ")
+        .trim();
+    return sanitized.slice(0, 120);
+}
+
 function MedicalLibraryViewer({article: article, categories: categories, tocEntries: tocEntries, onBack: onBack, canGoBackInHistory: canGoBackInHistory = !1, onHistoryBack: onHistoryBack, onArticleSelect: onArticleSelect, onTOCExpand: onTOCExpand, databaseConfig: databaseConfig, onBookmarkClick: onBookmarkClick, isBookmarked: isBookmarked = !1, homeLabel: homeLabel, homeIcon: homeIcon, libraryName: libraryName, noteViewer: noteViewer = !1}) {
     const _adapterKey = databaseConfig?.adapterKey || databaseConfig?.adapter || databaseConfig?.manifest?.adapter || "", _platform = String(databaseConfig?.platform || "").toLowerCase();
     const readerCaps = r.useMemo(() => resolveReaderCapabilities(databaseConfig), [ databaseConfig ]), embeddedShell = readerCaps.has(READER_CAPABILITY.EMBEDDED_SHELL), {isMobile: isMobile} = Ue({
@@ -6381,34 +6396,45 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
     // diagnostics can explain an empty or unexpected section.
     const aiSectionText = r.useMemo(() => {
         const MAX = 4000;
+        // A nav anchor can hold only the heading ("Introduction", 12 chars).
+        // That is not proof of a usable section: keep the longest short
+        // candidate as a last resort, but keep walking the chain for a real
+        // one. The cap stays at MAX.
+        const MIN_SECTION_CHARS = 200;
         const collapse = value => String(value || "").replace(/\s+/g, " ").trim().slice(0, MAX);
         const resolve = () => {
+            let shortest = null;
+            const keepShort = (text, source) => {
+                if (text && (!shortest || text.length > shortest.text.length)) shortest = { text, source };
+            };
+            const accept = (text, source) =>
+                text.length >= MIN_SECTION_CHARS ? { text, source } : (keepShort(text, source), null);
             // 1) The active nav element (current behaviour).
             if (activeNavId && typeof document !== "undefined") {
                 const el = document.getElementById(activeNavId);
-                const text = collapse(el ? el.textContent : "");
-                if (text) return { text, source: "nav" };
+                const found = accept(collapse(el ? el.textContent : ""), "nav");
+                if (found) return found;
             }
             const sections = article && Array.isArray(article.sections) ? article.sections : [];
             // 2) The section whose heading matches the active nav label.
             const label = activeNavItem ? String(activeNavItem.label || "").trim().toLowerCase() : "";
             if (label) {
                 const match = sections.find(sec => String((sec && sec.heading) || "").trim().toLowerCase() === label);
-                const text = collapse(match ? xt(match.content || "") : "");
-                if (text) return { text, source: "heading" };
+                const found = accept(collapse(match ? xt(match.content || "") : ""), "heading");
+                if (found) return found;
             }
             // 3) The section indexed under the active nav id (section or subsection).
             if (activeNavId) {
                 for (const sec of sections) {
                     if (String(sec && sec.id) === String(activeNavId)) {
-                        const text = collapse(xt(sec.content || ""));
-                        if (text) return { text, source: "indexed" };
+                        const found = accept(collapse(xt(sec.content || "")), "indexed");
+                        if (found) return found;
                     }
                     const subs = sec && Array.isArray(sec.subsections) ? sec.subsections : [];
                     const sub = subs.find(entry => String(entry && entry.id) === String(activeNavId));
                     if (sub) {
-                        const text = collapse(xt(sub.content || ""));
-                        if (text) return { text, source: "indexed" };
+                        const found = accept(collapse(xt(sub.content || "")), "indexed");
+                        if (found) return found;
                     }
                 }
             }
@@ -6423,11 +6449,11 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                 ].map(selector => document.querySelector(selector));
                 containers.push(contentContainerRef.current);
                 for (const container of containers) {
-                    const text = collapse(container ? container.textContent : "");
-                    if (text) return { text, source: "container" };
+                    const found = accept(collapse(container ? container.textContent : ""), "container");
+                    if (found) return found;
                 }
             }
-            return { text: "", source: "none" };
+            return shortest || { text: "", source: "none" };
         };
         const resolved = resolve();
         // Once per article/nav change: which step won and how many characters
@@ -6461,15 +6487,17 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
     // heuristics; the AI commands do not. Register the same local id when the
     // chat opens and expose the library only once that registration landed.
     const [libraryRegisteredFor, setLibraryRegisteredFor] = r.useState("");
-    // The id whose registration failed, and a retry counter the effect watches.
-    // Both are keyed by id so a late failure from the previous library can
-    // never label the next one.
+    // The id whose registration failed, the sanitized reason, and a retry
+    // counter the effect watches. All keyed by id so a late failure from the
+    // previous library can never label the next one.
     const [libraryRegistrationFailedFor, setLibraryRegistrationFailedFor] = r.useState("");
+    const [libraryRegistrationError, setLibraryRegistrationError] = r.useState({ id: "", reason: "" });
     const [libraryRegistrationAttempt, setLibraryRegistrationAttempt] = r.useState(0);
     // Clearing the failure first makes the retry read as "pending" again, so
     // the composer stays disabled until the new attempt settles.
     const retryLibraryRegistration = r.useCallback(() => {
         setLibraryRegistrationFailedFor("");
+        setLibraryRegistrationError({ id: "", reason: "" });
         setLibraryRegistrationAttempt(attempt => attempt + 1);
     }, []);
     r.useEffect(() => {
@@ -6477,34 +6505,62 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         if (!aiChatOpen || !/^local:/i.test(id)) {
             setLibraryRegisteredFor(previous => previous ? "" : previous);
             setLibraryRegistrationFailedFor("");
+            setLibraryRegistrationError({ id: "", reason: "" });
             return;
         }
         let cancelled = !1;
         const name = id.replace(/^local:/i, "");
+        // The direct fallback is confined to this one selected resource: the
+        // path is built from its id and its own manifest, never from a model
+        // or another library.
+        const primaryDb = databaseConfig?.manifest?.primaryDb || `${name}.db`;
         const groundingOn = () => Qe.getSettings().libraryGrounding === !0;
+        const markRegistered = via => {
+            if (cancelled) return;
+            setLibraryRegisteredFor(id);
+            setLibraryRegistrationFailedFor("");
+            setLibraryRegistrationError({ id: "", reason: "" });
+            Se.info("AI reader library", { id: id, registered: !0, via: via, grounding: groundingOn() }, "MedicalLibraryViewer");
+        };
+        const markFailed = (via, reason) => {
+            if (cancelled) return;
+            setLibraryRegisteredFor("");
+            setLibraryRegistrationFailedFor(id);
+            setLibraryRegistrationError({ id: id, reason: reason });
+            Se.info("AI reader library", { id: id, registered: !1, via: via, error: reason, grounding: groundingOn() }, "MedicalLibraryViewer");
+            Se.warn("AI chat library registration failed", { id: id, via: via, error: reason }, "MedicalLibraryViewer");
+        };
         (async () => {
+            let serviceError = null;
             try {
                 const {unifiedDatabaseService: service} = await c(async () => {
                     const {unifiedDatabaseService} = await import("./index.js");
                     return { unifiedDatabaseService };
                 }, __vite__mapDeps([ 0, 1, 2 ]), import.meta.url);
                 await service.registerLocalDatabase(name);
-                if (cancelled) return;
-                setLibraryRegisteredFor(id);
-                setLibraryRegistrationFailedFor("");
-                Se.info("AI reader library", { id: id, registered: !0, grounding: groundingOn() }, "MedicalLibraryViewer");
-            } catch {
-                if (cancelled) return;
-                setLibraryRegisteredFor("");
-                setLibraryRegistrationFailedFor(id);
-                Se.info("AI reader library", { id: id, registered: !1, grounding: groundingOn() }, "MedicalLibraryViewer");
-                Se.warn("AI chat library registration failed", { id }, "MedicalLibraryViewer");
+                markRegistered("service");
+                return;
+            } catch (error) {
+                serviceError = error;
+            }
+            if (cancelled) return;
+            // Same relative path rule as the database registry: this resource's
+            // folder, its manifest primaryDb (or <name>.db), this resource's id.
+            try {
+                await dbInvoke("db_register", {
+                    path: `local-databases/${name}/${primaryDb}`,
+                    dbId: name,
+                    schema: {}
+                });
+                markRegistered("direct");
+            } catch (error) {
+                markFailed("direct", sanitizeRegistrationError(error) || sanitizeRegistrationError(serviceError) || "registration failed");
             }
         })();
         return () => {
             cancelled = !0;
         };
-    }, [ aiChatOpen, databaseConfig?.id, libraryRegistrationAttempt ]);
+    }, [ aiChatOpen, databaseConfig?.id, databaseConfig?.manifest?.primaryDb, libraryRegistrationAttempt ]);
     const aiLibrary = aiChatOpen && aiLibraryKey && aiLibraryName && aiLibraryDbId && libraryRegisteredFor === aiLibraryDbId ? {
         libraryKey: aiLibraryKey,
         selected: {
@@ -6538,6 +6594,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
     // "off" = the user turned grounding off.
     const aiLibraryRegistered = !!aiLibraryDbId && libraryRegisteredFor === aiLibraryDbId;
     const aiLibraryRegistrationFailed = !!aiLibraryDbId && libraryRegistrationFailedFor === aiLibraryDbId;
+    const aiLibraryRegistrationError = aiLibraryDbId && libraryRegistrationError.id === aiLibraryDbId ? libraryRegistrationError.reason : "";
     const aiLibraryStatus = aiSettings.libraryGrounding !== !0
         ? "off"
         : aiLibraryRegistered
@@ -6559,6 +6616,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         dbIdPresent: !!aiLibraryDbId,
         registered: !!libraryRegisteredFor && libraryRegisteredFor === aiLibraryDbId,
         libraryStatus: aiLibraryStatus,
+        libraryRegistrationError: aiLibraryRegistrationError,
         grounding: aiSettings.libraryGrounding === !0,
         independentReview: aiSettings.independentReview === !0,
         toolsDeclared: aiSettings.libraryGrounding === !0 && !!aiLibrary,

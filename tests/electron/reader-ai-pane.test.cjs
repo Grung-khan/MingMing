@@ -265,6 +265,7 @@ test('the diagnostics block renders every probe row and is absent without data',
         dbIdPresent: true,
         registered: true,
         libraryStatus: 'ready',
+        libraryRegistrationError: 'No such file: <path>',
         grounding: true,
         independentReview: false,
         toolsDeclared: true,
@@ -283,8 +284,8 @@ test('the diagnostics block renders every probe row and is absent without data',
         findAll(details, node => node.type === 'dt').map(textOf),
         [
             'Article', 'Section', 'Section chars', 'Library', 'DB id', 'Registered',
-            'Library status', 'Grounding', 'Independent review', 'Tools declared', 'Tool calls',
-            'Docs retrieved', 'Last AI error'
+            'Library status', 'Library registration error', 'Grounding', 'Independent review',
+            'Tools declared', 'Tool calls', 'Docs retrieved', 'Last AI error'
         ]
     );
     assert.deepEqual(
@@ -297,6 +298,7 @@ test('the diagnostics block renders every probe row and is absent without data',
             'present',
             'yes',
             'ready',
+            'No such file: <path>',
             'on',
             'off',
             'yes',
