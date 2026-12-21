@@ -119,6 +119,35 @@ test('the actions container stays hit-testable above the tab bar', () => {
   assert.doesNotMatch(aiSection, /pointer-events:\s*none/, 'no AI-tab ancestor disables pointer events');
 });
 
+test('the library controls render only when library grounding is on', () => {
+  const qbank = readQbank();
+  const ui = aiTabUi(qbank);
+  const actions = aiActionsUi(qbank);
+
+  // The global setting reaches both the header actions and the tab body.
+  assert.equal(
+    (qbank.match(/libraryGrounding: geminiClient\.getSettings\(\)\.libraryGrounding !== !1,/g) || []).length,
+    3,
+    'every session root passes the global grounding setting into aiTabProps'
+  );
+  assert.match(actions, /libraryGrounding: libraryGrounding = !0/);
+  assert.match(ui, /libraryGrounding: libraryGrounding = !0/);
+
+  // Whole control group - select, power, captions - sits behind the setting.
+  assert.match(
+    actions,
+    /libraryGrounding && isAIAvailable && \(libraryOptions\.length > 0 \|\| libraryMissingKey \|\| libraryError\)/
+  );
+  assert.match(ui, /libraryGrounding && libraryMissingKey && s\.jsx\("p"/);
+  assert.match(ui, /libraryGrounding && libraryError && s\.jsx\("p"/);
+  assert.match(ui, /libraryGrounding && libraryError && "idle" !== explanationStatus && s\.jsx\("p"/);
+
+  // Everything else in the action row is independent of the setting.
+  assert.match(actions, /onClick: onTogglePrefetch/);
+  assert.match(actions, /onClick: onClearChat/);
+  assert.match(actions, /diagnosticGroups\.length > 0 && s\.jsx\(AiDiagnostics/);
+});
+
 test('the library select is themed for dark and light option lists', () => {
   const css = readCss();
   const qbank = readQbank();

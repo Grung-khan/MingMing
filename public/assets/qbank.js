@@ -1928,7 +1928,7 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                     librarySession = createLibraryToolSession({
                         dbId: String(selectedLibrary.dbId),
                         invoke: (cmd, args) => dbInvoke(cmd, args?.req ?? args),
-                        limits: { maxCalls: 4, maxTotalChars: 20000, maxArticleChars: 12000 }
+                        limits: { maxCalls: 8, maxTotalChars: 30000, maxArticleChars: 16000 }
                     });
                     at.info("AI library tool session created", { dbId: librarySession.dbId }, "AI");
                 } catch (error) {
@@ -3372,7 +3372,7 @@ const buildQbankDiagnostics = ({ available, explanation, prefetchEnabled, refere
     return groups;
 };
 
-function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, error: error = null, questionId: questionId = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onStopChat: onStopChat, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveToNote: onSaveToNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], toolActivity: toolActivity = null, toolsDropped: toolsDropped = !1, aiExplanation: aiExplanation = null, onGenerateExplanation: onGenerateExplanation, onRegenerateExplanation: onRegenerateExplanation, onStopExplanation: onStopExplanation, independentReview: independentReview = !1, onTabChange: onTabChange, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, libraryOptions: libraryOptions = [], libraryKey: libraryKey = null, libraryEnabled: libraryEnabled = !1, libraryBusy: libraryBusy = !1, libraryMissingKey: libraryMissingKey = null, libraryError: libraryError = null, onSelectLibrary: onSelectLibrary, onToggleLibrary: onToggleLibrary, onOpenCitation: onOpenCitation, className: className = "", style: style, mode: mode = "pane", quoteSources: quoteSources = null}) {
+function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, error: error = null, questionId: questionId = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onStopChat: onStopChat, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveToNote: onSaveToNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], toolActivity: toolActivity = null, toolsDropped: toolsDropped = !1, aiExplanation: aiExplanation = null, onGenerateExplanation: onGenerateExplanation, onRegenerateExplanation: onRegenerateExplanation, onStopExplanation: onStopExplanation, independentReview: independentReview = !1, onTabChange: onTabChange, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, libraryOptions: libraryOptions = [], libraryKey: libraryKey = null, libraryEnabled: libraryEnabled = !1, libraryBusy: libraryBusy = !1, libraryMissingKey: libraryMissingKey = null, libraryError: libraryError = null, libraryGrounding: libraryGrounding = !0, onSelectLibrary: onSelectLibrary, onToggleLibrary: onToggleLibrary, onOpenCitation: onOpenCitation, className: className = "", style: style, mode: mode = "pane", quoteSources: quoteSources = null}) {
     // The explanation card is the single visible copy of the seeded AI
     // explanation. The seeded assistant message stays in the hook's history
     // (it is part of the conversation sent to the model) but is filtered out
@@ -3700,7 +3700,7 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                         },
                         children: "Retry"
                     }) ]
-                }), libraryError && "idle" !== explanationStatus && s.jsx("p", {
+                }), libraryGrounding && libraryError && "idle" !== explanationStatus && s.jsx("p", {
                     className: "text-[10px] leading-snug",
                     style: {
                         color: "var(--incorrect)"
@@ -3933,13 +3933,13 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                 paddingTop: 0,
                 paddingBottom: "env(safe-area-inset-bottom, 0px)"
             },
-            children: [ libraryMissingKey && s.jsx("p", {
+            children: [ libraryGrounding && libraryMissingKey && s.jsx("p", {
                 className: "text-[10px] leading-snug",
                 style: {
                     color: "var(--mm-exp-muted)"
                 },
                 children: `Saved library "${libraryMissingKey}" is not installed. Choose another library.`
-            }), libraryError && s.jsx("p", {
+            }), libraryGrounding && libraryError && s.jsx("p", {
                 className: "text-[10px] leading-snug",
                 style: {
                     color: "var(--incorrect)"
@@ -4052,7 +4052,7 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
     });
 }
 
-function AiTabActions({messages: messages = [], isAIAvailable: isAIAvailable = !1, isLoading: isLoading = !1, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, onClearChat: onClearChat, hasSavedChat: hasSavedChat, aiExplanation: aiExplanation = null, libraryOptions: libraryOptions = [], libraryKey: libraryKey = null, libraryEnabled: libraryEnabled = !1, libraryBusy: libraryBusy = !1, libraryMissingKey: libraryMissingKey = null, libraryError: libraryError = null, onSelectLibrary: onSelectLibrary, onToggleLibrary: onToggleLibrary, diagnosticGroups: diagnosticGroups = [], diagnosticsError: diagnosticsError = null, diagnosticsBusy: diagnosticsBusy = !1}) {
+function AiTabActions({messages: messages = [], isAIAvailable: isAIAvailable = !1, isLoading: isLoading = !1, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, onClearChat: onClearChat, hasSavedChat: hasSavedChat, aiExplanation: aiExplanation = null, libraryOptions: libraryOptions = [], libraryKey: libraryKey = null, libraryEnabled: libraryEnabled = !1, libraryBusy: libraryBusy = !1, libraryMissingKey: libraryMissingKey = null, libraryError: libraryError = null, libraryGrounding: libraryGrounding = !0, onSelectLibrary: onSelectLibrary, onToggleLibrary: onToggleLibrary, diagnosticGroups: diagnosticGroups = [], diagnosticsError: diagnosticsError = null, diagnosticsBusy: diagnosticsBusy = !1}) {
     // Clear chat also drops the explanation card, so it is offered whenever
     // either surface has content. No dead action is rendered.
     const hasExplanation = !!(aiExplanation && (aiExplanation.text || aiExplanation.error || "loading" === aiExplanation.status));
@@ -4140,7 +4140,7 @@ function AiTabActions({messages: messages = [], isAIAvailable: isAIAvailable = !
                     d: "M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182"
                 })
             })
-        }), isAIAvailable && (libraryOptions.length > 0 || libraryMissingKey || libraryError) && s.jsxs("div", {
+        }), libraryGrounding && isAIAvailable && (libraryOptions.length > 0 || libraryMissingKey || libraryError) && s.jsxs("div", {
             className: "mm-ai-library-control flex items-center gap-1 min-w-0",
             children: [ s.jsxs("select", {
                 value: libraryKey || "",
@@ -6558,6 +6558,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         libraryBusy: aiLibrary.busy,
         libraryMissingKey: aiLibrary.missingKey,
         libraryError: aiLibrary.error,
+        libraryGrounding: geminiClient.getSettings().libraryGrounding !== !1,
         onSelectLibrary: aiLibrary.chooseLibrary,
         onToggleLibrary: () => toggleAiLibrarySelection(aiLibrary),
         onOpenCitation: openCitation,
@@ -13900,6 +13901,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         libraryBusy: aiLibrary.busy,
         libraryMissingKey: aiLibrary.missingKey,
         libraryError: aiLibrary.error,
+        libraryGrounding: geminiClient.getSettings().libraryGrounding !== !1,
         onSelectLibrary: aiLibrary.chooseLibrary,
         onToggleLibrary: () => toggleAiLibrarySelection(aiLibrary),
         onOpenCitation: openCitation,
@@ -20076,6 +20078,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         libraryBusy: aiLibrary.busy,
         libraryMissingKey: aiLibrary.missingKey,
         libraryError: aiLibrary.error,
+        libraryGrounding: geminiClient.getSettings().libraryGrounding !== !1,
         onSelectLibrary: aiLibrary.chooseLibrary,
         onToggleLibrary: () => toggleAiLibrarySelection(aiLibrary),
         onOpenCitation: openCitation,
