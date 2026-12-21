@@ -129,7 +129,8 @@ test('session roots use the dynamic viewport and the composer respects the safe 
   // The Mingming navigator test pins this class; the root overrides it inline.
   const pinnedRoot = src.slice(src.indexOf('className: "h-screen flex flex-col"'));
   assert.match(pinnedRoot.slice(0, 900), /height: "100dvh"/);
-  assert.match(src, /paddingBottom: "calc\(0\.375rem \+ env\(safe-area-inset-bottom, 0px\)\)"/);
+  assert.match(src, /paddingTop: 0/);
+  assert.match(src, /paddingBottom: "env\(safe-area-inset-bottom, 0px\)"/);
   const index = readIndex();
   assert.match(index, /width=device-width/);
   assert.match(index, /viewport-fit=cover/);
