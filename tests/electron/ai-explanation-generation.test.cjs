@@ -147,7 +147,7 @@ test('AI tab renders the explanation card above the chat with every state', () =
   assert.match(ui, /children: explanationCopied \? "Copied" : "Copy"/);
   assert.match(ui, /children: "Regenerate"/);
   assert.match(ui, /children: "Retry"/);
-  assert.match(ui, /RenderAIMessageMarkdown\(explanationText\)/);
+  assert.match(ui, /RenderAIMessageMarkdown\(explanationText, \{ quoteMarks: explanationQuote\?\.marks \}\)/);
   assert.match(ui, /explanationToolActivity \? explanationToolActivity\.label : "Generating AI explanation\.\.\."/);
   assert.match(ui, /citations: explanationCitations/);
   assert.match(ui, /explanationCitations = Array\.isArray\(aiExplanation\?\.citations\) \? aiExplanation\.citations : \[\]/);

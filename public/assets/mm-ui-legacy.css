@@ -5283,6 +5283,32 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 .mm-ai-markdown em {
   font-style: italic;
 }
+/* Superscript/subscript keep the line box from growing: a formula must not
+   push the following lines apart. line-height:0 removes the glyph from the
+   line height, the relative offset places it. */
+.mm-ai-markdown sup,
+.mm-ai-markdown sub {
+  position: relative;
+  font-size: 0.72em;
+  line-height: 0;
+  vertical-align: baseline;
+}
+.mm-ai-markdown sup {
+  top: -0.5em;
+}
+.mm-ai-markdown sub {
+  bottom: -0.25em;
+}
+/* Math: verbatim LaTeX is monospace, simple inline math keeps the prose font. */
+.mm-ai-markdown code.mm-ai-math {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mm-ai-markdown .mm-ai-math-inline {
+  font-family: inherit;
+  white-space: pre-wrap;
+}
 .mm-ai-markdown a {
   color: var(--content-link, var(--mm-exp-accent));
   text-decoration: underline;

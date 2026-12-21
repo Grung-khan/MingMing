@@ -227,3 +227,199 @@ test('message markdown: empty input renders an empty fragment', () => {
     assert.equal(tree.type, jsxRuntime.Fragment);
     assert.deepEqual(childNodes(tree), []);
 });
+
+// ---- sup/sub --------------------------------------------------------------
+
+test('inline: bare sup/sub tags render as elements', () => {
+    const { RenderInlineMarkdown } = load();
+    const tree = RenderInlineMarkdown('H<sub>2</sub>O and 10<sup>-3</sup> mEq/L');
+
+    assert.equal(textOf(tree), 'H2O and 10-3 mEq/L');
+    assert.equal(findAll(tree, node => node.type === 'sub').length, 1);
+    assert.equal(findAll(tree, node => node.type === 'sup').length, 1);
+    assert.equal(textOf(findAll(tree, node => node.type === 'sup')[0]), '-3');
+});
+
+test('inline: sup/sub attributes are dropped, never rendered', () => {
+    const { RenderInlineMarkdown } = load();
+    const tree = RenderInlineMarkdown('<sup onclick="alert(1)" style="x">2</sup>');
+    const sup = findAll(tree, node => node.type === 'sup')[0];
+
+    assert.ok(sup, 'the tag itself is recognized');
+    assert.equal(sup.props.onclick, undefined);
+    assert.equal(sup.props.style, undefined);
+    assert.deepEqual(Object.keys(sup.props), ['children'], 'only children is ever passed');
+    assert.equal(textOf(sup), '2');
+    assert.equal(textOf(tree), '2');
+});
+
+test('inline: sup/sub nesting is capped and unclosed tags stay literal', () => {
+    const { RenderInlineMarkdown } = load();
+    const nested = '<sup>'.repeat(6) + 'x' + '</sup>'.repeat(6);
+    const tree = RenderInlineMarkdown(nested);
+
+    assert.equal(findAll(tree, node => node.type === 'sup').length, 3);
+    assert.ok(textOf(tree).includes('<sup>'));
+
+    const unclosed = RenderInlineMarkdown('a <sup>b');
+    assert.equal(findAll(unclosed, node => node.type === 'sup').length, 0);
+    assert.equal(textOf(unclosed), 'a <sup>b');
+});
+
+// ---- entities -------------------------------------------------------------
+
+test('inline: named and numeric entities decode exactly once', () => {
+    const { RenderInlineMarkdown } = load();
+
+    assert.equal(textOf(RenderInlineMarkdown('&sup2; &times; &mu; &Delta; &le; &rarr;')), '\u00b2 \u00d7 \u00b5 \u0394 \u2264 \u2192');
+    assert.equal(textOf(RenderInlineMarkdown('&#178; &#x00B2; &#x2192;')), '\u00b2 \u00b2 \u2192');
+    assert.equal(textOf(RenderInlineMarkdown('&bogus; & &amp;')), '&bogus; & &');
+});
+
+test('inline: double-encoded tags never become elements', () => {
+    const { RenderInlineMarkdown } = load();
+
+    // One decode: &amp;lt; -> &lt;, never a second pass to "<".
+    const double = RenderInlineMarkdown('&amp;lt;sup&amp;gt;');
+    assert.equal(textOf(double), '&lt;sup&gt;');
+    assert.equal(findAll(double, node => node.type === 'sup').length, 0);
+
+    // Single-encoded tags are text too: decoding happens after tokenization.
+    const single = RenderInlineMarkdown('&lt;sup&gt;2&lt;/sup&gt;');
+    assert.equal(textOf(single), '<sup>2</sup>');
+    assert.equal(findAll(single, node => node.type === 'sup').length, 0);
+});
+
+test('inline: code spans keep entities and tags verbatim', () => {
+    const { RenderInlineMarkdown } = load();
+    const tree = RenderInlineMarkdown('`&lt;sup&gt; &amp; <sup>2</sup>`');
+    const code = findAll(tree, node => node.type === 'code')[0];
+
+    assert.equal(textOf(code), '&lt;sup&gt; &amp; <sup>2</sup>');
+    assert.equal(findAll(tree, node => node.type === 'sup').length, 0);
+});
+
+// ---- math -----------------------------------------------------------------
+
+test('inline: math is atomic', () => {
+    const { RenderInlineMarkdown } = load();
+
+    const dollar = findAll(RenderInlineMarkdown('$E = mc^2$'), node => node.type === 'code' && node.props.className === 'mm-ai-math');
+    assert.equal(dollar.length, 1);
+    assert.equal(textOf(dollar[0]), 'E = mc^2');
+
+    const braced = RenderInlineMarkdown('H_{2}O and Fe^{3+}');
+    assert.equal(textOf(braced), 'H2O and Fe3+');
+    assert.equal(findAll(braced, node => node.type === 'sub').length, 1);
+    assert.equal(findAll(braced, node => node.type === 'sup').length, 1);
+
+    const simple = RenderInlineMarkdown('$10^{-3}$');
+    assert.equal(textOf(simple), '10-3');
+    assert.equal(findAll(simple, node => node.type === 'sup').length, 1);
+    assert.equal(findAll(simple, node => node.type === 'code').length, 0);
+
+    const paren = RenderInlineMarkdown('\\(x^2\\)');
+    assert.equal(textOf(paren), 'x^2');
+    assert.equal(findAll(paren, node => node.type === 'code')[0].props.className, 'mm-ai-math');
+});
+
+test('inline: prices are not math', () => {
+    const { RenderInlineMarkdown } = load();
+    const tree = RenderInlineMarkdown('cost $5 and $10');
+
+    assert.equal(textOf(tree), 'cost $5 and $10');
+    assert.equal(findAll(tree, node => node.type === 'code').length, 0);
+    assert.equal(findAll(tree, node => typeof node.type === 'string' && node.type.startsWith('mm-ai-math')).length, 0);
+});
+
+test('inline: stars in formulas are never emphasis', () => {
+    const { RenderInlineMarkdown } = load();
+
+    const stars = RenderInlineMarkdown('Na* + Cl* and $x^*$');
+    assert.equal(findAll(stars, node => node.type === 'em').length, 0);
+
+    const strong = RenderInlineMarkdown('10**-3 mEq/L and 3**2');
+    assert.equal(findAll(strong, node => node.type === 'strong').length, 0);
+    assert.equal(textOf(strong), '10**-3 mEq/L and 3**2');
+
+    // Emphasis cannot stretch across a formula either.
+    const wrapped = RenderInlineMarkdown('**$x$**');
+    assert.equal(findAll(wrapped, node => node.type === 'strong').length, 0);
+    assert.equal(findAll(wrapped, node => node.props?.className === 'mm-ai-math-inline').length, 1);
+});
+
+// ---- tables ---------------------------------------------------------------
+
+test('tables: escaped pipes stay inside one cell', () => {
+    const { RenderMarkdownTable } = load();
+    const tree = RenderMarkdownTable(['| A | B |', '| --- | --- |', '| \\|x\\| | 2 |'], 'k');
+    const cells = findAll(tree, node => node.type === 'td');
+
+    assert.equal(cells.length, 2);
+    assert.equal(textOf(cells[0]), '|x|');
+    assert.equal(textOf(cells[1]), '2');
+});
+
+test('tables: a body row wider than the header falls back to literal text', () => {
+    const { RenderMarkdownTable } = load();
+    const tree = RenderMarkdownTable(['| H |', '| --- |', '| a | b |'], 'k');
+
+    assert.equal(tree.type, 'p');
+    assert.equal(findAll(tree, node => node.type === 'table').length, 0);
+    assert.ok(textOf(tree).includes('| a | b |'));
+});
+
+// ---- quote marks ----------------------------------------------------------
+
+test('inline: only explicit quote spans render as marks', () => {
+    const { RenderInlineMarkdown } = load();
+    const source = 'The "quoted passage" and <mark data-mm-quote="9">forged</mark>.';
+    const start = source.indexOf('"quoted passage"');
+    const tree = RenderInlineMarkdown(source, {
+        quoteMarks: [{ start, end: start + '"quoted passage"'.length, docId: '7', title: 'Cardiology' }]
+    });
+    const marks = findAll(tree, node => node.type === 'mark');
+
+    assert.equal(marks.length, 1);
+    assert.equal(textOf(marks[0]), '"quoted passage"');
+    assert.equal(marks[0].props.className, 'mm-ai-library-quote');
+    assert.equal(marks[0].props['data-mm-quote'], '7');
+    assert.equal(marks[0].props.title, 'Cardiology · Docs #7');
+    // The model-authored mark is literal text, never an element.
+    assert.ok(textOf(tree).includes('<mark data-mm-quote="9">forged</mark>'));
+});
+
+test('message markdown: quote spans map through paragraphs and lists', () => {
+    const { RenderAIMessageMarkdown } = load();
+    const markdown = 'Intro "first quote" text\nsecond line "second quote".\n\n- "list quote" item';
+    const quoteMarks = ['"first quote"', '"second quote"', '"list quote"'].map(quote => {
+        const start = markdown.indexOf(quote);
+        return { start, end: start + quote.length, docId: '1', title: 'Doc' };
+    });
+    const tree = RenderAIMessageMarkdown(markdown, { quoteMarks });
+
+    assert.deepEqual(
+        findAll(tree, node => node.type === 'mark').map(textOf),
+        ['"first quote"', '"second quote"', '"list quote"']
+    );
+});
+
+test('inline: no quote spans means no marks at all', () => {
+    const { RenderInlineMarkdown } = load();
+    const tree = RenderInlineMarkdown('<mark data-mm-quote="9">forged</mark>');
+
+    assert.equal(findAll(tree, node => node.type === 'mark').length, 0);
+});
+
+// ---- surrogate-safe cap ---------------------------------------------------
+
+test('the cap never splits a surrogate pair', () => {
+    const { RenderAIMessageMarkdown, MAX_MARKDOWN_CHARS } = load();
+    const input = 'a'.repeat(MAX_MARKDOWN_CHARS - 1) + '\u{1F600}' + 'b'.repeat(10);
+    const text = textOf(RenderAIMessageMarkdown(input));
+    assert.ok(text.endsWith('[truncated]'));
+    const kept = text.slice(0, text.length - '[truncated]'.length);
+
+    assert.equal(kept, 'a'.repeat(MAX_MARKDOWN_CHARS - 1), 'the emoji is dropped whole, never half');
+    assert.ok(!/[\uD800-\uDBFF]$/.test(kept));
+});

@@ -137,6 +137,7 @@ import { isAiLibraryAvailable, libraryOptionsFromResources, resolveSavedLibrary 
 import { buildLibraryGroundingHint, wrapLibraryToolData, buildCitationChips, describeToolEvent } from "./ai-library-grounding.js";
 import { createLibraryToolSession, buildLibraryToolDeclarations } from "./ai-library-tools.js";
 import { annotateLibraryQuotes } from "./ai-quote-highlight.js";
+import { RenderAIMessageMarkdown } from "./ai-markdown.js";
 import { dbInvoke } from "./db-invoke.js";
 import { useAiChatSession, isAbortLikeError, emptyToolStats } from "./ai-chat-session.js";
 
@@ -2432,17 +2433,6 @@ const QUOTE_LINE_MAX = 80;
 const QUOTE_TITLE_MAX = 120;
 const QUOTE_LINE_LIMIT = 2;
 
-const QUOTE_ATTRIBUTE_ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-const QUOTE_ATTRIBUTE_ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
-
-function escapeQuoteAttribute(value) {
-    return String(value ?? "").replace(/[&<>"']/g, character => QUOTE_ATTRIBUTE_ESCAPES[character]);
-}
-
-function decodeQuoteAttribute(value) {
-    return String(value ?? "").replace(/&(amp|lt|gt|quot|#39);/g, (entity, name) => QUOTE_ATTRIBUTE_ENTITIES[name] ?? entity);
-}
-
 function oneLineQuote(value) {
     return String(value ?? "").replace(/\s+/g, " ").trim();
 }
@@ -2468,8 +2458,11 @@ function quoteLineText(segment) {
     return oneLineQuote(String(segment?.text ?? "").replace(/^["“]/, "").replace(/["”]$/, ""));
 }
 
-// Build the render model for one AI answer: `markdown` has only verified
-// inline quotes wrapped in marks, `lines` holds the compact references.
+// Build the render model for one AI answer: `marks` holds the verified inline
+// quotes as {start,end,docId,title} spans over the untouched answer text and
+// `lines` holds the compact references. Nothing is ever injected into the
+// model's text, and a <mark> the model wrote itself stays literal because the
+// renderer only draws the spans passed here.
 // `sources`, `matched` and `unverified` are counts for the diagnostics only -
 // never quote text. Null means "no usable text to annotate".
 function buildLibraryQuoteAnnotation(markdown, sources) {
@@ -2482,29 +2475,29 @@ function buildLibraryQuoteAnnotation(markdown, sources) {
     // sources every quote is unverified, so no reference line is added.
     const annotation = annotateLibraryQuotes(text, sourceList);
 
-    const parts = [];
+    const marks = [];
     const lines = [];
-    let marked = 0;
     let matched = 0;
     let unverified = 0;
     let quotedLines = 0;
+    let offset = 0;
     for (const segment of annotation.segments) {
-        if (segment.type !== "quote") {
-            parts.push(segment.text);
-            continue;
-        }
+        const start = offset;
+        offset += segment.text.length;
+        if (segment.type !== "quote") continue;
         if (segment.verified) matched += 1; else unverified += 1;
         const blockquote = isBlockquoteQuote(segment.text);
         // A mark must sit on one rendered line: a quote that spans lines is
-        // listed instead of wrapped, or the open tag would leak as text.
+        // listed instead of marked.
         if (segment.verified && !blockquote && !segment.text.includes("\n")) {
-            const docId = oneLineQuote(segment.docId);
-            const title = oneLineQuote(segment.title);
-            parts.push(`<mark data-mm-quote="${escapeQuoteAttribute(docId)}" data-mm-quote-title="${escapeQuoteAttribute(title)}">${segment.text}</mark>`);
-            marked += 1;
+            marks.push({
+                start: start,
+                end: offset,
+                docId: oneLineQuote(segment.docId),
+                title: oneLineQuote(segment.title)
+            });
             continue;
         }
-        parts.push(segment.text);
         if (segment.verified && quotedLines < QUOTE_LINE_LIMIT) {
             quotedLines += 1;
             const title = truncateQuoteLine(segment.title, QUOTE_TITLE_MAX) || "Library";
@@ -2519,7 +2512,7 @@ function buildLibraryQuoteAnnotation(markdown, sources) {
         unverifiedLines += 1;
         lines.push(`Unverified quote: "${truncateQuoteLine(entry.quote)}"`);
     }
-    return { markdown: parts.join(""), lines, marked, sources: sourceList.length, matched, unverified };
+    return { markdown: text, marks, lines, marked: marks.length, sources: sourceList.length, matched, unverified };
 }
 
 // Render-time annotation for a chat message, when the caller can hand in a
@@ -2544,227 +2537,6 @@ function QuoteReferenceLines({ lines: lines }) {
     });
 }
 
-function RenderInlineMarkdown(e) {
-    const nodes = [];
-    let rest = e, key = 0;
-    for (;rest.length > 0; ) {
-        const matches = [
-            [ "bold", rest.match(/\*\*(.+?)\*\*/) ],
-            [ "italic", rest.match(/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/) ],
-            [ "code", rest.match(/`(.+?)`/) ],
-            [ "quote", rest.match(/<mark\b([^>]*)>([\s\S]*?)<\/mark>/) ],
-            [ "link", rest.match(/\[([^\]]+)\]\(([^)\s]+)\)/) ]
-        ];
-        let hit = null;
-        for (const [type, match] of matches) {
-            if (void 0 !== match?.index && (!hit || match.index < hit.index)) hit = {
-                type: type,
-                index: match.index,
-                match: match
-            };
-        }
-        if (!hit) {
-            nodes.push(s.jsx(j.Fragment, {
-                children: rest
-            }, key++));
-            break;
-        }
-        hit.index > 0 && nodes.push(s.jsx(j.Fragment, {
-            children: rest.slice(0, hit.index)
-        }, key++));
-        if ("bold" === hit.type) nodes.push(s.jsx("strong", {
-            children: hit.match[1]
-        }, key++)); else if ("italic" === hit.type) nodes.push(s.jsx("em", {
-            children: hit.match[1]
-        }, key++)); else if ("code" === hit.type) nodes.push(s.jsx("code", {
-            className: "mm-ai-inline-code",
-            children: hit.match[1]
-        }, key++)); else if ("quote" === hit.type) {
-            // A verified library quote, already escaped when the mark was built.
-            const attributes = hit.match[1], docId = decodeQuoteAttribute((/data-mm-quote="([^"]*)"/.exec(attributes) || [])[1] || ""), quoteTitle = decodeQuoteAttribute((/data-mm-quote-title="([^"]*)"/.exec(attributes) || [])[1] || "");
-            nodes.push(s.jsx("mark", {
-                className: "mm-ai-library-quote",
-                "data-mm-quote": docId || void 0,
-                title: quoteTitle ? `${quoteTitle} · Docs #${docId}` : docId ? `Docs #${docId}` : void 0,
-                children: hit.match[2]
-            }, key++));
-        } else {
-            // Only real schemes become links: model output is untrusted, so
-            // javascript:/data: URLs degrade to plain text (an href="#" would
-            // jump the reader to the top of the page).
-            const href = /^(https?:|mailto:)/i.test(hit.match[2]) ? hit.match[2] : null;
-            nodes.push(href ? s.jsx("a", {
-                className: "mm-ai-link",
-                href: href,
-                target: "_blank",
-                rel: "noreferrer noopener",
-                children: hit.match[1]
-            }, key++) : s.jsx(j.Fragment, {
-                children: hit.match[1]
-            }, key++));
-        }
-        rest = rest.slice(hit.index + hit.match[0].length);
-    }
-    return nodes;
-}
-
-function IsBulletLine(e) {
-    return /^\s*[-•]\s/.test(e) || /^\s*\*(?!\*)\s/.test(e);
-}
-
-function IsNumberedLine(e) {
-    return /^\s*\d+[.)]\s+/.test(e);
-}
-
-function HeadingLevel(e) {
-    const t = e.match(/^\s*(#{1,6})\s+/);
-    return t ? t[1].length : 0;
-}
-
-function IsTableRowLine(e) {
-    const t = e.trim();
-    return t.startsWith("|") && t.endsWith("|") && t.includes("|");
-}
-
-function IsTableSeparatorLine(e) {
-    const t = e.trim();
-    return !!IsTableRowLine(t) && t.split("|").slice(1, -1).every(e => /^:?-{3,}:?$/.test(e.trim()));
-}
-
-function SplitTableCells(e) {
-    return e.trim().split("|").slice(1, -1).map(e => e.trim());
-}
-
-function RenderMarkdownTable(e, t) {
-    const rows = e.map(SplitTableCells), hasHeader = rows.length > 1 && IsTableSeparatorLine(e[1]), header = rows[0] || [], body = hasHeader ? rows.slice(2) : rows.slice(1), columnCount = Math.max(header.length, ...body.map(row => row.length), 0), headerCells = Array.from({
-        length: columnCount
-    }, (_, index) => header[index] || ""), bodyRows = body.map(row => Array.from({
-        length: columnCount
-    }, (_, index) => row[index] || ""));
-    // The wrapper owns the border and the horizontal scroll; cell borders and
-    // zebra striping live in mm-ui-legacy.css (the old Tailwind odd:/even:
-    // classes were never emitted, so every row looked the same).
-    return s.jsx("div", {
-        className: "mm-ai-table-wrap",
-        children: s.jsxs("table", {
-            className: "mm-ai-table",
-            children: [ s.jsx("thead", {
-                children: s.jsx("tr", {
-                    children: headerCells.map((cell, index) => s.jsx("th", {
-                        children: RenderInlineMarkdown(cell)
-                    }, index))
-                })
-            }), s.jsx("tbody", {
-                children: bodyRows.map((row, rowIndex) => s.jsx("tr", {
-                    children: row.map((cell, cellIndex) => s.jsx("td", {
-                        children: RenderInlineMarkdown(cell)
-                    }, cellIndex))
-                }, rowIndex))
-            }) ]
-        })
-    }, t);
-}
-
-function RenderAIMessageMarkdown(markdown) {
-    const lines = String(markdown ?? "").split("\n"), nodes = [];
-    let nodeId = 0, pendingList = null;
-    const flushPendingList = () => {
-        if (!pendingList || 0 === pendingList.items.length) {
-            pendingList = null;
-            return;
-        }
-        const ListTag = "ul" === pendingList.type ? "ul" : "ol";
-        nodes.push(s.jsx(ListTag, {
-            className: "mm-ai-list",
-            children: pendingList.items.map((item, index) => s.jsx("li", {
-                children: RenderInlineMarkdown(item)
-            }, index))
-        }, nodeId++)), pendingList = null;
-    };
-    const isBlockStart = line => "" === line.trim() || IsBulletLine(line) || IsNumberedLine(line) || HeadingLevel(line) > 0 || IsTableRowLine(line) || /^\s*(```|~~~)/.test(line) || /^\s*>/.test(line);
-    for (let i = 0; i < lines.length; i++) {
-        const line = lines[i], trimmed = line.trim();
-        if ("" === trimmed) {
-            flushPendingList();
-            continue;
-        }
-        // Fenced code: everything up to the closing fence is literal.
-        const fence = line.match(/^\s*(```|~~~)(.*)$/);
-        if (fence) {
-            flushPendingList();
-            const marker = fence[1], language = fence[2].trim(), codeLines = [];
-            let next = i + 1;
-            for (;next < lines.length && !lines[next].trim().startsWith(marker); next++) codeLines.push(lines[next]);
-            nodes.push(s.jsx("pre", {
-                className: "mm-ai-code-block",
-                children: s.jsx("code", {
-                    className: language ? `language-${language}` : void 0,
-                    children: codeLines.join("\n")
-                })
-            }, nodeId++)), i = next;
-            continue;
-        }
-        if (IsBulletLine(line)) {
-            pendingList && "ul" === pendingList.type || (flushPendingList(), pendingList = {
-                type: "ul",
-                items: []
-            });
-            pendingList.items.push(line.replace(/^\s*[-•*]\s*/, ""));
-            continue;
-        }
-        if (IsNumberedLine(line)) {
-            pendingList && "ol" === pendingList.type || (flushPendingList(), pendingList = {
-                type: "ol",
-                items: []
-            });
-            pendingList.items.push(line.replace(/^\s*\d+[.)]\s+/, ""));
-            continue;
-        }
-        flushPendingList();
-        const headingLevel = HeadingLevel(line);
-        if (headingLevel > 0) {
-            // Real heading elements: the CSS makes them inherit size/colour
-            // from the markdown root and only adds weight and spacing.
-            const HeadingTag = `h${Math.min(headingLevel, 6)}`;
-            nodes.push(s.jsx(HeadingTag, {
-                className: "mm-ai-heading",
-                children: RenderInlineMarkdown(trimmed.replace(/^#{1,6}\s+/, ""))
-            }, nodeId++));
-            continue;
-        }
-        if (IsTableRowLine(line)) {
-            const tableLines = [ line ];
-            let next = i + 1;
-            for (;next < lines.length && IsTableRowLine(lines[next]); next++) tableLines.push(lines[next]);
-            if (tableLines.length >= 2 && IsTableSeparatorLine(tableLines[1])) {
-                nodes.push(RenderMarkdownTable(tableLines, nodeId++)), i = next - 1;
-                continue;
-            }
-        }
-        if (/^\s*>/.test(line)) {
-            const quoteLines = [];
-            let next = i;
-            for (;next < lines.length && /^\s*>/.test(lines[next]); next++) quoteLines.push(lines[next].replace(/^\s*>\s?/, ""));
-            nodes.push(s.jsx("blockquote", {
-                children: quoteLines.map((quoteLine, index) => s.jsx("p", {
-                    children: RenderInlineMarkdown(quoteLine)
-                }, index))
-            }, nodeId++)), i = next - 1;
-            continue;
-        }
-        // Plain text: consecutive lines are one paragraph (markdown soft
-        // breaks), so a wrapped answer does not become one <p> per line.
-        const paragraphLines = [ line ];
-        let next = i + 1;
-        for (;next < lines.length && !isBlockStart(lines[next]); next++) paragraphLines.push(lines[next]);
-        nodes.push(s.jsx("p", {
-            children: RenderInlineMarkdown(paragraphLines.map(paragraphLine => paragraphLine.trim()).join(" "))
-        }, nodeId++)), i = next - 1;
-    }
-    return flushPendingList(), s.jsx(s.Fragment, {
-        children: nodes
-    });
-}
 
 // ---- Explanation | AI tabs ----
 // The tab state lives in the session screen (the chat hook is mounted there),
@@ -3393,7 +3165,7 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                     className: "min-w-0",
                     children: [ s.jsx("div", {
                         className: "mm-ai-markdown mm-ai-explanation min-w-0 break-words",
-                        children: explanationQuote ? RenderAIMessageMarkdown(explanationQuote.markdown) : RenderAIMessageMarkdown(explanationText)
+                        children: RenderAIMessageMarkdown(explanationText, { quoteMarks: explanationQuote?.marks })
                     }), s.jsx(QuoteReferenceLines, {
                         lines: explanationQuote?.lines
                     }), s.jsx(CitationSources, {
@@ -3599,7 +3371,7 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                     },
                     children: [ s.jsx("div", {
                         className: "mm-ai-markdown",
-                        children: messageQuotes.has(message.id) ? RenderAIMessageMarkdown(messageQuotes.get(message.id).markdown) : RenderAIMessageMarkdown(message.content)
+                        children: RenderAIMessageMarkdown(message.content, { quoteMarks: messageQuotes.get(message.id)?.marks })
                     }), s.jsx(QuoteReferenceLines, {
                         lines: messageQuotes.get(message.id)?.lines
                     }), Array.isArray(message.citations) && message.citations.length > 0 && s.jsxs("div", {
@@ -5155,7 +4927,7 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
                     },
                     children: digestState.error
                 }), digestState.text && s.jsx("div", {
-                    className: "mt-4 text-sm",
+                    className: "mt-4 text-sm mm-ai-markdown",
                     style: {
                         color: "var(--text-primary)"
                     },
