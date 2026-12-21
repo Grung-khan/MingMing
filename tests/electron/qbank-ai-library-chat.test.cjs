@@ -170,17 +170,18 @@ test('the audit log carries metadata only, never results or article text', () =>
 
 // ---- citations ------------------------------------------------------------
 
-test('citations are attached to the message but stripped from saved history', () => {
+test('citations and figures are attached to the message but stripped from saved history', () => {
     const run = runTurnBody();
     assert.ok(
         run.includes('buildCitationChips(result.text, router?.getRetrievedDocs() || [], citationMeta)'),
         'only doc ids retrieved in this conversation survive'
     );
     assert.ok(run.includes('citations: citations'), 'the assistant message carries its chips');
-    assert.ok(run.includes('history?.save?.(activeScopeRef.current, next)'), 'the send path saves');
+    assert.ok(run.includes('figures: figures'), 'the assistant message carries the figures the model read');
+    assert.ok(run.includes('history?.save?.(activeScopeRef.current, stripTransientMessageFields(next))'), 'the send path saves');
     assert.ok(
         sliceBetween(AI_SESSION, 'const resetThread = React.useCallback', '// Imperative thread update')
-            .includes('history?.save?.(activeScopeRef.current, messagesRef.current)'),
+            .includes('history?.save?.(activeScopeRef.current, stripTransientMessageFields(messagesRef.current))'),
         'the reset path saves'
     );
 
@@ -188,8 +189,8 @@ test('citations are attached to the message but stripped from saved history', ()
     assert.ok(stripStart >= 0, 'saved history is stripped');
     const stripBody = QBNK.slice(stripStart, QBNK.indexOf('// ---- Tutor chat:', stripStart));
     assert.ok(
-        stripBody.includes('const { citations: citations, toolActivity: toolActivity, ...rest } = message;'),
-        'citations and their provenance never reach saved history'
+        stripBody.includes('const { citations: citations, toolActivity: toolActivity, figures: figures, ...rest } = message;'),
+        'citations, figures and their provenance never reach saved history'
     );
     assert.ok(
         tutorChatBody().includes('stripChatDecorations(messages)'),

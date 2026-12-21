@@ -284,7 +284,7 @@ test('quote decorations are stripped before chat history is saved', () => {
     assert.ok(strip.includes('.replace(/<mark\\b[^>]*data-mm-quote="[^"]*"[^>]*>([\\s\\S]*?)<\\/mark>/g, "$1")'));
     assert.ok(strip.includes('.replace(/\\n?Quoted from library: "[^"\\n]*" - [^\\n]*/g, "")'));
     assert.ok(strip.includes('.replace(/\\n?Unverified quote: "[^"\\n]*"/g, "")'));
-    assert.match(history, /const \{ citations: citations, toolActivity: toolActivity, \.\.\.rest \} = message;/);
+    assert.match(history, /const \{ citations: citations, toolActivity: toolActivity, figures: figures, \.\.\.rest \} = message;/);
     assert.match(history, /if \(!\("quote" in rest\) && !\("quoteLines" in rest\)\) return rest;/);
     assert.match(history, /const \{ quote: quote, quoteLines: quoteLines, \.\.\.plain \} = rest;/);
     assert.match(history, /if \("string" == typeof plain\.content\) plain\.content = stripQuoteDecorations\(plain\.content\);/);

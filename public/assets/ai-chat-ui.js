@@ -117,6 +117,156 @@ export function CitationChips({ citations, onOpenCitation }) {
     });
 }
 
+// ---- figures -------------------------------------------------------------
+
+// A figure is display metadata the AI read through read_figure - never image
+// bytes. A caption is one bounded line of text; the source decides how the
+// figure may be shown.
+export const FIGURE_CAPTION_MAX = 200;
+
+export function figureCaptionText(figure) {
+    const text = String(figure?.caption ?? figure?.alt ?? "").replace(/\s+/g, " ").trim();
+    if (text.length <= FIGURE_CAPTION_MAX) return text;
+    return `${text.slice(0, FIGURE_CAPTION_MAX - 1).trimEnd()}…`;
+}
+
+// image    - a local path or a data: image, safe to render inline;
+// remote   - http(s): a link only, never an <img> and never a fetch;
+// fallback - empty/unknown source, or a local image that failed to load.
+export function figureDisplayKind(src, failed = false) {
+    const value = String(src ?? "").trim();
+    if (!value) return "fallback";
+    if (/^https?:\/\//i.test(value)) return "remote";
+    if (/^data:/i.test(value)) return /^data:image\//i.test(value) && !failed ? "image" : "fallback";
+    if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(value)) return "fallback";
+    return failed ? "fallback" : "image";
+}
+
+function figureLabel(figure) {
+    const figureId = String(figure?.figureId ?? "");
+    const docId = figure?.docId === undefined || figure?.docId === null ? "" : String(figure.docId);
+    if (!docId) return figureId;
+    return figureId ? `Docs #${docId} · ${figureId}` : `Docs #${docId}`;
+}
+
+// One figure card. The image branch is the only one that renders an <img>, and
+// its onError flips to the caption + "Open article" fallback. The remote branch
+// is a plain link: the URL is shown, never loaded by this component.
+function AiFigureCard({ figure, onOpenFigure }) {
+    const [imageFailed, setImageFailed] = React.useState(false);
+    const src = String(figure?.src ?? "").trim();
+    const kind = figureDisplayKind(src, imageFailed);
+    const caption = figureCaptionText(figure);
+    const label = figureLabel(figure);
+    const alt = String(figure?.alt ?? "").trim() || caption || label;
+    const canOpen = typeof onOpenFigure === "function";
+    const open = () => {
+        if (canOpen) onOpenFigure(figure);
+    };
+    const muted = { color: "var(--mm-exp-muted)" };
+
+    return s.jsxs("div", {
+        className: "mm-ai-figure min-w-0 rounded-lg border p-1.5",
+        style: {
+            borderColor: "var(--mm-exp-border)",
+            background: "var(--mm-exp-surface)",
+            maxWidth: "260px"
+        },
+        children: [
+            kind === "image" && s.jsx("button", {
+                type: "button",
+                className: "block w-full",
+                onClick: open,
+                disabled: !canOpen,
+                title: caption || label,
+                style: {
+                    background: "none",
+                    border: 0,
+                    padding: 0,
+                    cursor: canOpen ? "pointer" : "default"
+                },
+                children: s.jsx("img", {
+                    src: src,
+                    alt: alt,
+                    loading: "lazy",
+                    onError: () => setImageFailed(true),
+                    style: {
+                        display: "block",
+                        maxWidth: "100%",
+                        maxHeight: "160px",
+                        objectFit: "contain",
+                        margin: "0 auto"
+                    }
+                })
+            }),
+            s.jsx("div", {
+                className: "mt-1 text-[10px] font-semibold uppercase tracking-wide truncate",
+                style: muted,
+                title: label,
+                children: label
+            }),
+            kind === "remote"
+                ? s.jsx("a", {
+                    href: src,
+                    target: "_blank",
+                    rel: "noopener noreferrer",
+                    className: "mt-0.5 block text-[11px] leading-snug break-words underline",
+                    style: { color: "var(--mm-exp-accent)" },
+                    title: src,
+                    children: caption || src
+                })
+                : caption && s.jsx("p", {
+                    className: "mt-0.5 text-[11px] leading-snug break-words",
+                    style: muted,
+                    children: caption
+                }),
+            kind !== "image" && s.jsx("button", {
+                type: "button",
+                onClick: open,
+                disabled: !canOpen,
+                className: "mt-1 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold transition-colors",
+                style: {
+                    color: "var(--mm-exp-muted)",
+                    borderColor: "var(--mm-exp-border)"
+                },
+                children: "Open article"
+            })
+        ]
+    });
+}
+
+// The compact strip under an assistant answer or an AI explanation. Nothing
+// renders without figures, one card per doc id + figure id.
+export function AiFigureStrip({ figures, onOpenFigure }) {
+    const seen = new Set();
+    const list = [];
+    for (const figure of Array.isArray(figures) ? figures : []) {
+        if (!figure || typeof figure !== "object") continue;
+        const key = `${figure.docId ?? ""}:${figure.figureId ?? ""}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        list.push(figure);
+    }
+    if (list.length === 0) return null;
+    return s.jsxs("div", {
+        className: "mm-ai-figures mt-1.5",
+        children: [
+            s.jsx("div", {
+                className: "text-[10px] font-semibold uppercase tracking-wide",
+                style: { color: "var(--mm-exp-muted)" },
+                children: "Figures"
+            }),
+            s.jsx("div", {
+                className: "mt-1 flex flex-wrap gap-1.5",
+                children: list.map((figure, index) => s.jsx(AiFigureCard, {
+                    figure: figure,
+                    onOpenFigure: onOpenFigure
+                }, `${figure.docId ?? ""}:${figure.figureId ?? index}`))
+            })
+        ]
+    });
+}
+
 // ---- status line ---------------------------------------------------------
 
 // The tone palette is tokens only. `data-tone` is the contract the CSS keys
@@ -423,6 +573,10 @@ function assistantMessageBubble(message, index, onOpenCitation, rowRef) {
                     s.jsx(CitationChips, {
                         citations: message?.citations,
                         onOpenCitation: onOpenCitation
+                    }),
+                    s.jsx(AiFigureStrip, {
+                        figures: message?.figures,
+                        onOpenFigure: onOpenCitation
                     })
                 ]
             })

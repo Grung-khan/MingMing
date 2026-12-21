@@ -136,7 +136,7 @@ test('AI explanation grounds through the confined library session', () => {
     hook,
     /const groundingHint = libraryAtSend\?\.libraryName \? buildLibraryGroundingHint\(libraryAtSend\.libraryName\) : "";/
   );
-  assert.match(hook, /const prompt = \(groundingHint \? `\$\{renderedPrompt\}\\n\\n\$\{groundingHint\}` : renderedPrompt\) \+ lengthOverride;/);
+  assert.match(hook, /const prompt = \(groundingHint \? `\$\{renderedPrompt\}\\n\\n\$\{groundingHint\}` : renderedPrompt\) \+ lengthOverride \+ figureRule;/);
 
   // Citations come only from docs retrieved in this request.
   assert.match(hook, /buildCitationChips\(result\.text, librarySession\.getRetrievedDocs\(\), \{/);

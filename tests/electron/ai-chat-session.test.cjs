@@ -85,11 +85,13 @@ function createDeps() {
             const session = {
                 dbId: config.dbId,
                 executed: [],
+                figures: [],
                 execute: async (name, args) => {
                     session.executed.push({ name, args });
                     return { ok: true, data: { echo: name } };
                 },
-                getRetrievedDocs: () => []
+                getRetrievedDocs: () => [],
+                getFigures: () => session.figures.map(figure => ({ ...figure }))
             };
             sessions.push(session);
             return session;
@@ -594,4 +596,60 @@ test('safeToolReason maps known codes and drops anything path-like', () => {
     assert.equal(safeToolReason(undefined), 'Tool failed.');
     assert.equal(safeToolReason('x'.repeat(41)), 'Tool failed.');
     assert.equal(safeToolReason('has space'), 'Tool failed.');
+});
+
+// ---- figures read through the library ------------------------------------
+
+test('figures read during a send are attached to the assistant message and stripped from saved history', async () => {
+    const { render, calls, sessions, history } = setup();
+    const api = render();
+    api.resetThread('lib-a::1');
+    const pending = api.sendMessage('show the chest figure');
+    await flush();
+
+    sessions.at(-1).figures.push({
+        docId: '10',
+        figureId: 'f1',
+        src: 'data:image/png;base64,abc',
+        alt: 'Chest',
+        caption: 'Chest radiograph',
+        heading: 'Imaging'
+    });
+    calls[0].resolve({ text: 'The figure shows cardiomegaly.' });
+    const outcome = await pending;
+    await flush();
+
+    assert.deepEqual(outcome.figures.map(figure => `${figure.docId}:${figure.figureId}`), ['10:f1']);
+    const message = render().messages.at(-1);
+    assert.equal(message.role, 'assistant');
+    assert.deepEqual(message.figures.map(figure => `${figure.docId}:${figure.figureId}`), ['10:f1']);
+    assert.equal(message.figures[0].libraryKey, 'lib-a', 'attribution is fixed at send time');
+    assert.equal(message.figures[0].libraryName, 'Library A');
+
+    const saved = history.saved.at(-1).messages.at(-1);
+    assert.equal(saved.content, 'The figure shows cardiomegaly.');
+    assert.ok(!('figures' in saved), 'figures are display-only, never saved');
+});
+
+test('each answer carries only the figures read during its own send', async () => {
+    const { render, calls, sessions } = setup();
+    const api = render();
+    const session = sessions.at(-1);
+
+    const first = api.sendMessage('first');
+    await flush();
+    session.figures.push({ docId: '10', figureId: 'f1', src: 'local.png', alt: '', caption: 'Old', heading: '' });
+    calls[0].resolve({ text: 'one' });
+    await first;
+    await flush();
+
+    const second = render().sendMessage('second');
+    await flush();
+    calls[1].resolve({ text: 'two' });
+    await second;
+    await flush();
+
+    const messages = render().messages;
+    assert.deepEqual(messages.find(message => message.content === 'one').figures.map(figure => figure.figureId), ['f1']);
+    assert.deepEqual(messages.find(message => message.content === 'two').figures, [], 'an earlier figure is not re-attached');
 });

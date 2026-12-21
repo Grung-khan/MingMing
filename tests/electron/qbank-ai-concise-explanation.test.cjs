@@ -44,7 +44,7 @@ test('length override is appended only when concise mode is on', () => {
   );
   assert.match(
     run,
-    /const prompt = \(groundingHint \? `\$\{renderedPrompt\}\\n\\n\$\{groundingHint\}` : renderedPrompt\) \+ lengthOverride;/
+    /const prompt = \(groundingHint \? `\$\{renderedPrompt\}\\n\\n\$\{groundingHint\}` : renderedPrompt\) \+ lengthOverride \+ figureRule;/
   );
   // The exact requested directive, word for word.
   assert.ok(
@@ -59,11 +59,12 @@ test('the standard prompt is unchanged when concise mode is off', () => {
   const hook = explanationHook(readQbank());
   const run = runBody(hook);
 
-  // The pre-existing prompt expression survives verbatim; the override is a
-  // suffix that is empty when the mode is off, so the value is byte-identical.
+  // The pre-existing prompt expression survives; the concise override is a
+  // suffix that is empty when the mode is off, and the figure rule is a fixed
+  // suffix, so only concise mode changes the value between modes.
   assert.match(
     run,
-    /\(groundingHint \? `\$\{renderedPrompt\}\\n\\n\$\{groundingHint\}` : renderedPrompt\) \+ lengthOverride;/
+    /\(groundingHint \? `\$\{renderedPrompt\}\\n\\n\$\{groundingHint\}` : renderedPrompt\) \+ lengthOverride \+ figureRule;/
   );
   assert.match(run, /const lengthOverride = conciseExplanation \? [^;]+ : "";/);
 });

@@ -376,3 +376,22 @@ test('digest.system is internal, non-editable and immune to stored overrides', a
   }));
   assert.equal(getInternalPrompt(id), INTERNAL_PROMPTS[id]);
 });
+
+test('the figure rule is internal: in the guardrails, never a template variable', async () => {
+  freshStorage();
+  const { FIGURE_GROUNDING_RULE, CHAT_GUARDRAILS, PROMPT_IDS, PROMPT_DEFINITIONS } = await load();
+
+  assert.equal(
+    FIGURE_GROUNDING_RULE,
+    'If a captioned figure would clarify the answer, call search_figures and then read_figure; never describe an image you did not read.',
+  );
+  assert.ok(CHAT_GUARDRAILS.includes(FIGURE_GROUNDING_RULE), 'the chat guardrails carry the rule');
+
+  // The rule is not part of an editable template, so an override can neither
+  // remove it (guardrails are appended) nor turn it into a variable.
+  for (const id of Object.values(PROMPT_IDS)) {
+    const template = PROMPT_DEFINITIONS[id].defaultTemplate;
+    assert.ok(!template.includes('search_figures'), `${id} does not carry the rule`);
+    assert.ok(!template.includes('{{figure'), `${id} gained no figure variable`);
+  }
+});
