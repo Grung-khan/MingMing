@@ -733,6 +733,32 @@ test('citation filtering drops ids that were never retrieved', async () => {
     assert.deepEqual(filterCitations(text, ['12']), { valid: ['12'], dropped: ['34', '56'] });
 });
 
+test('citation filtering ignores online records in a merged retrieval list', async () => {
+    const { filterCitations } = await load();
+
+    // A local doc id and a PMID are both digits: 12345678 came from PubMed
+    // only, so it must never become a local chip. 7 was retrieved by both
+    // sources, so the local record still validates it.
+    const text = 'See [doc:12345678], [doc:44] and [doc:7].';
+    const retrieved = [
+        { docId: '7', source: 'local' },
+        { docId: '12345678', source: 'online', kind: 'pubmed' },
+        { docId: '7', source: 'online', kind: 'pubmed' },
+        { docId: '44', source: 'local' },
+    ];
+
+    assert.deepEqual(filterCitations(text, retrieved), {
+        valid: ['44', '7'],
+        dropped: ['12345678'],
+    });
+
+    // Online is never a local source, even when it is the only record.
+    assert.deepEqual(filterCitations('[doc:12345678]', [{ docId: '12345678', source: 'online' }]), {
+        valid: [],
+        dropped: ['12345678'],
+    });
+});
+
 test('citation extraction recognizes every documented form', async () => {
     const { extractCitedDocIds } = await load();
 

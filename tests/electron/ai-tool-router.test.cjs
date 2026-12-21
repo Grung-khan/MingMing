@@ -34,7 +34,11 @@ function fakeSession({ declarations = null, docs = [], calls = 0, chars = 0, wit
     };
     if (Array.isArray(declarations)) session.declarations = () => declarations;
     if (withIndexedSources) {
-        session.getIndexedSources = ids => ids.map(id => ({ docId: String(id), text: `text-${id}` }));
+        session.indexedCalls = [];
+        session.getIndexedSources = (ids, options) => {
+            session.indexedCalls.push({ ids: ids.slice(), options });
+            return ids.map(id => ({ docId: String(id), text: `text-${id}` }));
+        };
     }
     return session;
 }
@@ -253,6 +257,47 @@ test('getIndexedSources skips a source without the provider', async () => {
     });
 
     assert.deepEqual(router.getIndexedSources([ '17', 'PMC333' ]).map(item => item.docId), [ '17' ]);
+});
+
+test('getIndexedSources with a source dispatches only to that source', async () => {
+    const { createAiToolRouter } = await load();
+    // The same numeric id in both sources: a local doc id and a PMID can be
+    // the same string.
+    const local = fakeSession({ docs: [ { docId: '17' } ] });
+    const online = fakeSession({ docs: [ { docId: '17' } ] });
+    const router = createAiToolRouter({
+        sources: [
+            { source: 'local', session: local },
+            { source: 'online', session: online }
+        ]
+    });
+
+    const all = router.getIndexedSources([ '17' ]);
+    assert.deepEqual(all.map(item => `${item.source}:${item.docId}`), [ 'local:17', 'online:17' ]);
+
+    const onlineBefore = online.indexedCalls.length;
+    const localOnly = router.getIndexedSources([ '17' ], 'local');
+    assert.deepEqual(localOnly.map(item => `${item.source}:${item.docId}`), [ 'local:17' ]);
+    assert.equal(online.indexedCalls.length, onlineBefore, 'the other source is never asked');
+
+    const localBefore = local.indexedCalls.length;
+    const onlineOnly = router.getIndexedSources([ '17' ], 'online');
+    assert.deepEqual(onlineOnly.map(item => `${item.source}:${item.docId}`), [ 'online:17' ]);
+    assert.equal(local.indexedCalls.length, localBefore, 'the other source is never asked');
+
+    assert.deepEqual(router.getIndexedSources([ '17' ], 'unknown'), []);
+});
+
+test('getIndexedSources still forwards an options object in the second position', async () => {
+    const { createAiToolRouter } = await load();
+    const local = fakeSession({ docs: [ { docId: '17' } ] });
+    const router = createAiToolRouter({ sources: [ { source: 'local', session: local } ] });
+
+    router.getIndexedSources([ '17' ], { maxDocChars: 5 });
+    assert.deepEqual(local.indexedCalls.at(-1).options, { maxDocChars: 5 });
+
+    router.getIndexedSources([ '17' ], 'local', { maxTotalChars: 9 });
+    assert.deepEqual(local.indexedCalls.at(-1).options, { maxTotalChars: 9 });
 });
 
 // ---- abort ----------------------------------------------------------------

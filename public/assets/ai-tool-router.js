@@ -138,11 +138,21 @@ export function createAiToolRouter({ sources, signal } = {}) {
 
     // Verify quotes against what each source actually retrieved: an id is
     // dispatched only to the session that owns it, and sessions without the
-    // method (the online one today) are skipped.
-    function getIndexedSources(docIds, options) {
+    // method (the online one today) are skipped. An optional source name
+    // confines the dispatch to that one session: a numeric local doc id and a
+    // PMID can be the same string, so a caller verifying a citation passes the
+    // citation's source rather than letting the id match both.
+    function getIndexedSources(docIds, source, options) {
+        // Back-compat: the second argument used to be the options object.
+        if (source && typeof source === "object" && !Array.isArray(source)) {
+            options = source;
+            source = undefined;
+        }
+        const only = typeof source === "string" && source.trim() ? source.trim() : null;
         const wanted = Array.isArray(docIds) ? docIds : [];
         const merged = [];
         for (const entry of entries) {
+            if (only && entry.source !== only) continue;
             if (typeof entry.session.getIndexedSources !== "function") continue;
             const owned = new Set(
                 (typeof entry.session.getRetrievedDocs === "function" ? entry.session.getRetrievedDocs() : [])
@@ -152,7 +162,10 @@ export function createAiToolRouter({ sources, signal } = {}) {
             const subset = wanted.filter((id) => owned.has(String(id)));
             if (subset.length === 0) continue;
             const found = entry.session.getIndexedSources(subset, options);
-            for (const item of Array.isArray(found) ? found : []) merged.push(item);
+            for (const item of Array.isArray(found) ? found : []) {
+                // The source is provenance the session itself cannot know.
+                merged.push(item && typeof item === "object" ? { ...item, source: entry.source } : item);
+            }
         }
         return merged;
     }
