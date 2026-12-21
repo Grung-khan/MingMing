@@ -108,16 +108,23 @@ function wrapText(text, meta) {
 }
 
 const TITLE_MAX_CHARS = 200;
+const METADATA_MAX_CHARS = 500;
 
-// One safe line for a title used both as a field and as a wrapper attribute:
-// control characters flattened, whitespace collapsed, bounded.
-function sanitizeTitle(value) {
+// One safe line for metadata (a src, an id): control characters flattened,
+// whitespace collapsed, bounded. Metadata is never wrapped as source text.
+function sanitizeMetadata(value, max = METADATA_MAX_CHARS) {
     if (value === null || value === undefined) return "";
     return String(value)
         .replace(/[\u0000-\u001F\u007F-\u009F]/g, " ")
         .replace(/\s+/g, " ")
         .trim()
-        .slice(0, TITLE_MAX_CHARS);
+        .slice(0, max);
+}
+
+// One safe line for a title used both as a field and as a wrapper attribute:
+// control characters flattened, whitespace collapsed, bounded.
+function sanitizeTitle(value) {
+    return sanitizeMetadata(value, TITLE_MAX_CHARS);
 }
 
 // A heading is metadata and free text at once: sanitized for the field and
@@ -138,10 +145,28 @@ function wrapOutline(outline, docId, title) {
     return { ...outline, headings: wrapHeadings(outline.headings, docId, title) };
 }
 
+// One figure object shared by search_figures and read_figure. Caption and alt
+// text are untrusted source data and are wrapped; src and the figure id stay
+// metadata, sanitized to one line and capped. The image itself is never read.
+function wrapFigure(figure, docId, title) {
+    if (!figure || typeof figure !== "object") return figure;
+    const heading = sanitizeTitle(figure.heading);
+    const meta = { docId, title: heading || title };
+    const next = { ...figure };
+    if (figure.figureId !== undefined) next.figureId = sanitizeMetadata(figure.figureId);
+    if (figure.src !== undefined) next.src = sanitizeMetadata(figure.src);
+    if (figure.heading !== undefined) next.heading = heading;
+    if (typeof figure.caption === "string") next.caption = wrapText(figure.caption, meta);
+    if (typeof figure.alt === "string") next.alt = wrapText(figure.alt, meta);
+    return next;
+}
+
 // Wrap the model-visible content of a tool result as untrusted data:
 // - read_article: the article text, tagged with its doc id and title.
 // - search_library: every result snippet, tagged with its doc id and title.
 // - find_articles: every candidate snippet, tagged with its doc id and title.
+// - search_figures / read_figure: figure captions and alt text, tagged with
+//   their doc id and title; src and ids stay sanitized metadata.
 // - TOC tools: navigation metadata, returned untouched.
 // - anything else: returned untouched.
 export function wrapLibraryToolData(toolName, data) {
@@ -198,6 +223,25 @@ export function wrapLibraryToolData(toolName, data) {
             for (const key of ["text", "before", "after"]) {
                 if (typeof data[key] === "string") next[key] = wrapText(data[key], meta);
             }
+            return next;
+        }
+
+        if (toolName === "search_figures") {
+            const docId = data.docId ?? data.id;
+            const title = sanitizeTitle(data.title);
+            const next = { ...data };
+            if (data.title !== undefined) next.title = title;
+            if (Array.isArray(data.figures)) {
+                next.figures = data.figures.map((figure) => wrapFigure(figure, docId, title));
+            }
+            return next;
+        }
+
+        if (toolName === "read_figure") {
+            const docId = data.docId ?? data.id;
+            const title = sanitizeTitle(data.title);
+            const next = wrapFigure(data, docId, title);
+            if (data.title !== undefined) next.title = title;
             return next;
         }
 
@@ -331,6 +375,16 @@ const TOOL_EVENT_TEXT = Object.freeze({
         success: "Passage read",
         failure: "Passage read failed",
     }),
+    search_figures: Object.freeze({
+        call: "Searching figures...",
+        success: "Figure search finished",
+        failure: "Figure search failed",
+    }),
+    read_figure: Object.freeze({
+        call: "Reading figure...",
+        success: "Figure read",
+        failure: "Figure read failed",
+    }),
     default: Object.freeze({
         call: "Using library tool...",
         success: "Library tool finished",
@@ -357,6 +411,8 @@ const TOOL_VERB = Object.freeze({
     outline_article: "Article structure",
     search_article: "Article search",
     read_passage: "Passage read",
+    search_figures: "Figure search",
+    read_figure: "Figure read",
     default: "Library tool",
 });
 
@@ -551,6 +607,12 @@ function richResultLabel(toolName, outcome) {
             if (heading) label += ` · "${heading}"`;
             return label;
         }
+        case "search_figures":
+            return `Found ${counted(listLength(data, "figures"), "figure", "figures")}`;
+        case "read_figure": {
+            const figureId = sanitizeId(data.figureId ?? data.figure_id);
+            return figureId ? `Read figure ${figureId}` : "Read figure";
+        }
         default:
             return "";
     }
@@ -590,6 +652,12 @@ export function describeToolEvent(toolName, phase, outcome, context) {
         }
         if (toolName === "find_articles") {
             return { label: bounded(`Found ${counted(candidateCount(outcome), "candidate article", "candidate articles")}`), tone: "success" };
+        }
+        // The figure tools report their count or figure id even without a
+        // context object: that is their success label.
+        if (toolName === "search_figures" || toolName === "read_figure") {
+            const rich = richResultLabel(toolName, outcome);
+            if (rich) return { label: bounded(rich), tone: "success" };
         }
         return { label: bounded(tool.success), tone: "success" };
     }

@@ -14,7 +14,14 @@
 // Nothing here logs. Article text is returned to the caller only.
 
 import { stripHtmlForAi } from "./ai-context.js";
-import { indexArticle, searchPassages, getPassage, getOutline } from "./ai-article-index.js";
+import {
+    indexArticle,
+    searchPassages,
+    getPassage,
+    getOutline,
+    searchFigures,
+    getFigure,
+} from "./ai-article-index.js";
 
 // Hard budgets for one conversation. `maxCalls` counts every dispatched tool
 // call, `maxTotalChars` counts every retrieved character that reaches the model
@@ -34,7 +41,11 @@ const FIND_LIMITS = Object.freeze({ def: 5, min: 1, max: 5 });
 // search clamps to.
 const ARTICLE_SEARCH_LIMITS = Object.freeze({ def: 5, min: 1, max: 5 });
 
-// The five allowlisted tools. A spec is the whole contract: the only argument
+// search_figures returns at most five figures, the same range the index's
+// figure search clamps to.
+const FIGURE_SEARCH_LIMITS = Object.freeze({ def: 3, min: 1, max: 5 });
+
+// The allowlisted tools. A spec is the whole contract: the only argument
 // keys accepted, the required ones, and the Rust command(s) they map to.
 // find_articles has no single command - it fans out to a fixed set of bounded
 // search calls - so it carries its own limit range instead.
@@ -79,6 +90,17 @@ const TOOL_SPECS = Object.freeze({
         command: "db_ai_read_document",
         allowed: Object.freeze(["doc_id", "passage_id", "context"]),
         required: Object.freeze(["doc_id", "passage_id"]),
+    }),
+    search_figures: Object.freeze({
+        command: "db_ai_read_document",
+        allowed: Object.freeze(["doc_id", "query", "limit"]),
+        required: Object.freeze(["doc_id", "query"]),
+        limitRange: FIGURE_SEARCH_LIMITS,
+    }),
+    read_figure: Object.freeze({
+        command: "db_ai_read_document",
+        allowed: Object.freeze(["doc_id", "figure_id"]),
+        required: Object.freeze(["doc_id", "figure_id"]),
     }),
 });
 
@@ -262,6 +284,17 @@ function normalizePassageId(value) {
     return /^p\d+$/.test(id) ? id : null;
 }
 
+// A figure id is "f" plus a positive integer. A bare number is normalized to
+// that shape; anything else is rejected.
+function normalizeFigureId(value) {
+    if (typeof value === "number") {
+        return Number.isInteger(value) && value > 0 ? `f${value}` : null;
+    }
+    if (typeof value !== "string") return null;
+    const id = value.trim().toLowerCase();
+    return /^f\d+$/.test(id) ? id : null;
+}
+
 // ---------------------------------------------------------------------------
 // Tool declarations (Gemini OpenAPI subset)
 // ---------------------------------------------------------------------------
@@ -375,6 +408,33 @@ export function buildLibraryToolDeclarations() {
                 required: ["doc_id", "passage_id"],
             },
         },
+        {
+            name: "search_figures",
+            description:
+                "Search the figures and images of one article by caption text. Returns matching figures with their figureId, src, alt, caption, heading and score. Use read_figure to read one figure. Only metadata is returned: image bytes are never fetched.",
+            parameters: {
+                type: "OBJECT",
+                properties: {
+                    doc_id: { type: "STRING", description: "Document id from find_articles or search_library." },
+                    query: { type: "STRING", description: "Plain-text words describing the figure." },
+                    limit: { type: "INTEGER", description: "Maximum figures to return, 1-5 (optional)." },
+                },
+                required: ["doc_id", "query"],
+            },
+        },
+        {
+            name: "read_figure",
+            description:
+                "Read one figure of an article by its figure id: source, alt text, caption and heading. Only metadata is returned: image bytes are never fetched. Use the figureId from search_figures.",
+            parameters: {
+                type: "OBJECT",
+                properties: {
+                    doc_id: { type: "STRING", description: "Document id from find_articles or search_library." },
+                    figure_id: { type: "STRING", description: "Figure id such as f1, from search_figures." },
+                },
+                required: ["doc_id", "figure_id"],
+            },
+        },
     ];
 }
 
@@ -453,6 +513,17 @@ function normalizeArgs(spec, args) {
         out.passage_id = passageId;
     }
 
+    if (spec.allowed.includes("figure_id")) {
+        const figureId = normalizeFigureId(raw.figure_id);
+        if (figureId === null) {
+            return {
+                error: "Use a figureId from search_figures results.",
+                code: "invalid_figure_id",
+            };
+        }
+        out.figure_id = figureId;
+    }
+
     if (spec.allowed.includes("context")) {
         const context = raw.context === undefined ? null : toWholeNumber(raw.context);
         if (raw.context !== undefined && context === null) return { error: "context must be a number" };
@@ -520,7 +591,13 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
     // Tools whose result carries article content the model actually read.
     // Discovery tools (find_articles, search_library, search_toc, browse_toc,
     // outline_article) only surface candidates or navigation.
-    const CONTENT_TOOLS = new Set(["read_article", "read_passage", "search_article"]);
+    const CONTENT_TOOLS = new Set([
+        "read_article",
+        "read_passage",
+        "search_article",
+        "search_figures",
+        "read_figure",
+    ]);
 
     // Record one retrieved document with its provenance. The first retrieval of
     // a doc wins: a later search or read keeps the entry (and its via/query) as
@@ -849,6 +926,70 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
         };
     }
 
+    // A figure heading is navigation metadata, capped like an outline heading.
+    function figureHeading(value) {
+        return String(value ?? "").slice(0, OUTLINE_HEADING_MAX);
+    }
+
+    // Search the figures of one article by caption. Only figure metadata and
+    // caption text reach the model - never image bytes - and only the caption
+    // and src text returned is charged to the budget.
+    async function runSearchFigures(args) {
+        const loaded = await loadArticleIndex(args.doc_id);
+        if (!loaded.ok) return loaded;
+
+        const { index, title } = loaded.entry;
+        const found = searchFigures(index, args.query, { limit: args.limit });
+
+        const figures = [];
+        for (const match of found) {
+            const caption = chargeText(match.caption);
+            const src = chargeText(match.src);
+            if (!caption && !src) break;
+            figures.push({
+                figureId: match.id,
+                src,
+                alt: match.alt,
+                caption,
+                heading: figureHeading(match.heading),
+                score: match.score,
+            });
+        }
+
+        recordDoc(args.doc_id, title, undefined, { tool: "search_figures" });
+        return { ok: true, data: { docId: args.doc_id, title, figures } };
+    }
+
+    // Read one figure by id from the cached article index. The source stays a
+    // metadata string (a remote URL or a data: URL is returned as-is, never
+    // fetched) and only caption and src are charged to the budget.
+    async function runReadFigure(args) {
+        const loaded = await loadArticleIndex(args.doc_id);
+        if (!loaded.ok) return loaded;
+
+        const { index, title } = loaded.entry;
+        const figure = getFigure(index, args.figure_id);
+        if (!figure) return { ok: false, code: "unknown_figure", reason: "figure not found in this article" };
+
+        const caption = chargeText(figure.caption);
+        const src = chargeText(figure.src);
+        recordDoc(args.doc_id, title, undefined, { tool: "read_figure" });
+
+        return {
+            ok: true,
+            data: {
+                docId: args.doc_id,
+                title,
+                figureId: figure.id,
+                src,
+                alt: figure.alt,
+                caption,
+                heading: figureHeading(figure.heading),
+                isDataUrl: figure.isDataUrl,
+            },
+        };
+    }
+
     // Merge one row into the find_articles candidate index. One entry per doc
     // id: the first non-empty title and snippet win, sources accumulate. A row
     // without a real document id (a TOC category, a zero id) is dropped.
@@ -1109,6 +1250,10 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
                 return runSearchArticle(values);
             case "read_passage":
                 return runReadPassage(values);
+            case "search_figures":
+                return runSearchFigures(values);
+            case "read_figure":
+                return runReadFigure(values);
             default:
                 // Unreachable: isKnownTool already matched the same table.
                 return { ok: false, code: "unknown_tool", reason: "unknown tool" };
