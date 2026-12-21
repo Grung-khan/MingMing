@@ -138,6 +138,8 @@ import { buildLibraryGroundingHint, wrapLibraryToolData, buildCitationChips, des
 import { createLibraryToolSession, buildLibraryToolDeclarations } from "./ai-library-tools.js";
 import { annotateLibraryQuotes } from "./ai-quote-highlight.js";
 import { RenderAIMessageMarkdown } from "./ai-markdown.js";
+import { AiStatusLine, AiDiagnostics } from "./ai-chat-ui.js";
+import { buildQbankDiagnosticGroups } from "./ai-diagnostics.js";
 import { dbInvoke } from "./db-invoke.js";
 import { useAiChatSession, isAbortLikeError, emptyToolStats } from "./ai-chat-session.js";
 
@@ -1606,7 +1608,15 @@ function aiExplanationIdleState() {
         quote: null,
         questionId: "",
         promptHash: "",
-        seedId: ""
+        seedId: "",
+        // Last request's tool evidence, kept after it settles for diagnostics.
+        // Never merged with the chat's counters: each surface owns its session.
+        toolRounds: 0,
+        maxToolRounds: 0,
+        retrievedChars: 0,
+        // "prefetch" only while the background effect is the one driving this
+        // state, so the Prefetch row never reports a manual generation.
+        runSource: ""
     };
 }
 
@@ -1761,14 +1771,21 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
             externalSignal.addEventListener("abort", abortFromExternal, { once: !0 });
         }
         abortRef.current = controller;
+        // Which surface started this run: the prefetch effect always supplies
+        // an external signal, a user action never does. The Prefetch row reads
+        // this instead of the raw explanation status.
+        const runSource = externalSignal ? "prefetch" : "manual";
         setState({
             ...aiExplanationIdleState(),
-            status: "loading"
+            status: "loading",
+            runSource: runSource
         });
-        // One counter per request: every executed tool call and every distinct
-        // document id the confined session retrieved. Kept after the request
-        // settles, zeroed by reset/clear and at the next request.
+        // One counter per request: every executed tool call, every distinct
+        // document id the confined session retrieved and the characters it
+        // returned. Kept after the request settles, zeroed by reset/clear and
+        // at the next request.
         const toolCounters = { calls: 0, docIds: new Set() };
+        let retrievedChars = 0;
         setToolStats(emptyToolStats());
         let librarySession = null;
         try {
@@ -1885,7 +1902,11 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                     quote: null,
                     questionId: String(questionContext.questionId ?? ""),
                     promptHash: hash,
-                    seedId: `ai-explanation:${questionContext.questionId}:${hash}`
+                    seedId: `ai-explanation:${questionContext.questionId}:${hash}`,
+                    toolRounds: 0,
+                    maxToolRounds: 0,
+                    retrievedChars: 0,
+                    runSource: runSource
                 });
                 // A memory hit with persistence now on backfills the disk copy.
                 // A failed append stays retryable: only "written" is recorded.
@@ -1931,6 +1952,13 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                         const docId = String(doc?.docId ?? "");
                         if (docId) toolCounters.docIds.add(docId);
                     }
+                    // Retrieved characters, counted like the chat machine
+                    // logs them: the returned payload only, never the prompt.
+                    try {
+                        retrievedChars += (typeof outcome.data === "string" ? outcome.data : JSON.stringify(outcome.data ?? "")).length;
+                    } catch (_) {
+                        // A non-serializable payload contributes nothing.
+                    }
                 }
                 if (!controller.signal.aborted) setToolStats({
                     calls: toolCounters.calls,
@@ -1942,10 +1970,14 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                     code: outcome?.code || "tool_failed",
                     reason: outcome?.reason || "tool failed"
                 };
-            }, onToolCall = name => setState(current => "loading" === current.status ? {
+            },
+            // A tool event belongs to the run that emitted it: a superseded or
+            // aborted request can no longer overwrite the card's activity.
+            isCurrentRun = () => abortRef.current === controller && !controller.signal.aborted,
+            onToolCall = name => setState(current => isCurrentRun() && "loading" === current.status ? {
                 ...current,
                 toolActivity: describeToolEvent(name, "call")
-            } : current), onToolResult = (name, outcome) => setState(current => "loading" === current.status ? {
+            } : current), onToolResult = (name, outcome) => setState(current => isCurrentRun() && "loading" === current.status ? {
                 ...current,
                 toolActivity: describeToolEvent(name, "result", outcome)
             } : current);
@@ -1990,6 +2022,13 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                 unverified: quote?.unverified || 0
             }, "AI");
             const seedId = `ai-explanation:${questionContext.questionId}:${hash}`;
+            // The final activity summary stays on the card until the next
+            // send/reset/scope change: counts only, in the success tone.
+            const finalActivity = {
+                label: `done · ${toolCounters.calls} calls · ${toolCounters.docIds.size} docs`,
+                tone: "success",
+                running: !1
+            };
             setState({
                 status: "ready",
                 text: result.text ?? "",
@@ -1999,11 +2038,15 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                 usage: result.usage ?? null,
                 model: result.model ?? null,
                 citations: citations,
-                toolActivity: null,
+                toolActivity: finalActivity,
                 quote: quote,
                 questionId: String(questionContext.questionId ?? ""),
                 promptHash: hash,
-                seedId: seedId
+                seedId: seedId,
+                toolRounds: Number(result.toolRounds) || 0,
+                maxToolRounds: 3,
+                retrievedChars: retrievedChars,
+                runSource: runSource
             });
             at.info("AI explanation ready", {
                 questionId: questionContext.questionId,
@@ -2060,11 +2103,25 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                 questionId: contextRef.current?.questionId,
                 message: error instanceof Error ? error.message : String(error)
             }, "AI");
-            setState({
+            const message = error instanceof Error ? error.message : "Failed to generate AI explanation.";
+            // The failure stays visible in the error tone until the next
+            // send/reset/scope change, with the same counts as a success.
+            setState(current => ({
                 ...aiExplanationIdleState(),
                 status: "error",
-                error: error instanceof Error ? error.message : "Failed to generate AI explanation."
-            });
+                error: message,
+                toolActivity: current.toolActivity && "error" === current.toolActivity.tone
+                    ? { ...current.toolActivity, running: !1 }
+                    : {
+                        label: toolCounters.calls > 0 ? `failed · ${toolCounters.calls} calls · ${toolCounters.docIds.size} docs` : "failed",
+                        tone: "error",
+                        running: !1
+                    },
+                toolRounds: 0,
+                maxToolRounds: 3,
+                retrievedChars: retrievedChars,
+                runSource: runSource
+            }));
         } finally {
             externalSignal && externalSignal.removeEventListener("abort", abortFromExternal),
             abortRef.current === controller && (abortRef.current = null),
@@ -2913,16 +2970,9 @@ function useAiMessageActions({ messages, question, questionIndex, setPendingFlas
     }), [ onMakeFlashcard, onSaveToNote ]);
 }
 
-// Compact, non-sensitive diagnostics for the AI tab: counts and state only,
-// never a question stem, article body, or API key.
-const aiDiagnosticsReferenceLabel = references => {
-    const count = Number(references?.count) > 0 ? Number(references.count) : 0,
-          error = references?.error ? String(references.error) : "";
-    if (error) return `${count} · error: ${error}`;
-    return 0 === count ? "0 (bank has none for this question)" : `${count}${references?.ready ? "" : " (loading)"}`;
-};
 // A tool session is usable only when the resolved library is the one the
-// select shows, it is not mid-switch, and library grounding is on.
+// select shows, it is not mid-switch, and library grounding is on. This is the
+// same guard the chat and explanation use before declaring library tools.
 const isLibraryToolSessionUsable = library => {
     const selected = library?.selected;
     return !!selected?.dbId && !library?.busy && selected.key === library?.libraryKey && !!geminiClient.getSettings().libraryGrounding;
@@ -2935,72 +2985,55 @@ const declaredLibraryToolCount = library => {
         return 0;
     }
 };
-// Each hook reports distinct doc ids for its own library session; the row
-// shows the total across the chat send and the explanation request.
-const mergeToolStats = (...entries) => entries.reduce((total, entry) => ({
-    calls: total.calls + (Number(entry?.calls) > 0 ? Number(entry.calls) : 0),
-    docs: total.docs + (Number(entry?.docs) > 0 ? Number(entry.docs) : 0)
-}), emptyToolStats());
-// Cache outcomes are rendered as state and counts only: a stored reason never
-// carries explanation text.
-const aiCacheReadLabel = cache => {
-    const status = cache?.status || "idle";
-    if ("loaded" === status) return `loaded · ${Number(cache.loaded) || 0} entries · ${Number(cache.skipped) || 0} skipped`;
-    if ("failed" === status) return `failed · ${cache.reason || "unknown"}`;
-    return status;
+// The reference loader runs only for a local bank, and its ready key marks the
+// question it settled for. Keeping loading, none, error and unavailable apart
+// means a zero is never mistaken for a failure (or the other way round).
+const questionReferencesForDiagnostics = ({ references: references, readyKey: readyKey, questionKey: questionKey, error: error, isLocal: isLocal } = {}) => {
+    const list = Array.isArray(references) ? references : [];
+    const count = list.length;
+    if (error) return { count: count, state: "error", error: String(error) };
+    if (!isLocal) return { count: 0, state: "unavailable" };
+    if (readyKey !== questionKey) return { count: count, state: "loading" };
+    return { count: count, state: count > 0 ? "ready" : "none" };
 };
-const aiCacheWriteLabel = cache => {
-    const status = cache?.status || "idle";
-    if ("failed" === status) return `failed · ${cache.reason || "unknown"}`;
-    return status;
-};
-const buildAiDiagnostics = ({ references: references, library: library, explanation: explanation, prefetch: prefetch, lastError: lastError, toolStats: toolStats } = {}) => ({
-    references: {
-        count: Number(references?.count) > 0 ? Number(references.count) : 0,
-        ready: !!references?.ready,
-        error: references?.error ? String(references.error) : null
-    },
-    library: {
-        name: library?.selected?.name || "",
-        key: library?.libraryKey || library?.selected?.key || "",
-        resolved: !!library?.selected?.dbId,
-        busy: !!library?.busy
-    },
-    toolsCount: declaredLibraryToolCount(library),
-    toolSessionActive: isLibraryToolSessionUsable(library),
-    toolStats: {
-        calls: Number(toolStats?.calls) > 0 ? Number(toolStats.calls) : 0,
-        docs: Number(toolStats?.docs) > 0 ? Number(toolStats.docs) : 0
-    },
-    explanation: {
-        status: explanation?.status || "idle",
-        error: explanation?.error ? String(explanation.error) : null
-    },
-    cache: {
-        read: {
-            status: explanation?.cacheRead?.status || "idle",
-            loaded: Number(explanation?.cacheRead?.loaded) > 0 ? Number(explanation.cacheRead.loaded) : 0,
-            skipped: Number(explanation?.cacheRead?.skipped) > 0 ? Number(explanation.cacheRead.skipped) : 0,
-            reason: explanation?.cacheRead?.reason ? String(explanation.cacheRead.reason) : null
+// One input snapshot for the shared diagnostics builder. Calls are additive
+// events across the chat and the explanation card; document ids are not,
+// because each hook counts its own confined session and the same document can
+// appear in both - the chat's count is used when it has any, otherwise the
+// explanation's, never a sum. Rounds, characters and sources are read from the
+// chat stats when the machine exposes them, otherwise from the explanation's
+// last result; an absent value stays an honest zero.
+const buildQbankDiagnostics = ({ available, explanation, prefetchEnabled, references, independentReview, library, chatToolStats, lastError } = {}) => {
+    const chatStats = chatToolStats && "object" === typeof chatToolStats ? chatToolStats : {};
+    const explanationStats = explanation?.toolStats && "object" === typeof explanation.toolStats ? explanation.toolStats : {};
+    const chatDocs = Number(chatStats.docs) > 0 ? Number(chatStats.docs) : 0;
+    const explanationDocs = Number(explanationStats.docs) > 0 ? Number(explanationStats.docs) : 0;
+    return buildQbankDiagnosticGroups({
+        available: available,
+        explanation: explanation,
+        prefetch: {
+            enabled: !!prefetchEnabled,
+            // Prefetch-specific: a manual generation is never labelled as one.
+            status: "prefetch" === explanation?.runSource ? explanation?.status : "idle"
         },
-        write: {
-            status: explanation?.cacheWrite?.status || "idle",
-            reason: explanation?.cacheWrite?.reason ? String(explanation.cacheWrite.reason) : null
-        }
-    },
-    quote: {
-        sources: Number(explanation?.quote?.sources) > 0 ? Number(explanation.quote.sources) : 0,
-        matched: Number(explanation?.quote?.matched) > 0 ? Number(explanation.quote.matched) : 0,
-        unverified: Number(explanation?.quote?.unverified) > 0 ? Number(explanation.quote.unverified) : 0
-    },
-    prefetch: {
-        enabled: !!prefetch?.enabled,
-        status: prefetch?.status || "idle"
-    },
-    lastError: lastError ? String(lastError) : null
-});
+        references: references,
+        independentReview: independentReview,
+        library: library,
+        grounding: geminiClient.getSettings().libraryGrounding,
+        toolsOffered: declaredLibraryToolCount(library),
+        toolRounds: Number(chatStats.rounds) > 0 ? Number(chatStats.rounds) : Number(explanation?.toolRounds) || 0,
+        // Both surfaces cap at three rounds, so the denominator is real even
+        // before a result reports its own.
+        maxToolRounds: Number(chatStats.maxRounds) > 0 ? Number(chatStats.maxRounds) : Number(explanation?.maxToolRounds) || 3,
+        toolCalls: (Number(chatStats.calls) > 0 ? Number(chatStats.calls) : 0) + (Number(explanationStats.calls) > 0 ? Number(explanationStats.calls) : 0),
+        retrievedChars: Number(chatStats.chars) > 0 ? Number(chatStats.chars) : Number(explanation?.retrievedChars) || 0,
+        librarySources: Number(chatStats.sources) > 0 ? Number(chatStats.sources) : chatDocs > 0 ? chatDocs : explanationDocs,
+        quote: explanation?.quote,
+        lastError: lastError
+    });
+};
 
-function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, error: error = null, questionId: questionId = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveToNote: onSaveToNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], toolActivity: toolActivity = null, toolsDropped: toolsDropped = !1, aiExplanation: aiExplanation = null, onGenerateExplanation: onGenerateExplanation, onRegenerateExplanation: onRegenerateExplanation, independentReview: independentReview = !1, onTabChange: onTabChange, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, libraryOptions: libraryOptions = [], libraryKey: libraryKey = null, libraryEnabled: libraryEnabled = !1, libraryBusy: libraryBusy = !1, libraryMissingKey: libraryMissingKey = null, libraryError: libraryError = null, onSelectLibrary: onSelectLibrary, onToggleLibrary: onToggleLibrary, onOpenCitation: onOpenCitation, className: className = "", style: style, mode: mode = "pane", aiDiagnostics: aiDiagnostics = null, quoteSources: quoteSources = null}) {
+function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, error: error = null, questionId: questionId = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveToNote: onSaveToNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], toolActivity: toolActivity = null, toolsDropped: toolsDropped = !1, aiExplanation: aiExplanation = null, onGenerateExplanation: onGenerateExplanation, onRegenerateExplanation: onRegenerateExplanation, independentReview: independentReview = !1, onTabChange: onTabChange, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, libraryOptions: libraryOptions = [], libraryKey: libraryKey = null, libraryEnabled: libraryEnabled = !1, libraryBusy: libraryBusy = !1, libraryMissingKey: libraryMissingKey = null, libraryError: libraryError = null, onSelectLibrary: onSelectLibrary, onToggleLibrary: onToggleLibrary, onOpenCitation: onOpenCitation, className: className = "", style: style, mode: mode = "pane", quoteSources: quoteSources = null}) {
     // The explanation card is the single visible copy of the seeded AI
     // explanation. The seeded assistant message stays in the hook's history
     // (it is part of the conversation sent to the model) but is filtered out
@@ -3113,31 +3146,20 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
             behavior: behavior
         }), nearBottomRef.current = !0);
     }, [ messages.length, messages[messages.length - 1]?.content ]);
-    const diagnosticRows = aiDiagnostics ? [
-        [ "References", aiDiagnosticsReferenceLabel(aiDiagnostics.references) ],
-        [ "References ready", aiDiagnostics.references.ready ? "yes" : "no" ],
-        [ "Library", [
-            aiDiagnostics.library.name,
-            aiDiagnostics.library.key,
-            aiDiagnostics.library.resolved ? "resolved" : "unresolved",
-            aiDiagnostics.library.busy ? "busy" : ""
-        ].filter(Boolean).join(" · ") || "not selected" ],
-        [ "Tools declared", String(aiDiagnostics.toolsCount) ],
-        [ "Tool calls", String(aiDiagnostics.toolStats.calls) ],
-        [ "Retrieved docs", String(aiDiagnostics.toolStats.docs) ],
-        [ "Tool session", aiDiagnostics.toolSessionActive ? "active" : "inactive" ],
-        [ "Explanation", `${aiDiagnostics.explanation.status}${aiDiagnostics.explanation.error ? ` · ${aiDiagnostics.explanation.error}` : ""}` ],
-        [ "Cache read", aiCacheReadLabel(aiDiagnostics.cache?.read) ],
-        [ "Cache write", aiCacheWriteLabel(aiDiagnostics.cache?.write) ],
-        [ "Quote sources", String(aiDiagnostics.quote.sources) ],
-        [ "Quotes matched", String(aiDiagnostics.quote.matched) ],
-        [ "Unverified quotes", String(aiDiagnostics.quote.unverified) ],
-        [ "Prefetch", aiDiagnostics.prefetch.enabled ? `on · ${aiDiagnostics.prefetch.status}` : "off" ],
-        [ "Independent review", independentReview ? "on" : "off" ],
-        [ "Official context", independentReview ? "hidden" : "shown" ],
-        [ "Last AI error", aiDiagnostics.lastError || "none" ]
-    ] : [];
-    const toolTone = toolActivity?.tone === "error" ? "var(--incorrect)" : toolActivity?.tone === "success" ? "#22c55e" : "var(--mm-exp-muted)", isPane = "pane" === mode;
+    // One shared status line per surface. describeToolEvent carries a label and
+    // a tone, not `running`; an activity is live only while its request is.
+    const explanationRunning = "loading" === explanationStatus;
+    const explanationStatusActivity = explanationToolActivity
+        ? { ...explanationToolActivity, running: explanationRunning }
+        : null;
+    const chatStatusActivity = toolActivity
+        ? { ...toolActivity, running: isLoading }
+        : null;
+    // The explanation keeps its final summary in state until the next send;
+    // the chat machine clears its own activity when the request settles.
+    const showExplanationStatus = !!explanationStatusActivity || explanationRunning;
+    const showChatStatus = !!chatStatusActivity || isLoading;
+    const isPane = "pane" === mode;
     // Chat quote verification runs once per render, and only when the caller
     // can supply sources (a tool session). Without a provider this is empty
     // and every message renders exactly as stored.
@@ -3292,18 +3314,11 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                         },
                         children: "Generate AI explanation"
                     }) ]
-                }), "loading" === explanationStatus && s.jsxs("div", {
-                    className: "flex items-center gap-2 text-xs",
-                    style: {
-                        color: "var(--mm-exp-muted)"
-                    },
-                    children: [ s.jsx("span", {
-                        className: "w-3 h-3 rounded-full border-2 animate-spin",
-                        style: {
-                            borderColor: "var(--mm-exp-border)",
-                            borderTopColor: "var(--mm-exp-accent)"
-                        }
-                    }), explanationToolActivity ? explanationToolActivity.label : "Generating AI explanation..." ]
+                }), showExplanationStatus && s.jsx(AiStatusLine, {
+                    activity: explanationStatusActivity,
+                    isLoading: explanationRunning,
+                    fallbackLabel: explanationToolActivity ? explanationToolActivity.label : "Generating AI explanation...",
+                    source: "explanation"
                 }), "ready" === explanationStatus && s.jsxs("div", {
                     className: "min-w-0",
                     children: [ s.jsx("div", {
@@ -3345,28 +3360,6 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                         color: "var(--incorrect)"
                     },
                     children: libraryError
-                }) ]
-            }), diagnosticRows.length > 0 && s.jsxs("details", {
-                className: "mm-ai-diagnostics rounded-lg border px-2 py-1 text-[10px] leading-snug",
-                style: {
-                    borderColor: "var(--mm-exp-border)",
-                    color: "var(--mm-exp-muted)"
-                },
-                children: [ s.jsx("summary", {
-                    className: "cursor-pointer select-none font-semibold",
-                    children: "AI diagnostics"
-                }), s.jsx("dl", {
-                    className: "mt-1 space-y-0.5",
-                    children: diagnosticRows.map(([ label, value ]) => s.jsxs("div", {
-                        className: "flex gap-2",
-                        children: [ s.jsx("dt", {
-                            className: "font-medium flex-shrink-0",
-                            children: label
-                        }), s.jsx("dd", {
-                            className: "min-w-0 break-words",
-                            children: value
-                        }) ]
-                    }, label))
                 }) ]
             }), isAIAvailable && 0 === messages.length && !isLoading && !explanationText && s.jsxs("div", {
                 className: "flex flex-col items-center justify-center text-center py-6",
@@ -3567,30 +3560,15 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                     children: "Retry"
                 }) ]
             }) ]
-        }), isAIAvailable && s.jsxs("div", {
-            role: "status",
-            "aria-live": "polite",
-            "aria-atomic": "true",
-            className: "flex items-center gap-2 py-1 text-[10px] flex-shrink-0 min-w-0",
+        }), isAIAvailable && showChatStatus && s.jsx("div", {
             style: {
-                color: toolTone,
-                paddingInline: "var(--mm-exp-pad)",
-                minHeight: "18px"
+                paddingInline: "var(--mm-exp-pad)"
             },
-            children: [ (isLoading || toolActivity) && s.jsx("span", {
-                className: "w-3 h-3 rounded-full border-2 animate-spin flex-shrink-0",
-                "aria-hidden": "true",
-                style: {
-                    borderColor: "var(--mm-exp-border)",
-                    borderTopColor: toolTone
-                }
-            }), toolActivity && s.jsxs("div", {
-                className: "truncate",
-                children: toolActivity.label
-            }), !toolActivity && isLoading && s.jsx("span", {
-                className: "truncate",
-                children: "Thinking..."
-            }) ]
+            children: s.jsx(AiStatusLine, {
+                activity: chatStatusActivity,
+                isLoading: isLoading,
+                source: "chat"
+            })
         }), isAIAvailable && s.jsxs("div", {
             className: "mm-ai-composer flex flex-col gap-1 py-1.5 flex-shrink-0",
             style: {
@@ -3666,13 +3644,19 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
     });
 }
 
-function AiTabActions({messages: messages = [], isAIAvailable: isAIAvailable = !1, isLoading: isLoading = !1, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, onClearChat: onClearChat, hasSavedChat: hasSavedChat, aiExplanation: aiExplanation = null, libraryOptions: libraryOptions = [], libraryKey: libraryKey = null, libraryEnabled: libraryEnabled = !1, libraryBusy: libraryBusy = !1, libraryMissingKey: libraryMissingKey = null, libraryError: libraryError = null, onSelectLibrary: onSelectLibrary, onToggleLibrary: onToggleLibrary}) {
+function AiTabActions({messages: messages = [], isAIAvailable: isAIAvailable = !1, isLoading: isLoading = !1, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, onClearChat: onClearChat, hasSavedChat: hasSavedChat, aiExplanation: aiExplanation = null, libraryOptions: libraryOptions = [], libraryKey: libraryKey = null, libraryEnabled: libraryEnabled = !1, libraryBusy: libraryBusy = !1, libraryMissingKey: libraryMissingKey = null, libraryError: libraryError = null, onSelectLibrary: onSelectLibrary, onToggleLibrary: onToggleLibrary, diagnosticGroups: diagnosticGroups = [], diagnosticsError: diagnosticsError = null, diagnosticsBusy: diagnosticsBusy = !1}) {
     // Clear chat also drops the explanation card, so it is offered whenever
     // either surface has content. No dead action is rendered.
     const hasExplanation = !!(aiExplanation && (aiExplanation.text || aiExplanation.error || "loading" === aiExplanation.status));
     return s.jsxs(s.Fragment, {
-        children: [ s.jsx("span", {
-            role: "status",
+        children: [ diagnosticGroups.length > 0 && s.jsx(AiDiagnostics, {
+            groups: diagnosticGroups,
+            error: diagnosticsError,
+            busy: diagnosticsBusy
+        }), s.jsx("span", {
+            // Availability is a state label, not a live region: the status
+            // lines inside the tab are its only role=status regions.
+            role: "img",
             "aria-label": isAIAvailable ? "AI available" : "AI not configured",
             title: isAIAvailable ? "AI available" : "AI not configured",
             className: "w-2 h-2 rounded-full flex-shrink-0",
@@ -6101,14 +6085,20 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         setIsFlashcardCreatorOpen: setIsFlashcardCreatorOpen,
         setIsFlashcardCreatorMinimized: setIsFlashcardCreatorMinimized
     }), aiTabProps = {
-        aiDiagnostics: buildAiDiagnostics({
-            references: { count: 0, ready: true, error: null },
-            library: aiLibrary,
+        diagnosticGroups: buildQbankDiagnostics({
+            available: aiChat.isAIAvailable,
             explanation: aiExplanation,
-            prefetch: { enabled: !!prefetchEnabledForTab, status: aiExplanation.status },
-            toolStats: mergeToolStats(aiChat.toolStats, aiExplanation.toolStats),
+            prefetchEnabled: prefetchEnabledForTab,
+            // This skin has no reference loader: an honest "not loaded"
+            // instead of claiming the bank has none.
+            references: { state: "idle" },
+            independentReview: independentReview,
+            library: aiLibrary,
+            chatToolStats: aiChat.toolStats,
             lastError: aiChat.error || aiExplanation.error
         }),
+        diagnosticsError: aiChat.error || aiExplanation.error,
+        diagnosticsBusy: aiChat.isLoading || "loading" === aiExplanation.status,
         messages: aiChat.messages,
         isLoading: aiChat.isLoading,
         error: aiChat.error,
@@ -13412,18 +13402,24 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         setIsFlashcardCreatorOpen: setIsFlashcardCreatorOpen,
         setIsFlashcardCreatorMinimized: setIsFlashcardCreatorMinimized
     }), aiTabProps = {
-        aiDiagnostics: buildAiDiagnostics({
-            references: {
-                count: (referencesByQuestionId[currentQuestionKey] || []).length,
-                ready: referencesReadyKey === String(currentQuestion?.id ?? currentQuestionKey),
-                error: referencesError
-            },
-            library: aiLibrary,
+        diagnosticGroups: buildQbankDiagnostics({
+            available: aiChat.isAIAvailable,
             explanation: aiExplanation,
-            prefetch: { enabled: !!prefetchEnabledForTab, status: aiExplanation.status },
-            toolStats: mergeToolStats(aiChat.toolStats, aiExplanation.toolStats),
+            prefetchEnabled: prefetchEnabledForTab,
+            references: questionReferencesForDiagnostics({
+                references: referencesByQuestionId[currentQuestionKey],
+                readyKey: referencesReadyKey,
+                questionKey: String(currentQuestion?.id ?? currentQuestionKey),
+                error: referencesError,
+                isLocal: dbPath?.toLowerCase().startsWith("local:")
+            }),
+            independentReview: independentReview,
+            library: aiLibrary,
+            chatToolStats: aiChat.toolStats,
             lastError: aiChat.error || aiExplanation.error || referencesError
         }),
+        diagnosticsError: aiChat.error || aiExplanation.error || referencesError,
+        diagnosticsBusy: aiChat.isLoading || "loading" === aiExplanation.status,
         messages: aiChat.messages,
         isLoading: aiChat.isLoading,
         error: aiChat.error,
@@ -19561,18 +19557,24 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         setIsFlashcardCreatorOpen: setIsFlashcardCreatorOpen,
         setIsFlashcardCreatorMinimized: setIsFlashcardCreatorMinimized
     }), aiTabProps = {
-        aiDiagnostics: buildAiDiagnostics({
-            references: {
-                count: (referencesByQuestionId[currentQuestionKey] || []).length,
-                ready: referencesReadyKey === String(currentQuestion?.id ?? currentQuestionKey),
-                error: referencesError
-            },
-            library: aiLibrary,
+        diagnosticGroups: buildQbankDiagnostics({
+            available: aiChat.isAIAvailable,
             explanation: aiExplanation,
-            prefetch: { enabled: !!prefetchEnabledForTab, status: aiExplanation.status },
-            toolStats: mergeToolStats(aiChat.toolStats, aiExplanation.toolStats),
+            prefetchEnabled: prefetchEnabledForTab,
+            references: questionReferencesForDiagnostics({
+                references: referencesByQuestionId[currentQuestionKey],
+                readyKey: referencesReadyKey,
+                questionKey: String(currentQuestion?.id ?? currentQuestionKey),
+                error: referencesError,
+                isLocal: dbPath?.toLowerCase().startsWith("local:")
+            }),
+            independentReview: independentReview,
+            library: aiLibrary,
+            chatToolStats: aiChat.toolStats,
             lastError: aiChat.error || aiExplanation.error || referencesError
         }),
+        diagnosticsError: aiChat.error || aiExplanation.error || referencesError,
+        diagnosticsBusy: aiChat.isLoading || "loading" === aiExplanation.status,
         messages: aiChat.messages,
         isLoading: aiChat.isLoading,
         error: aiChat.error,

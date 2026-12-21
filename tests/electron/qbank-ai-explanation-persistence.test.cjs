@@ -67,31 +67,18 @@ test('the active bank is pinned so another bank cannot evict it', () => {
     assert.match(hook, /bankKey: dbIdRef\.current \|\| ""/, 'the db id is the bank segment');
 });
 
-test('cache outcomes reach AI diagnostics without any explanation text', () => {
+test('cache outcomes stay in the hook and out of the AI tab diagnostics', () => {
     const ui = aiTabUi();
-    assert.ok(ui.includes('[ "Cache read"'), 'Cache read row');
-    assert.ok(ui.includes('[ "Cache write"'), 'Cache write row');
-    assert.match(ui, /aiCacheReadLabel\(aiDiagnostics\.cache\?\.read\)/);
-    assert.match(ui, /aiCacheWriteLabel\(aiDiagnostics\.cache\?\.write\)/);
+    assert.ok(!ui.includes('[ "Cache read"'), 'cache read is not a diagnostics row');
+    assert.ok(!ui.includes('[ "Cache write"'), 'cache write is not a diagnostics row');
+    assert.match(ui, /s\.jsx\(AiDiagnostics, \{/, 'the shared panel is mounted in the actions bar');
 
-    const start = QBNK.indexOf('const aiCacheReadLabel =');
-    const end = QBNK.indexOf('const buildAiDiagnostics =', start);
-    assert.ok(start >= 0 && end > start);
-    const labels = QBNK.slice(start, end);
-    assert.match(labels, /"loaded" === status/);
-    assert.match(labels, /"failed" === status/);
-    assert.match(labels, /cache\.reason \|\| "unknown"/);
-    // Counts and state only.
-    for (const banned of ['text', 'apiKey', 'question']) {
-        assert.ok(!labels.includes(banned), `labels never carry ${banned}`);
+    // The panel carries state and counts only: the shared builder receives
+    // no explanation text, key or question content.
+    const diagnostics = sliceBetween(QBNK, 'const buildQbankDiagnostics =', 'function AiTabContent(');
+    for (const banned of ['apiKey', 'questionText', 'articleText', 'text:']) {
+        assert.ok(!diagnostics.includes(banned), `diagnostics never carry ${banned}`);
     }
-
-    const diagnostics = sliceBetween(QBNK, 'const buildAiDiagnostics =', 'function AiTabContent(');
-    assert.match(diagnostics, /cache: \{/);
-    assert.match(diagnostics, /status: explanation\?\.cacheRead\?\.status \|\| "idle"/);
-    assert.match(diagnostics, /reason: explanation\?\.cacheRead\?\.reason \? String\(explanation\.cacheRead\.reason\) : null/);
-    assert.match(diagnostics, /status: explanation\?\.cacheWrite\?\.status \|\| "idle"/);
-    assert.match(diagnostics, /reason: explanation\?\.cacheWrite\?\.reason \? String\(explanation\.cacheWrite\.reason\) : null/);
 });
 
 test('the hook exposes the cache outcomes it reports', () => {

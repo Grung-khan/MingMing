@@ -35,16 +35,18 @@ test('explanation tabs use roving tabindex and arrow-key navigation', () => {
   );
 });
 
-test('one polite live status line covers loading and tool activity', () => {
+test('the shared status line is the only live region in the AI tab', () => {
   const aiTab = aiTabSlice(readQbank());
 
-  assert.match(aiTab, /role: "status"/);
-  assert.match(aiTab, /"aria-live": "polite"/);
+  assert.equal((aiTab.match(/s\.jsx\(AiStatusLine, \{/g) || []).length, 2, 'the explanation card and the chat share one component');
+  assert.match(aiTab, /activity: explanationStatusActivity/);
+  assert.match(aiTab, /activity: chatStatusActivity/);
+  assert.match(aiTab, /source: "explanation"/);
+  assert.match(aiTab, /source: "chat"/);
   assert.match(aiTab, /"aria-busy": isLoading/);
-  assert.equal((aiTab.match(/role: "status"/g) || []).length, 1, 'exactly one status line');
+  assert.doesNotMatch(aiTab, /role: "status"/, 'the shared component owns the live region');
+  assert.doesNotMatch(aiTab, /minHeight: "18px"/, 'no empty always-mounted status region reserves height');
   assert.ok(!aiTab.includes('animate-bounce'), 'the second dots spinner is gone');
-  assert.match(aiTab, /toolActivity && s\.jsxs\("div", \{\s*className: "truncate",\s*children: toolActivity\.label/);
-  assert.match(aiTab, /!toolActivity && isLoading && s\.jsx\("span", \{/);
 });
 
 test('composer and availability dot have accessible names', () => {
@@ -52,8 +54,9 @@ test('composer and availability dot have accessible names', () => {
   const actions = aiActionsSlice(readQbank());
 
   assert.match(aiTab, /"aria-label": "Ask about this question"/);
-  assert.match(actions, /role: "status"/);
+  assert.match(actions, /role: "img"/);
   assert.match(actions, /"aria-label": isAIAvailable \? "AI available" : "AI not configured"/);
+  assert.doesNotMatch(actions, /role: "status"/, 'the dot is a label, not a second live region');
 });
 
 test('missing key renders a single setup state, not the tab body', () => {

@@ -282,34 +282,58 @@ test('clear and reset zero the tool counters', () => {
 
 // ---- diagnostics -------------------------------------------------------
 
-test('the diagnostics render tool rows in all three screens', () => {
-    const start = QBNK.indexOf('function AiTabContent(');
-    assert.ok(start >= 0);
-    const end = QBNK.indexOf('// ---- Question Display & Chat Panel ----', start);
-    assert.ok(end > start);
-    const ui = QBNK.slice(start, end);
+function explanationHook() {
+    return sliceBetween(QBNK, 'function useAiExplanation(', 'const aiWalkthroughHighlightClass');
+}
 
-    for (const label of [ 'Tool calls', 'Retrieved docs', 'Tool session' ]) {
-        assert.ok(ui.includes(`[ "${label}"`), `the ${label} row is rendered`);
+function aiTabUi() {
+    return sliceBetween(QBNK, 'function AiTabContent(', '// ---- Question Display & Chat Panel ----');
+}
+
+function aiTabThread() {
+    return sliceBetween(QBNK, 'function AiTabContent(', 'function AiTabActions(');
+}
+
+test('the diagnostics mount in the action bar, not the thread', () => {
+    const ui = aiTabUi();
+    const thread = aiTabThread();
+    const actions = ui.slice(ui.indexOf('function AiTabActions('));
+
+    assert.ok(!thread.includes('AiDiagnostics'), 'the scrollable thread renders no diagnostics');
+    for (const label of [ 'References', 'References ready', 'Tools declared', 'Retrieved docs' ]) {
+        assert.ok(!thread.includes(`[ "${label}"`), `the old ${label} row is gone`);
     }
-    assert.match(ui, /String\(aiDiagnostics\.toolStats\.calls\)/);
-    assert.match(ui, /String\(aiDiagnostics\.toolStats\.docs\)/);
-    assert.match(ui, /aiDiagnostics\.toolSessionActive \? "active" : "inactive"/);
-    // The rows are never omitted: the block exists whenever aiDiagnostics does.
-    for (const label of [ 'References', 'References ready', 'Library', 'Tools declared', 'Tool calls', 'Retrieved docs', 'Tool session', 'Explanation', 'Prefetch', 'Last AI error' ]) {
-        assert.ok(ui.includes(`[ "${label}"`), `${label} stays in the same rows array`);
-    }
+    assert.match(actions, /diagnosticGroups\.length > 0 && s\.jsx\(AiDiagnostics, \{/);
+    assert.match(actions, /groups: diagnosticGroups/);
+    assert.match(actions, /error: diagnosticsError/);
+    assert.match(actions, /busy: diagnosticsBusy/);
     assert.equal(
-        (QBNK.match(/toolStats: mergeToolStats\(aiChat\.toolStats, aiExplanation\.toolStats\)/g) || []).length,
+        (QBNK.match(/diagnosticGroups: buildQbankDiagnostics\(\{/g) || []).length,
         3,
-        'every session screen feeds the rows from both AI consumers'
+        'every session screen builds the snapshot'
     );
+});
+
+test('the shared builder owns the exact row labels and honest zeros', () => {
+    assert.match(QBNK, /import \{ buildQbankDiagnosticGroups \} from "\.\/ai-diagnostics\.js";/);
+    assert.match(QBNK, /return buildQbankDiagnosticGroups\(\{/);
+    // The old bare rows are gone from every surface: the shared builder names them.
+    for (const label of [ 'References', 'References ready', 'Tools declared', 'Retrieved docs' ]) {
+        assert.ok(!QBNK.includes(`[ "${label}"`), `${label} is not hand-rendered`);
+    }
+    const helper = sliceBetween(QBNK, 'const questionReferencesForDiagnostics =', '// One input snapshot');
+    assert.match(helper, /if \(error\) return \{ count: count, state: "error", error: String\(error\) \};/);
+    assert.match(helper, /if \(!isLocal\) return \{ count: 0, state: "unavailable" \};/);
+    assert.match(helper, /if \(readyKey !== questionKey\) return \{ count: count, state: "loading" \};/);
+    assert.match(helper, /return \{ count: count, state: count > 0 \? "ready" : "none" \};/);
+    assert.ok(!QBNK.includes('mergeToolStats'), 'document counts are never summed across sessions');
+    assert.match(QBNK, /librarySources: Number\(chatStats\.sources\) > 0 \? Number\(chatStats\.sources\) : chatDocs > 0 \? chatDocs : explanationDocs/);
 });
 
 test('the tool session row follows selection, resolution and grounding', () => {
     const start = QBNK.indexOf('const isLibraryToolSessionUsable =');
     assert.ok(start >= 0, 'the usability predicate is present');
-    const end = QBNK.indexOf('const buildAiDiagnostics =', start);
+    const end = QBNK.indexOf('const declaredLibraryToolCount =', start);
     assert.ok(end > start);
     const helper = QBNK.slice(start, end);
 
@@ -317,37 +341,34 @@ test('the tool session row follows selection, resolution and grounding', () => {
     assert.match(helper, /!library\?\.busy/, 'a switch in progress is not usable');
     assert.match(helper, /selected\.key === library\?\.libraryKey/, 'the resolved library must be the selected one');
     assert.match(helper, /geminiClient\.getSettings\(\)\.libraryGrounding/, 'grounding must be on');
-    assert.match(QBNK, /toolSessionActive: isLibraryToolSessionUsable\(library\)/, 'the row is derived from that predicate');
+    assert.match(QBNK, /toolsOffered: declaredLibraryToolCount\(library\)/, 'the offered count mirrors the guard');
+    assert.match(QBNK, /grounding: geminiClient\.getSettings\(\)\.libraryGrounding/);
 });
 
-test('the AI tab renders one diagnostics block built by the screens', () => {
-    const start = QBNK.indexOf('function AiTabContent(');
-    assert.ok(start >= 0);
-    const end = QBNK.indexOf('// ---- Question Display & Chat Panel ----', start);
-    assert.ok(end > start);
-    const ui = QBNK.slice(start, end);
+// ---- explanation request lifecycle --------------------------------------
 
-    assert.match(ui, /aiDiagnostics: aiDiagnostics = null/, 'one prop carries every value');
-    assert.match(ui, /className: "mm-ai-diagnostics/, 'the block is collapsible details, not a chat message');
-    assert.match(ui, /children: "AI diagnostics"/);
-    for (const label of [ 'References', 'References ready', 'Library', 'Tools declared', 'Explanation', 'Prefetch', 'Last AI error' ]) {
-        assert.ok(ui.includes(`[ "${label}"`), `the ${label} row is rendered`);
-    }
-    assert.equal(
-        (QBNK.match(/aiDiagnostics: buildAiDiagnostics\(\{/g) || []).length,
-        3,
-        'every session screen builds the values'
-    );
+test('explanation tool events are guarded by the current controller', () => {
+    const hook = explanationHook();
 
-    const helperStart = QBNK.indexOf('const buildAiDiagnostics =');
-    assert.ok(helperStart >= 0);
-    const helper = QBNK.slice(helperStart, start);
-    for (const banned of [ 'apiKey', 'questionText', 'articleText' ]) {
-        assert.ok(!helper.includes(banned), `diagnostics never carry ${banned}`);
-    }
-    assert.match(
-        QBNK,
-        /0 === count \? "0 \(bank has none for this question\)" :/,
-        'zero references are labelled as none, not as an error'
-    );
+    assert.match(hook, /isCurrentRun = \(\) => abortRef\.current === controller && !controller\.signal\.aborted/);
+    assert.match(hook, /onToolCall = name => setState\(current => isCurrentRun\(\) && "loading" === current\.status \?/);
+    assert.match(hook, /onToolResult = \(name, outcome\) => setState\(current => isCurrentRun\(\) && "loading" === current\.status \?/);
+});
+
+test('the explanation keeps its final summary until the next send', () => {
+    const hook = explanationHook();
+
+    assert.match(hook, /label: `done · \$\{toolCounters\.calls\} calls · \$\{toolCounters\.docIds\.size\} docs`/);
+    assert.match(hook, /tone: "success"/);
+    assert.match(hook, /toolActivity: current\.toolActivity && "error" === current\.toolActivity\.tone/);
+    assert.match(hook, /tone: "error"/);
+
+    const success = hook.slice(hook.indexOf('const finalActivity'), hook.indexOf('at.info("AI explanation ready"'));
+    assert.doesNotMatch(success, /toolActivity: null/, 'a successful settle keeps the summary');
+    const failure = hook.slice(hook.indexOf('const message = error instanceof Error'), hook.indexOf('} finally {'));
+    assert.doesNotMatch(failure, /toolActivity: null/, 'a failed settle keeps the failure');
+
+    // The clearing paths still reset it.
+    assert.match(hook, /const reset = i\.useCallback\(\(\) => \{[\s\S]*?setState\(aiExplanationIdleState\(\)\)/);
+    assert.match(hook, /\}, \[ context\?\.questionId \]\);/);
 });
