@@ -54,6 +54,12 @@ zip = "0.6"
 base64 = "0.22"
 tauri-plugin-opener = "2.5.4"
 lru = "0.12"
+# Confined NCBI E-utilities transport (src/ncbi.rs). reqwest picks no TLS
+# provider itself; rustls + ring is the same stack Tauri installs for its own
+# rustls path, so the whole app keeps one TLS stack.
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio = { version = "1", features = ["sync", "time"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt", "macros"] }
