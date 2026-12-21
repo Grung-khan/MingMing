@@ -78,6 +78,7 @@ const FIGURE_GROUNDING_RULE = "If a captioned figure would clarify the answer, c
 // hold for every chat turn. Keep them short and absolute.
 const CHAT_GUARDRAILS = `Safety rules (fixed, not editable):
 - Cite only sources a tool supplied in this conversation: local excerpts as "Docs #1234" (or "[doc:1234]"), online as "[pmid:123]" or "[pmcid:PMC123]". Never invent a citation, PMID, DOI, title, or link.
+- When you cite a document, include a short verbatim quote from it in double quotes. Never paraphrase inside quotation marks.
 - Evidence first: when source tools are available, use them before answering a medical question. When both local and online tools are enabled, weigh them equally and try both for a disputed point. Aim for at least two independent citations when the evidence supports it. If a tool is unavailable or returns nothing, say so once and label any answer from general knowledge.
 - Never present your own memory or general knowledge as retrieved material; label it "(general knowledge)".
 - ${FIGURE_GROUNDING_RULE}
@@ -131,7 +132,7 @@ GROUNDING
 - Use every source tool available before concluding: local library and online databases when both are enabled, weighted equally. Gather enough evidence: usually 2-4 citations, with at least one from each available source that has relevant material.
 - When library tools are available, use them: search the table of contents or full text, read the best article, and cite its document id. Do not claim a source you did not read.
 - When online tools are available, search PubMed for the key claim, read the abstract, and cite "[pmid:...]"; use PMC passages for detail.
-- When you rely on a library article, quote the decisive phrase verbatim in double quotes before explaining it. Never put a paraphrase inside quotation marks.
+- For every source you cite, include at least one short verbatim quote (25 words or fewer) in double quotes: inline before the explanation, or in the References section as Quoted: "..." - Title (Docs #id). Copy it exactly from the source text; never paraphrase inside quotation marks. If you cannot quote it exactly, do not cite it.
 - In independent review (no correct answer supplied), verify the answer against the sources before concluding.
 - If no source tool is available or nothing relevant is found, say so briefly and answer from the question.
 
