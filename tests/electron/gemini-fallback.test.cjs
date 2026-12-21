@@ -262,19 +262,188 @@ test('a 429 after a tool round is terminal: the tool runs once and is never repl
 });
 
 // ---------------------------------------------------------------
-// RC-3: error aggregation keeps an earlier 429 over a later 500.
+// RC-3: error aggregation.
 // ---------------------------------------------------------------
 
-test('500 then 429: the surfaced error is the rate limit, not the 500', async () => {
+test('a mixed 429 + 500 outcome surfaces the last real error with a rate-limit note', async () => {
   const client = await loadClient();
   stubFetch([serverError('first model blew up'), rateLimited('quota on the second model'), serverError('third model blew up')]);
 
   await assert.rejects(client.generateChatResponseDetailed('p', [], {}), error => {
-    assert.match(error.message, /^Rate limited on all models/);
-    assert.ok(error.message.includes('quota on the second model'), error.message);
-    assert.ok(!error.message.includes('blew up'), 'a later 500 must not hide the 429');
+    assert.match(error.message, /third model blew up/, 'the last real error is surfaced');
+    assert.match(error.message, /Rate limited on gemini-2\.5-flash/, 'a short rate-limit note names the 429 model');
+    assert.doesNotMatch(error.message, /all models/, 'one 429 must not claim every model was rate limited');
     return true;
   });
+});
+
+test('every model 429 still says all models were rate limited', async () => {
+  const client = await loadClient();
+  stubFetch(CHAIN.map(() => rateLimited('quota gone')));
+
+  await assert.rejects(client.generateChatResponseDetailed('p', [], {}), error => {
+    assert.match(error.message, /^Rate limited on all models/);
+    return true;
+  });
+});
+
+// ---------------------------------------------------------------
+// A 429 is per key: another key can still use the same model.
+// ---------------------------------------------------------------
+
+test('a 429 on key 1 does not hide the model from key 2', async () => {
+  const client = await loadClient({ enabled: true, apiKey: API_KEY, additionalApiKeys: [SECOND_KEY] });
+  const firstModel = client.getAvailableModels()[0];
+  const firstCall = stubFetch([rateLimited(), serverError(), serverError(), serverError(), serverError(), serverError()]);
+
+  await assert.rejects(client.generateChatResponseDetailed('p', [], { retryDelayMs: 0 }));
+
+  assert.equal(modelOf(firstCall[0]), firstModel);
+  assert.equal(keyOf(firstCall[0]), API_KEY);
+  assert.equal(client.rateLimitedUntil.has(firstModel), false, 'a 429 never benches the model globally');
+  assert.equal(client.rateLimitedKeys.size, 0, 'one 429 on one model does not bench the key');
+  assert.ok(client.getRateLimitCooldownMs() > 0, 'the model+key cooldown is still tracked');
+
+  const secondCall = stubFetch([jsonResponse(okPayload('second key answered'))]);
+  const result = await client.generateChatResponseDetailed('p', [], { retryDelayMs: 0 });
+
+  assert.equal(result.text, 'second key answered');
+  assert.equal(modelOf(secondCall[0]), firstModel, 'the model is still a candidate');
+  assert.equal(keyOf(secondCall[0]), SECOND_KEY, 'key 2 skips key 1 cooldown');
+});
+
+// ---------------------------------------------------------------
+// The walkthrough / flashcard transports share the same policy.
+// ---------------------------------------------------------------
+
+function installDocumentStub() {
+  setGlobal('document', {
+    createElement: () => {
+      const el = {
+        _html: '',
+        set innerHTML(value) {
+          this._html = String(value);
+        },
+        get innerHTML() {
+          return this._html;
+        },
+        get textContent() {
+          return this._html.replace(/<[^>]*>/g, '');
+        },
+        get innerText() {
+          return this.textContent;
+        },
+        querySelectorAll: () => [],
+      };
+      return el;
+    },
+  });
+}
+
+const walkthroughQuestion = () => ({
+  questionId: 'q-walkthrough-1',
+  questionText: 'A 60-year-old man has chest pain. <b>ECG shows ST elevation.</b>',
+  explanation: 'He has an myocardial infarction.',
+  choices: [
+    { label: 'A', text: 'Aspirin', isCorrect: true },
+    { label: 'B', text: 'Warfarin', isCorrect: false },
+  ],
+  correctAnswer: 'A',
+  userAnswer: 'B',
+  discipline: 'Cardiology',
+  system: 'Cardiovascular',
+  topic: 'MI',
+  imageUrls: [],
+});
+
+const flashcardQuestion = () => ({
+  questionText: 'A 60-year-old man has chest pain. <b>ECG shows ST elevation.</b>',
+  explanation: 'He has a myocardial infarction.',
+  choices: [
+    { label: 'A', text: 'Aspirin', isCorrect: true },
+    { label: 'B', text: 'Warfarin', isCorrect: false },
+  ],
+  correctAnswer: 'A',
+  discipline: 'Cardiology',
+  system: 'Cardiovascular',
+  topic: 'MI',
+  cardType: 'auto',
+  imageUrls: [],
+});
+
+const walkthroughPayload = () =>
+  jsonResponse(
+    okPayload(
+      JSON.stringify([{ type: 'clinical_reasoning', title: 'Clinical Reasoning Walkthrough', content: 'ST elevation means acute injury.' }])
+    )
+  );
+
+const flashcardPayload = () => jsonResponse(okPayload(JSON.stringify({ front: '<b>ST elevation</b> → ?', back: '<b>Acute MI</b>' })));
+
+test('walkthrough: a 400 is terminal and does not walk the model chain', async () => {
+  installDocumentStub();
+  const client = await loadClient();
+  const calls = stubFetch([jsonResponse({ error: { message: 'Invalid argument' } }, 400)]);
+
+  await assert.rejects(client.generateWalkthrough(walkthroughQuestion(), { retryDelayMs: 0 }), error => {
+    assert.match(error.message, /AI request failed: Invalid argument/);
+    assert.equal(error.status, 400, 'the status survives so the loop can stop');
+    return true;
+  });
+
+  assert.equal(calls.length, 1, 'a malformed request is not replayed on another model or key');
+});
+
+test('walkthrough: a 5xx backs off before falling back to the next model', async () => {
+  installDocumentStub();
+  const client = await loadClient();
+  const delays = [];
+  const calls = stubFetch([serverError('overloaded'), walkthroughPayload()]);
+
+  const result = await client.generateWalkthrough(walkthroughQuestion(), {
+    retryDelayMs: 0,
+    onRetryDelay: (ms, meta) => delays.push({ ms, ...meta }),
+  });
+
+  assert.equal(result.steps.length, 1);
+  assert.equal(calls.length, 2);
+  assert.notEqual(modelOf(calls[1]), modelOf(calls[0]), 'the next model answers');
+  assert.equal(delays.length, 1, 'one wait before the retry');
+  assert.equal(delays[0].source, 'backoff');
+  assert.ok(delays[0].ms >= 125 && delays[0].ms <= 250, `bounded delay ${delays[0].ms}ms`);
+});
+
+test('flashcard: a 400 is terminal and does not walk the model chain', async () => {
+  installDocumentStub();
+  const client = await loadClient();
+  const calls = stubFetch([jsonResponse({ error: { message: 'Invalid argument' } }, 400)]);
+
+  await assert.rejects(client.generateFlashcard(flashcardQuestion(), { retryDelayMs: 0 }), error => {
+    assert.match(error.message, /AI request failed: Invalid argument/);
+    assert.equal(error.status, 400);
+    return true;
+  });
+
+  assert.equal(calls.length, 1);
+});
+
+test('flashcard: a 5xx backs off before falling back to the next model', async () => {
+  installDocumentStub();
+  const client = await loadClient();
+  const delays = [];
+  const calls = stubFetch([serverError('overloaded'), flashcardPayload()]);
+
+  const result = await client.generateFlashcard(flashcardQuestion(), {
+    retryDelayMs: 0,
+    onRetryDelay: (ms, meta) => delays.push({ ms, ...meta }),
+  });
+
+  assert.match(result.front, /ST elevation/);
+  assert.equal(calls.length, 2);
+  assert.notEqual(modelOf(calls[1]), modelOf(calls[0]));
+  assert.equal(delays.length, 1);
+  assert.equal(delays[0].source, 'backoff');
+  assert.ok(delays[0].ms >= 125 && delays[0].ms <= 250, `bounded delay ${delays[0].ms}ms`);
 });
 
 // ---------------------------------------------------------------
