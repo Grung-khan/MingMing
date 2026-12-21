@@ -5203,7 +5203,7 @@ function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settin
                                     "aria-pressed": pageTheme === option.id,
                                     style: {
                                         backgroundColor: pageTheme === option.id ? "var(--accent-primary, #2563eb)" : "transparent",
-                                        color: pageTheme === option.id ? "#ffffff" : activePalette.text,
+                                        color: pageTheme === option.id ? "var(--mm-accent-ink, var(--primary-foreground, #ffffff))" : activePalette.text,
                                         borderColor: pageTheme === option.id ? "var(--accent-primary, #2563eb)" : activePalette.border
                                     },
                                     children: [ n.jsx("span", {
@@ -5357,7 +5357,7 @@ function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settin
                                     className: "flex-1 py-1.5 px-2.5 rounded-md text-sm font-medium transition-all border",
                                     style: {
                                         backgroundColor: "nbme" === appearance ? "var(--accent-primary, #2563eb)" : "transparent",
-                                        color: "nbme" === appearance ? "#ffffff" : activePalette.text,
+                                        color: "nbme" === appearance ? "var(--mm-accent-ink, var(--primary-foreground, #ffffff))" : activePalette.text,
                                         borderColor: "nbme" === appearance ? "var(--accent-primary, #2563eb)" : activePalette.border
                                     },
                                     children: "NBME"
@@ -5366,7 +5366,7 @@ function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settin
                                     className: "flex-1 py-1.5 px-2.5 rounded-md text-sm font-medium transition-all border",
                                     style: {
                                         backgroundColor: "mingming" === appearance ? "var(--accent-primary, #2563eb)" : "transparent",
-                                        color: "mingming" === appearance ? "#ffffff" : activePalette.text,
+                                        color: "mingming" === appearance ? "var(--mm-accent-ink, var(--primary-foreground, #ffffff))" : activePalette.text,
                                         borderColor: "mingming" === appearance ? "var(--accent-primary, #2563eb)" : activePalette.border
                                     },
                                     children: "MingMing"
@@ -5375,7 +5375,7 @@ function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settin
                                     className: "flex-1 py-1.5 px-2.5 rounded-md text-sm font-medium transition-all border",
                                     style: {
                                         backgroundColor: "amboss" === appearance ? "var(--accent-primary, #2563eb)" : "transparent",
-                                        color: "amboss" === appearance ? "#ffffff" : activePalette.text,
+                                        color: "amboss" === appearance ? "var(--mm-accent-ink, var(--primary-foreground, #ffffff))" : activePalette.text,
                                         borderColor: "amboss" === appearance ? "var(--accent-primary, #2563eb)" : activePalette.border
                                     },
                                     children: "AMBOSS"
@@ -5399,7 +5399,7 @@ function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settin
                                     "aria-pressed": "left" === questionNavSide,
                                     style: {
                                         backgroundColor: "left" === questionNavSide ? "var(--accent-primary, #2563eb)" : "transparent",
-                                        color: "left" === questionNavSide ? "#ffffff" : activePalette.text,
+                                        color: "left" === questionNavSide ? "var(--mm-accent-ink, var(--primary-foreground, #ffffff))" : activePalette.text,
                                         borderColor: "left" === questionNavSide ? "var(--accent-primary, #2563eb)" : activePalette.border
                                     },
                                     children: "Left"
@@ -5409,7 +5409,7 @@ function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settin
                                     "aria-pressed": "right" === questionNavSide,
                                     style: {
                                         backgroundColor: "right" === questionNavSide ? "var(--accent-primary, #2563eb)" : "transparent",
-                                        color: "right" === questionNavSide ? "#ffffff" : activePalette.text,
+                                        color: "right" === questionNavSide ? "var(--mm-accent-ink, var(--primary-foreground, #ffffff))" : activePalette.text,
                                         borderColor: "right" === questionNavSide ? "var(--accent-primary, #2563eb)" : activePalette.border
                                     },
                                     children: "Right"
