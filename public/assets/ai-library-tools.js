@@ -567,6 +567,10 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
     let calls = 0;
     let chars = 0;
     const retrieved = new Map();
+    // Figures the model actually read, keyed `<docId>:<figureId>`. A candidate
+    // listed by search_figures is never recorded: only read_figure means the
+    // model saw the figure metadata.
+    const figures = new Map();
 
     // Article indexes by normalized doc id, most-recently-used last. Bounded
     // so a long conversation cannot grow it with every document it reads.
@@ -974,6 +978,20 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
         const caption = chargeText(figure.caption);
         const src = chargeText(figure.src);
         recordDoc(args.doc_id, title, undefined, { tool: "read_figure" });
+        // Display metadata only (no image bytes): the first read of a figure
+        // wins, so a re-read after the budget shrank cannot overwrite a fuller
+        // caption with a truncated one.
+        const figureKey = `${args.doc_id}:${figure.id}`;
+        if (!figures.has(figureKey)) {
+            figures.set(figureKey, {
+                docId: args.doc_id,
+                figureId: figure.id,
+                src: src,
+                alt: figure.alt,
+                caption: caption,
+                heading: figureHeading(figure.heading),
+            });
+        }
 
         return {
             ok: true,
@@ -1276,6 +1294,12 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
         });
     }
 
+    // Figures read this session, in read order, as copies. Metadata only:
+    // doc id, figure id, source string, alt, caption and heading.
+    function getFigures() {
+        return Array.from(figures.values(), (figure) => ({ ...figure }));
+    }
+
     // Unique doc ids seen this session and how many were actually read.
     function getRetrievalStats() {
         let read = 0;
@@ -1318,6 +1342,7 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
         calls = 0;
         chars = 0;
         retrieved.clear();
+        figures.clear();
         articleCache.clear();
     }
 
@@ -1337,6 +1362,7 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
         getRetrievedDocs,
         getRetrievalStats,
         getIndexedSources,
+        getFigures,
         reset,
     };
 }

@@ -52,7 +52,7 @@ function loadChatUi(markdown) {
         's',
         'RenderAIMessageMarkdown',
         'React',
-        `${source}\nreturn { AiMessageList, AiComposer, CitationChips, AiStatusLine, AiDiagnostics };`
+        `${source}\nreturn { AiMessageList, AiComposer, CitationChips, AiStatusLine, AiDiagnostics, AiFigureStrip, figureDisplayKind, figureCaptionText };`
     );
     return factory(jsxRuntime, markdown.RenderAIMessageMarkdown, React);
 }
@@ -436,6 +436,81 @@ test('citation chips stay visible but disabled without a handler', () => {
     assert.ok(chip);
     assert.equal(chip.props.disabled, true);
     assert.equal(chip.props.onClick, undefined);
+});
+
+// ---- figures --------------------------------------------------------------
+
+test('the figure strip renders a local image, a remote link and a fallback', () => {
+    const { chatUi } = paneApi();
+    const opened = [];
+    const figures = [
+        { docId: '10', figureId: 'f1', src: 'images/chest.png', alt: 'Chest', caption: 'Chest radiograph', heading: 'Imaging' },
+        { docId: '10', figureId: 'f2', src: 'https://example.test/remote.png', alt: 'Remote', caption: 'Remote chest', heading: 'Imaging' },
+        { docId: '10', figureId: 'f3', src: '', alt: 'Missing', caption: 'No source', heading: 'Imaging' }
+    ];
+    const tree = chatUi.AiFigureStrip({ figures, onOpenFigure: figure => opened.push(figure) });
+
+    assert.match(textOf(tree), /Figures/);
+    assert.match(textOf(tree), /Docs #10 · f1/);
+
+    const images = findAll(tree, node => node.type === 'img');
+    assert.equal(images.length, 1, 'only the local source is an image');
+    assert.equal(images[0].props.src, 'images/chest.png');
+    assert.equal(images[0].props.loading, 'lazy');
+    assert.equal(images[0].props.style.maxHeight, '160px');
+    assert.equal(images[0].props.style.objectFit, 'contain');
+
+    const links = findAll(tree, node => node.type === 'a');
+    assert.equal(links.length, 1, 'a remote source is a link, never an image');
+    assert.equal(links[0].props.href, 'https://example.test/remote.png');
+    assert.match(textOf(links[0]), /Remote chest/);
+
+    const imageButton = first(tree, node => node.type === 'button' && node.props.title === 'Chest radiograph');
+    imageButton.props.onClick();
+    const openButtons = findAll(tree, node => node.type === 'button' && textOf(node) === 'Open article');
+    assert.equal(openButtons.length, 2, 'the remote figure and the unknown source still open the article');
+    openButtons[0].props.onClick();
+    openButtons[1].props.onClick();
+    assert.deepEqual(opened.map(figure => figure.figureId), ['f1', 'f2', 'f3']);
+});
+
+test('a caption is capped at 200 characters and a dotted label is kept', () => {
+    const { chatUi } = paneApi();
+
+    const capped = chatUi.figureCaptionText({ caption: 'x'.repeat(500) });
+    assert.equal(capped.length, 200);
+    assert.ok(capped.endsWith('…'));
+    assert.equal(chatUi.figureCaptionText({ caption: '  short  ' }), 'short');
+    assert.equal(chatUi.figureCaptionText({ alt: 'alt only' }), 'alt only');
+});
+
+test('the source kind decides how a figure may be shown', () => {
+    const { chatUi } = paneApi();
+
+    assert.equal(chatUi.figureDisplayKind('images/chest.png'), 'image');
+    assert.equal(chatUi.figureDisplayKind('data:image/png;base64,abc'), 'image');
+    assert.equal(chatUi.figureDisplayKind('https://example.test/x.png'), 'remote');
+    assert.equal(chatUi.figureDisplayKind('http://example.test/x.png'), 'remote');
+    assert.equal(chatUi.figureDisplayKind('javascript:alert(1)'), 'fallback');
+    assert.equal(chatUi.figureDisplayKind('data:text/html,<b>x</b>'), 'fallback');
+    assert.equal(chatUi.figureDisplayKind(''), 'fallback');
+    assert.equal(chatUi.figureDisplayKind(undefined), 'fallback');
+    assert.equal(chatUi.figureDisplayKind('images/chest.png', true), 'fallback', 'a failed image falls back');
+});
+
+test('the message list renders the figures of an assistant message', () => {
+    const { chatUi } = paneApi();
+    const tree = chatUi.AiMessageList({
+        messages: [{
+            id: 'm1',
+            role: 'assistant',
+            content: 'See the figure.',
+            figures: [{ docId: '10', figureId: 'f1', src: 'images/a.png', caption: 'A' }]
+        }]
+    });
+
+    assert.equal(findAll(tree, node => node.type === 'img').length, 1);
+    assert.match(textOf(tree), /Docs #10 · f1/);
 });
 
 test('a failed turn renders the error with a Retry action', () => {

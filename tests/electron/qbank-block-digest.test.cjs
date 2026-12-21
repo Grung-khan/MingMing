@@ -38,7 +38,7 @@ test('the digest module and the internal prompt accessor are imported', () => {
   );
   assert.match(
     src,
-    /import \{ chatModeSnippet, composeChatSystemPrompt, getInternalPrompt \} from "\.\/ai-prompt-registry\.js";/
+    /import \{ chatModeSnippet, composeChatSystemPrompt, getInternalPrompt, FIGURE_GROUNDING_RULE \} from "\.\/ai-prompt-registry\.js";/
   );
 });
 

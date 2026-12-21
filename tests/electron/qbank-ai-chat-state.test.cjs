@@ -533,3 +533,19 @@ test('a turn that declares online tools logs the count only', () => {
     const turn = sliceBetween(QBNK, 'function buildQbankTurn(', 'function useAiTutorChat(');
     assert.match(turn, /onlineTools && at\.info\("AI online tools", \{ count: buildOnlineToolDeclarations\(\)\.length \}, "AI"\);/);
 });
+
+// ---- figures read through the AI tools -----------------------------------
+
+test('the AI tab shows the figures the model read under the explanation and each answer', () => {
+    const hook = explanationHook();
+    assert.match(hook, /const figures = librarySession \? librarySession\.getFigures\(\)\.map\(figure => \(\{/);
+    assert.match(hook, /figures: figures,/);
+    assert.match(hook, /const figureRule = `\\n\\n\$\{FIGURE_GROUNDING_RULE\}`;/);
+    assert.match(hook, /\+ lengthOverride \+ figureRule;/);
+
+    const ui = aiTabUi();
+    assert.match(ui, /explanationFigures = Array\.isArray\(aiExplanation\?\.figures\) \? aiExplanation\.figures : \[\]/);
+    assert.equal((ui.match(/s\.jsx\(AiFigureStrip, \{/g) || []).length, 2, 'one strip under the explanation card and one under each answer');
+    assert.match(ui, /figures: explanationFigures,\s*onOpenFigure: onOpenCitation/);
+    assert.match(ui, /figures: message\.figures,\s*onOpenFigure: onOpenCitation/);
+});

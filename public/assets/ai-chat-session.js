@@ -39,6 +39,23 @@ function makeMessageId() {
     return `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
+// A figure's identity inside one tool session: doc id plus figure id.
+function figureKeyOf(figure) {
+    return `${figure?.docId ?? ""}:${figure?.figureId ?? ""}`;
+}
+
+// Figures are display decorations on a message (like citation provenance):
+// the model already read their metadata through the tool result, so a saved
+// thread keeps the plain role/content shape. Unchanged messages are returned
+// as the same objects.
+function stripTransientMessageFields(messages) {
+    return (Array.isArray(messages) ? messages : []).map(message => {
+        if (!message || typeof message !== "object" || !("figures" in message)) return message;
+        const { figures, ...rest } = message;
+        return rest;
+    });
+}
+
 export function isAbortLikeError(error) {
     return !!error && ("AbortError" === error.name || "ABORT_ERR" === error.code);
 }
@@ -151,6 +168,9 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
     const messagesRef = React.useRef([]);
     const libraryRef = React.useRef(null);
     const routerRef = React.useRef(null);
+    // The local library session behind the router: it holds the figures the
+    // model read this chat, which the router does not expose.
+    const localSessionRef = React.useRef(null);
     const onlineSessionRef = React.useRef(null);
     const retrievedDocsRef = React.useRef([]);
     const abortRef = React.useRef(null);
@@ -199,6 +219,7 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
         abortInFlight();
         setIsLoading(false);
         routerRef.current = null;
+        localSessionRef.current = null;
         retrievedDocsRef.current = [];
         setToolActivity(null);
         setToolStats(emptyToolStats());
@@ -234,6 +255,7 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
                 ...(activeLimits ? { limits: activeLimits } : {})
             });
             sources.push({ source: "local", session: localSession, declarations: buildLibraryToolDeclarations() });
+            localSessionRef.current = localSession;
         }
         const online = onlineSessionRef.current;
         if (online) {
@@ -281,6 +303,9 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
         // The same doc id in two sources is two different documents.
         const docKey = doc => `${doc?.source || ""}:${doc?.docId ?? ""}`;
         const knownDocIds = new Set((router?.getRetrievedDocs() || []).map(docKey));
+        // Figures already read in this chat before the send: the session is
+        // reused, so only the new ones belong to this answer.
+        const knownFigureKeys = new Set((localSessionRef.current?.getFigures?.() || []).map(figureKeyOf));
         const publishToolStats = () => {
             if (isStaleRequest()) return;
             setToolStats({
@@ -410,11 +435,22 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
                 // library document.
                 ...onlineCitationChips(result.text, router?.getRetrievedDocs() || [])
             ];
+            // Figures the model actually read during THIS send, in read order.
+            // The library attribution is fixed here, like the citations': a
+            // later library switch must not relabel them.
+            const figures = (localSessionRef.current?.getFigures?.() || [])
+                .filter(figure => !knownFigureKeys.has(figureKeyOf(figure)))
+                .map(figure => ({
+                    ...figure,
+                    ...(citationMeta.libraryKey ? { libraryKey: citationMeta.libraryKey } : {}),
+                    ...(citationMeta.libraryName ? { libraryName: citationMeta.libraryName } : {})
+                }));
             const assistantMessage = {
                 id: makeMessageId(),
                 role: "assistant",
                 content: result.text,
                 citations: citations,
+                figures: figures,
                 timestamp: Date.now()
             };
             const next = [ ...baseMessages, assistantMessage ];
@@ -422,9 +458,9 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
             messagesRef.current = next;
             setHasSavedChat(true);
             if (activeScopeRef.current) try {
-                history?.save?.(activeScopeRef.current, next);
+                history?.save?.(activeScopeRef.current, stripTransientMessageFields(next));
             } catch (_) {}
-            return { toolsDropped: toolsDropped };
+            return { toolsDropped: toolsDropped, figures: figures };
         } catch (err) {
             if (isStaleRequest() || isAbortLikeError(err)) return;
             logger.warn("AI chat failed", {
@@ -504,7 +540,7 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
     // context: this only moves the chat.
     const resetThread = React.useCallback(scope => {
         if (activeScopeRef.current && messagesRef.current.length > 0) try {
-            history?.save?.(activeScopeRef.current, messagesRef.current);
+            history?.save?.(activeScopeRef.current, stripTransientMessageFields(messagesRef.current));
         } catch (_) {}
         dropToolRouter();
         setMessages([]);

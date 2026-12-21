@@ -128,7 +128,7 @@ import { useDraggableWindow } from "./ui-hooks.js";
 import { geminiClient as geminiClient } from "./geminiService.js";
 import { buildAiContext } from "./ai-context.js";
 import { PROMPT_IDS, getPromptTemplate, renderPromptTemplate, promptHash } from "./ai-prompt-registry.js";
-import { chatModeSnippet, composeChatSystemPrompt, getInternalPrompt } from "./ai-prompt-registry.js";
+import { chatModeSnippet, composeChatSystemPrompt, getInternalPrompt, FIGURE_GROUNDING_RULE } from "./ai-prompt-registry.js";
 import { groupIncorrectAnswers, buildDigestPayloads, summarizeDigestResults } from "./ai-block-digest.js";
 import { cacheKey, getCachedExplanation, putCachedExplanation, loadBankCache, persistExplanation, clearBankCache, modeHash, stableHash, pinBankCache } from "./ai-explanation-cache.js";
 import { isBankPrefetchEnabled, setBankAiSettings } from "./qbank-ai-map.js";
@@ -138,7 +138,7 @@ import { buildLibraryGroundingHint, wrapLibraryToolData, buildCitationChips, des
 import { createLibraryToolSession, buildLibraryToolDeclarations } from "./ai-library-tools.js";
 import { annotateLibraryQuotes } from "./ai-quote-highlight.js";
 import { RenderAIMessageMarkdown } from "./ai-markdown.js";
-import { AiStatusLine, AiDiagnostics } from "./ai-chat-ui.js";
+import { AiStatusLine, AiDiagnostics, AiFigureStrip } from "./ai-chat-ui.js";
 import { buildQbankDiagnosticGroups } from "./ai-diagnostics.js";
 import { dbInvoke } from "./db-invoke.js";
 import { useAiChatSession, isAbortLikeError, emptyToolStats } from "./ai-chat-session.js";
@@ -1231,7 +1231,7 @@ function stripQuoteDecorations(text) {
 
 function stripChatDecorations(messages) {
     return (Array.isArray(messages) ? messages : []).map(message => {
-        const { citations: citations, toolActivity: toolActivity, ...rest } = message;
+        const { citations: citations, toolActivity: toolActivity, figures: figures, ...rest } = message;
         if (!("quote" in rest) && !("quoteLines" in rest)) return rest;
         const { quote: quote, quoteLines: quoteLines, ...plain } = rest;
         if ("string" == typeof plain.content) plain.content = stripQuoteDecorations(plain.content);
@@ -1703,6 +1703,9 @@ function aiExplanationIdleState() {
         usage: null,
         model: null,
         citations: [],
+        // Figures read through the confined tools in this request. Display
+        // metadata only; never persisted with a saved explanation.
+        figures: [],
         toolActivity: null,
         quote: null,
         questionId: "",
@@ -1941,7 +1944,10 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
             // part of the editable template. It is empty when the mode is off,
             // so the standard prompt stays byte-identical.
             const lengthOverride = conciseExplanation ? `\n\n${AI_CONCISE_EXPLANATION_OVERRIDE}` : "";
-            const prompt = (groundingHint ? `${renderedPrompt}\n\n${groundingHint}` : renderedPrompt) + lengthOverride;
+            // Internal suffix, never part of the editable template: a figure is
+            // only ever described after the model read it through the tools.
+            const figureRule = `\n\n${FIGURE_GROUNDING_RULE}`;
+            const prompt = (groundingHint ? `${renderedPrompt}\n\n${groundingHint}` : renderedPrompt) + lengthOverride + figureRule;
             const hash = promptHash(PROMPT_IDS.EXPLANATION_STYLE);
             // Identity covers only what makes a different answer: the bank db
             // id (never its display name), the question, the prompt template,
@@ -1997,6 +2003,7 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                     usage: "number" == typeof cached.tokens ? { totalTokenCount: cached.tokens } : cached.tokens ?? null,
                     model: cached.model ?? null,
                     citations: [],
+                    figures: [],
                     toolActivity: null,
                     quote: null,
                     questionId: String(questionContext.questionId ?? ""),
@@ -2128,6 +2135,16 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                 tone: "success",
                 running: !1
             };
+            // Figures the model read for this explanation. The session is
+            // per-request, so every figure in it belongs to this answer. The
+            // library attribution is fixed at send time, never re-read.
+            const figures = librarySession ? librarySession.getFigures().map(figure => ({
+                ...figure,
+                ...(libraryAtSend ? {
+                    libraryKey: libraryAtSend.libraryKey,
+                    libraryName: libraryAtSend.libraryName
+                } : {})
+            })) : [];
             setState({
                 status: "ready",
                 text: result.text ?? "",
@@ -2137,6 +2154,7 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                 usage: result.usage ?? null,
                 model: result.model ?? null,
                 citations: citations,
+                figures: figures,
                 toolActivity: finalActivity,
                 quote: quote,
                 questionId: String(questionContext.questionId ?? ""),
@@ -3221,7 +3239,7 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
     // explanation. The seeded assistant message stays in the hook's history
     // (it is part of the conversation sent to the model) but is filtered out
     // of the rendered thread.
-    const [draft, setDraft] = i.useState(""), messages = isAIAvailable ? chatMessages : [], messageListRef = i.useRef(null), textareaRef = i.useRef(null), nearBottomRef = i.useRef(!1), previousMessageCountRef = i.useRef(messages.length), previousAssistantLengthRef = i.useRef(null), lastUserMessage = [ ...messages ].reverse().find(e => "user" === e.role)?.content || "", explanationStatus = aiExplanation?.status || "idle", explanationText = isAIAvailable ? aiExplanation?.text || "" : "", explanationError = aiExplanation?.error || "", explanationTruncated = !!aiExplanation?.truncated, explanationCitations = Array.isArray(aiExplanation?.citations) ? aiExplanation.citations : [], explanationToolActivity = aiExplanation?.toolActivity || null, explanationToolsDropped = !!aiExplanation?.toolsDropped, explanationQuote = aiExplanation?.quote || null, [explanationCopied, setExplanationCopied] = i.useState(!1), copyExplanation = i.useCallback(async () => {
+    const [draft, setDraft] = i.useState(""), messages = isAIAvailable ? chatMessages : [], messageListRef = i.useRef(null), textareaRef = i.useRef(null), nearBottomRef = i.useRef(!1), previousMessageCountRef = i.useRef(messages.length), previousAssistantLengthRef = i.useRef(null), lastUserMessage = [ ...messages ].reverse().find(e => "user" === e.role)?.content || "", explanationStatus = aiExplanation?.status || "idle", explanationText = isAIAvailable ? aiExplanation?.text || "" : "", explanationError = aiExplanation?.error || "", explanationTruncated = !!aiExplanation?.truncated, explanationCitations = Array.isArray(aiExplanation?.citations) ? aiExplanation.citations : [], explanationFigures = Array.isArray(aiExplanation?.figures) ? aiExplanation.figures : [], explanationToolActivity = aiExplanation?.toolActivity || null, explanationToolsDropped = !!aiExplanation?.toolsDropped, explanationQuote = aiExplanation?.quote || null, [explanationCopied, setExplanationCopied] = i.useState(!1), copyExplanation = i.useCallback(async () => {
         if (!explanationText) return;
         try {
             await navigator.clipboard.writeText(explanationText), setExplanationCopied(!0), setTimeout(() => setExplanationCopied(!1), 1500);
@@ -3516,6 +3534,9 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                     }), s.jsx(CitationSources, {
                         citations: explanationCitations,
                         onOpenCitation: onOpenCitation
+                    }), s.jsx(AiFigureStrip, {
+                        figures: explanationFigures,
+                        onOpenFigure: onOpenCitation
                     }) ]
                 }), explanationToolsDropped && s.jsx("p", {
                     className: "text-[10px] leading-snug",
@@ -3727,6 +3748,9 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                                     : citationChipLabel(citation)
                             }, isOnlineCitation(citation) ? `online-${citation.pmcid || citation.pmid || citation.docId}` : citation.docId))
                         }) ]
+                    }), s.jsx(AiFigureStrip, {
+                        figures: message.figures,
+                        onOpenFigure: onOpenCitation
                     }) ]
                 }) ]
             }, message.id)), toolsDropped && s.jsx("p", {

@@ -1659,3 +1659,63 @@ test('figure tools reject a db id or other smuggled key in args', async () => {
     assert.equal(invoke.calls.length, 0);
     assert.equal(session.calls, 0);
 });
+
+// ---- figures the model read ----------------------------------------------
+
+test('only read_figure records a figure, as metadata keyed doc id + figure id', async () => {
+    const { session } = await sessionWith({ db_ai_read_document: figureReadOk });
+
+    await session.execute('search_figures', { doc_id: 10, query: 'chest' });
+    assert.deepEqual(session.getFigures(), [], 'search candidates are not figures the model read');
+
+    const read = await session.execute('read_figure', { doc_id: 10, figure_id: 'f1' });
+    assert.equal(read.ok, true);
+    const [figure] = session.getFigures();
+    assert.deepEqual(figure, {
+        docId: '10',
+        figureId: 'f1',
+        src: read.data.src,
+        alt: read.data.alt,
+        caption: read.data.caption,
+        heading: read.data.heading,
+    });
+    assert.deepEqual(
+        Object.keys(figure).sort(),
+        ['alt', 'caption', 'docId', 'figureId', 'heading', 'src'],
+        'metadata only: no image bytes, path or database id',
+    );
+});
+
+test('reading the same figure twice records it once', async () => {
+    const { session } = await sessionWith({ db_ai_read_document: figureReadOk });
+
+    await session.execute('read_figure', { doc_id: 10, figure_id: 'f1' });
+    await session.execute('read_figure', { doc_id: 10, figure_id: 'f1' });
+    // A bare number is the same figure id normalized.
+    await session.execute('read_figure', { doc_id: 10, figure_id: 2 });
+
+    assert.deepEqual(
+        session.getFigures().map((item) => `${item.docId}:${item.figureId}`),
+        ['10:f1', '10:f2'],
+    );
+});
+
+test('getFigures returns a copy and reset drops every figure', async () => {
+    const { session } = await sessionWith({ db_ai_read_document: figureReadOk });
+
+    await session.execute('read_figure', { doc_id: 10, figure_id: 'f1' });
+    const figures = session.getFigures();
+    figures[0].caption = 'mutated';
+    assert.notEqual(session.getFigures()[0].caption, 'mutated');
+
+    session.reset();
+    assert.deepEqual(session.getFigures(), []);
+});
+
+test('a failed read_figure records no figure', async () => {
+    const { session } = await sessionWith({ db_ai_read_document: figureReadOk });
+
+    const missing = await session.execute('read_figure', { doc_id: 10, figure_id: 'f99' });
+    assert.equal(missing.code, 'unknown_figure');
+    assert.deepEqual(session.getFigures(), []);
+});
