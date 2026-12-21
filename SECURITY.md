@@ -40,9 +40,11 @@ PWA/WASM database worker, and the release workflow.
 
 Online sources are opt-in: the switch is off by default and disabled in the
 browser build, which has no `ncbi_request` command. The transport itself is
-`src-tauri/src/ncbi.rs` and does not read the setting; the reader chat creates
-the online session only when the setting is on and the Tauri bridge is
-available.
+`src-tauri/src/ncbi.rs` and does not read the setting; the question-bank AI tab
+and the reader AI chat each create the online session only when the setting is
+on and the Tauri bridge is available. The setting is re-read while a chat is
+open: every 2 s and on window focus in the question bank, on mount and library
+change in the reader.
 
 - **Host.** The only destination is `https://eutils.ncbi.nlm.nih.gov`, with the
   fixed base path `/entrez/eutils/` and three fixed endpoint scripts

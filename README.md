@@ -53,8 +53,9 @@ layer sends only search terms and public article ids (PMID / PMCID), plus the
 tool name, app version and a project contact email, to NCBI (US) - no API key,
 no account identity, and nothing from your libraries, files, notes or chat
 history. Local library grounding keeps working alongside it. Do not search for
-patient identifiers. The reader AI chat exposes these tools; the question-bank
-AI tab does not yet.
+patient identifiers. Both the reader AI chat and the question-bank AI tab
+expose these tools; the switch is re-read while a chat is open, so changing it
+applies without a restart.
 
 ## Requirements
 
