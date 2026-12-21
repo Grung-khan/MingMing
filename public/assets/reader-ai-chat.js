@@ -57,12 +57,6 @@ function trimmed(value) {
     return textOf(value).trim();
 }
 
-function libraryKeyOf(library) {
-    if (!library || typeof library !== "object") return "";
-    const selectedKey = library.selected && typeof library.selected === "object" ? library.selected.key : null;
-    return trimmed(selectedKey ?? library.libraryKey);
-}
-
 function articleDocIdOf(article) {
     if (!article || typeof article !== "object") return "";
     const raw = article.docId ?? article.id;
@@ -147,9 +141,11 @@ export function readerSuggestions({ hasSelection = false, canGround = false } = 
     return suggestions;
 }
 
-// Per-article RAM history. Keys are `${libraryKey}::${docId}`, values are the
-// chat messages. load() hands out a copy so a caller cannot mutate the store;
-// citations are copied too, not shared by reference.
+// Per-article RAM history. Keys are the article/doc id alone, values are the
+// chat messages. The library is deliberately not part of the key: it registers
+// asynchronously, and a thread must survive that transition. load() hands out a
+// copy so a caller cannot mutate the store; citations are copied too, not
+// shared by reference.
 function cloneCitation(citation) {
     if (!citation || typeof citation !== "object") return citation;
     const copy = { ...citation };
@@ -164,14 +160,10 @@ function cloneMessage(message) {
     return copy;
 }
 
-// A scope without a document id addresses no article: storing under it would
-// mix threads (every article whose library key matches). Refused, not repaired.
+// The scope is the article/doc id. An empty scope addresses no article, so it
+// is refused instead of storing an anonymous thread every article would share.
 function historyKeyOf(scopeId) {
-    const key = trimmed(scopeId);
-    if (!key) return "";
-    const separator = key.lastIndexOf("::");
-    if (separator < 0 || !key.slice(separator + 2).trim()) return "";
-    return key;
+    return trimmed(scopeId);
 }
 
 export function createReaderHistory() {
@@ -297,7 +289,10 @@ export function useReaderAiChat({
     if (!ramHistoryRef.current) ramHistoryRef.current = createReaderHistory();
     const historyAdapter = history || ramHistoryRef.current;
 
-    const articleKey = `${libraryKeyOf(library)}::${articleDocIdOf(article)}`;
+    // Scope by article only. The library registers asynchronously in the
+    // adapter, so including its key here would reset the thread the moment
+    // registration completes (and drop the messages the user just sent).
+    const articleKey = articleDocIdOf(article);
 
     // The adapter reads the latest context at send time without making the
     // core re-render on every keystroke of the article body.
@@ -344,9 +339,10 @@ export function useReaderAiChat({
         }
     });
 
-    // Reset the thread when the library/article identity changes, and once on
-    // mount so a saved RAM thread is restored. The ref keeps a re-created
-    // history adapter from re-running this effect on every render.
+    // Reset the thread when the article changes, and once on mount so a saved
+    // RAM thread is restored. Library registration is not part of this key, so
+    // it never resets a conversation. The ref keeps a re-created history
+    // adapter from re-running this effect on every render.
     const resetThreadRef = React.useRef(chat.resetThread);
     resetThreadRef.current = chat.resetThread;
     React.useEffect(() => {

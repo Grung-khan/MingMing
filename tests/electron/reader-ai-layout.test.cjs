@@ -184,6 +184,29 @@ test('the local library is registered with the pool before grounding is exposed'
     assert.doesNotMatch(library, /local:/);
 });
 
+test('library status is off, pending, ready or unavailable, with a retry', () => {
+    assert.match(ADAPTER, /const \[libraryRegistrationAttempt, setLibraryRegistrationAttempt\] = r\.useState\(0\);/);
+    assert.match(ADAPTER, /const retryLibraryRegistration = r\.useCallback\(\(\) => \{/);
+    assert.match(ADAPTER, /setLibraryRegistrationAttempt\(attempt => attempt \+ 1\);/);
+    assert.match(ADAPTER, /setLibraryRegistrationFailedFor\(""\);\n        setLibraryRegistrationAttempt/, 'a retry clears the failure so it reads as pending again');
+    // A retry re-runs the registration effect.
+    assert.match(ADAPTER, /\}, \[ aiChatOpen, databaseConfig\?\.id, libraryRegistrationAttempt \]\);/);
+
+    const status = between(ADAPTER, 'const aiLibraryRegistered =', '// Read-only snapshot');
+    for (const value of [ '"off"', '"ready"', '"unavailable"', '"pending"' ]) {
+        assert.ok(status.includes(value), `missing status ${value}`);
+    }
+    assert.match(status, /aiSettings\.libraryGrounding !== !0/);
+    assert.match(status, /libraryRegisteredFor === aiLibraryDbId/);
+    assert.match(status, /libraryRegistrationFailedFor === aiLibraryDbId/);
+
+    // Failure is keyed by id, so a late failure cannot label another library.
+    assert.match(ADAPTER, /setLibraryRegistrationFailedFor\(id\)/);
+    assert.match(ADAPTER, /setLibraryRegistrationFailedFor\(""\)/);
+    // The pane never claims grounding while the library is not usable.
+    assert.match(ADAPTER, /libraryGrounding: aiSettings\.libraryGrounding === !0 && !!aiLibrary/);
+});
+
 test('the hook receives the article, the active section, the TOC breadcrumb and the pinned selection', () => {
     const hook = between(ADAPTER, 'const aiChat = useReaderAiChat({', 'const aiSettings');
     assert.match(hook, /article: article,/);
@@ -271,7 +294,9 @@ test('ReaderAiPane receives every domain action and state', () => {
         'onOpenSettings: () => dispatchOpenSettings()',
         'onOpenCitation: openAiCitation',
         'onPromptChip: question => sendAiMessage(question)',
+        'onRetryLibrary: retryLibraryRegistration',
         'libraryName: aiLibraryName',
+        'libraryStatus: aiLibraryStatus',
         'diagnostics: aiDiagnostics',
         'independentReview: aiSettings.independentReview === !0',
         'width: width',
@@ -293,6 +318,7 @@ test('the diagnostics snapshot mirrors what the next turn will see', () => {
         'libraryKey: aiLibraryKey',
         'dbIdPresent: !!aiLibraryDbId',
         'registered: !!libraryRegisteredFor && libraryRegisteredFor === aiLibraryDbId',
+        'libraryStatus: aiLibraryStatus',
         'grounding: aiSettings.libraryGrounding === !0',
         'independentReview: aiSettings.independentReview === !0',
         'toolsDeclared: aiSettings.libraryGrounding === !0 && !!aiLibrary',

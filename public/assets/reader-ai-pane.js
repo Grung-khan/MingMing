@@ -13,10 +13,19 @@
 import { b as s, r as i } from "./vendor.js";
 import { AiMessageList, AiComposer, ToolActivityLine } from "./ai-chat-ui.js";
 
+// Grounding status the adapter resolves for this article's library:
+//   off         - the user turned library grounding off (no caption)
+//   pending     - registration has not settled; sending could ask for tools
+//                 the library pool cannot serve yet, so the composer waits
+//   ready       - the registered library matches; the next send declares tools
+//   unavailable - registration failed; the chat still answers, without tools
+const LIBRARY_STATUSES = new Set([ "off", "pending", "ready", "unavailable" ]);
+
 export function ReaderAiPane({
     title = "AI",
     libraryName = "",
     libraryGrounding = false,
+    libraryStatus = "off",
     independentReviewActive = false,
     messages = [],
     isLoading = false,
@@ -33,16 +42,20 @@ export function ReaderAiPane({
     onOpenSettings,
     onOpenCitation,
     onPromptChip,
+    onRetryLibrary,
     width
 }) {
     const [draft, setDraft] = i.useState("");
     const prompts = Array.isArray(suggestedQuestions) ? suggestedQuestions : [];
     const resolvedWidth = typeof width === "number" ? `${width}px` : width;
     const resolvedLibraryName = typeof libraryName === "string" ? libraryName.trim() : "";
+    const resolvedLibraryStatus = LIBRARY_STATUSES.has(libraryStatus) ? libraryStatus : "off";
+    const libraryPending = resolvedLibraryStatus === "pending";
+    const libraryUnavailable = resolvedLibraryStatus === "unavailable";
 
     const sendDraft = () => {
         const text = draft.trim();
-        if (!text || isLoading || typeof onSendMessage !== "function") return;
+        if (!text || isLoading || libraryPending || typeof onSendMessage !== "function") return;
         // Keep the draft when the send did not start (refused: busy, not
         // ready, unavailable). A started send returns a truthy request.
         const started = onSendMessage(text);
@@ -52,6 +65,7 @@ export function ReaderAiPane({
     // A prompt chip is a shortcut for the caller's own prompt handler when it
     // has one (it may prefill instead of sending); otherwise it sends.
     const usePrompt = question => {
+        if (libraryPending) return;
         if (typeof onPromptChip === "function") {
             onPromptChip(question);
             return;
@@ -80,6 +94,7 @@ export function ReaderAiPane({
         [ "Library", [ diag.libraryName, diag.libraryKey ].filter(Boolean).join(" · ") || "(none)" ],
         [ "DB id", diag.dbIdPresent ? "present" : "missing" ],
         [ "Registered", yesNo(diag.registered) ],
+        [ "Library status", diag.libraryStatus || "(none)" ],
         [ "Grounding", diag.grounding ? "on" : "off" ],
         [ "Independent review", diag.independentReview ? "on" : "off" ],
         [ "Tools declared", yesNo(diag.toolsDeclared) ],
@@ -101,7 +116,7 @@ export function ReaderAiPane({
                 children: prompts.map((question, index) => s.jsx("button", {
                     type: "button",
                     onClick: () => usePrompt(question),
-                    disabled: !!isLoading,
+                    disabled: !!isLoading || libraryPending,
                     className: "mm-ai-suggestion px-2.5 py-1.5 rounded-full text-[11px] leading-snug text-left border transition-colors disabled:opacity-50",
                     style: {
                         color: "var(--mm-exp-muted)",
@@ -246,13 +261,41 @@ export function ReaderAiPane({
                             emptyState: emptyState
                         }),
                         s.jsx(ToolActivityLine, { activity: toolActivity }),
+                        // Honest grounding state, never a silent claim: waiting
+                        // for registration blocks the send; a failed one lets
+                        // the chat answer but says the library is unavailable.
+                        (libraryPending || libraryUnavailable) && s.jsxs("div", {
+                            className: "mm-reader-ai-library-status flex items-center gap-1.5 px-2 py-0.5 text-[10px] leading-snug",
+                            role: "status",
+                            "aria-live": "polite",
+                            style: { color: "var(--mm-exp-muted)" },
+                            children: [
+                                s.jsx("span", {
+                                    className: "truncate",
+                                    children: libraryPending
+                                        ? "Library connecting..."
+                                        : "Library unavailable - answers without library tools."
+                                }),
+                                libraryUnavailable && typeof onRetryLibrary === "function" && s.jsx("button", {
+                                    type: "button",
+                                    onClick: onRetryLibrary,
+                                    className: "mm-reader-ai-library-retry flex-shrink-0 rounded-full border px-1.5 py-0.5 font-semibold transition-colors",
+                                    style: {
+                                        color: "var(--mm-exp-muted)",
+                                        borderColor: "var(--mm-exp-border)"
+                                    },
+                                    title: "Retry library connection",
+                                    children: "Retry"
+                                })
+                            ]
+                        }),
                         s.jsx(AiComposer, {
                             value: draft,
                             onChange: setDraft,
                             onSend: sendDraft,
                             onStop: onStop,
                             isLoading: isLoading,
-                            disabled: typeof onSendMessage !== "function",
+                            disabled: typeof onSendMessage !== "function" || libraryPending,
                             placeholder: "Ask about this article..."
                         })
                     ]
