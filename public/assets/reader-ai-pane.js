@@ -11,7 +11,7 @@
 // Vendor aliases match qbank.js: s = jsx runtime, i = React (hooks).
 
 import { b as s, r as i } from "./vendor.js";
-import { AiMessageList, AiComposer, ToolActivityLine } from "./ai-chat-ui.js";
+import { AiMessageList, AiComposer, AiStatusLine, AiDiagnostics } from "./ai-chat-ui.js";
 
 // Grounding status the adapter resolves for this article's library:
 //   off         - the user turned library grounding off (no caption)
@@ -31,7 +31,7 @@ export function ReaderAiPane({
     isLoading = false,
     error = null,
     toolActivity = null,
-    diagnostics = null,
+    diagnosticGroups = [],
     isAIAvailable = false,
     suggestedQuestions = [],
     onSendMessage,
@@ -81,28 +81,17 @@ export function ReaderAiPane({
             ? `Library: ${resolvedLibraryName}`
             : "";
 
-    // A collapsible snapshot of what the chat actually received. It renders
-    // only when the caller supplies it, and it is closed by default so it
-    // never competes with the thread. Same muted small-text style as the
-    // header chips; no disclaimer (that lives in Settings -> AI).
-    const diag = diagnostics && typeof diagnostics === "object" ? diagnostics : null;
-    const yesNo = value => value ? "yes" : "no";
-    const diagnosticRows = diag ? [
-        [ "Article", [ diag.articleId, diag.articleTitle ].filter(Boolean).join(" · ") || "(none)" ],
-        [ "Section", diag.sectionLabel || "(none)" ],
-        [ "Section chars", `${diag.sectionChars || 0} · source ${diag.sectionSource || "none"}` ],
-        [ "Library", [ diag.libraryName, diag.libraryKey ].filter(Boolean).join(" · ") || "(none)" ],
-        [ "DB id", diag.dbId || "(none)" ],
-        [ "Registered", yesNo(diag.registered) ],
-        [ "Library status", diag.libraryStatus || "(none)" ],
-        [ "Library registration error", diag.libraryRegistrationError || "none" ],
-        [ "Grounding", diag.grounding ? "on" : "off" ],
-        [ "Independent review", diag.independentReview ? "on" : "off" ],
-        [ "Tools declared", yesNo(diag.toolsDeclared) ],
-        [ "Tool calls", String(diag.toolCalls || 0) ],
-        [ "Docs retrieved", String(diag.docsRetrieved || 0) ],
-        [ "Last AI error", diag.lastAiError || "none" ]
-    ] : [];
+    // Header snapshot, built by ai-diagnostics.js in the caller: counts and
+    // state only, never article text. The panel is compact (icon-only summary)
+    // and closed by default so it never competes with the thread.
+    const groups = Array.isArray(diagnosticGroups) ? diagnosticGroups : [];
+    // describeToolEvent carries a label and a tone, not `running`; an activity
+    // in this pane is live until it says otherwise (the same default the
+    // ToolActivityLine facade had). A future activity with running: false is
+    // honoured and loses the spinner.
+    const statusActivity = toolActivity
+        ? { ...toolActivity, running: toolActivity.running !== false }
+        : null;
 
     const emptyState = s.jsxs("div", {
         className: "mm-reader-ai-empty flex flex-col items-center justify-center px-3 py-6 text-center",
@@ -174,7 +163,13 @@ export function ReaderAiPane({
                     }),
                     s.jsxs("div", {
                         className: "ml-auto flex items-center gap-1 flex-shrink-0",
+                        // The diagnostics panel is positioned under this bar.
+                        style: { position: "relative" },
                         children: [
+                            groups.length > 0 && s.jsx(AiDiagnostics, {
+                                groups: groups,
+                                error: error
+                            }),
                             typeof onClearChat === "function" && s.jsx("button", {
                                 type: "button",
                                 onClick: onClearChat,
@@ -194,33 +189,6 @@ export function ReaderAiPane({
                                 children: "×"
                             })
                         ]
-                    })
-                ]
-            }),
-            diagnosticRows.length > 0 && s.jsxs("details", {
-                className: "mm-reader-ai-diagnostics border-b px-2 py-1 text-[10px] leading-snug",
-                style: {
-                    borderColor: "var(--mm-exp-border)",
-                    color: "var(--mm-exp-muted)"
-                },
-                children: [
-                    s.jsx("summary", {
-                        className: "cursor-pointer select-none font-semibold uppercase tracking-wide",
-                        children: "AI diagnostics"
-                    }),
-                    s.jsx("dl", {
-                        className: "mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5",
-                        children: diagnosticRows.flatMap(([ label, value ]) => [
-                            s.jsx("dt", {
-                                className: "opacity-70",
-                                children: label
-                            }, `dt-${label}`),
-                            s.jsx("dd", {
-                                className: "truncate",
-                                title: value,
-                                children: value
-                            }, `dd-${label}`)
-                        ])
                     })
                 ]
             }),
@@ -255,18 +223,25 @@ export function ReaderAiPane({
                     children: [
                         s.jsx(AiMessageList, {
                             messages: messages,
-                            isLoading: isLoading,
+                            // The status line below is this pane's single
+                            // loading indicator: the thread's own
+                            // "Thinking..." row would duplicate it. The empty
+                            // state waits too, or the prompt chips would flash
+                            // during the first send.
+                            isLoading: false,
                             error: error,
                             onRetry: onRetry,
                             onOpenCitation: onOpenCitation,
-                            emptyState: emptyState
+                            emptyState: isLoading ? null : emptyState
                         }),
-                        // What the AI is doing, in the qbank AI tab's visual
-                        // language: a spinner + label while a tool runs, and a
-                        // plain "Thinking..." line while the request is in
-                        // flight without one.
-                        (toolActivity || isLoading) && s.jsx(ToolActivityLine, {
-                            activity: toolActivity || { label: "Thinking...", tone: "neutral" }
+                        // One polite live region, in the shared visual
+                        // language: tool progress while a tool runs, the plain
+                        // loading label otherwise. It stays mounted while idle
+                        // so the label changes in place instead of remounting.
+                        s.jsx(AiStatusLine, {
+                            activity: statusActivity,
+                            isLoading: isLoading,
+                            source: "reader"
                         }),
                         // Honest grounding state, never a silent claim: waiting
                         // for registration blocks the send; a failed one lets

@@ -441,8 +441,10 @@ test('the AI library id is normalized once from the path or a bare id', () => {
     assert.equal(normalize(null), '');
 });
 
-test('the diagnostics expose the real db id and the registration error', () => {
-    assert.match(ADAPTER, /libraryRegistrationError: aiLibraryRegistrationError/);
+test('the diagnostics expose the real db id and the sanitized registration reason', () => {
+    const diag = between(ADAPTER, 'const aiDiagnosticGroups = buildReaderDiagnosticGroups({', '});');
+    assert.match(diag, /dbId: aiLibraryDbId/);
+    assert.match(diag, /aiLibraryRegistrationError/);
     const reason = between(ADAPTER, 'const aiLibraryRegistrationError =', ';');
     assert.match(reason, /libraryRegistrationError\.id === aiLibraryDbId/);
 });
@@ -456,6 +458,7 @@ test('ReaderAiPane receives every domain action and state', () => {
         'isLoading: aiChat.isLoading',
         'error: aiChat.error',
         'toolActivity: aiChat.toolActivity',
+        'diagnosticGroups: aiDiagnosticGroups',
         'isAIAvailable: aiChat.isAIAvailable',
         'suggestedQuestions: aiChat.suggestedQuestions',
         'onSendMessage: sendAiMessage',
@@ -469,7 +472,6 @@ test('ReaderAiPane receives every domain action and state', () => {
         'onRetryLibrary: retryLibraryRegistration',
         'libraryName: aiLibraryName',
         'libraryStatus: aiLibraryStatus',
-        'diagnostics: aiDiagnostics',
         'independentReview: aiSettings.independentReview === !0',
         'width: width',
     ]) {
@@ -479,7 +481,7 @@ test('ReaderAiPane receives every domain action and state', () => {
 });
 
 test('the diagnostics snapshot mirrors what the next turn will see', () => {
-    const diag = between(ADAPTER, 'const aiDiagnostics = {', '};');
+    const diag = between(ADAPTER, 'const aiDiagnosticGroups = buildReaderDiagnosticGroups({', '});');
     for (const field of [
         'articleId: article?.id ?? ""',
         'articleTitle: article?.title || ""',
@@ -488,18 +490,32 @@ test('the diagnostics snapshot mirrors what the next turn will see', () => {
         'sectionSource: aiSectionText.source',
         'libraryName: aiLibraryName',
         'libraryKey: aiLibraryKey',
-        'dbId: aiLibraryDbId',
-        'registered: !!libraryRegisteredFor && libraryRegisteredFor === aiLibraryDbId',
         'libraryStatus: aiLibraryStatus',
+        'toolsOffered: aiToolsOffered',
+        'toolRounds: aiToolStats.rounds || 0',
+        'maxToolRounds: aiToolStats.maxRounds || 0',
+        'toolCalls: aiToolStats.calls || 0',
+        'retrievedChars: aiToolStats.chars || 0',
+        'librarySources: aiToolStats.sources ?? aiToolStats.docs ?? 0',
         'grounding: aiSettings.libraryGrounding === !0',
         'independentReview: aiSettings.independentReview === !0',
-        'toolsDeclared: aiSettings.libraryGrounding === !0 && !!aiLibrary',
-        'toolCalls: aiChat.toolStats?.calls || 0',
-        'docsRetrieved: aiChat.toolStats?.docs || 0',
-        'lastAiError: aiChat.error ? String(aiChat.error) : ""'
+        'dbId: aiLibraryDbId',
+        'registered: !!libraryRegisteredFor && libraryRegisteredFor === aiLibraryDbId',
+        'lastAiError: aiChat.error ? String(aiChat.error) : aiLibraryRegistrationError'
     ]) {
         assert.ok(diag.includes(field), `missing ${field}`);
     }
+    assert.match(ADAPTER, /import \{ buildReaderDiagnosticGroups \} from "\.\/ai-diagnostics\.js";/);
+});
+
+test('tools offered mirrors the canUseLibrary guard, not just a non-null library', () => {
+    const guard = between(ADAPTER, 'const aiCanUseLibrary =', 'const aiToolsOffered');
+    // The same conditions reader-ai-chat.js canUseLibrary checks.
+    assert.match(guard, /!!aiLibrary\.selected\?\.dbId/);
+    assert.match(guard, /!aiLibrary\.busy/);
+    assert.match(guard, /aiLibrary\.libraryKey === aiLibrary\.selected\?\.key/);
+    // Plus grounding, which buildReaderTurn also requires before declaring tools.
+    assert.match(ADAPTER, /const aiToolsOffered = aiSettings\.libraryGrounding === !0 && aiCanUseLibrary;/);
 });
 
 test('a citation scrolls the current document and opens any other through selectArticle', () => {
