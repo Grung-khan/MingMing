@@ -4189,6 +4189,7 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
             subsectionId: (range && range.subsectionId) || ""
         });
     }, [ onAskAi, selectedRange, selectedText ]);
+    const headerDocId = readableDocId(article && article.id);
     return n.jsxs("main", {
         className: `flex-1 overflow-y-auto overflow-x-hidden article-reader-container ${readerCaps.has(READER_CAPABILITY.EMBEDDED_SHELL) ? "mm-reader-embedded" : ""} ${sectionCollapseAvailable ? (sectionsCollapsed ? "mm-sections-collapsed" : "mm-sections-expanded") : ""}`,
         onMouseMove: navItems && navItems.length > 1 ? showNavRail : void 0,
@@ -4212,12 +4213,25 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
             children: n.jsx(ArticleNavRail, { items: navItems, activeId: activeNavId, onJump: onNavJump, visible: navRailVisible })
         }), n.jsx("div", {
             className: "w-full article-header",
-            children: n.jsx(ft, {
+            style: { display: "flex", alignItems: "baseline", gap: "8px", flexWrap: "wrap" },
+            children: [ n.jsx(ft, {
                 html: article.title,
                 tag: "h1",
                 className: "article-title",
                 sanitizeLevel: "MEDICAL"
-            })
+            }), headerDocId ? n.jsx("span", {
+                className: "article-doc-id",
+                title: "Document id",
+                style: {
+                    color: "var(--reader-text-secondary)",
+                    fontFamily: "var(--font-sans)",
+                    fontSize: "0.75rem",
+                    fontWeight: 400,
+                    whiteSpace: "nowrap",
+                    opacity: .7
+                },
+                children: `Doc #${headerDocId}`
+            }) : null ]
         }), n.jsx("div", {
             ref: contentRootRef,
             className: "select-text article-content-area",
@@ -5701,21 +5715,55 @@ function filterTreeByQuery(e, t) {
     }, []) : e;
 }
 
+// A search query that names one document id directly: "123", "#123" or
+// "doc:123" (case-insensitive, surrounding whitespace ignored). Returns the
+// numeric id, or null when the query is ordinary text. The id is only ever
+// handed to the currently selected library, never matched against another one.
+function parseDocIdQuery(query) {
+    const text = String(query == null ? "" : query).trim();
+    const match = /^(?:#|doc:\s*)?(\d+)$/i.exec(text);
+    if (!match) return null;
+    const id = Number(match[1]);
+    return Number.isSafeInteger(id) && id >= 0 ? id : null;
+}
+
+// The document id worth showing in the reader header. An unresolved article
+// carries a placeholder id ("", "unknown", "null", ...), which is not a document.
+function readableDocId(id) {
+    const text = id == null ? "" : String(id).trim();
+    return !text || /^(unknown|null|undefined|nan)$/i.test(text) ? "" : text;
+}
+
 // ----------------------------------------------------------------
 // MedicalLibraryViewer — category navigation & TOC sidebar
 // ----------------------------------------------------------------
 function LibraryNavigationSidebar({isOpen: e, categories: t, tocEntries: o, navigationTree: s, currentArticleId: i, currentArticleTitle: l, onSectionSelect: c, onArticleSelect: m, onTOCExpand: u, databaseConfig: h, isMobile: p = !1, width: sidebarWidth, fontSize: mmTocFontSize}) {
-    const [activeView, setActiveView] = r.useState("toc"), [searchQuery, setSearchQuery] = r.useState(""), [expandedCategories, setExpandedCategories] = r.useState(new Set([ "allergy" ])), [expandedHeadings, setExpandedHeadings] = r.useState(new Set), {bookmarks: bookmarks} = useBookmarks(h?.id), tocDrilldown = resolveReaderCapabilities(h).has(READER_CAPABILITY.TOC_DRILLDOWN) && o && o.length > 0, [drillPath, setDrillPath] = r.useState([]), [tocSearchResults, setTocSearchResults] = r.useState([]), searchInputRef = r.useRef(null);
+    const [activeView, setActiveView] = r.useState("toc"), [searchQuery, setSearchQuery] = r.useState(""), [expandedCategories, setExpandedCategories] = r.useState(new Set([ "allergy" ])), [expandedHeadings, setExpandedHeadings] = r.useState(new Set), {bookmarks: bookmarks} = useBookmarks(h?.id), tocDrilldown = resolveReaderCapabilities(h).has(READER_CAPABILITY.TOC_DRILLDOWN) && o && o.length > 0, [drillPath, setDrillPath] = r.useState([]), [tocSearchResults, setTocSearchResults] = r.useState([]), [docIdLookup, setDocIdLookup] = r.useState(null), searchInputRef = r.useRef(null);
     r.useEffect(() => {
         if ("search" === activeView) searchInputRef.current?.focus();
     }, [ activeView ]);
     r.useEffect(() => {
-        if (!searchQuery.trim() || tocDrilldown || !h?.id) { setTocSearchResults([]); return; }
+        if (!searchQuery.trim() || tocDrilldown || !h?.id || null !== parseDocIdQuery(searchQuery)) { setTocSearchResults([]); return; }
         const t = setTimeout(async () => {
             try { setTocSearchResults(await readerService.searchTOC(h, searchQuery.trim())); } catch { setTocSearchResults([]); }
         }, 300);
         return () => clearTimeout(t);
     }, [ searchQuery, h, tocDrilldown ]);
+    // A doc-id query is looked up in this one library, through the same
+    // getDocument path article loading uses. No other library id is involved.
+    r.useEffect(() => {
+        const id = parseDocIdQuery(searchQuery);
+        if (null === id) { setDocIdLookup(null); return; }
+        if (!h?.id) { setDocIdLookup({ id: id, status: "missing", title: "" }); return; }
+        let cancelled = !1;
+        setDocIdLookup({ id: id, status: "loading", title: "" });
+        (async () => {
+            let doc = null;
+            try { doc = await readerService.getDocument(h, id); } catch { doc = null; }
+            cancelled || setDocIdLookup({ id: id, status: doc ? "found" : "missing", title: doc && doc.title ? String(doc.title) : "" });
+        })();
+        return () => { cancelled = !0; };
+    }, [ searchQuery, h ]);
     const drilledEntries = r.useMemo(() => {
         if (!tocDrilldown || !o) return [];
         if (0 === drillPath.length) return o;
@@ -5885,6 +5933,27 @@ function LibraryNavigationSidebar({isOpen: e, categories: t, tocEntries: o, navi
         }, id);
     };
     const searchList = (() => {
+        // A bare id (123, #123, doc:123) opens that document directly instead
+        // of running a text search. The lookup is bound to this sidebar's
+        // library; a miss is reported inline, never as an empty list.
+        const docId = parseDocIdQuery(searchQuery);
+        if (null !== docId) {
+            const pending = !docIdLookup || String(docIdLookup.id) !== String(docId) || "loading" === docIdLookup.status;
+            if (pending) return n.jsx("div", { className: "px-4 py-8 text-center text-sm", style: { color: "var(--reader-text-secondary)" }, children: `Looking up document #${docId}...` });
+            if ("missing" === docIdLookup.status) return n.jsx("div", { className: "px-4 py-8 text-center text-sm", style: { color: "var(--reader-text-secondary)" }, children: `Document #${docId} not found` });
+            return n.jsxs("div", { children: [ n.jsxs("button", {
+                onClick: () => m && m(String(docId)),
+                className: "flex items-center gap-3 w-full px-4 py-3 text-sm transition-colors text-left",
+                style: { color: "var(--reader-text-primary)", borderBottom: "1px solid var(--reader-border-color)" },
+                onMouseEnter: e => e.currentTarget.style.backgroundColor = "var(--reader-bg-tertiary)",
+                onMouseLeave: e => e.currentTarget.style.backgroundColor = "transparent",
+                children: [ n.jsx(le, { size: 16, className: "flex-shrink-0", style: { opacity: .5 } }), n.jsx("span", { className: "flex-1 truncate", children: `Open document #${docId}` }) ]
+            }), docIdLookup.title ? n.jsx("div", {
+                className: "px-4 py-2 text-xs truncate",
+                style: { color: "var(--reader-text-secondary)" },
+                children: n.jsx(ft, { html: docIdLookup.title, tag: "span", sanitizeLevel: "MEDICAL" })
+            }) : null ] });
+        }
         if (!searchQuery.trim()) return n.jsx("div", { className: "px-4 py-8 text-center text-sm", style: { color: "var(--reader-text-secondary)" }, children: "Type to search" });
         if (tocDrilldown) {
             return 0 === filteredDrillEntries.length ? n.jsx("div", { className: "px-4 py-8 text-center text-sm", style: { color: "var(--reader-text-secondary)" }, children: "No matching topics" }) : n.jsx("div", { children: filteredDrillEntries.map(e => {
