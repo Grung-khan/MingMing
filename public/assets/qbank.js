@@ -3225,7 +3225,11 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
         // While the selected library is still registering, the answer could
         // otherwise be grounded in the previous one.
         !text || isLoading || libraryBusy || !isAIAvailable || (onSendMessage(text), setDraft(""), textareaRef.current && (textareaRef.current.style.height = "auto"));
-    }, [ draft, isLoading, libraryBusy, isAIAvailable, onSendMessage ]), handleKeyDown = e => {
+    }, [ draft, isLoading, libraryBusy, isAIAvailable, onSendMessage ]), stopResponse = i.useCallback(() => {
+        // One stop control: it stops the running chat, otherwise the running
+        // explanation. The composer shows it in the send button's slot.
+        isLoading ? "function" == typeof onStopChat && onStopChat() : "function" == typeof onStopExplanation && onStopExplanation();
+    }, [ isLoading, onStopChat, onStopExplanation ]), handleKeyDown = e => {
         "Enter" === e.key && !e.shiftKey && (e.preventDefault(), sendMessage());
     }, handleScroll = () => {
         const el = messageListRef.current;
@@ -3458,32 +3462,6 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                     isLoading: explanationRunning,
                     fallbackLabel: explanationToolActivity ? explanationToolActivity.label : "Generating AI explanation...",
                     source: "explanation"
-                }), explanationRunning && s.jsx("button", {
-                    type: "button",
-                    onClick: onStopExplanation,
-                    className: "mm-ai-mini-action inline-flex items-center justify-center rounded transition-colors",
-                    style: {
-                        width: "32px",
-                        height: "32px",
-                        color: "var(--mm-exp-muted)"
-                    },
-                    title: "Stop AI explanation",
-                    "aria-label": "Stop AI explanation",
-                    children: s.jsx("svg", {
-                        className: "w-4 h-4",
-                        fill: "none",
-                        viewBox: "0 0 24 24",
-                        stroke: "currentColor",
-                        strokeWidth: 2,
-                        "aria-hidden": "true",
-                        children: s.jsx("rect", {
-                            x: "6",
-                            y: "6",
-                            width: "12",
-                            height: "12",
-                            rx: "1.5"
-                        })
-                    })
                 }), "ready" === explanationStatus && s.jsxs("div", {
                     className: "min-w-0",
                     children: [ s.jsx("div", {
@@ -3764,7 +3742,12 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
             }), s.jsxs("div", {
                 className: "mm-ai-composer-row flex flex-wrap items-end gap-2 min-w-0",
                 children: s.jsxs("div", {
-                    className: "flex flex-1 items-end gap-2 min-w-[120px]",
+                    className: "mm-ai-composer-field relative flex flex-1 items-center min-w-[120px] rounded-lg border",
+                    style: {
+                        minHeight: "36px",
+                        borderColor: "var(--mm-exp-border)",
+                        backgroundColor: "var(--mm-exp-surface)"
+                    },
                     children: [ s.jsx("textarea", {
                         ref: textareaRef,
                         value: draft,
@@ -3779,14 +3762,16 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                             maxHeight: "96px",
                             minWidth: "120px",
                             // The field is edge-to-edge vertically; horizontal
-                            // padding stays. Long unbroken text wraps instead of
-                            // growing a horizontal scrollbar.
+                            // padding stays and the right side clears the
+                            // in-field send/stop button. Long unbroken text
+                            // wraps instead of growing a horizontal scrollbar.
                             paddingBlock: 0,
+                            paddingRight: "40px",
                             overflowX: "hidden",
                             whiteSpace: "pre-wrap",
                             overflowWrap: "anywhere",
-                            borderColor: "var(--mm-exp-border)",
-                            backgroundColor: "var(--mm-exp-surface)",
+                            borderWidth: 0,
+                            backgroundColor: "transparent",
                             color: "var(--mm-exp-fg)"
                         },
                         onInput: e => {
@@ -3794,11 +3779,16 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                             el.style.height = "0", el.style.height = Math.min(el.scrollHeight, 96) + "px";
                         },
                         disabled: isLoading || !isAIAvailable
-                    }), isLoading ? s.jsx("button", {
+                    }), isLoading || explanationRunning ? s.jsx("button", {
                         type: "button",
-                        onClick: onStopChat,
-                        className: "flex items-center justify-center w-7 h-7 rounded-lg transition-all duration-200 flex-shrink-0",
+                        onClick: stopResponse,
+                        className: "mm-ai-composer-action absolute flex items-center justify-center w-7 h-7 rounded-lg transition-all duration-200 flex-shrink-0",
                         style: {
+                            right: "4px",
+                            top: "50%",
+                            transform: "translateY(-50%)",
+                            width: "32px",
+                            height: "32px",
                             background: "var(--mm-exp-surface)",
                             color: "var(--mm-exp-muted)",
                             cursor: "pointer"
@@ -3824,8 +3814,13 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                         type: "button",
                         onClick: sendMessage,
                         disabled: !draft.trim() || isLoading || libraryBusy || !isAIAvailable,
-                        className: "flex items-center justify-center w-7 h-7 rounded-lg transition-all duration-200 flex-shrink-0",
+                        className: "mm-ai-composer-action absolute flex items-center justify-center w-7 h-7 rounded-lg transition-all duration-200 flex-shrink-0",
                         style: {
+                            right: "4px",
+                            top: "50%",
+                            transform: "translateY(-50%)",
+                            width: "32px",
+                            height: "32px",
                             background: draft.trim() && !isLoading && !libraryBusy && isAIAvailable ? "var(--mm-exp-accent)" : "var(--mm-exp-surface)",
                             color: draft.trim() && !isLoading && !libraryBusy && isAIAvailable ? "var(--mm-exp-accent-ink, var(--primary-foreground, #fff))" : "var(--mm-exp-muted)",
                             cursor: draft.trim() && !isLoading && !libraryBusy && isAIAvailable ? "pointer" : "default"
@@ -3855,6 +3850,9 @@ function AiTabActions({messages: messages = [], isAIAvailable: isAIAvailable = !
     // Clear chat also drops the explanation card, so it is offered whenever
     // either surface has content. No dead action is rendered.
     const hasExplanation = !!(aiExplanation && (aiExplanation.text || aiExplanation.error || "loading" === aiExplanation.status));
+    // Accent only when grounding can actually run: a library is selected and
+    // the toggle is on. No library, or the toggle off, stays muted.
+    const libraryActive = !!libraryKey && !!libraryEnabled;
     return s.jsxs(s.Fragment, {
         children: [ diagnosticGroups.length > 0 && s.jsx(AiDiagnostics, {
             groups: diagnosticGroups,
@@ -3947,7 +3945,7 @@ function AiTabActions({messages: messages = [], isAIAvailable: isAIAvailable = !
                 className: "mm-themed-select mm-ai-library-select min-w-0",
                 style: {
                     height: "24px",
-                    padding: "0 6px",
+                    padding: "0 18px 0 6px",
                     fontSize: "10px",
                     lineHeight: 1
                 },
@@ -3967,10 +3965,11 @@ function AiTabActions({messages: messages = [], isAIAvailable: isAIAvailable = !
                 onClick: onToggleLibrary,
                 disabled: isLoading || libraryBusy || (!libraryEnabled && 0 === libraryOptions.length),
                 className: "mm-ai-library-power inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md transition-colors disabled:opacity-40",
+                "data-library-active": libraryActive,
                 style: {
-                    color: libraryEnabled ? "var(--mm-exp-accent)" : "var(--mm-exp-muted)"
+                    color: libraryActive ? "var(--mm-exp-accent)" : "var(--mm-exp-muted)"
                 },
-                title: libraryEnabled ? "Library grounding on" : "Library grounding off",
+                title: libraryActive ? "Library grounding on" : "Library grounding off",
                 children: [ s.jsx("svg", {
                     className: "w-3.5 h-3.5",
                     fill: "none",

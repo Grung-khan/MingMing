@@ -5158,12 +5158,21 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 }
 .mm-ai-library-control {
   flex: 0 0 auto;
-  max-width: 150px;
+  max-width: 140px;
   min-width: 0;
 }
 .mm-ai-library-select {
-  max-width: 150px;
+  max-width: 140px;
+  appearance: none;
+  -webkit-appearance: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
   background-color: var(--mm-exp-surface);
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2012%2012'%20fill='none'%20stroke='%23888'%20stroke-width='1.5'%3E%3Cpath%20d='M2.5%204.5%206%208l3.5-3.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 5px center;
+  background-size: 10px 10px;
   color: var(--mm-exp-fg);
   border: 1px solid var(--mm-exp-border);
 }
@@ -5171,14 +5180,25 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
    page: give it the opaque nav background or it flashes white in dark themes. */
 .mm-ai-library-select option,
 .mm-ai-library-select optgroup {
-  background-color: var(--nav-bg, var(--bg-secondary));
+  background: var(--nav-bg, var(--bg-secondary));
   color: var(--text-primary);
 }
-.mm-ai-library-power[aria-pressed='true'] {
+.mm-ai-library-power[data-library-active='true'] {
   color: var(--mm-exp-accent);
 }
-.mm-ai-library-power[aria-pressed='false'] {
+.mm-ai-library-power[data-library-active='false'] {
   color: var(--mm-exp-muted);
+}
+/* The field is the one bordered control: the textarea and the send/stop
+   button share it, and the button overlays its right end. */
+.mm-ai-composer-field {
+  min-width: 0;
+}
+.mm-ai-composer-field:focus-within {
+  border-color: var(--mm-exp-accent);
+}
+.mm-ai-composer-action {
+  border: 0;
 }
 /* No extra gap between the tab header, the thread and the composer. The
    thread is the full-width scroll owner: it carries no inline padding, each
