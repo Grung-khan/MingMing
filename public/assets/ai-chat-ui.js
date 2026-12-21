@@ -71,7 +71,21 @@ export function CitationChips({ citations, onOpenCitation }) {
     });
 }
 
-// ---- activity line -------------------------------------------------------
+// ---- status line ---------------------------------------------------------
+
+// The tone palette is tokens only. `data-tone` is the contract the CSS keys
+// on; this map exists so a legacy caller that reads the inline colour still
+// gets the same token instead of a hardcoded hex.
+const STATUS_TONES = {
+    neutral: "var(--mm-exp-muted)",
+    success: "var(--accent-success, #22c55e)",
+    error: "var(--incorrect)"
+};
+
+function statusTone(activity) {
+    const tone = activity && activity.tone;
+    return tone === "success" || tone === "error" ? tone : "neutral";
+}
 
 function activitySpinner(tone) {
     return s.jsx("span", {
@@ -84,25 +98,159 @@ function activitySpinner(tone) {
     });
 }
 
-// A persistent polite live region: the label changes in place, so screen
-// readers announce tool progress without a remount. `activity` is the
-// { label, tone } shape describeToolEvent returns.
-export function ToolActivityLine({ activity }) {
+// One polite live region per AI surface. It stays mounted while idle so the
+// label changes in place and a screen reader announces tool progress without
+// a remount. `activity` is the { label, tone, running, detail } shape the tool
+// event describer returns; a spinner means the work is running, not merely
+// that some activity object exists. Without an activity the loading state
+// falls back to a plain label, also with a spinner.
+export function AiStatusLine({
+    activity,
+    isLoading,
+    fallbackLabel = "Thinking...",
+    source = "chat",
+    compact = false,
+    className
+}) {
     const label = activity && typeof activity.label === "string" ? activity.label : "";
-    const tone = activity?.tone === "error"
-        ? "var(--incorrect)"
-        : activity?.tone === "success"
-            ? "#22c55e"
-            : "var(--mm-exp-muted)";
+    const tone = statusTone(activity);
+    const running = Boolean(activity && activity.running);
+    const text = label || (isLoading ? fallbackLabel : "");
+    const showSpinner = running || (isLoading && !label);
+    const classes = [ "mm-ai-status-line", compact ? "mm-ai-status-line--compact" : "", className ]
+        .filter(Boolean)
+        .join(" ");
     return s.jsxs("div", {
         role: "status",
         "aria-live": "polite",
         "aria-atomic": "true",
-        className: "mm-ai-tool-activity flex items-center gap-2 py-1 text-[10px] flex-shrink-0",
-        style: { color: tone, minHeight: "18px" },
+        className: classes,
+        "data-tone": tone,
+        "data-source": source,
+        style: { color: STATUS_TONES[tone] },
         children: [
-            activity && activitySpinner(tone),
-            label && s.jsx("div", { className: "truncate", children: label })
+            showSpinner && activitySpinner(STATUS_TONES[tone]),
+            text && s.jsx("div", {
+                className: "mm-ai-status-label",
+                title: text,
+                children: text
+            })
+        ]
+    });
+}
+
+// Backward-compatible facade for callers that predate AiStatusLine (the
+// question-bank tab and the reader pane pass only `activity`). It keeps the
+// legacy contract: nothing when idle, a spinner for any activity, and the
+// legacy tone colour. New surfaces render AiStatusLine directly.
+export function ToolActivityLine({ activity }) {
+    const label = activity && typeof activity.label === "string" ? activity.label : "";
+    if (!label) return null;
+    const running = activity.running !== undefined ? Boolean(activity.running) : true;
+    return AiStatusLine({ activity: { ...activity, running }, isLoading: false });
+}
+
+// ---- diagnostics ---------------------------------------------------------
+
+// The toggle is an icon: a small control in the actions bar, never a block of
+// text competing with the thread. The accessible name is explicit because an
+// svg-only summary would otherwise be unnamed.
+function aiDiagnosticsIcon() {
+    return s.jsxs("svg", {
+        className: "mm-ai-diagnostics-icon",
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: 1.8,
+        "aria-hidden": "true",
+        children: [
+            s.jsx("path", { strokeLinecap: "round", d: "M4 6h16M4 12h16M4 18h16" }),
+            s.jsx("circle", { cx: "9", cy: "6", r: "2", fill: "var(--mm-exp-surface)" }),
+            s.jsx("circle", { cx: "15", cy: "12", r: "2", fill: "var(--mm-exp-surface)" }),
+            s.jsx("circle", { cx: "8", cy: "18", r: "2", fill: "var(--mm-exp-surface)" })
+        ]
+    });
+}
+
+function errorTextOf(error) {
+    if (!error) return "";
+    if (typeof error === "string") return error;
+    if (error instanceof Error) return error.message;
+    return String(error);
+}
+
+// A compact, read-only snapshot. `groups` is
+// [{ title, rows: [[label, value], ...] }]; every value is stringified and
+// wraps, because a diagnostics value (an error, a title) is the content that
+// must never be cut off. The panel is positioned by CSS under the actions bar;
+// this component owns no placement, storage or AI access.
+export function AiDiagnostics({
+    groups,
+    summary,
+    busy = false,
+    error = null,
+    defaultOpen = false,
+    className
+}) {
+    const list = Array.isArray(groups) ? groups.filter(group => group && Array.isArray(group.rows)) : [];
+    const summaryText = typeof summary === "string" ? summary.trim() : "";
+    const errorText = errorTextOf(error).trim();
+    return s.jsxs("details", {
+        className: [ "mm-ai-diagnostics", className ].filter(Boolean).join(" "),
+        open: defaultOpen || undefined,
+        children: [
+            s.jsxs("summary", {
+                className: "mm-ai-diagnostics-summary",
+                "aria-label": "AI diagnostics",
+                title: "AI diagnostics",
+                children: [
+                    aiDiagnosticsIcon(),
+                    busy && activitySpinner("var(--mm-exp-muted)"),
+                    summaryText && s.jsx("span", {
+                        className: "mm-ai-diagnostics-summary-text",
+                        children: summaryText
+                    }),
+                    errorText && s.jsx("span", {
+                        className: "mm-ai-diagnostics-dot",
+                        "aria-hidden": "true",
+                        title: errorText
+                    })
+                ]
+            }),
+            s.jsx("div", {
+                className: "mm-ai-diagnostics-panel",
+                role: "group",
+                "aria-label": "AI diagnostics details",
+                children: list.map((group, groupIndex) => s.jsxs("section", {
+                    className: "mm-ai-diagnostics-group",
+                    children: [
+                        s.jsx("h4", {
+                            className: "mm-ai-diagnostics-group-title",
+                            children: typeof group.title === "string" ? group.title : ""
+                        }),
+                        s.jsx("dl", {
+                            className: "mm-ai-diagnostics-grid",
+                            children: group.rows.flatMap((row, rowIndex) => {
+                                const label = Array.isArray(row) ? row[0] : row;
+                                const value = Array.isArray(row) ? row[1] : "";
+                                const text = value === null || value === undefined || value === ""
+                                    ? "none"
+                                    : String(value);
+                                return [
+                                    s.jsx("dt", {
+                                        className: "mm-ai-diagnostics-term",
+                                        children: String(label ?? "")
+                                    }, `dt-${groupIndex}-${rowIndex}`),
+                                    s.jsx("dd", {
+                                        className: "mm-ai-diagnostics-value",
+                                        children: text
+                                    }, `dd-${groupIndex}-${rowIndex}`)
+                                ];
+                            })
+                        })
+                    ]
+                }, `group-${groupIndex}`))
+            })
         ]
     });
 }
