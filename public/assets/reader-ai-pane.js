@@ -92,7 +92,7 @@ export function ReaderAiPane({
         [ "Section", diag.sectionLabel || "(none)" ],
         [ "Section chars", `${diag.sectionChars || 0} · source ${diag.sectionSource || "none"}` ],
         [ "Library", [ diag.libraryName, diag.libraryKey ].filter(Boolean).join(" · ") || "(none)" ],
-        [ "DB id", diag.dbIdPresent ? "present" : "missing" ],
+        [ "DB id", diag.dbId || "(none)" ],
         [ "Registered", yesNo(diag.registered) ],
         [ "Library status", diag.libraryStatus || "(none)" ],
         [ "Library registration error", diag.libraryRegistrationError || "none" ],
@@ -261,7 +261,13 @@ export function ReaderAiPane({
                             onOpenCitation: onOpenCitation,
                             emptyState: emptyState
                         }),
-                        s.jsx(ToolActivityLine, { activity: toolActivity }),
+                        // What the AI is doing, in the qbank AI tab's visual
+                        // language: a spinner + label while a tool runs, and a
+                        // plain "Thinking..." line while the request is in
+                        // flight without one.
+                        (toolActivity || isLoading) && s.jsx(ToolActivityLine, {
+                            activity: toolActivity || { label: "Thinking...", tone: "neutral" }
+                        }),
                         // Honest grounding state, never a silent claim: waiting
                         // for registration blocks the send; a failed one lets
                         // the chat answer but says the library is unavailable.
