@@ -52,7 +52,7 @@ function loadChatUi(markdown) {
         's',
         'RenderAIMessageMarkdown',
         'React',
-        `${source}\nreturn { AiMessageList, AiComposer, CitationChips, ToolActivityLine };`
+        `${source}\nreturn { AiMessageList, AiComposer, CitationChips, AiStatusLine, AiDiagnostics };`
     );
     return factory(jsxRuntime, markdown.RenderAIMessageMarkdown, React);
 }
@@ -74,10 +74,18 @@ function loadPane(chatUi, options = {}) {
         'i',
         'AiMessageList',
         'AiComposer',
-        'ToolActivityLine',
+        'AiStatusLine',
+        'AiDiagnostics',
         `${source}\nreturn { ReaderAiPane };`
     );
-    const pane = factory(jsxRuntime, hooks, chatUi.AiMessageList, chatUi.AiComposer, chatUi.ToolActivityLine);
+    const pane = factory(
+        jsxRuntime,
+        hooks,
+        chatUi.AiMessageList,
+        chatUi.AiComposer,
+        chatUi.AiStatusLine,
+        chatUi.AiDiagnostics
+    );
     return { pane, stateSetters };
 }
 
@@ -248,76 +256,53 @@ test('the library chip is honest when grounding is off and the review badge is o
 
 // ---- diagnostics ---------------------------------------------------------
 
-test('the diagnostics block is a collapsed details with the muted small-text contract', () => {
-    const source = readSource('reader-ai-pane.js');
-    assert.match(source, /diagnostics = null/);
-    assert.match(source, /s\.jsxs\("details", \{/);
-    assert.match(source, /className: "mm-reader-ai-diagnostics border-b px-2 py-1 text-\[10px\] leading-snug"/);
-    assert.match(source, /children: "AI diagnostics"/);
-    assert.match(source, /color: "var\(--mm-exp-muted\)"/);
+test('the diagnostics mount in the header action group, closed by default, rows from the builder', () => {
+    const { pane } = paneApi();
+    const groups = [
+        { title: 'Library', rows: [ [ 'Tools offered', 'yes' ], [ 'Tool calls', '2' ] ] },
+        { title: 'AI', rows: [ [ 'Grounding', 'on' ] ] }
+    ];
+    const tree = pane.ReaderAiPane({ isAIAvailable: true, onSendMessage: () => {}, diagnosticGroups: groups });
 
-    const block = source.slice(source.indexOf('mm-reader-ai-diagnostics'), source.indexOf('!isAIAvailable'));
-    assert.doesNotMatch(block, /medical advice|diagnosis, or treatment/i);
+    const header = first(tree, node => typeof node.props?.className === 'string' && node.props.className.includes('mm-reader-ai-header'));
+    assert.ok(header, 'the header exists');
+    const details = first(header, node => node.type === 'details');
+    assert.ok(details, 'the panel is mounted in the header');
+    assert.equal(details.props.open, undefined, 'closed by default');
+    assert.match(details.props.className, /mm-ai-diagnostics/);
+
+    // Compact control: icon-only summary with an explicit accessible name.
+    const summary = first(details, node => node.type === 'summary');
+    assert.equal(summary.props['aria-label'], 'AI diagnostics');
+    assert.equal(summary.props.title, 'AI diagnostics');
+    assert.ok(first(summary, node => node.type === 'svg'), 'the summary is the icon');
+
+    // Rows are rendered verbatim from the groups the builder produced: the
+    // pane owns no row vocabulary of its own.
+    assert.deepEqual(findAll(details, node => node.type === 'h4').map(textOf), [ 'Library', 'AI' ]);
+    assert.deepEqual(findAll(details, node => node.type === 'dt').map(textOf), [ 'Tools offered', 'Tool calls', 'Grounding' ]);
+    assert.deepEqual(findAll(details, node => node.type === 'dd').map(textOf), [ 'yes', '2', 'on' ]);
+
+    // The action group is the positioned ancestor the panel hangs off.
+    const actions = first(header, node => node.props?.className === 'ml-auto flex items-center gap-1 flex-shrink-0');
+    assert.ok(actions, 'the action group exists');
+    assert.equal(actions.props.style.position, 'relative');
 });
 
-test('the diagnostics block renders every probe row and is absent without data', () => {
+test('there is no diagnostics block in the body and none without groups', () => {
+    const source = readSource('reader-ai-pane.js');
+    assert.match(source, /diagnosticGroups = \[\]/);
+    // The old body block and its private row vocabulary are gone.
+    assert.doesNotMatch(source, /mm-reader-ai-diagnostics/);
+    assert.doesNotMatch(source, /Library registration error/);
+    assert.doesNotMatch(source, /Tools declared/);
+
     const { pane } = paneApi();
-    const diagnostics = {
-        articleId: '42',
-        articleTitle: 'Annular pancreas',
-        sectionLabel: 'Annular pancreas',
-        sectionChars: 0,
-        sectionSource: 'none',
-        libraryName: 'GI Library',
-        libraryKey: 'lib-gi',
-        dbId: 'local:gi-library',
-        registered: true,
-        libraryStatus: 'ready',
-        libraryRegistrationError: 'No such file: <path>',
-        grounding: true,
-        independentReview: false,
-        toolsDeclared: true,
-        toolCalls: 2,
-        docsRetrieved: 1,
-        lastAiError: 'Search index unavailable'
-    };
-    const tree = pane.ReaderAiPane({ isAIAvailable: true, onSendMessage: () => {}, diagnostics });
-
-    const details = first(tree, node => node.type === 'details');
-    assert.ok(details, 'the block exists');
-    assert.equal(details.props.open, undefined, 'closed by default');
-    assert.equal(textOf(first(details, node => node.type === 'summary')), 'AI diagnostics');
-
-    assert.deepEqual(
-        findAll(details, node => node.type === 'dt').map(textOf),
-        [
-            'Article', 'Section', 'Section chars', 'Library', 'DB id', 'Registered',
-            'Library status', 'Library registration error', 'Grounding', 'Independent review',
-            'Tools declared', 'Tool calls', 'Docs retrieved', 'Last AI error'
-        ]
-    );
-    assert.deepEqual(
-        findAll(details, node => node.type === 'dd').map(textOf),
-        [
-            '42 · Annular pancreas',
-            'Annular pancreas',
-            '0 · source none',
-            'GI Library · lib-gi',
-            'local:gi-library',
-            'yes',
-            'ready',
-            'No such file: <path>',
-            'on',
-            'off',
-            'yes',
-            '2',
-            '1',
-            'Search index unavailable'
-        ]
-    );
-
     const plain = pane.ReaderAiPane({ isAIAvailable: true, onSendMessage: () => {} });
-    assert.equal(first(plain, node => node.type === 'details'), undefined, 'no block without diagnostics');
+    assert.equal(first(plain, node => node.type === 'details'), undefined, 'no panel without groups');
+
+    const tree = pane.ReaderAiPane({ isAIAvailable: true, onSendMessage: () => {}, diagnosticGroups: [ { title: 'AI', rows: [] } ] });
+    assert.equal(findAll(tree, node => node.type === 'details').length, 1, 'exactly one panel');
 });
 
 // ---- no-key state ---------------------------------------------------------
@@ -511,22 +496,53 @@ test('while loading the composer offers Stop instead of Send', () => {
     assert.equal(stopped, 1);
 });
 
-test('tool activity is a polite live region with the activity label', () => {
+test('the status line is the single loading indicator and carries the reader source', () => {
+    const { pane } = paneApi();
+    const tree = pane.ReaderAiPane({ isAIAvailable: true, isLoading: true, onSendMessage: () => {} });
+
+    const status = first(tree, node => node.type === 'div' && node.props.role === 'status');
+    assert.ok(status, 'the status line exists while loading');
+    assert.equal(status.props['data-source'], 'reader');
+    assert.equal(status.props['aria-live'], 'polite');
+    assert.equal(status.props['aria-atomic'], 'true');
+    assert.match(textOf(status), /Thinking\.\.\./);
+    assert.ok(first(status, node => /animate-spin/.test(node.props?.className || '')), 'the spinner is shown');
+
+    // Exactly one indicator: the thread's own "Thinking..." row is suppressed.
+    assert.equal(findAll(tree, node => node.props?.className === 'mm-ai-loading').length, 0);
+    assert.equal((textOf(tree).match(/Thinking\.\.\./g) || []).length, 1);
+
+    const idle = pane.ReaderAiPane({ isAIAvailable: true, onSendMessage: () => {} });
+    const idleStatus = first(idle, node => node.type === 'div' && node.props.role === 'status');
+    assert.ok(idleStatus, 'the live region stays mounted while idle');
+    assert.equal(textOf(idleStatus), '', 'nothing is said when idle');
+    assert.equal(first(idleStatus, node => /animate-spin/.test(node.props?.className || '')), undefined);
+});
+
+test('tool activity wins over the loading label and keeps its tone', () => {
     const { pane } = paneApi();
     const tree = pane.ReaderAiPane({
         isAIAvailable: true,
+        isLoading: true,
         onSendMessage: () => {},
+        // describeToolEvent has no `running` field: an activity is live by default.
         toolActivity: { label: 'Searching library...', tone: 'neutral' }
     });
 
     const status = first(tree, node => node.type === 'div' && node.props.role === 'status');
-    assert.ok(status);
-    assert.equal(status.props['aria-live'], 'polite');
-    assert.equal(status.props['aria-atomic'], 'true');
     assert.match(textOf(status), /Searching library/);
-    assert.doesNotMatch(textOf(status), /Thinking/, 'tool activity wins over the plain loading line');
+    assert.doesNotMatch(textOf(status), /Thinking/, 'tool activity wins over the plain loading label');
+    assert.equal(status.props['data-tone'], 'neutral');
     assert.equal(status.props.style.color, 'var(--mm-exp-muted)');
     assert.ok(first(status, node => /animate-spin/.test(node.props?.className || '')), 'the spinner is shown');
+
+    const settled = pane.ReaderAiPane({
+        isAIAvailable: true,
+        onSendMessage: () => {},
+        toolActivity: { label: 'Found 2 articles', tone: 'success', running: false }
+    });
+    const settledStatus = first(settled, node => node.type === 'div' && node.props.role === 'status');
+    assert.equal(first(settledStatus, node => /animate-spin/.test(node.props?.className || '')), undefined, 'a settled activity has no spinner');
 
     const errorTree = pane.ReaderAiPane({
         isAIAvailable: true,
@@ -535,20 +551,6 @@ test('tool activity is a polite live region with the activity label', () => {
     });
     const errorStatus = first(errorTree, node => node.type === 'div' && node.props.role === 'status');
     assert.equal(errorStatus.props.style.color, 'var(--incorrect)', 'the tone colours the line');
-});
-
-test('plain loading shows a Thinking line above the composer', () => {
-    const { pane } = paneApi();
-    const tree = pane.ReaderAiPane({ isAIAvailable: true, isLoading: true, onSendMessage: () => {} });
-
-    const status = first(tree, node => node.type === 'div' && node.props.role === 'status');
-    assert.ok(status, 'the activity line exists while loading');
-    assert.equal(status.props['aria-live'], 'polite');
-    assert.match(textOf(status), /Thinking\.\.\./);
-    assert.ok(first(status, node => /animate-spin/.test(node.props?.className || '')), 'the spinner is shown');
-
-    const idle = pane.ReaderAiPane({ isAIAvailable: true, onSendMessage: () => {} });
-    assert.equal(first(idle, node => node.type === 'div' && node.props.role === 'status'), undefined, 'no line when idle');
 });
 
 // ---- draft lifecycle ------------------------------------------------------

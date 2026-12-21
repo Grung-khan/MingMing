@@ -50,6 +50,7 @@ import { prepareArticleHtml, collectExternalGraphics, isExternalGraphicMediaIdx,
 
 import { useReaderAiChat } from "./reader-ai-chat.js";
 import { ReaderAiPane } from "./reader-ai-pane.js";
+import { buildReaderDiagnosticGroups } from "./ai-diagnostics.js";
 import { dbInvoke } from "./db-invoke.js";
 
 import { findNotesCategory as Xe, readNotebookCategories as Je, getSelectedDeckId as Ze, setSelectedDeckId as et, findCategoryById as tt, addNotebookCategory as rt, updateCategoryById as nt, addDeckCategory as ot, updateNotebookCategory as at, removeNotebookCategory as st, patchNotebookCategory as it, removeCategoryById as lt, readDeckCategories as ct, FlashcardViewer as dt } from "./FlashcardViewer.js";
@@ -6693,28 +6694,44 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
             : (aiLibraryRegistrationFailed || (aiChatOpen && !/^local:/i.test(aiLibraryDbId)))
                 ? "unavailable"
                 : "pending";
-    // Read-only snapshot for the collapsible diagnostics block: what the next
-    // turn will see, without the article text. toolsDeclared mirrors the guard
-    // buildReaderTurn applies (grounding on and a usable registered library).
-    const aiDiagnostics = {
+    // Read-only snapshot for the header diagnostics: what the next turn will
+    // see, without the article text. aiToolsOffered mirrors the guard the
+    // confined tool session applies (reader-ai-chat.js canUseLibrary): a
+    // resolved selection, no switch in flight, and the shown key equal to the
+    // registered one - plus the grounding switch buildReaderTurn also checks.
+    const aiCanUseLibrary = !!aiLibrary
+        && !!aiLibrary.selected?.dbId
+        && !aiLibrary.busy
+        && aiLibrary.libraryKey === aiLibrary.selected?.key;
+    const aiToolsOffered = aiSettings.libraryGrounding === !0 && aiCanUseLibrary;
+    // The shared session stats publish calls/docs today; rounds, chars and
+    // sources are read when present so the panel never invents a number.
+    const aiToolStats = aiChat.toolStats || {};
+    const aiDiagnosticGroups = buildReaderDiagnosticGroups({
         articleId: article?.id ?? "",
         articleTitle: article?.title || "",
         sectionLabel: activeNavItem ? activeNavItem.label : "",
         sectionChars: aiSectionText.text.length,
         sectionSource: aiSectionText.source,
-        libraryName: aiLibraryName,
-        libraryKey: aiLibraryKey,
-        dbId: aiLibraryDbId,
-        registered: !!libraryRegisteredFor && libraryRegisteredFor === aiLibraryDbId,
+        library: {
+            libraryName: aiLibraryName,
+            libraryKey: aiLibraryKey
+        },
         libraryStatus: aiLibraryStatus,
-        libraryRegistrationError: aiLibraryRegistrationError,
+        toolsOffered: aiToolsOffered,
+        toolRounds: aiToolStats.rounds || 0,
+        maxToolRounds: aiToolStats.maxRounds || 0,
+        toolCalls: aiToolStats.calls || 0,
+        retrievedChars: aiToolStats.chars || 0,
+        librarySources: aiToolStats.sources ?? aiToolStats.docs ?? 0,
         grounding: aiSettings.libraryGrounding === !0,
         independentReview: aiSettings.independentReview === !0,
-        toolsDeclared: aiSettings.libraryGrounding === !0 && !!aiLibrary,
-        toolCalls: aiChat.toolStats?.calls || 0,
-        docsRetrieved: aiChat.toolStats?.docs || 0,
-        lastAiError: aiChat.error ? String(aiChat.error) : ""
-    };
+        dbId: aiLibraryDbId,
+        registered: !!libraryRegisteredFor && libraryRegisteredFor === aiLibraryDbId,
+        // The chat error, or the registration failure that explains an
+        // unavailable library; the builder strips paths and caps the text.
+        lastAiError: aiChat.error ? String(aiChat.error) : aiLibraryRegistrationError
+    });
     // Minimum viable split: article 360 + divider 4 + chat 300 = 664, so 680
     // is the first width that fits the column layout; below it the chat is a
     // bottom sheet.
@@ -6772,7 +6789,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
             isLoading: aiChat.isLoading,
             error: aiChat.error,
             toolActivity: aiChat.toolActivity,
-            diagnostics: aiDiagnostics,
+            diagnosticGroups: aiDiagnosticGroups,
             isAIAvailable: aiChat.isAIAvailable,
             suggestedQuestions: aiChat.suggestedQuestions,
             onSendMessage: sendAiMessage,
