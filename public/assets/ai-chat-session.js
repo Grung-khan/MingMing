@@ -28,7 +28,7 @@ import { geminiClient } from "./geminiService.js";
 import { dbInvoke } from "./db-invoke.js";
 import { createAiToolRouter } from "./ai-tool-router.js";
 import { createLibraryToolSession, buildLibraryToolDeclarations } from "./ai-library-tools.js";
-import { buildOnlineToolDeclarations } from "./ai-online-tools.js";
+import { buildOnlineToolDeclarations, extractOnlineCitedIds } from "./ai-online-tools.js";
 import { wrapLibraryToolData, buildCitationChips, describeToolEvent } from "./ai-library-grounding.js";
 
 const AI_UNAVAILABLE_MESSAGE = "AI features not configured. Please add your Gemini API key in Settings.";
@@ -47,6 +47,59 @@ export function isAbortLikeError(error) {
 // documents they retrieved. Counts only - never article text.
 export function emptyToolStats() {
     return { calls: 0, docs: 0 };
+}
+
+// Online-source counters for the diagnostics panel. Counts and one error code
+// only: never a query, a URL or a result payload.
+export function emptyOnlineStats() {
+    return { calls: 0, records: 0, lastError: "" };
+}
+
+// The only error text the online diagnostics ever show is a tool code, and
+// only when it is a plain identifier. Anything else collapses to "error".
+function safeOnlineErrorCode(code) {
+    const text = typeof code === "string" ? code.trim() : "";
+    return /^[a-z][a-z0-9_]{0,40}$/i.test(text) ? text : "error";
+}
+
+// Online citation chips. An id is accepted only when the online session
+// actually retrieved it in this conversation, and the URL is rebuilt here from
+// the validated id - never read from model text or upstream HTML.
+function onlineCitationChips(text, retrieved) {
+    const docs = new Map();
+    for (const doc of Array.isArray(retrieved) ? retrieved : []) {
+        if (!doc || doc.source !== "online") continue;
+        const id = String(doc.docId ?? "");
+        if (!id || docs.has(id)) continue;
+        docs.set(id, doc);
+    }
+    if (docs.size === 0) return [];
+    const chips = [];
+    for (const cited of extractOnlineCitedIds(text)) {
+        const doc = docs.get(cited.id);
+        if (!doc) continue;
+        const title = typeof doc.title === "string" ? doc.title : "";
+        if (cited.kind === "pmid" && /^\d{1,9}$/.test(cited.id)) {
+            chips.push({
+                source: "online",
+                kind: "pubmed",
+                docId: cited.id,
+                pmid: cited.id,
+                title,
+                url: `https://pubmed.ncbi.nlm.nih.gov/${cited.id}/`
+            });
+        } else if (cited.kind === "pmcid" && /^PMC\d{1,9}$/.test(cited.id)) {
+            chips.push({
+                source: "online",
+                kind: "pmc",
+                docId: cited.id,
+                pmcid: cited.id,
+                title,
+                url: `https://www.ncbi.nlm.nih.gov/pmc/articles/${cited.id}/`
+            });
+        }
+    }
+    return chips;
 }
 
 // Model-facing reason for a failed library tool call. Codes map to a fixed
@@ -93,6 +146,7 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
     const [hasSavedChat, setHasSavedChat] = React.useState(false);
     const [toolActivity, setToolActivity] = React.useState(null);
     const [toolStats, setToolStats] = React.useState(emptyToolStats);
+    const [onlineStats, setOnlineStats] = React.useState(emptyOnlineStats);
 
     const messagesRef = React.useRef([]);
     const libraryRef = React.useRef(null);
@@ -148,6 +202,7 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
         retrievedDocsRef.current = [];
         setToolActivity(null);
         setToolStats(emptyToolStats());
+        setOnlineStats(emptyOnlineStats());
     }, [abortInFlight]);
 
     // One router per chat over the confined sessions: the local library
@@ -161,17 +216,25 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
         // Checked before the cached router: a just-changed key must not reuse it.
         const selection = libraryRef.current;
         const dbId = selection?.selected?.dbId;
-        if (!dbId || selection?.busy || !selection?.libraryKey || selection.selected.key !== selection.libraryKey) return null;
+        // The online source is independent of any local library, so the
+        // library gate below decides only when no online session exists.
+        if (!onlineSessionRef.current) {
+            if (!dbId || selection?.busy || !selection?.libraryKey || selection.selected.key !== selection.libraryKey) return null;
+        }
         if (routerRef.current) return routerRef.current;
-        const activeLimits = limitsRef.current;
-        const localSession = createLibraryToolSession({
-            dbId: String(dbId),
-            invoke: (cmd, args) => dbInvoke(cmd, args?.req ?? args),
-            ...(activeLimits ? { limits: activeLimits } : {})
-        });
-        const sources = [
-            { source: "local", session: localSession, declarations: buildLibraryToolDeclarations() }
-        ];
+        // A session that is present but mid-switch is still never read: it only
+        // contributes when the shown key is the registered one.
+        const localReady = !!dbId && !selection?.busy && !!selection?.libraryKey && selection.selected.key === selection.libraryKey;
+        const sources = [];
+        if (localReady) {
+            const activeLimits = limitsRef.current;
+            const localSession = createLibraryToolSession({
+                dbId: String(dbId),
+                invoke: (cmd, args) => dbInvoke(cmd, args?.req ?? args),
+                ...(activeLimits ? { limits: activeLimits } : {})
+            });
+            sources.push({ source: "local", session: localSession, declarations: buildLibraryToolDeclarations() });
+        }
         const online = onlineSessionRef.current;
         if (online) {
             sources.push({ source: "online", session: online, declarations: buildOnlineToolDeclarations() });
@@ -268,8 +331,23 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
                     query: "string" == typeof args?.query ? args.query.slice(0, 120) : void 0,
                     docId: args?.doc_id
                 }, "AI");
+                // Bound at call time: a library switch during the request must
+                // not relabel this call's counters onto the next session.
+                const onlineAtCall = owner === "online" ? onlineSessionRef.current : null;
                 const outcome = await active.execute(name, args);
                 toolCounters.calls += 1;
+                if (onlineAtCall && !isStaleRequest()) {
+                    const records = typeof onlineAtCall.getRetrievedDocs === "function"
+                        ? onlineAtCall.getRetrievedDocs().length
+                        : 0;
+                    const calls = typeof onlineAtCall.calls === "number" ? onlineAtCall.calls : null;
+                    setOnlineStats(previous => ({
+                        calls: calls === null ? previous.calls + 1 : calls,
+                        records,
+                        // Code only, and only for a failure: never the reason text.
+                        lastError: outcome?.ok ? previous.lastError : safeOnlineErrorCode(outcome?.code)
+                    }));
+                }
                 if (outcome?.ok) {
                     retrievedDocsRef.current = active.getRetrievedDocs();
                     for (const doc of retrievedDocsRef.current) {
@@ -325,7 +403,13 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
             if (isStaleRequest()) return;
             responseChars = (result?.text || "").length;
             const toolsDropped = result?.toolsDropped === true;
-            const citations = buildCitationChips(result.text, router?.getRetrievedDocs() || [], citationMeta).valid;
+            const localCitations = buildCitationChips(result.text, router?.getRetrievedDocs() || [], citationMeta).valid;
+            const citations = [
+                ...localCitations,
+                // Online docs are named by their own branch, never as a
+                // library document.
+                ...onlineCitationChips(result.text, router?.getRetrievedDocs() || [])
+            ];
             const assistantMessage = {
                 id: makeMessageId(),
                 role: "assistant",
@@ -461,6 +545,9 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
         suggestedQuestions: suggestedQuestions,
         toolActivity: toolActivity,
         toolStats: toolStats,
+        // `enabled` is the presence of a confined online session for this chat;
+        // the rest are what it has done so far. Counts and one code only.
+        onlineStats: { enabled: hasOnlineSession, ...onlineStats },
         sendMessage: sendMessage,
         stop: stop,
         retry: retry,

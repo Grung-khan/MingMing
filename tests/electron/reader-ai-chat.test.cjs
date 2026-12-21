@@ -183,6 +183,78 @@ test('a selected library with grounding on enables tools, the hint and bounded r
     assert.deepEqual(turn.historyOptions, {}, 'the reader adds no history override; transport defaults apply');
 });
 
+// ---- online sources ------------------------------------------------------
+
+test('an online session needs both the setting and the Tauri bridge', async () => {
+    const { onlineSourcesEnabled } = await load();
+    assert.equal(onlineSourcesEnabled({ onlineSources: true, tauriAvailable: true }), true);
+    assert.equal(onlineSourcesEnabled({ onlineSources: true, tauriAvailable: false }), false, 'no session in the web build');
+    assert.equal(onlineSourcesEnabled({ onlineSources: false, tauriAvailable: true }), false);
+    assert.equal(onlineSourcesEnabled(), false);
+});
+
+test('online grounding adds its own hint and keeps the local one', async () => {
+    const { buildReaderTurn } = await load();
+
+    const onlineOnly = buildReaderTurn(fullInput({ library: null, libraryGrounding: false, onlineGrounding: true }));
+    assert.equal(onlineOnly.tools, true, 'online tools are declared without a local library');
+    for (const fragment of [
+        'Online literature tools are available',
+        'Use short search terms, never the full vignette or question text.',
+        'Prefer local library excerpts when they answer the question.',
+        '[pmid:123]',
+        '[pmcid:PMC123]',
+        'Read the PubMed abstract before the PMC full text.',
+        'Say plainly when nothing is found.',
+    ]) {
+        assert.ok(onlineOnly.systemPrompt.includes(fragment), `missing ${fragment}`);
+    }
+    assert.ok(!onlineOnly.systemPrompt.includes('Ground answers in the reference library'));
+
+    const both = buildReaderTurn(fullInput({ onlineGrounding: true }));
+    assert.ok(both.systemPrompt.includes('Ground answers in the reference library "Cardio Library"'), 'the local hint survives');
+    assert.ok(both.systemPrompt.includes('Online literature tools are available'));
+    assert.equal(both.tools, true);
+
+    const localOnly = buildReaderTurn(fullInput());
+    assert.ok(!localOnly.systemPrompt.includes('Online literature tools are available'));
+});
+
+test('the hook opens one online session only with setting + Tauri and passes it to the chat', () => {
+    const source = fs.readFileSync(MODULE, 'utf8');
+    assert.match(source, /onlineSourcesEnabled\(\{/);
+    assert.match(source, /geminiClient\.getSettings\(\)\.onlineSources === true/);
+    assert.match(source, /tauriAvailable: isAiLibraryAvailable\(\)/);
+    assert.match(source, /createOnlineToolSession\(\{\s*invoke: \(cmd, args\) => window\.__TAURI__\.core\.invoke\(cmd, args\)/);
+    assert.match(source, /onlineSession: onlineSession/);
+    // One session per enabled span: a new object every render would loop the
+    // core's router effect.
+    assert.match(source, /onlineSessionRef\.current\.key !== onlineKey/);
+    // The setting is read at mount / library change, never inside the turn.
+    const turnAdapter = between(source, 'turnAdapter: {', 'suggestions: () =>');
+    assert.doesNotMatch(turnAdapter, /onlineSources|createOnlineToolSession/);
+});
+
+test('the reader adapter opens online citations externally and shows bounded online diagnostics', () => {
+    const source = fs.readFileSync(path.join(ASSETS, 'DatabaseReaderAdapter.js'), 'utf8');
+    const open = between(source, 'const openAiCitation = citation => {', 'const readerAiFontFamily');
+
+    assert.match(open, /citation\.source === "online"/);
+    assert.match(open, /pubmed\.ncbi\.nlm\.nih\.gov/);
+    assert.match(open, /www\.ncbi\.nlm\.nih\.gov\/pmc\/articles/);
+    assert.match(open, /openExternalUrl\(url\)/);
+    assert.match(open, /"_blank", "noopener,noreferrer"/);
+    // The URL is rebuilt from validated ids, never taken from the citation.
+    assert.doesNotMatch(open, /openExternalUrl\(citation\.url\)/);
+    assert.doesNotMatch(open, /window\.open\(citation\.url/);
+    // Local citations keep the in-app document path.
+    assert.match(open, /selectArticle\(docId\)/);
+
+    for (const label of [ 'Online sources', 'Online tool calls', 'Online records', 'Last NCBI error' ]) {
+        assert.ok(source.includes(`["${label}"`), `missing diagnostics row ${label}`);
+    }
+});
+
 // ---- turn diagnostics ----------------------------------------------------
 
 test('the turn logs its shape, never the prompt or article text', () => {

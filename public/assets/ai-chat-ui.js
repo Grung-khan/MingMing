@@ -15,10 +15,29 @@ import { RenderAIMessageMarkdown } from "./ai-markdown.js";
 
 // ---- citations -----------------------------------------------------------
 
+// Online citations come from the confined NCBI session: `source: "online"`
+// plus a validated pmid or pmcid. Local citations keep their document shape.
+function isOnlineCitation(citation) {
+    return !!citation && typeof citation === "object" && citation.source === "online";
+}
+
+function onlineCitationLabel(citation) {
+    const barePmcid = typeof citation?.docId === "string" && /^PMC\d{1,9}$/i.test(citation.docId)
+        ? citation.docId.toUpperCase()
+        : "";
+    const pmcid = citation?.pmcid || barePmcid;
+    if (citation?.kind === "pmc" || pmcid) {
+        return pmcid ? `PMC · PMCID ${pmcid}` : "PMC";
+    }
+    const pmid = citation?.pmid || citation?.docId || "";
+    return pmid ? `PubMed · PMID ${pmid}` : "PubMed";
+}
+
 // A citation chip names the document and, when retrieval recorded it, where
 // it came from: the library plus the search query or the article read. The
 // provenance is UI metadata only - it is never persisted with the chat.
 function citationChipTitle(citation) {
+    if (isOnlineCitation(citation)) return typeof citation.url === "string" ? citation.url : "";
     const docLabel = `Docs #${citation?.docId}`;
     const via = citation && typeof citation === "object" ? citation.via : null;
     if (!via || typeof via.tool !== "string") return docLabel;
@@ -32,9 +51,28 @@ function citationChipTitle(citation) {
 }
 
 function citationChipLabel(citation) {
+    if (isOnlineCitation(citation)) return onlineCitationLabel(citation);
     const docLabel = `Docs #${citation?.docId}`;
     const title = citation?.title ? String(citation.title).trim() : "";
     return title ? `${title} · ${docLabel}` : docLabel;
+}
+
+// The external-link mark on an online chip: the source opens NCBI, not an
+// in-app article. Decorative - the label already names the source.
+function externalLinkIcon() {
+    return s.jsxs("svg", {
+        className: "mm-ai-citation-external w-2.5 h-2.5 flex-shrink-0",
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: 2,
+        "aria-hidden": "true",
+        children: [
+            s.jsx("path", { strokeLinecap: "round", strokeLinejoin: "round", d: "M14 4h6v6" }),
+            s.jsx("path", { strokeLinecap: "round", strokeLinejoin: "round", d: "M20 4 10 14" }),
+            s.jsx("path", { strokeLinecap: "round", strokeLinejoin: "round", d: "M19 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h6" })
+        ]
+    });
 }
 
 // One chip list for the chat thread and any AI explanation card. Without an
@@ -52,20 +90,28 @@ export function CitationChips({ citations, onOpenCitation }) {
             }),
             s.jsx("div", {
                 className: "mt-1 flex flex-wrap gap-1",
-                children: citations.map((citation, index) => s.jsx("button", {
-                    type: "button",
-                    className: "rounded-full border px-1.5 py-0.5 text-[10px] leading-snug",
-                    title: citationChipTitle(citation),
-                    disabled: !onOpenCitation,
-                    onClick: onOpenCitation ? () => onOpenCitation(citation) : void 0,
-                    style: {
-                        color: "var(--mm-exp-muted)",
-                        borderColor: "var(--mm-exp-border)",
-                        background: "var(--mm-exp-surface)",
-                        cursor: onOpenCitation ? "pointer" : "default"
-                    },
-                    children: citationChipLabel(citation)
-                }, citation?.docId || `citation-${index}`))
+                children: citations.map((citation, index) => {
+                    const online = isOnlineCitation(citation);
+                    return s.jsx("button", {
+                        type: "button",
+                        className: "rounded-full border px-1.5 py-0.5 text-[10px] leading-snug",
+                        title: citationChipTitle(citation),
+                        disabled: !onOpenCitation,
+                        onClick: onOpenCitation ? () => onOpenCitation(citation) : void 0,
+                        style: {
+                            color: "var(--mm-exp-muted)",
+                            borderColor: "var(--mm-exp-border)",
+                            background: "var(--mm-exp-surface)",
+                            cursor: onOpenCitation ? "pointer" : "default"
+                        },
+                        children: online
+                            ? s.jsxs("span", {
+                                className: "inline-flex items-center gap-1",
+                                children: [ citationChipLabel(citation), externalLinkIcon() ]
+                            })
+                            : citationChipLabel(citation)
+                    }, online ? `online-${citation?.docId || index}` : citation?.docId || `citation-${index}`);
+                })
             })
         ]
     });
