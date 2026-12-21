@@ -257,33 +257,34 @@ test('the RAM history adapter is per-article and isolated between instances', as
     const second = createReaderHistory();
 
     const thread = [ { id: 'm1', role: 'user', content: 'hello' } ];
-    assert.equal(first.save('lib-cardio::42', thread), true);
+    assert.equal(first.save('42', thread), true);
 
-    assert.deepEqual(first.load('lib-cardio::42'), thread);
-    assert.deepEqual(first.load('lib-cardio::43'), [], 'another article is a different thread');
-    assert.deepEqual(second.load('lib-cardio::42'), [], 'another adapter has its own Map');
+    assert.deepEqual(first.load('42'), thread);
+    assert.deepEqual(first.load('43'), [], 'another article is a different thread');
+    assert.deepEqual(second.load('42'), [], 'another adapter has its own Map');
 
     // load() hands out a copy: mutating it cannot corrupt the stored thread.
-    first.load('lib-cardio::42').push({ id: 'm2', role: 'user', content: 'mutated' });
-    assert.equal(first.load('lib-cardio::42').length, 1);
+    first.load('42').push({ id: 'm2', role: 'user', content: 'mutated' });
+    assert.equal(first.load('42').length, 1);
 
-    assert.equal(first.clear('lib-cardio::42'), true);
-    assert.deepEqual(first.load('lib-cardio::42'), []);
-    assert.equal(first.clear('lib-cardio::42'), false);
+    assert.equal(first.clear('42'), true);
+    assert.deepEqual(first.load('42'), []);
+    assert.equal(first.clear('42'), false);
     assert.equal(first.save('', thread), false, 'an empty scope is never stored');
 });
 
-test('a scope without a document id is neither stored nor loaded', async () => {
+test('an empty scope is neither stored nor loaded', async () => {
     const { createReaderHistory } = await load();
     const history = createReaderHistory();
     const thread = [ { id: 'm1', role: 'user', content: 'hello' } ];
 
-    for (const scope of [ 'lib-cardio::', 'lib-cardio', '::', '  ::  ' ]) {
+    for (const scope of [ '', '   ', null, undefined ]) {
         assert.equal(history.save(scope, thread), false, `${scope} must not be stored`);
         assert.deepEqual(history.load(scope), [], `${scope} must not be loaded`);
     }
-    assert.equal(history.save('::42', thread), true, 'a present document id is enough');
-    assert.deepEqual(history.load('::42'), thread);
+    // The scope is the document id alone: no library key, no separator.
+    assert.equal(history.save('42', thread), true);
+    assert.deepEqual(history.load('42'), thread);
 });
 
 test('history copies citations deeply on save and load', async () => {
@@ -296,17 +297,17 @@ test('history copies citations deeply on save and load', async () => {
         citations: [ { docId: '42', title: 'Heart failure', via: { tool: 'search_library', query: 'preload' } } ],
     } ];
 
-    assert.equal(history.save('lib::1', thread), true);
+    assert.equal(history.save('1', thread), true);
     thread[0].citations[0].docId = 'mutated-after-save';
     thread[0].citations[0].via.query = 'mutated-after-save';
 
-    const loaded = history.load('lib::1');
+    const loaded = history.load('1');
     assert.equal(loaded[0].citations[0].docId, '42');
     assert.equal(loaded[0].citations[0].via.query, 'preload');
 
     loaded[0].citations[0].docId = 'mutated-after-load';
     loaded[0].citations[0].via.query = 'mutated-after-load';
-    const again = history.load('lib::1');
+    const again = history.load('1');
     assert.equal(again[0].citations[0].docId, '42');
     assert.equal(again[0].citations[0].via.query, 'preload');
 });
@@ -322,9 +323,9 @@ test('the RAM history never touches web storage', async () => {
     });
     try {
         const history = createReaderHistory();
-        assert.equal(history.save('lib::1', [ { id: 'm1', role: 'user', content: 'x' } ]), true);
-        assert.equal(history.load('lib::1').length, 1);
-        assert.equal(history.clear('lib::1'), true);
+        assert.equal(history.save('1', [ { id: 'm1', role: 'user', content: 'x' } ]), true);
+        assert.equal(history.load('1').length, 1);
+        assert.equal(history.clear('1'), true);
     } finally {
         if (original === undefined) delete globalThis.localStorage;
         else globalThis.localStorage = original;
@@ -341,6 +342,24 @@ test('the module does not import the qbank or the reader adapter, and stores not
     assert.doesNotMatch(source, /localStorage|sessionStorage|indexedDB/);
     assert.match(source, /useAiChatSession\(\{/);
     assert.match(source, /scopeId:\s*articleKey/);
+    // The scope is the article id alone: no library key can leak into it.
+    assert.match(source, /const articleKey = articleDocIdOf\(article\);/);
+    assert.doesNotMatch(source, /libraryKeyOf/);
+});
+
+test('library registration cannot reset the thread: the scope is the doc id only', async () => {
+    const source = fs.readFileSync(MODULE, 'utf8');
+    // The reset effect watches the article scope only.
+    const reset = between(source, 'const resetThreadRef = React.useRef(chat.resetThread);', '}, [ articleKey ]);');
+    assert.match(reset, /resetThreadRef\.current\(articleKey\)/);
+
+    // A thread saved before the library key appears is the same thread after.
+    const { createReaderHistory } = await load();
+    const history = createReaderHistory();
+    const thread = [ { id: 'm1', role: 'user', content: 'sent before registration' } ];
+    assert.equal(history.save('391', thread), true);
+    assert.deepEqual(history.load('391'), thread);
+    assert.deepEqual(history.load('local:cardio::391'), [], 'the library key is never part of a scope');
 });
 
 test('the hook exposes no unused mode API (selection chip stays)', async () => {

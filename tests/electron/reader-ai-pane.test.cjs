@@ -264,6 +264,7 @@ test('the diagnostics block renders every probe row and is absent without data',
         libraryKey: 'lib-gi',
         dbIdPresent: true,
         registered: true,
+        libraryStatus: 'ready',
         grounding: true,
         independentReview: false,
         toolsDeclared: true,
@@ -282,7 +283,7 @@ test('the diagnostics block renders every probe row and is absent without data',
         findAll(details, node => node.type === 'dt').map(textOf),
         [
             'Article', 'Section', 'Section chars', 'Library', 'DB id', 'Registered',
-            'Grounding', 'Independent review', 'Tools declared', 'Tool calls',
+            'Library status', 'Grounding', 'Independent review', 'Tools declared', 'Tool calls',
             'Docs retrieved', 'Last AI error'
         ]
     );
@@ -295,6 +296,7 @@ test('the diagnostics block renders every probe row and is absent without data',
             'GI Library · lib-gi',
             'present',
             'yes',
+            'ready',
             'on',
             'off',
             'yes',
@@ -433,6 +435,53 @@ test('composer is labelled and the send button is disabled for an empty draft', 
     const send = first(tree, node => node.type === 'button' && node.props['aria-label'] === 'Send message');
     assert.ok(send);
     assert.equal(send.props.disabled, true);
+});
+
+// ---- library status ------------------------------------------------------
+
+test('pending library registration disables the composer and says it is connecting', () => {
+    const { pane } = paneApi({ states: [ 'hello' ] });
+    const sent = [];
+    const tree = pane.ReaderAiPane({
+        isAIAvailable: true,
+        libraryStatus: 'pending',
+        onSendMessage: text => sent.push(text),
+    });
+
+    assert.match(textOf(tree), /Library connecting\.\.\./);
+    assert.equal(first(tree, node => node.type === 'textarea').props.disabled, true);
+    assert.equal(sendButton(tree).props.disabled, true);
+    sendButton(tree).props.onClick();
+    assert.deepEqual(sent, [], 'nothing is sent while registration is unsettled');
+});
+
+test('unavailable library lets the chat answer but says so and offers a retry', () => {
+    const { pane } = paneApi({ states: [ 'hello' ] });
+    let retried = 0;
+    const tree = pane.ReaderAiPane({
+        isAIAvailable: true,
+        libraryStatus: 'unavailable',
+        onRetryLibrary: () => { retried += 1; },
+        onSendMessage: () => {},
+    });
+
+    assert.match(textOf(tree), /Library unavailable - answers without library tools\./);
+    assert.equal(first(tree, node => node.type === 'textarea').props.disabled, false);
+    assert.equal(sendButton(tree).props.disabled, false, 'a drafted message can still send');
+
+    const retry = first(tree, node => node.type === 'button' && node.props.className?.includes('mm-reader-ai-library-retry'));
+    assert.ok(retry, 'the retry button exists');
+    retry.props.onClick();
+    assert.equal(retried, 1);
+});
+
+test('off and ready show no library caption and keep the composer usable', () => {
+    const { pane } = paneApi();
+    for (const libraryStatus of [ 'off', 'ready', undefined ]) {
+        const tree = pane.ReaderAiPane({ isAIAvailable: true, libraryStatus, onSendMessage: () => {} });
+        assert.doesNotMatch(textOf(tree), /Library connecting|Library unavailable/);
+        assert.equal(first(tree, node => node.type === 'textarea').props.disabled, false);
+    }
 });
 
 test('while loading the composer offers Stop instead of Send', () => {

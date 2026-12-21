@@ -6461,10 +6461,22 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
     // heuristics; the AI commands do not. Register the same local id when the
     // chat opens and expose the library only once that registration landed.
     const [libraryRegisteredFor, setLibraryRegisteredFor] = r.useState("");
+    // The id whose registration failed, and a retry counter the effect watches.
+    // Both are keyed by id so a late failure from the previous library can
+    // never label the next one.
+    const [libraryRegistrationFailedFor, setLibraryRegistrationFailedFor] = r.useState("");
+    const [libraryRegistrationAttempt, setLibraryRegistrationAttempt] = r.useState(0);
+    // Clearing the failure first makes the retry read as "pending" again, so
+    // the composer stays disabled until the new attempt settles.
+    const retryLibraryRegistration = r.useCallback(() => {
+        setLibraryRegistrationFailedFor("");
+        setLibraryRegistrationAttempt(attempt => attempt + 1);
+    }, []);
     r.useEffect(() => {
         const id = databaseConfig?.id || "";
         if (!aiChatOpen || !/^local:/i.test(id)) {
             setLibraryRegisteredFor(previous => previous ? "" : previous);
+            setLibraryRegistrationFailedFor("");
             return;
         }
         let cancelled = !1;
@@ -6479,9 +6491,12 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                 await service.registerLocalDatabase(name);
                 if (cancelled) return;
                 setLibraryRegisteredFor(id);
+                setLibraryRegistrationFailedFor("");
                 Se.info("AI reader library", { id: id, registered: !0, grounding: groundingOn() }, "MedicalLibraryViewer");
             } catch {
                 if (cancelled) return;
+                setLibraryRegisteredFor("");
+                setLibraryRegistrationFailedFor(id);
                 Se.info("AI reader library", { id: id, registered: !1, grounding: groundingOn() }, "MedicalLibraryViewer");
                 Se.warn("AI chat library registration failed", { id }, "MedicalLibraryViewer");
             }
@@ -6489,7 +6504,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         return () => {
             cancelled = !0;
         };
-    }, [ aiChatOpen, databaseConfig?.id ]);
+    }, [ aiChatOpen, databaseConfig?.id, libraryRegistrationAttempt ]);
     const aiLibrary = aiChatOpen && aiLibraryKey && aiLibraryName && aiLibraryDbId && libraryRegisteredFor === aiLibraryDbId ? {
         libraryKey: aiLibraryKey,
         selected: {
@@ -6515,6 +6530,21 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         return result;
     };
     const aiSettings = Qe.getSettings();
+    // Grounding status for the composer caption. "pending" = the chat is open
+    // on a local library whose registration has not settled, so a send could
+    // ask for tools the pool cannot serve yet. "ready" = the registered id is
+    // this article's library. "unavailable" = registration failed (or the id
+    // can never register); the chat still answers, just without library tools.
+    // "off" = the user turned grounding off.
+    const aiLibraryRegistered = !!aiLibraryDbId && libraryRegisteredFor === aiLibraryDbId;
+    const aiLibraryRegistrationFailed = !!aiLibraryDbId && libraryRegistrationFailedFor === aiLibraryDbId;
+    const aiLibraryStatus = aiSettings.libraryGrounding !== !0
+        ? "off"
+        : aiLibraryRegistered
+            ? "ready"
+            : (aiLibraryRegistrationFailed || (aiChatOpen && !/^local:/i.test(aiLibraryDbId)))
+                ? "unavailable"
+                : "pending";
     // Read-only snapshot for the collapsible diagnostics block: what the next
     // turn will see, without the article text. toolsDeclared mirrors the guard
     // buildReaderTurn applies (grounding on and a usable registered library).
@@ -6528,6 +6558,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         libraryKey: aiLibraryKey,
         dbIdPresent: !!aiLibraryDbId,
         registered: !!libraryRegisteredFor && libraryRegisteredFor === aiLibraryDbId,
+        libraryStatus: aiLibraryStatus,
         grounding: aiSettings.libraryGrounding === !0,
         independentReview: aiSettings.independentReview === !0,
         toolsDeclared: aiSettings.libraryGrounding === !0 && !!aiLibrary,
@@ -6586,6 +6617,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
             title: "AI chat",
             libraryName: aiLibraryName,
             libraryGrounding: aiSettings.libraryGrounding === !0 && !!aiLibrary,
+            libraryStatus: aiLibraryStatus,
             independentReview: aiSettings.independentReview === !0,
             messages: aiChat.messages,
             isLoading: aiChat.isLoading,
@@ -6602,6 +6634,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
             onOpenSettings: () => dispatchOpenSettings(),
             onOpenCitation: openAiCitation,
             onPromptChip: question => sendAiMessage(question),
+            onRetryLibrary: retryLibraryRegistration,
             width: width
         })
     });
