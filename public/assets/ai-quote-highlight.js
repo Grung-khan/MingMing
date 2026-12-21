@@ -48,6 +48,10 @@ function truncate(text, max, marker = "...") {
 export function normalizeForMatch(text) {
     if (typeof text !== "string") return "";
     return text
+        .replace(/[\u2018\u2019]/g, "'")
+        .replace(/[\u201C\u201D]/g, '"')
+        .replace(/[\u2013\u2014]/g, "-")
+        .replace(/\u00a0/g, " ")
         .toLowerCase()
         .replace(/[*_`~]/g, "")
         .replace(/\s+/g, " ")
