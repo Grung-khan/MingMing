@@ -106,6 +106,7 @@ const DEFAULT_AI_SETTINGS = Object.freeze({
     libraryGrounding: !0,
     sendImages: !0,
     independentReview: !1,
+    conciseExplanations: !1,
     preferredModel: ""
 });
 
