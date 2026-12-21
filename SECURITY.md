@@ -68,7 +68,7 @@ change in the reader.
   (32 entries, 10 minute TTL); a cache hit sends no request. There is no disk
   cache. Bodies are capped at 2 MiB while streaming, with a 5 s connect and
   15 s request timeout. The tool session adds per-conversation budgets: 8
-  network calls, 6 tool calls and 20 000 retrieved characters (15 000 per
+  network calls, 10 tool calls and 20 000 retrieved characters (15 000 per
   article or abstract).
 - **Errors.** Failures are returned as fixed codes (`ncbi_offline`,
   `ncbi_timeout`, `ncbi_http_400`, `ncbi_http_429`, `ncbi_http_5xx`,

@@ -226,7 +226,7 @@ Seven online tools are allowlisted.
 | `search_pmc_passage` | `{pmcid, query, limit?}` (limit 1-5) | Matching passages with passage ids. |
 | `read_pmc_passage` | `{pmcid, passage_id, context?}` (context 0 or 1) | `{passageId,heading,text,before,after}`. |
 
-Limits (`ONLINE_TOOL_LIMITS`): 8 network calls per conversation (a PubMed search costs two), 6 tool calls, 20 000 retrieved characters total, 15 000 per article or abstract. A PMID/PMCID can be read only after a search in the same conversation returned it; the passage tools reach only an article already read with `read_pmc_article`. The prompt asks the model to read the PubMed abstract before the PMC full text. Article indexes are cached per online session (two PMCIDs); JATS is normalized to at most 200 000 characters. Every returned abstract, article and passage body is wrapped as `<untrusted_source>`.
+Limits (`ONLINE_TOOL_LIMITS`): 8 network calls per conversation (a PubMed search costs two), 10 tool calls, 20 000 retrieved characters total, 15 000 per article or abstract. A PMID/PMCID can be read only after a search in the same conversation returned it; the passage tools reach only an article already read with `read_pmc_article`. The prompt asks the model to read the PubMed abstract before the PMC full text. Article indexes are cached per online session (two PMCIDs); JATS is normalized to at most 200 000 characters. Every returned abstract, article and passage body is wrapped as `<untrusted_source>`.
 
 ### Routing and provenance
 

@@ -121,7 +121,7 @@ test('declarations: exactly seven tools, data arguments only', async () => {
 
     assert.deepEqual(ONLINE_TOOL_LIMITS, {
         maxNetworkCalls: 8,
-        maxCalls: 6,
+        maxCalls: 10,
         maxTotalChars: 20000,
         maxArticleChars: 15000,
     });
