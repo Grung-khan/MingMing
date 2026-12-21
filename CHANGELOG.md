@@ -4,6 +4,54 @@ All notable changes to MingMing will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.15.2] - 2026-12-21
+
+### Added
+
+- **AI lives in the explanation pane.** The floating AI chat and its draggable modal are gone. The explanation pane has `Explanation | AI` tabs; the AI tab holds the AI explanation card, the chat, suggested prompts, tool activity and source chips. AI Overview stays under the question stem.
+- **Per-bank Auto AI explanation.** A bank can prefetch its AI explanation as soon as a question loads, reveal it only after submit, and cache it. Persisting explanations is optional and, when on, writes a separate `ai-explanations.jsonl` beside the bank database - never IndexedDB. Chat is never persisted.
+- **Grounded AI with confined library access.** The AI can search and read only the library selected for that question bank, through a dedicated read-only SQLite handle with fixed commands. It ranks candidates from several queries, reads long articles by outline and passage instead of truncating them, and cites the documents it actually retrieved.
+- **Reader AI chat.** The article reader splits into article + AI chat on the right (bottom sheet at narrow desktop widths, full screen on mobile), resizable and remembered. Selected text can be sent with one action, and the chat is grounded in the open library, with per-article history in RAM.
+- **Editable AI prompts.** Chat and explanation prompts can be edited in Settings → AI, with variable hints, validation and reset. Safety guardrails stay fixed and are appended in code.
+- **AI settings.** Model preference with `Refresh` from the Gemini model list, independent review (hide the official answer and explanation from the AI), short explanations, send-images, explanation persistence and library grounding.
+- **AI diagnostics** in the qbank AI tab and the reader pane: references, library registration, tools declared, tool calls, retrieved documents, quote matches and last error - counts and state only.
+- **Study extras.** An AI digest of missed questions on results, attempt-aware tutor context, AI answers that become flashcards or notes, and verified library quotes highlighted in AI answers.
+
+### Changed
+
+- Question references load before the AI explanation, not only after answering.
+- The reader's AI library id is normalized from its real path; sending is gated while it registers, with a retry.
+- Prompt editors stay collapsed until clicked; the AI policy and disclaimer moved into the AI policy and data card.
+- The reader AI pane follows the article's typography and font size.
+
+### Fixed
+
+- Gemini rejected requests with an empty contents array; tool turns are now ordered correctly, and a capped tool loop forces a final text answer.
+- Exact AI service errors (rate limits, server demand) reach the UI instead of a generic message.
+- Long chats are windowed, and context-length errors are not retried.
+- Question images are fetched only from app origins, with a size cap and abort signal.
+- Backup import refuses the AI key store; Reset Progress keeps AI settings, prompts and per-bank preferences.
+- Cache keys no longer collide between banks; newer cached explanations are not overwritten by older disk rows; TOC tool output counts against the character budget.
+- Stale chat responses cannot write into the next question; chat history is scoped per bank.
+- Modern Dark and Modern Light accent controls are readable in every theme; the AI tab no longer leaves wasted margins or nested scrollbars.
+- The reader can search a library by doc id, and the doc id is shown in the article header.
+
+### Under the hood
+
+- New AI modules for prompt registration, bounded context, explanation caching, article indexing, library tools and grounding, quote verification, block digest, a shared chat core/UI and the reader chat.
+- Rust: confined read-only AI library commands, a per-bank AI explanation sidecar, and a document column resolver.
+- The gate now has eight steps and about 1,200 tests.
+
+### Downloads
+
+| Platform | File | Download |
+|---|---|---|
+| Android | `MingMing-0.15.2.apk` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.15.2/MingMing-0.15.2.apk) |
+| Windows | `MingMing_0.15.2_x64-setup.exe` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.15.2/MingMing_0.15.2_x64-setup.exe) |
+| Linux (deb) | `MingMing_0.15.2_amd64.deb` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.15.2/MingMing_0.15.2_amd64.deb) |
+| Linux (rpm) | `MingMing-0.15.2-1.x86_64.rpm` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.15.2/MingMing-0.15.2-1.x86_64.rpm) |
+| PWA (iOS / macOS / any browser) | `MingMing PWA` | [Open PWA](https://grung-khan.github.io/MingMing-pwa/) |
+
 ## [0.15.1] - 2026-12-20
 
 ### Added
