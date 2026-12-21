@@ -247,11 +247,13 @@ function ApiKeysDialog({open: t, initialKeys: a, onSave: s, onClose: i}) {
 function PromptEditorCard({ id }) {
     const definition = PROMPT_DEFINITIONS[id];
     const fieldId = `ai-prompt-${id.replace(".", "-")}`;
+    const bodyId = `${fieldId}-body`;
     const hintId = `${fieldId}-hint`;
     const errorId = `${fieldId}-errors`;
     const [draft, setDraft] = r.useState(() => getPromptTemplate(id));
     const [saved, setSaved] = r.useState(false);
     const [saveError, setSaveError] = r.useState("");
+    const [expanded, setExpanded] = r.useState(false);
     const textareaRef = r.useRef(null);
     const pendingSelection = r.useRef(null);
     const validation = validatePromptTemplate(id, draft);
@@ -267,6 +269,13 @@ function PromptEditorCard({ id }) {
             node.setSelectionRange(position, position);
         }
     }, [ draft ]);
+    // Expanding always lands the caret in the editor. Collapsing never saves,
+    // and a validation error keeps the editor open so it stays fixable.
+    r.useEffect(() => {
+        if (!expanded) return;
+        const node = textareaRef.current;
+        node && node.focus();
+    }, [ expanded ]);
     const insertVariable = name => {
         const token = "{{" + name + "}}";
         const node = textareaRef.current;
@@ -315,6 +324,22 @@ function PromptEditorCard({ id }) {
             "aria-hidden": "true",
             children: e.jsx("path", { d: "M4 5h16M4 12h10M4 19h7" })
         }),
+        collapsible: true,
+        open: expanded,
+        onOpenChange: setExpanded,
+        bodyId,
+        chevron: false,
+        badge: e.jsxs(e.Fragment, {
+            children: [ draft.length, " characters", " · ", isModified ? e.jsx("span", { children: "Modified" }) : e.jsx("span", { children: "Default" }) ]
+        }),
+        headerAction: e.jsx("button", {
+            type: "button",
+            className: "mm-btn mm-btn--sm",
+            "aria-expanded": expanded,
+            "aria-controls": bodyId,
+            onClick: () => setExpanded(current => !current),
+            children: expanded ? "Close" : "Edit"
+        }),
         children: e.jsxs("div", {
             className: "space-y-3 max-w-lg",
             children: [ e.jsx("label", {
@@ -355,22 +380,6 @@ function PromptEditorCard({ id }) {
                 },
                 onFocus: ev => { ev.currentTarget.style.borderColor = "var(--accent-primary)"; },
                 onBlur: ev => { ev.currentTarget.style.borderColor = "var(--border-color)"; }
-            }), e.jsxs("div", {
-                className: "flex items-center justify-between gap-2 text-[11px]",
-                style: {
-                    color: "var(--text-secondary)"
-                },
-                children: [ e.jsxs("span", {
-                    children: [ draft.length, " characters" ]
-                }), isModified ? e.jsx("span", {
-                    className: "font-semibold px-2 py-0.5 rounded-full",
-                    style: {
-                        backgroundColor: "var(--accent-primary)",
-                        color: "#fff",
-                        opacity: 0.85
-                    },
-                    children: "Modified"
-                }) : e.jsx("span", { children: "Default" }) ]
             }), e.jsx("p", {
                 id: hintId,
                 className: "text-[11px] leading-relaxed",
@@ -419,11 +428,12 @@ function PromptEditorCard({ id }) {
     });
 }
 
-// Read-only summary of what the AI sends and what it never sends. It lives in
-// Settings -> AI beside the AI features card: no toggle, no button, no storage.
+// Read-only summary of what the AI sends and what it never sends, plus the
+// medical disclaimer. It lives in Settings -> AI below the AI features card:
+// no toggle, no button, no storage.
 const AiPrivacyCard = () => {
     return e.jsxs(SettingsCard, {
-        title: "AI data and privacy",
+        title: "AI policy and data",
         description: "What leaves your device when you use AI.",
         icon: e.jsx(c, {
             size: 16
@@ -474,6 +484,13 @@ const AiPrivacyCard = () => {
                     color: "var(--text-secondary)"
                 },
                 children: "Library grounding reads only the selected library through a read-only connection."
+            }), e.jsx("p", {
+                className: "text-[11px] leading-relaxed",
+                style: {
+                    color: "var(--text-secondary)",
+                    opacity: 0.85
+                },
+                children: "AI-generated content can be wrong, incomplete, or outdated. It is for medical education and study only, not medical advice, diagnosis, or treatment. Always verify against the official explanation, the source article, or a clinician."
             }) ]
         })
     });
@@ -858,14 +875,6 @@ function AiSettingsPanel() {
                     }) ]
                 }) ]
             }) ]
-        }), e.jsx("div", {
-            className: "max-w-lg rounded-lg border p-3 text-xs leading-relaxed",
-            style: {
-                borderColor: "var(--border-color)",
-                backgroundColor: "var(--bg-secondary)",
-                color: "var(--text-secondary)"
-            },
-            children: "AI-generated content can be wrong, incomplete, or outdated. It is for medical education and study only, not medical advice, diagnosis, or treatment. Always verify against the official explanation, the source article, or a clinician."
         }), e.jsx(ApiKeysDialog, {
             open: w,
             initialKeys: l,
@@ -963,16 +972,25 @@ const SettingsModal = ({title, subtitle, onClose, children}) => {
 };
 
 // One shell for every settings panel. `collapsible` starts closed so long,
-// resource-driven lists do not push the rest of the page away.
-const SettingsCard = ({icon, title, description, tone, children, collapsible = !1, badge, headerAction, modalTitle, modalSummary, bare = !1}) => {
-    const [open, setOpen] = r.useState(!collapsible);
+// resource-driven lists do not push the rest of the page away. `open` makes the
+// state controlled, `bodyId` lets the header controls point at the body, and
+// `chevron: false` leaves the toggle to a caller-supplied headerAction.
+const SettingsCard = ({icon, title, description, tone, children, collapsible = !1, badge, headerAction, modalTitle, modalSummary, bare = !1, open: controlledOpen, onOpenChange, bodyId, chevron = !0}) => {
+    const [uncontrolledOpen, setUncontrolledOpen] = r.useState(!collapsible);
+    const isControlled = controlledOpen !== void 0;
+    const open = isControlled ? controlledOpen : uncontrolledOpen;
+    const setOpen = next => {
+        const value = "function" == typeof next ? next(open) : next;
+        isControlled || setUncontrolledOpen(value);
+        onOpenChange && onOpenChange(value);
+    };
     const [modalOpen, setModalOpen] = r.useState(!1);
     if (bare) return e.jsx("div", { className: "mm-settings-bare", children: children });
     const titleNode = e.jsxs(e.Fragment, {
         children: [ e.jsx("h2", {
             className: "mm-settings-card-title",
             children: title
-        }), !collapsible && description && e.jsx("p", {
+        }), description && e.jsx("p", {
             className: "mm-settings-card-desc",
             children: description
         }) ]
@@ -988,16 +1006,19 @@ const SettingsCard = ({icon, title, description, tone, children, collapsible = !
                 type: "button",
                 onClick: () => setOpen(v => !v),
                 className: "mm-settings-card-headbtn",
+                "aria-expanded": open,
+                "aria-controls": bodyId,
                 children: titleNode
             }) : e.jsx("div", { className: "mm-settings-card-headtext", children: titleNode }), badge != null && e.jsx("span", {
                 className: "mm-settings-card-badge",
                 children: badge
-            }), headerAction, collapsible && e.jsx("button", {
+            }), headerAction, collapsible && chevron && e.jsx("button", {
                 type: "button",
                 onClick: () => setOpen(v => !v),
                 className: "mm-settings-card-chevron",
                 "aria-label": (open ? "Collapse " : "Expand ") + title,
                 "aria-expanded": open,
+                "aria-controls": bodyId,
                 children: e.jsx("svg", {
                     width: 16, height: 16, viewBox: "0 0 24 24", fill: "none",
                     stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round",
@@ -1006,11 +1027,9 @@ const SettingsCard = ({icon, title, description, tone, children, collapsible = !
                 })
             }) ]
         }), (!collapsible || open) && e.jsx("div", {
+            id: bodyId,
             className: "mm-settings-card-body",
-            children: [ collapsible && description && e.jsx("p", {
-                className: "mm-settings-card-desc mb-3",
-                children: description
-            }), modalTitle ? e.jsxs("div", {
+            children: modalTitle ? e.jsxs("div", {
                 className: "mm-settings-manage",
                 children: [ e.jsx("span", {
                     className: "mm-settings-manage-summary",
@@ -1021,7 +1040,7 @@ const SettingsCard = ({icon, title, description, tone, children, collapsible = !
                     onClick: () => setModalOpen(!0),
                     children: "Manage"
                 }) ]
-            }) : children ]
+            }) : children
         }) ]
     });
     if (!modalTitle) return card;

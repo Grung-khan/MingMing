@@ -16,8 +16,28 @@ test('AI settings renders both editable prompt editors and the read-only note', 
   assert.match(SRC, /PromptEditorCard, \{ id: PROMPT_IDS\.CHAT_SYSTEM \}/);
   assert.match(SRC, /PromptEditorCard, \{ id: PROMPT_IDS\.EXPLANATION_STYLE \}/);
   assert.match(SRC, /walkthrough and flashcard prompts are internal and not editable/);
-  // The disclaimer stays in Settings -> AI, next to the connection card.
+  // The disclaimer stays in Settings -> AI, inside the policy card.
   assert.match(SRC, /AI-generated content can be wrong, incomplete, or outdated/);
+});
+
+test('prompt editors start collapsed and expand from the header', () => {
+  // Collapsed by default: the editor body is hidden until the user opens it.
+  assert.match(SRC, /const \[expanded, setExpanded\] = r\.useState\(false\)/);
+  assert.match(SRC, /collapsible: true/);
+  assert.match(SRC, /open: expanded/);
+  assert.match(SRC, /onOpenChange: setExpanded/);
+  assert.match(SRC, /bodyId/);
+  // The header and the Edit/Close button are real buttons wired to the body.
+  assert.match(SRC, /"aria-expanded": expanded/);
+  assert.match(SRC, /"aria-controls": bodyId/);
+  assert.match(SRC, /children: expanded \? "Close" : "Edit"/);
+  assert.match(SRC, /headerAction: e\.jsx\("button"/);
+  // Collapsed state still shows the char count and the Modified/Default badge.
+  assert.match(SRC, /badge: e\.jsxs\(e\.Fragment/);
+  // The body (textarea, chips, Save/Reset) only renders while expanded.
+  assert.match(SRC, /\(!collapsible \|\| open\) && e\.jsx\("div"/);
+  // Expanding moves focus into the textarea.
+  assert.match(SRC, /if \(!expanded\) return;[\s\S]*?node && node\.focus\(\)/);
 });
 
 test('prompt editor is accessible, validates, and Reset only edits the draft', () => {
