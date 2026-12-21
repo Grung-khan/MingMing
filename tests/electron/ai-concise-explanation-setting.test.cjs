@@ -126,6 +126,6 @@ test('the medical disclaimer is untouched', () => {
   const source = fs.readFileSync(USER_SETTINGS_PATH, 'utf8');
   assert.match(
     source,
-    /AI-generated content can be wrong, incomplete, or outdated\. It is for medical education and study only, not medical advice, diagnosis, or treatment\. Always verify against the official explanation, the source article, or a clinician\./
+    /AI-generated content can be wrong, incomplete, or outdated\. It is for medical education and study only, not medical advice, diagnosis, or treatment\. Always verify against the provided explanation, the source article, or a clinician\./
   );
 });

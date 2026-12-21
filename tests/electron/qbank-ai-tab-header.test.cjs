@@ -202,7 +202,7 @@ test('the AI explanation header is de-duplicated', () => {
 
   assert.match(card, /children: "Independent review"/, 'the badge stays');
   assert.equal(
-    (card.match(/children: "View official explanation"/g) || []).length,
+    (card.match(/children: "View provided explanation"/g) || []).length,
     1,
     'exactly one compact reveal button'
   );

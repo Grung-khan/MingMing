@@ -450,7 +450,7 @@ const AiPrivacyCard = () => {
                         color: "var(--text-secondary)"
                     },
                     children: [ e.jsx("li", {
-                        children: "The question stem, answer choices, correct answer, your answer and result, and the official explanation."
+                        children: "The question stem, answer choices, correct answer, your answer and result, and the provided explanation."
                     }), e.jsx("li", {
                         children: "Lab/table text and attempt history."
                     }), e.jsx("li", {
@@ -492,7 +492,7 @@ const AiPrivacyCard = () => {
                     color: "var(--text-secondary)",
                     opacity: 0.85
                 },
-                children: "AI-generated content can be wrong, incomplete, or outdated. It is for medical education and study only, not medical advice, diagnosis, or treatment. Always verify against the official explanation, the source article, or a clinician."
+                children: "AI-generated content can be wrong, incomplete, or outdated. It is for medical education and study only, not medical advice, diagnosis, or treatment. Always verify against the provided explanation, the source article, or a clinician."
             }) ]
         })
     });
@@ -833,7 +833,7 @@ function AiSettingsPanel() {
                             style: {
                                 color: "var(--text-secondary)"
                             },
-                            children: "The AI answers without seeing the marked correct answer, your answer, or the official explanation. It relies on the question and the library you select. Applies to AI explanations and chat."
+                            children: "The AI answers without seeing the marked answer, your answer, or the provided explanation. It relies on the question and the library you select. Applies to AI explanations and chat."
                         }) ]
                     }), e.jsx("div", {
                         className: "shrink-0 ml-4",

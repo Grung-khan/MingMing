@@ -256,7 +256,7 @@ export function buildQbankDiagnosticGroups(input = {}) {
             rows: [
                 ["Question references", questionReferencesLabel(referenceInput(source.references))],
                 ["Independent review", onOff(independentReview)],
-                ["Official context", officialContext],
+                ["Provided context", officialContext],
             ],
         },
         {

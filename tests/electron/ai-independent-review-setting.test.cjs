@@ -112,11 +112,11 @@ test('the authoritative-answer chat guardrail is conditional', async () => {
   const { CHAT_GUARDRAILS } = await loadRegistry();
   assert.match(
     CHAT_GUARDRAILS,
-    /When an official correct answer or explanation is supplied, it is authoritative\./
+    /When a marked answer and provided explanation are supplied, they are authoritative\./
   );
   assert.doesNotMatch(
     CHAT_GUARDRAILS,
-    /The official correct answer and explanation are authoritative\./,
+    /The marked answer and provided explanation are authoritative\./,
     'no unconditional authority claim is left'
   );
 });

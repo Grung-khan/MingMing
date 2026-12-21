@@ -237,14 +237,17 @@ test('header shows the library chip, badges and wired clear/close actions', () =
     assert.equal(closed, 1);
 });
 
-test('the library chip is honest when grounding is off and the review badge is opt-in', () => {
+test('the library chip is absent when grounding is off and present when on, and the review badge is opt-in', () => {
     const { pane } = paneApi();
+    const chip = tree => first(tree, node => typeof node.props?.className === 'string' && node.props.className.includes('mm-reader-ai-library-chip'));
 
     const ungrounded = pane.ReaderAiPane({ libraryName: 'Cardiology', libraryGrounding: false });
-    assert.match(textOf(ungrounded), /Library: Cardiology/);
+    assert.equal(chip(ungrounded), undefined, 'no chip while grounding is off');
     assert.doesNotMatch(textOf(ungrounded), /Grounded in/);
+    assert.doesNotMatch(textOf(ungrounded), /Library: Cardiology/);
 
     const grounded = pane.ReaderAiPane({ libraryName: 'Cardiology', libraryGrounding: true });
+    assert.ok(chip(grounded), 'the chip is present while grounding is on');
     assert.match(textOf(grounded), /Grounded in Cardiology/);
 
     // The adapter still passes the old prop; the badge only trusts the new one.

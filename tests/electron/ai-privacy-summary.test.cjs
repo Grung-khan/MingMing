@@ -31,7 +31,7 @@ test('the card lists what may be sent', () => {
   assert.match(CARD_SRC, /answer choices/);
   assert.match(CARD_SRC, /correct answer/);
   assert.match(CARD_SRC, /your answer and result/);
-  assert.match(CARD_SRC, /official explanation/);
+  assert.match(CARD_SRC, /provided explanation/);
   assert.match(CARD_SRC, /Lab\/table text/);
   assert.match(CARD_SRC, /image attachments/);
   assert.match(CARD_SRC, /attempt history/);

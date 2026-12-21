@@ -73,13 +73,11 @@ export function ReaderAiPane({
         if (typeof onSendMessage === "function") onSendMessage(question);
     };
 
-    // Always honest about what the chip means: the library is named even when
-    // grounding is off (it is then only a label, not a source).
+    // The chip is a grounding claim, so it renders only while grounding is on.
+    // With grounding off it would name a library that is not a source.
     const libraryChipLabel = libraryGrounding
         ? `Grounded in ${resolvedLibraryName || "library"}`
-        : resolvedLibraryName
-            ? `Library: ${resolvedLibraryName}`
-            : "";
+        : "";
 
     // Header snapshot, built by ai-diagnostics.js in the caller: counts and
     // state only, never article text. The panel is compact (icon-only summary)
