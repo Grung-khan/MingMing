@@ -14,6 +14,8 @@ const path = require('node:path');
 
 const QBNK = fs.readFileSync(path.join(process.cwd(), 'public', 'assets', 'qbank.js'), 'utf8');
 const AI_SESSION = fs.readFileSync(path.join(process.cwd(), 'public', 'assets', 'ai-chat-session.js'), 'utf8');
+const AI_GROUNDING = fs.readFileSync(path.join(process.cwd(), 'public', 'assets', 'ai-library-grounding.js'), 'utf8');
+const READER_CHAT = fs.readFileSync(path.join(process.cwd(), 'public', 'assets', 'reader-ai-chat.js'), 'utf8');
 
 function sliceBetween(source, startAnchor, endAnchor) {
     const start = source.indexOf(startAnchor);
@@ -46,9 +48,9 @@ function citationSourcesBody() {
 // ---- selection into the hook ----------------------------------------------
 
 test('all three session screens pass the selected library into the chat hook', () => {
-    const mounts = QBNK.match(/useAiTutorChat\(\{ library: aiLibrary, chatScope: progressKey, questionId: currentQuestion\?\.id \}\)/g) || [];
+    const mounts = QBNK.match(/useAiTutorChat\(\{ library: aiLibrary, chatScope: progressKey, questionId: currentQuestion\?\.id, onlineSession: onlineChatSession \}\)/g) || [];
     assert.equal(mounts.length, 3, 'one library-aware hook per session screen');
-    assert.match(QBNK, /function useAiTutorChat\(\{ library: library, chatScope: chatScope, questionId: questionId = null \} = \{\}\)/);
+    assert.match(QBNK, /function useAiTutorChat\(\{ library: library, chatScope: chatScope, questionId: questionId = null, onlineSession: onlineSession = null \} = \{\}\)/);
     assert.ok(
         !QBNK.includes('aiChat = useAiTutorChat()'),
         'no session screen mounts the hook without the selection'
@@ -230,6 +232,64 @@ test('the AI explanation seeds the chat once per explanation id', () => {
     assert.ok(QBNK.includes('if (String(aiExplanation.questionId) !== String(currentQuestion.id)) return;'), 'a stale explanation never seeds the next question');
     const seeds = QBNK.match(/aiChat\.seedExplanation\(aiExplanation\);/g) || [];
     assert.equal(seeds.length, 3, 'each session screen seeds its chat from the explanation state');
+});
+
+// ---- online sources -------------------------------------------------------
+
+function onlineSessionBody() {
+    return sliceBetween(QBNK, 'function qbankOnlineSourcesEnabled(', 'function useAiTutorChat(');
+}
+
+test('the online session needs the setting and the Tauri bridge', () => {
+    const body = onlineSessionBody();
+    assert.match(body, /geminiClient\.getSettings\(\)\.onlineSources === !0 && isAiLibraryAvailable\(\)/, 'the setting and the desktop bridge both gate it');
+    assert.match(body, /const readOnlineKey = \(\) => qbankOnlineSourcesEnabled\(\) \? "online" : "";/, 'the state is a key, not a session object');
+    assert.match(body, /const \[ onlineKey, setOnlineKey \] = i\.useState\(readOnlineKey\);/, 'the setting is read once at mount');
+    assert.match(body, /i\.useEffect\(\(\) => \{[\s\S]*?setOnlineKey\(readOnlineKey\(\)\);[\s\S]*?\}, \[ scopeKey \]\);/, 'and re-read only when the question changes');
+    assert.match(body, /if \(onlineSessionRef\.current\.key !== onlineKey\) \{/, 'the session is rebuilt only when the key changes');
+    assert.match(body, /session: onlineKey \? createOnlineToolSession\(\{/, 'no key, no session');
+    assert.match(body, /invoke: \(cmd, args\) => window\.__TAURI__\.core\.invoke\(cmd, args\)/, 'the one Tauri invoke');
+    assert.match(body, /onlineSessionRef\.current\.session\?\.reset\?\.\(\);/, 'a new question starts its budgets over');
+});
+
+test('the web build has no bridge, so it never opens an online session', () => {
+    const body = onlineSessionBody();
+    assert.match(body, /isAiLibraryAvailable\(\)/, 'the same bridge probe as library grounding');
+    assert.match(AI_GROUNDING, /globalThis\.window\?\.__TAURI__\?\.core\?\.invoke/, 'the probe reads the Tauri invoke');
+    assert.match(AI_GROUNDING, /return typeof invoke === "function";/, 'without it the probe is false');
+    assert.ok(!/window\.__TAURI__\.core\.invoke\(cmd, args\)[\s\S]*\? "online"/.test(body), 'the invoke is never reached without the key');
+});
+
+test('the online session reaches the chat core and its router', () => {
+    const wrapper = tutorChatBody();
+    assert.match(wrapper, /onlineSession: onlineSession,/, 'the wrapper forwards it unchanged');
+    assert.match(wrapper, /onlineGrounding: !!onlineSession/, 'the turn adapter declares online tools only with a session');
+    assert.match(AI_SESSION, /onlineSession = null \} = \{\}\)/, 'the core defaults to no online source');
+    assert.match(AI_SESSION, /if \(!onlineSessionRef\.current\) \{/, 'without one the library gate is unchanged');
+    assert.match(AI_SESSION, /sources\.push\(\{ source: "online", session: online, declarations: buildOnlineToolDeclarations\(\) \}\);/, 'the router composes it as a second source');
+});
+
+test('the qbank turn appends the online hint next to the local one', () => {
+    const turn = sliceBetween(QBNK, 'function buildQbankTurn(', 'function qbankOnlineSourcesEnabled(');
+    assert.match(turn, /const onlineTools = onlineGrounding === !0;/);
+    assert.match(turn, /tools: tools \|\| onlineTools/, 'online tools are declared without a local library');
+    assert.match(
+        turn,
+        /const libraryContext = \[\s*tools && selected\?\.name \? buildLibraryGroundingHint\(selected\.name\) : "",\s*onlineTools \? buildOnlineGroundingHint\(\) : ""\s*\]\.filter\(Boolean\)\.join\("\\n\\n"\);/,
+        'the local hint is kept verbatim when both sources exist'
+    );
+    assert.match(QBNK, /import \{ buildOnlineGroundingHint \} from "\.\/reader-ai-chat\.js";/, 'the hint text has one home');
+
+    const hint = sliceBetween(READER_CHAT, 'export function buildOnlineGroundingHint()', '// ---------------------------------------------------------------------------');
+    for (const rule of [
+        'Use short search terms, never the full vignette or question text.',
+        'Prefer local library excerpts when they answer the question.',
+        'Cite online sources only as [pmid:123] or [pmcid:PMC123]',
+        'Read the PubMed abstract before the PMC full text.',
+        'Say plainly when nothing is found.'
+    ]) {
+        assert.ok(hint.includes(rule), `the hint keeps: ${rule}`);
+    }
 });
 
 // ---- error mapping --------------------------------------------------------
