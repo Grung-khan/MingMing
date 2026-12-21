@@ -345,7 +345,46 @@ test('the tool session row follows selection, resolution and grounding', () => {
     assert.match(QBNK, /grounding: geminiClient\.getSettings\(\)\.libraryGrounding/);
 });
 
-// ---- explanation request lifecycle --------------------------------------
+// ---- stop controls ------------------------------------------------------
+
+test('both AI surfaces offer a wired Stop while a request runs', () => {
+    const ui = aiTabUi();
+    const composer = ui.slice(ui.indexOf('mm-ai-composer-row'));
+    assert.match(composer, /isLoading \? s\.jsx\("button", \{/);
+    assert.match(composer, /onClick: onStopChat/);
+    assert.match(composer, /"aria-label": "Stop AI response"/);
+    assert.match(composer, /disabled: !draft\.trim\(\) \|\| isLoading \|\| libraryBusy \|\| !isAIAvailable/, 'send stays disabled while loading');
+
+    assert.match(ui, /explanationRunning && s\.jsx\("button", \{/);
+    assert.match(ui, /onClick: onStopExplanation/);
+    assert.match(ui, /"aria-label": "Stop AI explanation"/);
+
+    assert.match(tutorChatBody(), /stop: chat\.stop/, 'the wrapper exposes the machine stop');
+    const hook = explanationHook();
+    assert.match(hook, /stop: stop,/, 'the explanation hook exposes stop');
+    const stop = sliceBetween(hook, 'const stop = i.useCallback', '// Prefetch:');
+    assert.match(stop, /controller\.abort\(\)/, 'it aborts the current controller');
+    assert.match(stop, /if \(abortRef\.current !== controller\) return;/, 'a superseded run never clears the newer state');
+});
+
+// ---- seeded explanation as explicit context ----------------------------
+
+test('the seeded AI explanation rides in mode_instructions, capped', () => {
+    const src = QBNK;
+    const turn = sliceBetween(src, 'function buildQbankTurn(', 'function useAiTutorChat(');
+    assert.match(turn, /priorExplanationContext\(messages\)/, 'the turn adapter includes the bounded seed');
+
+    const helperSource = sliceBetween(src, 'function priorExplanationContext(', 'function buildQbankTurn(');
+    // eslint-disable-next-line no-new-func
+    const priorExplanationContext = new Function(`${helperSource}; return priorExplanationContext;`)();
+
+    const tenK = 'x'.repeat(10000);
+    const block = priorExplanationContext([ { role: 'assistant', kind: 'ai-explanation', content: tenK } ]);
+    assert.ok(block.startsWith('Prior AI explanation (context):\n'), 'the block is labelled');
+    assert.equal(block.length, 'Prior AI explanation (context):\n'.length + 6000, 'a 10k explanation is capped at 6000');
+    assert.equal(priorExplanationContext([ { role: 'user', content: 'hi' } ]), '', 'no seed, no block');
+});
+
 
 test('explanation tool events are guarded by the current controller', () => {
     const hook = explanationHook();

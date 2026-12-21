@@ -1302,6 +1302,16 @@ function suggestedQuestionsForContext(context) {
     return Array.from(new Set(suggestions)).slice(0, 4);
 }
 
+// The seeded ai-explanation message is display/history material: the transport
+// trims a leading assistant turn, so a follow-up could be sent without the
+// explanation it refers to. This bounded copy rides in mode_instructions,
+// which trimming never touches. One block, latest seed only.
+function priorExplanationContext(messages) {
+    const latest = (Array.isArray(messages) ? messages : []).slice().reverse().find(message => "ai-explanation" === message?.kind && "string" == typeof message?.content && message.content.trim());
+    if (!latest) return "";
+    return `Prior AI explanation (context):\n${latest.content.trim().slice(0, 6000)}`;
+}
+
 // Pure turn assembly: the adapter decides what goes to the model, the neutral
 // machine decides when and how the request runs.
 function buildQbankTurn({ messages, latestUserMessage, context, library, sendImages = !0 }) {
@@ -1320,7 +1330,8 @@ function buildQbankTurn({ messages, latestUserMessage, context, library, sendIma
     const modeInstructions = [
         chatModeSnippet(chatModeForIntent(intent)),
         walkthroughSummary ? `Saved walkthrough grounding:\n${walkthroughSummary}` : "",
-        memory ? `Rolling tutoring memory:\n- What the student asked: ${memory.studentAskSummary}\n- What has already been explained: ${memory.explainedSummary}\n- Unresolved misconception: ${memory.unresolvedMisconceptions}\n- Current teaching goal: ${memory.teachingGoal}` : ""
+        memory ? `Rolling tutoring memory:\n- What the student asked: ${memory.studentAskSummary}\n- What has already been explained: ${memory.explainedSummary}\n- Unresolved misconception: ${memory.unresolvedMisconceptions}\n- Current teaching goal: ${memory.teachingGoal}` : "",
+        priorExplanationContext(messages)
     ].filter(Boolean).join("\n\n");
     const selection = library || {};
     const selected = selection.selected || null;
@@ -1458,6 +1469,7 @@ function useAiTutorChat({ library: library, chatScope: chatScope, questionId: qu
         toolStats: chat.toolStats,
         toolsDropped: toolsDropped,
         sendMessage: sendMessage,
+        stop: chat.stop,
         clearChat: clearChat,
         reset: reset,
         setContext: setContext,
@@ -2130,6 +2142,18 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
         }
     }, []);
     const generate = i.useCallback(() => run(!1), [ run ]), regenerate = i.useCallback(() => run(!0), [ run ]);
+    // Stop: abort the current request and settle the card to idle. Only the
+    // controller that is still current may clear the state, so a run that was
+    // already superseded never wipes the newer one.
+    const stop = i.useCallback(() => {
+        const controller = abortRef.current;
+        if (!controller) return;
+        controller.abort();
+        if (abortRef.current !== controller) return;
+        abortRef.current = null;
+        setToolStats(emptyToolStats());
+        setState(aiExplanationIdleState());
+    }, []);
     // Prefetch: one background explanation per question, only with the bank's
     // Auto setting on, the AI tab usable, and the disk merge finished. The
     // controller aborts the request when the question changes or unmounts.
@@ -2176,6 +2200,7 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
         ...state,
         generate: generate,
         regenerate: regenerate,
+        stop: stop,
         reset: reset,
         clearSaved: clearSaved,
         toolStats: toolStats,
@@ -3033,7 +3058,7 @@ const buildQbankDiagnostics = ({ available, explanation, prefetchEnabled, refere
     });
 };
 
-function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, error: error = null, questionId: questionId = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveToNote: onSaveToNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], toolActivity: toolActivity = null, toolsDropped: toolsDropped = !1, aiExplanation: aiExplanation = null, onGenerateExplanation: onGenerateExplanation, onRegenerateExplanation: onRegenerateExplanation, independentReview: independentReview = !1, onTabChange: onTabChange, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, libraryOptions: libraryOptions = [], libraryKey: libraryKey = null, libraryEnabled: libraryEnabled = !1, libraryBusy: libraryBusy = !1, libraryMissingKey: libraryMissingKey = null, libraryError: libraryError = null, onSelectLibrary: onSelectLibrary, onToggleLibrary: onToggleLibrary, onOpenCitation: onOpenCitation, className: className = "", style: style, mode: mode = "pane", quoteSources: quoteSources = null}) {
+function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, error: error = null, questionId: questionId = null, isAIAvailable: isAIAvailable = !1, hasSavedChat: hasSavedChat, onSendMessage: onSendMessage, onStopChat: onStopChat, onClearChat: onClearChat, onOpenSettings: onOpenSettings, onSaveToNote: onSaveToNote, onMakeFlashcard: onMakeFlashcard, suggestedQuestions: suggestedQuestions = [], toolActivity: toolActivity = null, toolsDropped: toolsDropped = !1, aiExplanation: aiExplanation = null, onGenerateExplanation: onGenerateExplanation, onRegenerateExplanation: onRegenerateExplanation, onStopExplanation: onStopExplanation, independentReview: independentReview = !1, onTabChange: onTabChange, prefetchEnabled: prefetchEnabled = !1, onTogglePrefetch: onTogglePrefetch, persistenceEnabled: persistenceEnabled = !1, onClearSaved: onClearSaved, libraryOptions: libraryOptions = [], libraryKey: libraryKey = null, libraryEnabled: libraryEnabled = !1, libraryBusy: libraryBusy = !1, libraryMissingKey: libraryMissingKey = null, libraryError: libraryError = null, onSelectLibrary: onSelectLibrary, onToggleLibrary: onToggleLibrary, onOpenCitation: onOpenCitation, className: className = "", style: style, mode: mode = "pane", quoteSources: quoteSources = null}) {
     // The explanation card is the single visible copy of the seeded AI
     // explanation. The seeded assistant message stays in the hook's history
     // (it is part of the conversation sent to the model) but is filtered out
@@ -3319,6 +3344,32 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                     isLoading: explanationRunning,
                     fallbackLabel: explanationToolActivity ? explanationToolActivity.label : "Generating AI explanation...",
                     source: "explanation"
+                }), explanationRunning && s.jsx("button", {
+                    type: "button",
+                    onClick: onStopExplanation,
+                    className: "mm-ai-mini-action inline-flex items-center justify-center rounded transition-colors",
+                    style: {
+                        width: "32px",
+                        height: "32px",
+                        color: "var(--mm-exp-muted)"
+                    },
+                    title: "Stop AI explanation",
+                    "aria-label": "Stop AI explanation",
+                    children: s.jsx("svg", {
+                        className: "w-4 h-4",
+                        fill: "none",
+                        viewBox: "0 0 24 24",
+                        stroke: "currentColor",
+                        strokeWidth: 2,
+                        "aria-hidden": "true",
+                        children: s.jsx("rect", {
+                            x: "6",
+                            y: "6",
+                            width: "12",
+                            height: "12",
+                            rx: "1.5"
+                        })
+                    })
                 }), "ready" === explanationStatus && s.jsxs("div", {
                     className: "min-w-0",
                     children: [ s.jsx("div", {
@@ -3574,7 +3625,10 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
             style: {
                 backgroundColor: "var(--mm-exp-surface)",
                 paddingInline: "var(--mm-exp-pad)",
-                paddingBottom: "calc(0.375rem + env(safe-area-inset-bottom, 0px))"
+                // No visual padding when the device has no inset; the safe area
+                // is still respected on a phone.
+                paddingTop: 0,
+                paddingBottom: "env(safe-area-inset-bottom, 0px)"
             },
             children: [ libraryMissingKey && s.jsx("p", {
                 className: "text-[10px] leading-snug",
@@ -3601,9 +3655,17 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                         "aria-label": "Ask about this question",
                         rows: 1,
                         className: "mm-ai-composer-input flex-1 resize-none rounded-lg border px-2.5 py-1.5 text-[13px] outline-none transition-colors",
+                        wrap: "soft",
                         style: {
                             maxHeight: "96px",
                             minWidth: "120px",
+                            // The field is edge-to-edge vertically; horizontal
+                            // padding stays. Long unbroken text wraps instead of
+                            // growing a horizontal scrollbar.
+                            paddingBlock: 0,
+                            overflowX: "hidden",
+                            whiteSpace: "pre-wrap",
+                            overflowWrap: "anywhere",
                             borderColor: "var(--mm-exp-border)",
                             backgroundColor: "var(--mm-exp-surface)",
                             color: "var(--mm-exp-fg)"
@@ -3613,7 +3675,33 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                             el.style.height = "0", el.style.height = Math.min(el.scrollHeight, 96) + "px";
                         },
                         disabled: isLoading || !isAIAvailable
-                    }), s.jsx("button", {
+                    }), isLoading ? s.jsx("button", {
+                        type: "button",
+                        onClick: onStopChat,
+                        className: "flex items-center justify-center w-7 h-7 rounded-lg transition-all duration-200 flex-shrink-0",
+                        style: {
+                            background: "var(--mm-exp-surface)",
+                            color: "var(--mm-exp-muted)",
+                            cursor: "pointer"
+                        },
+                        title: "Stop AI response",
+                        "aria-label": "Stop AI response",
+                        children: s.jsx("svg", {
+                            className: "w-4 h-4",
+                            fill: "none",
+                            viewBox: "0 0 24 24",
+                            stroke: "currentColor",
+                            strokeWidth: 2,
+                            "aria-hidden": "true",
+                            children: s.jsx("rect", {
+                                x: "6",
+                                y: "6",
+                                width: "12",
+                                height: "12",
+                                rx: "1.5"
+                            })
+                        })
+                    }) : s.jsx("button", {
                         type: "button",
                         onClick: sendMessage,
                         disabled: !draft.trim() || isLoading || libraryBusy || !isAIAvailable,
@@ -6107,6 +6195,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         hasSavedChat: aiChat.hasSavedChat,
         suggestedQuestions: aiChat.suggestedQuestions,
         onSendMessage: aiChat.sendMessage,
+        onStopChat: aiChat.stop,
         onClearChat: () => {
             aiChat.clearChat();
             aiExplanation.reset();
@@ -6115,6 +6204,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         aiExplanation: aiExplanation,
         onGenerateExplanation: aiExplanation.generate,
         onRegenerateExplanation: aiExplanation.regenerate,
+        onStopExplanation: aiExplanation.stop,
         prefetchEnabled: prefetchEnabled,
         onTogglePrefetch: togglePrefetch,
         persistenceEnabled: aiExplanation.persistenceEnabled,
@@ -13428,6 +13518,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         hasSavedChat: aiChat.hasSavedChat,
         suggestedQuestions: aiChat.suggestedQuestions,
         onSendMessage: aiChat.sendMessage,
+        onStopChat: aiChat.stop,
         onClearChat: () => {
             aiChat.clearChat();
             aiExplanation.reset();
@@ -13436,6 +13527,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         aiExplanation: aiExplanation,
         onGenerateExplanation: aiExplanation.generate,
         onRegenerateExplanation: aiExplanation.regenerate,
+        onStopExplanation: aiExplanation.stop,
         prefetchEnabled: prefetchEnabled,
         onTogglePrefetch: togglePrefetch,
         persistenceEnabled: aiExplanation.persistenceEnabled,
@@ -19583,6 +19675,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         hasSavedChat: aiChat.hasSavedChat,
         suggestedQuestions: aiChat.suggestedQuestions,
         onSendMessage: aiChat.sendMessage,
+        onStopChat: aiChat.stop,
         onClearChat: () => {
             aiChat.clearChat();
             aiExplanation.reset();
@@ -19591,6 +19684,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         aiExplanation: aiExplanation,
         onGenerateExplanation: aiExplanation.generate,
         onRegenerateExplanation: aiExplanation.regenerate,
+        onStopExplanation: aiExplanation.stop,
         prefetchEnabled: prefetchEnabled,
         onTogglePrefetch: togglePrefetch,
         persistenceEnabled: aiExplanation.persistenceEnabled,

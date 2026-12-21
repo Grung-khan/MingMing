@@ -204,3 +204,23 @@ test('thread and composer lose the extra vertical padding', () => {
   assert.match(ui, /className: "mm-ai-composer flex flex-col gap-1 py-1\.5 flex-shrink-0"/);
   assert.doesNotMatch(ui, /mm-ai-composer[^"]*border-t/);
 });
+
+test('the entry field has no vertical padding and never scrolls sideways', () => {
+  const ui = aiTabUi(readQbank());
+  const field = sliceBetween(ui, 'ref: textareaRef,', 'onInput:');
+
+  // Horizontal padding and the 96px autosize cap are unchanged.
+  assert.match(field, /px-2\.5/);
+  assert.match(field, /maxHeight: "96px"/);
+  assert.match(field, /paddingBlock: 0/);
+  assert.match(field, /overflowX: "hidden"/);
+  assert.match(field, /whiteSpace: "pre-wrap"/);
+  assert.match(field, /overflowWrap: "anywhere"/);
+  assert.match(field, /wrap: "soft"/);
+
+  // The composer stays pinned; its bottom is only the device safe area.
+  const composer = aiTabUi(readQbank());
+  assert.match(composer, /paddingTop: 0/);
+  assert.match(composer, /paddingBottom: "env\(safe-area-inset-bottom, 0px\)"/);
+  assert.match(composer, /flex-shrink-0/);
+});
