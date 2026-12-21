@@ -1167,6 +1167,18 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         --wrong-answer-bg: #F8E9E6;
         --hammer-filter: none;
         --answer-choice-text: var(--text-primary);
+        /* Accent foregrounds. The accent is orange, so accent-backed controls
+           need dark ink: the default white sits at 2.85:1. */
+        --mm-accent-ink: #000000;
+        --primary-foreground: #FFFFFF;
+        --accent-foreground: #24292F;
+      }
+      :root[data-theme='dark'] {
+        /* The dark theme's accent is orange too: dark ink reads at 8.9:1,
+           white only 2.1:1. --primary stays the blue from index.css. */
+        --mm-accent-ink: #0D1117;
+        --primary-foreground: #0D1117;
+        --accent-foreground: #FFFFFF;
       }
       :root[data-theme='surgical-scrub'] {
         color-scheme: dark;
@@ -1202,6 +1214,8 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         --quiz-correct-text: #66BB6A;
         --quiz-incorrect-bg: #3A1A1A;
         --quiz-incorrect-text: #EF5350;
+        /* The teal accent is mid-light: dark ink reads at 6.2:1, white 3.0:1. */
+        --mm-accent-ink: #0F1419;
 
         /* HSL bridge: compiled utilities in index.css consume
            hsl(var(--x)) triplets, which cannot read the hex tokens above. */
@@ -1285,6 +1299,8 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         --quiz-correct-text: #4ADE80;
         --quiz-incorrect-bg: #3A1A18;
         --quiz-incorrect-text: #F87171;
+        /* Gold is a light accent: dark ink reads at 13.5:1, white 1.4:1. */
+        --mm-accent-ink: #171208;
 
         /* HSL bridge: compiled utilities in index.css consume
            hsl(var(--x)) triplets, which cannot read the hex tokens above. */
@@ -1942,7 +1958,8 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
         --mm-shadow-3: 0 18px 44px color-mix(in srgb, var(--mm-shadow-color) 24%, transparent), 0 6px 14px color-mix(in srgb, var(--mm-shadow-color) 14%, transparent);
         --mm-lift: -3px;
         --mm-tilt: 6deg;
-        --mm-accent-ink: #FFFFFF;
+        /* Rose accent at 4.55:1 with the oxblood ink; white is 4.15:1. */
+        --mm-accent-ink: #171012;
         --mm-duration-fast: 150ms;
         --mm-duration-base: 240ms;
       }
@@ -5028,6 +5045,12 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   --mm-exp-border: var(--nbme-border, var(--border-color));
   --mm-exp-surface: var(--nbme-content-bg, var(--bg-secondary));
   --mm-exp-accent: var(--nbme-primary, var(--accent-primary));
+  /* Pinned accent foreground. A page colour re-points --primary-foreground to
+     the page background on the document root while a session is mounted, which
+     would leave accent-backed buttons (sent message, Generate, Send) with the
+     page background as text. --mm-accent-ink is theme-owned and never
+     re-pointed, so it stays paired with --accent-primary. */
+  --mm-exp-accent-ink: var(--mm-accent-ink, #FFFFFF);
   /* The DB explanation sets these inline: the same family, size and line
      height keeps AI prose visually identical to the official text. The size
      is inherited from the pane container so a Preferences font-size change
@@ -5041,6 +5064,11 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 }
 .mm-explanation-tabs--pane {
   --mm-exp-pad: 16px;
+}
+/* The classic light theme's session skin uses its blue --nbme-primary, not the
+   orange app accent: that pair's own foreground is the readable one. */
+:root[data-theme='light'] .nbme-quiz .mm-explanation-tabs {
+  --mm-exp-accent-ink: var(--nbme-primary-fg, #FFFFFF);
 }
 .mm-explanation-tabs-bar {
   flex-wrap: nowrap;
