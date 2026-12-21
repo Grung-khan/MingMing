@@ -688,3 +688,267 @@ test('the article tools have their own activity labels', async () => {
     assert.ok(failed.label.includes('passage not found'));
     assert.ok(failed.label.length <= 120);
 });
+
+// ---- tool activity with context (round + args) ----------------------------
+
+test('read_article result names the article title and doc id', async () => {
+    const { describeToolEvent } = await load();
+
+    const event = describeToolEvent(
+        'read_article',
+        'result',
+        { ok: true, data: { docId: '42', title: 'Heart Failure', text: 'SECRET BODY TEXT' } },
+        { args: { doc_id: '42' }, round: 1, maxRounds: 3 },
+    );
+
+    assert.equal(event.tone, 'success');
+    assert.ok(event.label.includes('Heart Failure'));
+    assert.ok(event.label.includes('#42'));
+    assert.ok(!event.label.includes('SECRET BODY TEXT'));
+    assert.ok(event.label.startsWith('Round 1/3 · '));
+
+    // A long-article outline is called out, and its heading text never leaks.
+    const outline = describeToolEvent(
+        'read_article',
+        'result',
+        {
+            ok: true,
+            data: {
+                docId: '42',
+                title: 'Heart Failure',
+                text: 'preview',
+                outline: { headings: [{ text: 'SECRET HEADING' }, { text: 'Another' }] },
+            },
+        },
+        { args: { doc_id: '42' } },
+    );
+    assert.equal(outline.label, 'Read "Heart Failure" (#42) · outline, 2 headings');
+    assert.ok(!outline.label.includes('SECRET HEADING'));
+});
+
+test('search and read calls name their targets without content', async () => {
+    const { describeToolEvent } = await load();
+
+    assert.deepEqual(describeToolEvent('search_library', 'call', undefined, { args: { query: 'heart failure' } }), {
+        label: 'Searching library for "heart failure"',
+        tone: 'neutral',
+    });
+    assert.deepEqual(describeToolEvent('search_toc', 'call', undefined, { args: { query: 'ren' } }), {
+        label: 'Searching topics for "ren"',
+        tone: 'neutral',
+    });
+    assert.deepEqual(describeToolEvent('browse_toc', 'call', undefined, { args: { parent_id: 7 } }), {
+        label: 'Browsing TOC under #7',
+        tone: 'neutral',
+    });
+    assert.deepEqual(describeToolEvent('read_article', 'call', undefined, { args: { doc_id: '42' } }), {
+        label: 'Reading article #42',
+        tone: 'neutral',
+    });
+    assert.deepEqual(describeToolEvent('outline_article', 'call', undefined, { args: { doc_id: '42' } }), {
+        label: 'Checking structure of article #42',
+        tone: 'neutral',
+    });
+    assert.deepEqual(
+        describeToolEvent('search_article', 'call', undefined, { args: { doc_id: '42', query: 'murmur' } }),
+        { label: 'Searching article #42 for "murmur"', tone: 'neutral' },
+    );
+    assert.deepEqual(
+        describeToolEvent('read_passage', 'call', undefined, { args: { doc_id: '42', passage_id: 'p3' } }),
+        { label: 'Reading passage #p3 in article #42', tone: 'neutral' },
+    );
+});
+
+test('query prefixes are bounded and sanitized', async () => {
+    const { describeToolEvent } = await load();
+
+    const raw = `<b>${'a'.repeat(200)}</b>\n\t${'b'.repeat(50)}`;
+    const event = describeToolEvent('search_library', 'call', undefined, { args: { query: raw } });
+
+    assert.equal(event.tone, 'neutral');
+    assert.ok(!event.label.includes('<'));
+    assert.ok(!event.label.includes('>'));
+    assert.ok(!event.label.includes('\n'));
+    assert.ok(!event.label.includes('\t'));
+
+    const prefix = 'Searching library for "';
+    assert.ok(event.label.startsWith(prefix));
+    assert.ok(event.label.endsWith('"'));
+    const quoted = event.label.slice(prefix.length, -1);
+    assert.ok(quoted.length <= 48, `query prefix was ${quoted.length} chars`);
+});
+
+test('result labels report counts for search, TOC, outline and article', async () => {
+    const { describeToolEvent } = await load();
+    const context = { args: {}, round: 2, maxRounds: 3 };
+
+    assert.equal(
+        describeToolEvent('search_library', 'result', { ok: true, data: { results: [{}, {}] } }, context).label,
+        'Round 2/3 · Library search: 2 docs',
+    );
+    assert.equal(
+        describeToolEvent('search_library', 'result', { ok: true, data: { results: [] } }, context).label,
+        'Round 2/3 · Library search: no matches',
+    );
+    assert.equal(
+        describeToolEvent(
+            'search_toc',
+            'result',
+            { ok: true, data: { entries: [{}, {}, {}], truncated: true } },
+            context,
+        ).label,
+        'Round 2/3 · Topic search: 3 entries · more available',
+    );
+    assert.equal(
+        describeToolEvent('search_toc', 'result', { ok: true, data: { entries: [{}] } }, context).label,
+        'Round 2/3 · Topic search: 1 entry',
+    );
+    assert.equal(
+        describeToolEvent('browse_toc', 'result', { ok: true, data: { nodes: [{}] } }, context).label,
+        'Round 2/3 · TOC: 1 entry',
+    );
+    assert.equal(
+        describeToolEvent(
+            'outline_article',
+            'result',
+            { ok: true, data: { docId: '7', title: 'Renal', headings: [{}, {}] } },
+            context,
+        ).label,
+        'Round 2/3 · Outline "Renal": 2 headings',
+    );
+    assert.equal(
+        describeToolEvent(
+            'search_article',
+            'result',
+            { ok: true, data: { docId: '7', matches: [{}, {}] } },
+            context,
+        ).label,
+        'Round 2/3 · Article search: 2 passages matched',
+    );
+    assert.equal(
+        describeToolEvent(
+            'read_passage',
+            'result',
+            { ok: true, data: { docId: '7', passageId: 'p2', heading: 'Evaluation', text: 'body' } },
+            context,
+        ).label,
+        'Round 2/3 · Read passage #p2 · "Evaluation"',
+    );
+});
+
+test('find_articles never echoes the question', async () => {
+    const { describeToolEvent } = await load();
+    const question = 'A 54-year-old patient with crushing chest pain and ST elevation?';
+
+    const call = describeToolEvent('find_articles', 'call', undefined, { args: { question } });
+    assert.deepEqual(call, { label: 'Finding candidate articles', tone: 'neutral' });
+    assert.ok(!call.label.includes('chest pain'));
+
+    const result = describeToolEvent(
+        'find_articles',
+        'result',
+        { ok: true, data: { candidates: [{}, {}], queriesTried: [question] } },
+        { args: { question } },
+    );
+    assert.equal(result.label, 'Found 2 candidate articles');
+    assert.ok(!result.label.includes('chest'));
+});
+
+test('result labels never echo retrieved content', async () => {
+    const { describeToolEvent } = await load();
+    const secret = 'SECRET_TOKEN_XYZ';
+
+    const cases = [
+        ['read_article', { ok: true, data: { docId: '1', title: 'T', text: secret, outline: { headings: [{ text: secret }] } } }],
+        ['search_library', { ok: true, data: { results: [{ snippet: secret }] } }],
+        ['find_articles', { ok: true, data: { candidates: [{ snippet: secret }], queriesTried: [secret] } }],
+        ['search_article', { ok: true, data: { docId: '1', matches: [{ text: secret, heading: secret }] } }],
+        ['read_passage', { ok: true, data: { docId: '1', passageId: 'p1', heading: 'H', text: secret, before: secret, after: secret } }],
+        ['outline_article', { ok: true, data: { docId: '1', title: 'T', headings: [{ text: secret }] } }],
+    ];
+
+    for (const [tool, outcome] of cases) {
+        const event = describeToolEvent(tool, 'result', outcome, { args: {} });
+        assert.ok(!event.label.includes(secret), `${tool} leaked content: ${event.label}`);
+    }
+});
+
+test('a failure reason never carries an absolute path', async () => {
+    const { describeToolEvent } = await load();
+
+    const reasons = [
+        'open /home/alice/.local/share/MingMing/local-databases/secret.db failed',
+        'cannot read C:\\Users\\alice\\secret.db',
+        'fetch file:///home/alice/secret.db failed',
+    ];
+
+    for (const reason of reasons) {
+        const event = describeToolEvent('read_article', 'result', { ok: false, reason }, { args: {} });
+        assert.equal(event.tone, 'error');
+        assert.ok(!event.label.includes('/home/alice'), event.label);
+        assert.ok(!event.label.includes('C:\\Users'), event.label);
+        assert.ok(!event.label.includes('file://'), event.label);
+        assert.ok(!event.label.includes('secret.db'), event.label);
+        assert.ok(event.label.includes('<path>'), event.label);
+    }
+});
+
+test('a fixed error sentence wins over a raw reason', async () => {
+    const { describeToolEvent } = await load();
+
+    const event = describeToolEvent(
+        'search_library',
+        'result',
+        {
+            ok: false,
+            error: 'The library could not be read.',
+            reason: 'open /home/alice/secret.db failed',
+        },
+        { args: {} },
+    );
+
+    assert.deepEqual(event, {
+        label: 'Library search failed: The library could not be read.',
+        tone: 'error',
+    });
+});
+
+test('every label stays within 120 characters', async () => {
+    const { describeToolEvent } = await load();
+    const long = 'x'.repeat(400);
+    const context = { round: 3, maxRounds: 3 };
+
+    const cases = [
+        ['search_library', 'call', undefined, { ...context, args: { query: long } }],
+        ['search_library', 'result', { ok: true, data: { results: [{}, {}] } }, context],
+        ['read_article', 'result', { ok: true, data: { docId: long, title: long, outline: { headings: [{}, {}] } } }, context],
+        ['read_article', 'result', { ok: false, reason: long }, context],
+        ['read_passage', 'call', undefined, { ...context, args: { doc_id: long, passage_id: long } }],
+        ['read_passage', 'result', { ok: true, data: { passageId: long, heading: long } }, context],
+    ];
+
+    for (const [tool, phase, outcome, ctx] of cases) {
+        const event = describeToolEvent(tool, phase, outcome, ctx);
+        assert.ok(event.label.length <= 120, `${tool} ${phase}: ${event.label.length} chars`);
+        assert.ok(['neutral', 'success', 'error'].includes(event.tone));
+    }
+});
+
+test('three-argument calls keep the legacy labels', async () => {
+    const { describeToolEvent } = await load();
+
+    assert.deepEqual(describeToolEvent('search_library', 'call'), {
+        label: 'Searching library...',
+        tone: 'neutral',
+    });
+    assert.deepEqual(describeToolEvent('search_library', 'result', { ok: true }), {
+        label: 'Library search finished',
+        tone: 'success',
+    });
+    assert.deepEqual(describeToolEvent('find_articles', 'result', { ok: false }), {
+        label: 'Library lookup failed',
+        tone: 'error',
+    });
+    // A context without a round adds no prefix.
+    assert.equal(describeToolEvent('search_library', 'call', undefined, { args: {} }).label, 'Searching library...');
+});

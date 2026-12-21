@@ -338,60 +338,263 @@ const TOOL_EVENT_TEXT = Object.freeze({
     }),
 });
 
-// A short single-line reason: tags removed, control characters flattened,
-// bounded so an activity line stays one line.
-function sanitizeReason(value) {
+// The activity line is one line of UI text. Every part echoed from the model
+// or the library is bounded here so a long query, a long title or a long
+// failure reason can never stretch it.
+const LABEL_MAX_CHARS = 120;
+const QUERY_MAX_CHARS = 48;
+const DOC_TITLE_MAX_CHARS = 40;
+const ID_MAX_CHARS = 24;
+const REASON_MAX_CHARS = 80;
+
+// The verb in "{verb} failed: ...", per tool.
+const TOOL_VERB = Object.freeze({
+    search_library: "Library search",
+    search_toc: "Topic search",
+    browse_toc: "Topic browsing",
+    read_article: "Article read",
+    find_articles: "Library lookup",
+    outline_article: "Article structure",
+    search_article: "Article search",
+    read_passage: "Passage read",
+    default: "Library tool",
+});
+
+// Flatten arbitrary text to one bounded line: tags removed, control characters
+// (including newlines) flattened, whitespace collapsed.
+function flattenLine(value, max) {
     if (value === null || value === undefined) return "";
-    return String(value)
+    const text = String(value)
         .replace(/<[^>]*>/g, " ")
-        .replace(/[\u0000-\u001F\u007F]/g, " ")
+        .replace(/[\u0000-\u001F\u007F-\u009F]/g, " ")
         .replace(/\s+/g, " ")
-        .trim()
-        .slice(0, 80);
+        .trim();
+    return max ? text.slice(0, max).trim() : text;
 }
 
+// Replace path-like runs so a reason can never leak a location:
+// file://..., C:\..., and absolute /... paths.
+function stripPathRuns(text) {
+    return String(text)
+        .replace(/\bfile:\/\/\S+/gi, "<path>")
+        .replace(/\b[A-Za-z]:[\\/][^\s"'<>|]+/g, "<path>")
+        .replace(/(^|[\s("'=])\/[^\s"'<>)\]]+/g, "$1<path>");
+}
+
+function sanitizeQuery(value) {
+    return flattenLine(value, QUERY_MAX_CHARS);
+}
+
+function sanitizeDocTitle(value) {
+    return flattenLine(value, DOC_TITLE_MAX_CHARS);
+}
+
+// Ids are minimal tokens. A path-shaped value is reduced to <path>, and a
+// value that is only a path marker is dropped by the caller's fallback.
+function sanitizeId(value) {
+    return flattenLine(stripPathRuns(flattenLine(value)), ID_MAX_CHARS);
+}
+
+// A short single-line reason: tags removed, control characters flattened,
+// paths masked, bounded so an activity line stays one line.
+function sanitizeReason(value) {
+    return stripPathRuns(flattenLine(value, REASON_MAX_CHARS));
+}
+
+// The fixed sentence carried by outcome.error, or "" when there is none.
+function fixedErrorSentence(error) {
+    if (error === null || error === undefined) return "";
+    if (error instanceof Error) return error.message;
+    if (typeof error === "object") return error.message ?? error.code ?? "";
+    return error;
+}
+
+// outcome.error wins over outcome.reason: an error is a fixed sentence, while
+// a reason is raw text that still needs its paths masked.
 function eventReason(outcome) {
     if (outcome instanceof Error) return sanitizeReason(outcome.message);
     if (outcome && typeof outcome === "object") {
+        if (outcome.error !== undefined && outcome.error !== null && outcome.error !== "") {
+            return sanitizeReason(fixedErrorSentence(outcome.error));
+        }
         return sanitizeReason(outcome.reason ?? outcome.message ?? outcome.code);
     }
     return sanitizeReason(outcome);
 }
 
-// How many candidates a find_articles result reports. The executor returns
-// { ok, data: { candidates } }; a direct { candidates } shape is accepted too.
+// The model-visible payload of a result: { ok, data } from the executor, or a
+// direct data object from a caller that already unwrapped it.
+function outcomePayload(outcome) {
+    if (!outcome || typeof outcome !== "object" || Array.isArray(outcome)) return {};
+    if (outcome.data && typeof outcome.data === "object" && !Array.isArray(outcome.data)) return outcome.data;
+    return outcome;
+}
+
+function listLength(payload, key) {
+    return payload && Array.isArray(payload[key]) ? payload[key].length : 0;
+}
+
+function counted(count, singular, plural) {
+    return `${count} ${count === 1 ? singular : plural}`;
+}
+
+// How many candidates a find_articles result reports.
 function candidateCount(outcome) {
-    if (!outcome || typeof outcome !== "object") return 0;
-    const direct = Array.isArray(outcome.candidates) ? outcome.candidates : null;
-    if (direct) return direct.length;
-    const nested = outcome.data && Array.isArray(outcome.data.candidates) ? outcome.data.candidates : [];
-    return nested.length;
+    const data = outcomePayload(outcome);
+    return Array.isArray(data.candidates) ? data.candidates.length : 0;
+}
+
+function roundPrefix(context) {
+    if (!context || typeof context !== "object") return "";
+    if (context.round === null || context.round === undefined || context.maxRounds === null || context.maxRounds === undefined) {
+        return "";
+    }
+    const round = Number(context.round);
+    const maxRounds = Number(context.maxRounds);
+    if (!Number.isFinite(round) || !Number.isFinite(maxRounds) || round <= 0 || maxRounds <= 0) return "";
+    return `Round ${Math.trunc(round)}/${Math.trunc(maxRounds)} · `;
+}
+
+// What the AI is doing right now, from the arguments it sent. Deliberately
+// reads only navigation fields: a question, a document body or a snippet is
+// never touched.
+function richCallLabel(toolName, args) {
+    const a = args && typeof args === "object" && !Array.isArray(args) ? args : {};
+
+    switch (toolName) {
+        case "search_library": {
+            const query = sanitizeQuery(a.query);
+            return query ? `Searching library for "${query}"` : "";
+        }
+        case "search_toc": {
+            const query = sanitizeQuery(a.query);
+            return query ? `Searching topics for "${query}"` : "";
+        }
+        case "browse_toc": {
+            const id = sanitizeId(a.parent_id ?? a.parentId ?? a.id);
+            return id ? `Browsing TOC under #${id}` : "";
+        }
+        case "read_article": {
+            const id = sanitizeId(a.doc_id ?? a.docId);
+            return id ? `Reading article #${id}` : "";
+        }
+        case "find_articles":
+            // Never the question itself.
+            return "Finding candidate articles";
+        case "outline_article": {
+            const id = sanitizeId(a.doc_id ?? a.docId);
+            return id ? `Checking structure of article #${id}` : "";
+        }
+        case "search_article": {
+            const id = sanitizeId(a.doc_id ?? a.docId);
+            const query = sanitizeQuery(a.query);
+            if (id && query) return `Searching article #${id} for "${query}"`;
+            if (id) return `Searching article #${id}`;
+            return "";
+        }
+        case "read_passage": {
+            const passageId = sanitizeId(a.passage_id ?? a.passageId);
+            const docId = sanitizeId(a.doc_id ?? a.docId);
+            if (passageId && docId) return `Reading passage #${passageId} in article #${docId}`;
+            if (passageId) return `Reading passage #${passageId}`;
+            return "";
+        }
+        default:
+            return "";
+    }
+}
+
+// What came back, as short counts and identifiers. Only metadata fields are
+// read: no text, snippet, before/after, heading text or preview is echoed.
+function richResultLabel(toolName, outcome) {
+    const data = outcomePayload(outcome);
+
+    switch (toolName) {
+        case "search_library": {
+            const count = listLength(data, "results");
+            return count ? `Library search: ${counted(count, "doc", "docs")}` : "Library search: no matches";
+        }
+        case "search_toc": {
+            const count = listLength(data, "entries");
+            const more = data.truncated ? " · more available" : "";
+            return `Topic search: ${counted(count, "entry", "entries")}${more}`;
+        }
+        case "browse_toc":
+            return `TOC: ${counted(listLength(data, "nodes"), "entry", "entries")}`;
+        case "read_article": {
+            const docId = sanitizeId(data.docId ?? data.id);
+            const title = sanitizeDocTitle(data.title);
+            let label = title ? `Read "${title}"` : "Read article";
+            if (docId) label += ` (#${docId})`;
+            const outline = data.outline;
+            if (outline && typeof outline === "object" && Array.isArray(outline.headings)) {
+                label += ` · outline, ${counted(outline.headings.length, "heading", "headings")}`;
+            }
+            return label;
+        }
+        case "find_articles":
+            return `Found ${counted(candidateCount(outcome), "candidate article", "candidate articles")}`;
+        case "outline_article": {
+            const title = sanitizeDocTitle(data.title);
+            const headings = counted(listLength(data, "headings"), "heading", "headings");
+            if (title) return `Outline "${title}": ${headings}`;
+            const docId = sanitizeId(data.docId ?? data.id);
+            if (docId) return `Outline article #${docId}: ${headings}`;
+            return `Article outline: ${headings}`;
+        }
+        case "search_article":
+            return `Article search: ${counted(listLength(data, "matches"), "passage", "passages")} matched`;
+        case "read_passage": {
+            const passageId = sanitizeId(data.passageId ?? data.passage_id);
+            const heading = sanitizeDocTitle(data.heading);
+            let label = passageId ? `Read passage #${passageId}` : "Read passage";
+            if (heading) label += ` · "${heading}"`;
+            return label;
+        }
+        default:
+            return "";
+    }
 }
 
 // The activity line for one tool call or its result. It carries a label and a
 // tone only: never article text, and never more than 120 characters.
-export function describeToolEvent(toolName, phase, outcome) {
+//
+// `context` is optional: { args, round, maxRounds }. Without it the legacy
+// labels are kept verbatim. With it, the line names the operation and its
+// metadata, and is prefixed with "Round r/m · " when the round is known.
+export function describeToolEvent(toolName, phase, outcome, context) {
     const known = typeof toolName === "string" && Object.prototype.hasOwnProperty.call(TOOL_EVENT_TEXT, toolName);
     const tool = known ? TOOL_EVENT_TEXT[toolName] : TOOL_EVENT_TEXT.default;
+    const hasContext = Boolean(context && typeof context === "object" && !Array.isArray(context));
+    const prefix = roundPrefix(context);
 
-    if (phase !== "result") return { label: tool.call, tone: "neutral" };
+    const bounded = (label) => {
+        const text = String(label ?? "");
+        const room = Math.max(0, LABEL_MAX_CHARS - prefix.length);
+        return `${prefix}${text.slice(0, room)}`.slice(0, LABEL_MAX_CHARS);
+    };
+
+    if (phase !== "result") {
+        const rich = hasContext ? richCallLabel(toolName, context.args) : "";
+        return { label: bounded(rich || tool.call), tone: "neutral" };
+    }
 
     const failed =
         outcome instanceof Error ||
         (outcome && typeof outcome === "object" && (outcome.ok === false || Boolean(outcome.error)));
 
     if (!failed) {
-        if (toolName === "find_articles") {
-            const count = candidateCount(outcome);
-            return {
-                label: `Found ${count} candidate article${count === 1 ? "" : "s"}`,
-                tone: "success",
-            };
+        if (hasContext) {
+            const rich = richResultLabel(toolName, outcome);
+            if (rich) return { label: bounded(rich), tone: "success" };
         }
-        return { label: tool.success, tone: "success" };
+        if (toolName === "find_articles") {
+            return { label: bounded(`Found ${counted(candidateCount(outcome), "candidate article", "candidate articles")}`), tone: "success" };
+        }
+        return { label: bounded(tool.success), tone: "success" };
     }
 
+    const verb = known ? TOOL_VERB[toolName] : TOOL_VERB.default;
     const reason = eventReason(outcome);
-    const label = reason ? `${tool.failure}: ${reason}` : tool.failure;
-    return { label: label.slice(0, 120), tone: "error" };
+    return { label: bounded(reason ? `${verb} failed: ${reason}` : `${verb} failed`), tone: "error" };
 }
