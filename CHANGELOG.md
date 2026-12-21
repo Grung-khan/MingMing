@@ -35,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - Stale chat responses cannot write into the next question; chat history is scoped per bank.
 - Modern Dark and Modern Light accent controls are readable in every theme; the AI tab no longer leaves wasted margins or nested scrollbars.
 - The reader can search a library by doc id, and the doc id is shown in the article header.
+- The in-session flashcard sheet is pinned to the right edge instead of relying on utility class order.
 
 ### Under the hood
 

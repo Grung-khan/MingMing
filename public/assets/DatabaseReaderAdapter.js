@@ -2048,7 +2048,12 @@ const WALKTHROUGH_MODE_LABELS = {
             className: "flashcard-modal-wrapper p-0 gap-0 flex flex-col " + (p ? "w-full sm:w-full max-w-none sm:max-w-none" : "w-full sm:w-[400px]"),
             style: {
                 backgroundColor: "var(--reader-bg-primary)",
-                borderLeft: "1px solid var(--reader-border-color)"
+                borderLeft: "1px solid var(--reader-border-color)",
+                // Pin the sheet to the physical right edge. The logical start
+                // is cancelled first so a later right: 0 always wins, even in RTL.
+                insetInlineStart: "auto",
+                left: "auto",
+                right: 0
             },
             children: [ n.jsx(We, {
                 className: "sr-only",
