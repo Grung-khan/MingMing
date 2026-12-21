@@ -833,6 +833,31 @@ mod tests {
     }
 
     #[test]
+    fn compact_frees_a_full_file_for_the_next_append() {
+        let root = temp_root("compact-full");
+        let (_db, cache) = bank(&root);
+
+        // A file at the cap: every append is refused until it is compacted.
+        let f = File::create(&cache).unwrap();
+        f.set_len(MAX_FILE_BYTES).unwrap();
+        drop(f);
+        let refused = append_entry(&cache, &entry("q1", "h1", "small")).unwrap();
+        assert!(!refused.written);
+        assert_eq!(refused.reason.as_deref(), Some("cache full"));
+
+        // The sparse tail is not JSON, so compaction drops it and shrinks the
+        // file below the cap.
+        let compacted = compact_file(&cache).unwrap();
+        assert_eq!(compacted.kept, 0);
+        assert_eq!(compacted.dropped, 1);
+
+        let written = append_entry(&cache, &entry("q1", "h1", "small")).unwrap();
+        assert!(written.written);
+        assert_eq!(read_entries(&cache).unwrap(), vec![entry("q1", "h1", "small")]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn unregistered_db_id_is_rejected() {
         let pool = DbPool::new(2);
         let err = cache_path_for(&pool, "local:never-registered").unwrap_err();

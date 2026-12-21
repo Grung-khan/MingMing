@@ -512,6 +512,218 @@ test('the LRU never evicts the pinned active bank', async () => {
     for (const key of active) assert.ok(cache.getCachedExplanation(key), 'the active bank survived');
 });
 
+// ---------------------------------------------------------------------------
+// Disk maintenance: compaction, backfill dedupe, path scrubbing
+// ---------------------------------------------------------------------------
+
+test('a large load compacts the sidecar once and merges only the newest identities', async () => {
+    const rows = [];
+    for (let i = 1; i <= 5000; i += 1) {
+        rows.push({
+            qid: String(i),
+            promptHash: 'h',
+            model: 'm',
+            text: `text ${i}`,
+            createdAt: i,
+            cacheKey: `bank::${i}::h::m::c`
+        });
+    }
+    const calls = installTauri((command) => {
+        if (command === 'db_ai_cache_read') return rows;
+        if (command === 'db_ai_cache_compact') return { kept: 300, dropped: 4700 };
+        throw new Error(`unexpected command ${command}`);
+    });
+    try {
+        const cache = await freshModule();
+        assert.deepEqual(await cache.loadBankCache('local:bank'), { loaded: cache.MEMORY_LIMIT, skipped: 0 });
+        assert.deepEqual(calls.map((call) => call.command), ['db_ai_cache_read', 'db_ai_cache_compact']);
+        // The newest identities were merged, the oldest ones did not fit.
+        assert.ok(cache.getCachedExplanation('bank::5000::h::m::c'));
+        assert.equal(cache.getCachedExplanation('bank::1::h::m::c'), null);
+    } finally {
+        removeWindow();
+    }
+});
+
+test('a pinned bank cannot exceed the memory cap or swallow another bank', async () => {
+    const bankKey = 'local:active';
+    const encoded = encodeURIComponent(bankKey);
+    const rows = [];
+    for (let i = 1; i <= 5000; i += 1) {
+        rows.push({
+            qid: String(i),
+            promptHash: 'h',
+            model: 'm',
+            text: `text ${i}`,
+            createdAt: i,
+            cacheKey: `${encoded}::${i}::h::m::c`
+        });
+    }
+    installTauri((command) => {
+        if (command === 'db_ai_cache_read') return rows;
+        if (command === 'db_ai_cache_compact') return { kept: 300, dropped: 4700 };
+        throw new Error(`unexpected command ${command}`);
+    });
+    try {
+        const cache = await freshModule();
+        cache.pinBankCache(bankKey);
+        await cache.loadBankCache('local:active-db');
+        // Another bank loads far past the cap.
+        for (let i = 1; i <= 400; i += 1) {
+            cache.putCachedExplanation(`local%3Aother::${i}::h::m::c`, entry(String(i)));
+        }
+
+        const pinnedHits = [];
+        for (let i = 1; i <= 5000; i += 1) {
+            if (cache.getCachedExplanation(`${encoded}::${i}::h::m::c`)) pinnedHits.push(i);
+        }
+        const otherHits = [];
+        for (let i = 1; i <= 400; i += 1) {
+            if (cache.getCachedExplanation(`local%3Aother::${i}::h::m::c`)) otherHits.push(i);
+        }
+        assert.ok(pinnedHits.length <= cache.MEMORY_LIMIT, 'the pinned bank is capped');
+        assert.ok(otherHits.length > 0, 'the pin leaves room for another bank');
+        assert.ok(pinnedHits.includes(5000), 'the newest pinned entry survives');
+        assert.ok(pinnedHits.length + otherHits.length <= cache.MEMORY_LIMIT);
+    } finally {
+        removeWindow();
+    }
+});
+
+test('a loaded entry is not appended to disk again', async () => {
+    const key = 'bank::1::h::m::c';
+    const prov = { contextSignature: 'ctx', referencesSignature: 'refs', libraryKey: 'lib', grounding: true, model: 'm', createdAt: 5 };
+    const row = { qid: '1', promptHash: 'h', model: 'm', text: 'saved answer', createdAt: 5, cacheKey: key, provenance: prov };
+    const appends = [];
+    installTauri((command, args) => {
+        if (command === 'db_ai_cache_read') return [row];
+        if (command === 'db_ai_cache_append') {
+            appends.push(args.req.entry);
+            return { written: true, bytes: 1 };
+        }
+        throw new Error(`unexpected command ${command}`);
+    });
+    try {
+        const cache = await freshModule();
+        await cache.loadBankCache('local:bank');
+        const loaded = cache.getCachedExplanation(key, { ...prov, createdAt: undefined });
+        assert.ok(loaded);
+        // A backfill of the entry just loaded must be a no-op, twice over.
+        assert.deepEqual(await cache.persistExplanation('local:bank', key, loaded), { written: true });
+        assert.deepEqual(await cache.persistExplanation('local:bank', key, loaded), { written: true });
+        assert.equal(appends.length, 0);
+    } finally {
+        removeWindow();
+    }
+});
+
+test('concurrent persists of one entry append a single line', async () => {
+    const appends = [];
+    installTauri((command, args) => {
+        if (command === 'db_ai_cache_append') {
+            appends.push(args.req.entry);
+            return { written: true, bytes: 1 };
+        }
+        throw new Error(`unexpected command ${command}`);
+    });
+    try {
+        const cache = await freshModule();
+        const key = 'bank::2::h::m::c';
+        const e = entry('2', 'same text');
+        const results = await Promise.all([
+            cache.persistExplanation('local:bank', key, e),
+            cache.persistExplanation('local:bank', key, e),
+            cache.persistExplanation('local:bank', key, e)
+        ]);
+        assert.deepEqual(results, [{ written: true }, { written: true }, { written: true }]);
+        assert.equal(appends.length, 1);
+    } finally {
+        removeWindow();
+    }
+});
+
+test('a full sidecar is compacted once and the append retried once', async () => {
+    let appends = 0;
+    const calls = installTauri((command) => {
+        if (command === 'db_ai_cache_append') {
+            appends += 1;
+            return appends === 1
+                ? { written: false, bytes: 0, reason: 'cache full' }
+                : { written: true, bytes: 9 };
+        }
+        if (command === 'db_ai_cache_compact') return { kept: 1, dropped: 1 };
+        throw new Error(`unexpected command ${command}`);
+    });
+    try {
+        const cache = await freshModule();
+        assert.deepEqual(await cache.persistExplanation('local:bank', 'bank::1::h::m::c', entry()), { written: true });
+        assert.deepEqual(calls.map((call) => call.command), [
+            'db_ai_cache_append',
+            'db_ai_cache_compact',
+            'db_ai_cache_append'
+        ]);
+    } finally {
+        removeWindow();
+    }
+});
+
+test('an error reason is scrubbed of absolute paths and capped', async () => {
+    const leaks = [
+        'AI cache: open /home/me/.local/share/MingMing/local-databases/bank/ai-explanations.jsonl: Permission denied',
+        'AI cache: open C:\\Users\\me\\AppData\\Roaming\\MingMing\\ai-explanations.jsonl: Permission denied',
+        'AI cache: open file:///home/me/bank/ai-explanations.jsonl: Permission denied'
+    ];
+    for (const leaked of leaks) {
+        installTauri(() => {
+            throw new Error(leaked);
+        });
+        try {
+            const cache = await freshModule();
+            const result = await cache.compactBankCache('local:bank');
+            assert.equal(result.reason, 'AI cache: open <path>: Permission denied', leaked);
+        } finally {
+            removeWindow();
+        }
+    }
+
+    installTauri(() => {
+        throw new Error('x'.repeat(1000));
+    });
+    try {
+        const cache = await freshModule();
+        const result = await cache.compactBankCache('local:bank');
+        assert.equal(result.reason.length, 301, '300 chars plus the ellipsis');
+        assert.ok(result.reason.endsWith('…'));
+    } finally {
+        removeWindow();
+    }
+});
+
+test('a row whose cacheKey disagrees with its stored fields is skipped', async () => {
+    const rows = [
+        { qid: '1', promptHash: 'h', text: 'match', createdAt: 1, cacheKey: 'bank::1::h::m::c' },
+        { qid: '2', promptHash: 'h', text: 'wrong qid', createdAt: 1, cacheKey: 'bank::9::h::m::c' },
+        { qid: '3', promptHash: 'h', text: 'wrong hash', createdAt: 1, cacheKey: 'bank::3::other::m::c' },
+        { qid: '4', promptHash: 'h', text: 'encoded bank', createdAt: 1, cacheKey: 'bank%3A%3Ax::4::h::m::c' },
+        { qid: '5', promptHash: 'h', text: 'bad percent', createdAt: 1, cacheKey: 'bank::%E0%A4%A::h::m::c' }
+    ];
+    installTauri((command) => {
+        assert.equal(command, 'db_ai_cache_read');
+        return rows;
+    });
+    try {
+        const cache = await freshModule();
+        assert.deepEqual(await cache.loadBankCache('local:bank'), { loaded: 2, skipped: 3 });
+        assert.equal(cache.getCachedExplanation('bank::1::h::m::c').text, 'match');
+        assert.equal(cache.getCachedExplanation('bank::9::h::m::c'), null);
+        assert.equal(cache.getCachedExplanation('bank::3::other::m::c'), null);
+        assert.equal(cache.getCachedExplanation('bank%3A%3Ax::4::h::m::c').text, 'encoded bank');
+        assert.equal(cache.getCachedExplanation('bank::%E0%A4%A::h::m::c'), null);
+    } finally {
+        removeWindow();
+    }
+});
+
 test('persisted entries carry provenance and never a citation or quote', async () => {
     const calls = installTauri(() => ({ written: true, bytes: 10 }));
     try {

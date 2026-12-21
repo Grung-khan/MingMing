@@ -12,12 +12,18 @@
 //
 // Memory is an LRU of identities capped at MEMORY_LIMIT. A Map keeps insertion
 // order, so the first identity is the least recently used one; a lookup moves
-// it to the end. The active bank can be pinned (pinBankCache) so loading or
-// using another bank can never evict it.
+// it to the end. The active bank can be pinned (pinBankCache), but only its
+// newest PINNED_LIMIT identities are protected: a bank larger than memory must
+// still be evictable down to the cap, and another bank must still get room.
 //
 // Disk persistence is Tauri-only and opt-in. When
 // `window.__TAURI__.core.invoke` is missing (web/PWA), every disk function is
 // a no-op that reports `supported: false`; none of them throws.
+//
+// The sidecar is append-only and capped in Rust, so this module keeps it
+// alive: a large load compacts it once, and an append that reports "cache
+// full" compacts once and retries once. An entry already on disk is not
+// appended again, and concurrent writes of one entry share one append.
 //
 // The four Rust commands (src-tauri/src/ai_cache.rs) are always called as
 //   invoke("db_ai_cache_read",    { req: { db_id } })
@@ -33,11 +39,34 @@ export const MEMORY_LIMIT = 300;
 // bounded so one question cannot grow without limit.
 export const MAX_VARIANTS_PER_KEY = 6;
 
+// How many of the pinned bank's identities the pin really protects (its newest
+// ones). Half the cache keeps the active bank safe while another bank can
+// still hold its own entries.
+const PINNED_LIMIT = Math.floor(MEMORY_LIMIT / 2);
+// A load compacts the sidecar once it looks large. A Rust read is capped at
+// MAX_READ_ENTRIES (5000), so that many rows means the read was capped; the
+// byte bound catches a file of few, huge entries.
+const LOAD_COMPACT_ROWS = 5000;
+const LOAD_COMPACT_BYTES = 8 * 1024 * 1024;
+// Error reasons reach AI diagnostics and logs: never a path, never unbounded.
+const MAX_REASON_CHARS = 300;
+// Append identities remembered as already on disk, bounded like memory.
+const DISK_BACKED_LIMIT = MEMORY_LIMIT * MAX_VARIANTS_PER_KEY;
+
 // identity key -> Map(variant signature -> entry), in least-recently-used order.
 const memory = new Map();
 
 // Encoded bank segment of the active bank, or null. See pinBankCache.
 let pinnedBank = null;
+
+// Append identities already on disk: `<cacheKey>\0<fingerprint>`. A load fills
+// it from the rows it merged (fromDisk), a successful append adds its own, so
+// backfilling an entry that is already persisted writes no duplicate line.
+const diskBacked = new Set();
+
+// Append identities being written right now: several hits of one entry before
+// the promise settles share one append instead of writing several lines.
+const inFlightAppends = new Map();
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -58,10 +87,28 @@ function tauriInvoke() {
     return typeof invoke === "function" ? invoke : null;
 }
 
+// Rust error messages name the real cache path. Never show an absolute path:
+// every path-like run becomes <path>, the rest of the message is kept.
+function scrubPaths(text) {
+    return String(text)
+        // file:// URLs first, so the Unix rule does not eat half of one.
+        .replace(/file:\/\/[^\s"'<>:;,)]+/gi, "<path>")
+        // Windows drive paths, e.g. C:\Users\me\cache or D:/cache.
+        .replace(/(^|[\s"'(=])(?:[A-Za-z]:[\\/])[^\s"'<>:;,)]*/g, "$1<path>")
+        // Unix absolute paths, only at a boundary so "and/or" is untouched.
+        .replace(/(^|[\s"'(=])\/(?:[^\s"'<>:;,)]+\/?)+/g, "$1<path>");
+}
+
 function errorReason(error) {
-    if (typeof error === "string" && error) return error;
-    if (error && typeof error.message === "string" && error.message) return error.message;
-    return "invoke failed";
+    const raw = typeof error === "string" && error
+        ? error
+        : error && typeof error.message === "string" && error.message
+            ? error.message
+            : "invoke failed";
+    const scrubbed = scrubPaths(raw);
+    return scrubbed.length > MAX_REASON_CHARS
+        ? `${scrubbed.slice(0, MAX_REASON_CHARS)}…`
+        : scrubbed;
 }
 
 function validDbId(dbId) {
@@ -174,9 +221,17 @@ function isPinnedKey(key) {
 
 function evict() {
     while (memory.size > MEMORY_LIMIT) {
+        // Only the newest PINNED_LIMIT identities of the pinned bank are
+        // protected; older pinned ones age out like any other entry, so a
+        // pinned bank larger than the cache still cannot exceed the cap.
+        const pinned = [];
+        for (const key of memory.keys()) {
+            if (isPinnedKey(key)) pinned.push(key);
+        }
+        const protectedPinned = new Set(pinned.slice(Math.max(0, pinned.length - PINNED_LIMIT)));
         let oldest = null;
         for (const key of memory.keys()) {
-            if (isPinnedKey(key)) continue;
+            if (isPinnedKey(key) && protectedPinned.has(key)) continue;
             oldest = key;
             break;
         }
@@ -195,6 +250,30 @@ function variantSignature(provenance) {
         provenance.grounding ? "1" : "0",
         provenance.model
     ].map(part => encodeURIComponent(String(part ?? ""))).join("|");
+}
+
+// What makes two appends of one variant the same line: the provenance
+// signature plus the stored payload. createdAt is part of it, so a regenerated
+// answer with the same provenance still writes.
+function entryFingerprint(entry) {
+    return [
+        variantSignature(entry.provenance),
+        entry.createdAt,
+        entry.text.length,
+        stableHash(entry.text)
+    ].join("\u0000");
+}
+
+function appendIdentity(key, entry) {
+    return `${key}\u0000${entryFingerprint(entry)}`;
+}
+
+function rememberDiskBacked(identity) {
+    diskBacked.delete(identity);
+    diskBacked.add(identity);
+    while (diskBacked.size > DISK_BACKED_LIMIT) {
+        diskBacked.delete(diskBacked.values().next().value);
+    }
 }
 
 function sameProvenance(left, right) {
@@ -313,9 +392,29 @@ function diskEntry(key, entry) {
     return { ...entry, cacheKey: key };
 }
 
-// Read a bank's cache from disk and merge every variant into memory, keeping
-// the newest copy per (identity, variant signature). Malformed or keyless
-// lines are skipped, never thrown.
+// Decode the five parts of a stored cache key, or null when it is malformed.
+function decodeCacheKey(key) {
+    const parts = String(key).split("::");
+    if (parts.length !== 5) return null;
+    try {
+        return parts.map((part) => decodeURIComponent(part));
+    } catch {
+        return null;
+    }
+}
+
+// The loader keys memory by cacheKey, but the row's own qid/promptHash are the
+// fields the entry claims. A key that does not decode to exactly those values
+// is a stale or corrupted line, so it is skipped rather than trusted.
+function rowKeyMatchesEntry(key, entry) {
+    const parts = decodeCacheKey(key);
+    return parts !== null && parts[1] === entry.qid && parts[2] === entry.promptHash;
+}
+
+// Read a bank's cache from disk and merge its variants into memory, keeping
+// the newest copy per (identity, variant signature). Malformed, keyless or
+// key-mismatched lines are skipped; a large sidecar is compacted once. Never
+// throws.
 export async function loadBankCache(dbId) {
     const invoke = tauriInvoke();
     if (!invoke || !validDbId(dbId)) {
@@ -336,7 +435,7 @@ export async function loadBankCache(dbId) {
     for (const row of list) {
         const key = isPlainObject(row) && nonEmptyString(row.cacheKey) ? row.cacheKey : "";
         const entry = normalizeEntry(row, 0);
-        if (!key || !entry) {
+        if (!key || !entry || !rowKeyMatchesEntry(key, entry)) {
             skipped += 1;
             continue;
         }
@@ -350,24 +449,79 @@ export async function loadBankCache(dbId) {
         newest.set(key, variants);
     }
 
+    // A bank can hold far more saved explanations than memory keeps, so one
+    // load merges only the newest MEMORY_LIMIT identities. Merging oldest
+    // first leaves the newest identity as the most recently used.
+    const identities = [];
+    for (const [key, variants] of newest) {
+        let newestTime = 0;
+        for (const entry of variants.values()) newestTime = Math.max(newestTime, variantTime(entry));
+        identities.push({ key, variants, newestTime });
+    }
+    identities.sort((left, right) => right.newestTime - left.newestTime);
+    const selected = identities.slice(0, MEMORY_LIMIT).reverse();
+
     // A disk row must not overwrite a memory variant that is newer: an
     // explanation generated while this read was in flight is the fresh one,
     // the file still holds the older copy. Ties keep memory (a missing disk
     // timestamp is 0, so a fresh in-memory entry always wins).
     let loaded = 0;
-    for (const [key, variants] of newest) {
+    for (const { key, variants } of selected) {
         for (const [signature, entry] of variants) {
             const existing = memory.get(key)?.get(signature);
             if (existing !== undefined && variantTime(existing) >= variantTime(entry)) continue;
-            if (putCachedExplanation(key, entry)) loaded += 1;
+            if (!putCachedExplanation(key, entry)) continue;
+            loaded += 1;
+            // fromDisk: backfilling this exact entry must not append it again.
+            rememberDiskBacked(appendIdentity(key, entry));
         }
+    }
+
+    // The sidecar is append-only, so a big load is the moment to compact it
+    // once; otherwise it grows into the 32 MB cap where every append fails.
+    // A failed compaction must not undo the load, and compactBankCache never
+    // throws, so its outcome is simply not reported here.
+    let rowChars = 0;
+    for (const row of list) {
+        try {
+            rowChars += JSON.stringify(row).length;
+        } catch {
+            // An unmeasurable row just does not count toward the estimate.
+        }
+    }
+    if (list.length >= LOAD_COMPACT_ROWS || rowChars >= LOAD_COMPACT_BYTES) {
+        await compactBankCache(dbId);
     }
     return { loaded, skipped };
 }
 
+// Append one entry, compacting once and retrying once when the sidecar is full.
+async function appendToDisk(invoke, dbId, key, normalized) {
+    const attempt = () => invoke("db_ai_cache_append", {
+        req: { db_id: dbId, entry: diskEntry(key, normalized) }
+    });
+    try {
+        const first = await attempt();
+        if (first && first.written === true) return { written: true };
+        const reason = first && nonEmptyString(first.reason) ? first.reason : "not written";
+        if (reason !== "cache full") return { written: false, reason };
+        // Deduplicate the sidecar once, then retry the same line once.
+        await compactBankCache(dbId);
+        const retry = await attempt();
+        if (retry && retry.written === true) return { written: true };
+        return {
+            written: false,
+            reason: retry && nonEmptyString(retry.reason) ? retry.reason : "not written"
+        };
+    } catch (error) {
+        return { written: false, reason: errorReason(error) };
+    }
+}
+
 // Store an explanation in memory, then append it to the bank's disk cache
-// when persistence is available. A Rust `written: false` reason is passed
-// through unchanged.
+// when persistence is available. An entry already on disk (loaded, or written
+// before) is not appended again, and concurrent writes of one entry share a
+// single append. A Rust `written: false` reason is passed through unchanged.
 export async function persistExplanation(dbId, key, entry) {
     const normalized = normalizeEntry(entry);
     if (!nonEmptyString(key) || !normalized) {
@@ -380,16 +534,19 @@ export async function persistExplanation(dbId, key, entry) {
         return { written: false, reason: "unsupported" };
     }
 
-    try {
-        const result = await invoke("db_ai_cache_append", {
-            req: { db_id: dbId, entry: diskEntry(key, normalized) }
-        });
-        if (result && result.written === true) return { written: true };
-        const reason = result && nonEmptyString(result.reason) ? result.reason : "not written";
-        return { written: false, reason };
-    } catch (error) {
-        return { written: false, reason: errorReason(error) };
-    }
+    const identity = appendIdentity(key, normalized);
+    // Already persisted: report success so a backfill stops retrying.
+    if (diskBacked.has(identity)) return { written: true };
+    const running = inFlightAppends.get(identity);
+    if (running) return running;
+
+    const task = appendToDisk(invoke, dbId, key, normalized).then((outcome) => {
+        inFlightAppends.delete(identity);
+        if (outcome.written) rememberDiskBacked(identity);
+        return outcome;
+    });
+    inFlightAppends.set(identity, task);
+    return task;
 }
 
 // Remove the bank's disk cache first, then every memory identity for that
@@ -427,6 +584,13 @@ export async function clearBankCache(dbId, bankKey) {
         const prefix = `${encodedBankKey}::`;
         for (const key of [...memory.keys()]) {
             if (key === encodedBankKey || key.startsWith(prefix)) memory.delete(key);
+        }
+        // The disk rows are gone, so the "already persisted" marks for that
+        // bank must go too, or a later backfill would skip the write.
+        for (const identity of [...diskBacked]) {
+            if (identity.startsWith(`${encodedBankKey}\u0000`) || identity.startsWith(prefix)) {
+                diskBacked.delete(identity);
+            }
         }
     }
     return result;
