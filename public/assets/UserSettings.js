@@ -459,6 +459,8 @@ const AiPrivacyCard = () => {
                         children: "Notes, only when you include them."
                     }), e.jsx("li", {
                         children: "Excerpts from the one library you select for that question bank."
+                    }), e.jsx("li", {
+                        children: "online search terms (only when Online sources is on)"
                     }) ]
                 }) ]
             }), e.jsxs("div", {
@@ -499,7 +501,7 @@ const AiPrivacyCard = () => {
 function AiSettingsPanel() {
     // Write-only key field: `i` is the unsaved draft, never the stored key.
     // `keyConfigured` only records that the saved AI settings already hold one.
-    const t = Ae.getSettings(), [a, s] = r.useState(t.enabled), [i, n] = r.useState(""), [keyConfigured, setKeyConfigured] = r.useState(!!t.apiKey), [l, h] = r.useState(t.additionalApiKeys ?? []), [v, g] = r.useState(!1), [b, y] = r.useState(!1), [f, j] = r.useState(!1), [w, N] = r.useState(!1), [persistExplanations, setPersistExplanations] = r.useState(!!t.persistExplanations), [libraryGrounding, setLibraryGrounding] = r.useState(t.libraryGrounding !== !1), [sendImages, setSendImages] = r.useState(t.sendImages !== !1), [independentReview, setIndependentReview] = r.useState(!!t.independentReview), [conciseExplanations, setConciseExplanations] = r.useState(!!t.conciseExplanations), [preferredModel, setPreferredModel] = r.useState(t.preferredModel || ""), [modelOptions, setModelOptions] = r.useState(() => Ae.getModelOptions()), [refreshingModels, setRefreshingModels] = r.useState(!1), [modelRefreshNote, setModelRefreshNote] = r.useState(""), refreshModels = r.useCallback(async () => {
+    const t = Ae.getSettings(), [a, s] = r.useState(t.enabled), [i, n] = r.useState(""), [keyConfigured, setKeyConfigured] = r.useState(!!t.apiKey), [l, h] = r.useState(t.additionalApiKeys ?? []), [v, g] = r.useState(!1), [b, y] = r.useState(!1), [f, j] = r.useState(!1), [w, N] = r.useState(!1), [persistExplanations, setPersistExplanations] = r.useState(!!t.persistExplanations), [libraryGrounding, setLibraryGrounding] = r.useState(t.libraryGrounding !== !1), [sendImages, setSendImages] = r.useState(t.sendImages !== !1), [independentReview, setIndependentReview] = r.useState(!!t.independentReview), [conciseExplanations, setConciseExplanations] = r.useState(!!t.conciseExplanations), [onlineSources, setOnlineSources] = r.useState(!!t.onlineSources), [preferredModel, setPreferredModel] = r.useState(t.preferredModel || ""), [modelOptions, setModelOptions] = r.useState(() => Ae.getModelOptions()), [refreshingModels, setRefreshingModels] = r.useState(!1), [modelRefreshNote, setModelRefreshNote] = r.useState(""), refreshModels = r.useCallback(async () => {
         setRefreshingModels(!0), setModelRefreshNote("");
         try {
             const discovered = await Ae.listRemoteModels(!0), merged = [ ...new Set([ ...Ae.getModelOptions(), ...discovered.map(model => model.id) ]) ];
@@ -538,6 +540,9 @@ function AiSettingsPanel() {
             additionalApiKeys: e
         });
     }, [ a ]), E = ((keyConfigured || i.trim().length > 10) ? 1 : 0) + l.filter(e => e.trim().length > 10).length;
+    // The NCBI request goes through a Tauri-only Rust command, so the web build
+    // can show the setting but not use it.
+    const onlineSourcesAvailable = !!window.__TAURI__;
     return e.jsxs(e.Fragment, {
         children: [ e.jsxs(SettingsCard, {
         title: "AI features",
@@ -871,6 +876,45 @@ function AiSettingsPanel() {
                                 });
                             },
                             "aria-label": "Short AI explanations"
+                        })
+                    }) ]
+                }), e.jsxs("div", {
+                    className: "flex items-center justify-between gap-4 pt-3",
+                    style: {
+                        borderTop: "1px solid var(--border-color)"
+                    },
+                    children: [ e.jsxs("div", {
+                        children: [ e.jsx("div", {
+                            className: "text-[var(--text-primary)] font-medium",
+                            children: "Online sources (NCBI)"
+                        }), e.jsx("div", {
+                            className: "text-[var(--text-secondary)] text-sm",
+                            children: onlineSources ? "On" : "Off"
+                        }), e.jsx("p", {
+                            className: "text-[11px] leading-relaxed mt-0.5",
+                            style: {
+                                color: "var(--text-secondary)"
+                            },
+                            children: "Let the AI search PubMed and PubMed Central. Off by default. Only derived search terms, the tool name, app version and a project contact email are sent to NCBI (US) - no libraries, files, notes, chat history or API keys. Do not search for patient identifiers."
+                        }), !onlineSourcesAvailable && e.jsx("p", {
+                            className: "text-[11px] leading-relaxed mt-0.5",
+                            style: {
+                                color: "var(--text-secondary)",
+                                opacity: 0.85
+                            },
+                            children: "Online sources need the desktop or mobile app; the browser build cannot reach NCBI."
+                        }) ]
+                    }), e.jsx("div", {
+                        className: "shrink-0 ml-4",
+                        children: e.jsx(Ce, {
+                            checked: onlineSources,
+                            onCheckedChange: next => {
+                                setOnlineSources(next), Ae.saveSettings({
+                                    onlineSources: next
+                                });
+                            },
+                            disabled: !onlineSourcesAvailable,
+                            "aria-label": "Online sources (NCBI)"
                         })
                     }) ]
                 }) ]

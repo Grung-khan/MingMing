@@ -26,6 +26,7 @@ const DEFAULTS = {
   preferredModel: '',
   independentReview: false,
   conciseExplanations: false,
+  onlineSources: false,
 };
 
 const loggerStub = { info() {}, warn() {}, error() {}, action() {}, debug() {} };
