@@ -314,6 +314,16 @@ test('read_article still reads a valid doc id, trimmed', async () => {
 
 // ---- budgets --------------------------------------------------------------
 
+test('default budgets cover a deeper library search', async () => {
+    const { LIBRARY_TOOL_LIMITS } = await load();
+
+    assert.deepEqual({ ...LIBRARY_TOOL_LIMITS }, {
+        maxCalls: 10,
+        maxTotalChars: 40000,
+        maxArticleChars: 20000,
+    });
+});
+
 test('call budget: maxCalls stops further calls', async () => {
     const { session, invoke } = await sessionWith({ db_ai_search: searchOk }, { maxCalls: 2 });
 

@@ -28,8 +28,8 @@ import {
 // context (search snippets, article text, and serialized TOC rows), and
 // `maxArticleChars` caps one article.
 export const LIBRARY_TOOL_LIMITS = Object.freeze({
-    maxCalls: 6,
-    maxTotalChars: 30000,
+    maxCalls: 10,
+    maxTotalChars: 40000,
     maxArticleChars: 20000,
 });
 

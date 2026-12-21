@@ -118,7 +118,7 @@ test('AI explanation grounds through the confined library session', () => {
   assert.match(hook, /librarySession = createLibraryToolSession\(\{/);
   assert.match(hook, /dbId: String\(selectedLibrary\.dbId\)/);
   assert.match(hook, /invoke: \(cmd, args\) => dbInvoke\(cmd, args\?\.req \?\? args\)/);
-  assert.match(hook, /limits: \{ maxCalls: 4, maxTotalChars: 20000, maxArticleChars: 12000 \}/);
+  assert.match(hook, /limits: \{ maxCalls: 8, maxTotalChars: 30000, maxArticleChars: 16000 \}/);
   assert.match(
     hook,
     /const canGround = !!selectedLibrary && !selection\?\.busy && selectedLibrary\.key === selection\?\.libraryKey && !!selectedLibrary\.dbId && libraryGroundingRef\.current !== !1;/
