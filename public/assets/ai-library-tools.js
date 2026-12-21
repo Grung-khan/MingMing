@@ -33,6 +33,10 @@ export const LIBRARY_TOOL_LIMITS = Object.freeze({
     maxArticleChars: 20000,
 });
 
+// One search hit is a snippet, not the article: a 300k-char document must not
+// consume the conversation budget on its own.
+const SEARCH_SNIPPET_MAX = 600;
+
 // find_articles returns at most five ranked candidates. The model-facing
 // `limit` clamps to the same range.
 const FIND_LIMITS = Object.freeze({ def: 5, min: 1, max: 5 });
@@ -692,7 +696,10 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
         for (const row of rows) {
             if (remaining <= 0) break;
             const content = String(row?.content ?? "");
-            const snippet = takeChars(content, remaining);
+            // A single article can be megabytes. One hit must never eat the
+            // whole conversation budget: keep a short citable snippet and let
+            // the model read the document if it needs more.
+            const snippet = takeChars(content, Math.min(remaining, SEARCH_SNIPPET_MAX));
             remaining -= snippet.length;
             chars += snippet.length;
             const id = String(row?.id ?? "");
