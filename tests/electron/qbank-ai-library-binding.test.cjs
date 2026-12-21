@@ -99,13 +99,11 @@ test('every AiTabContent mount passes the mode of its explanation tab', () => {
 });
 
 test('a disallowed link scheme renders as plain text, not href="#"', () => {
-    const start = QBNK.indexOf('function RenderInlineMarkdown(');
-    const end = QBNK.indexOf('function IsBulletLine(', start);
-    assert.ok(start >= 0 && end > start, 'RenderInlineMarkdown is present');
-    const fn = QBNK.slice(start, end);
+    // The inline renderer now lives in the shared markdown module.
+    const MD = fs.readFileSync(path.join(process.cwd(), 'public', 'assets', 'ai-markdown.js'), 'utf8');
 
-    assert.ok(fn.includes('const href = /^(https?:|mailto:)/i.test(hit.match[2]) ? hit.match[2] : null;'));
-    assert.ok(!fn.includes('href: "#"'), 'no anchor jumps to the top');
-    assert.ok(fn.includes('nodes.push(href ? s.jsx("a", {'), 'a real scheme stays a link');
-    assert.ok(fn.includes(': s.jsx(j.Fragment, {'), 'anything else degrades to text');
+    assert.ok(MD.includes('const href = /^(https?:|mailto:)/i.test(hit.match.href) ? hit.match.href : null;'));
+    assert.ok(!MD.includes('href: "#"'), 'no anchor jumps to the top');
+    assert.ok(MD.includes('nodes.push(href ? s.jsx("a", {'), 'a real scheme stays a link');
+    assert.ok(MD.includes(': textNode(decodeEntitiesOnce(hit.match.label), key++)'), 'anything else degrades to text');
 });

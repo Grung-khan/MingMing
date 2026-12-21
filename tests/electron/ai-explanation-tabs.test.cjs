@@ -26,10 +26,10 @@ test('explanation tabs replace the floating AI chat overlay', () => {
 test('AI tab reuses the existing markdown renderer and settings deep link', () => {
   const src = readQbank();
 
-  assert.match(src, /function RenderAIMessageMarkdown\(markdown\)/);
+  assert.match(src, /import \{ RenderAIMessageMarkdown \} from "\.\/ai-markdown\.js";/);
   // The assistant bubble is the only place the tab renders markdown.
   const aiTab = src.slice(src.indexOf('function AiTabContent('), src.indexOf('// ---- Question Display & Chat Panel ----'));
-  assert.match(aiTab, /RenderAIMessageMarkdown\(message\.content\)/);
+  assert.match(aiTab, /RenderAIMessageMarkdown\(message\.content, \{ quoteMarks: messageQuotes\.get\(message\.id\)\?\.marks \}\)/);
   assert.match(aiTab, /openPreferenceSettings\("ai"\)/);
   assert.match(aiTab, /Add your Gemini API key in Settings → AI/);
   assert.match(aiTab, /suggestedQuestions\.map/);

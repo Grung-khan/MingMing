@@ -15,13 +15,7 @@ const read = (file) => fs.readFileSync(path.join(process.cwd(), file), 'utf8');
 const readQbank = () => read(path.join('public', 'assets', 'qbank.js'));
 const readCss = () => read(path.join('public', 'assets', 'mm-ui-legacy.css'));
 
-const markdownSource = () => {
-  const src = readQbank();
-  const start = src.indexOf('function RenderInlineMarkdown(');
-  const end = src.indexOf('// ---- Explanation | AI tabs ----');
-  assert.ok(start > -1 && end > start, 'markdown renderer block is present');
-  return src.slice(start, end);
-};
+const markdownSource = () => read(path.join('public', 'assets', 'ai-markdown.js'));
 
 test('AI markdown typography is driven by the explanation tokens', () => {
   const css = readCss();
@@ -70,13 +64,13 @@ test('lists, quotes, code fences and links render as real markdown blocks', () =
   const src = markdownSource();
   const css = readCss();
 
-  assert.match(src, /function IsNumberedLine\(e\) \{\s*return \/\^\\s\*\\d\+\[\.\)\]\\s\+\/\.test\(e\);/);
+  assert.match(src, /function IsNumberedLine\(line\) \{\s*return \/\^\\s\*\\d\+\[\.\)\]\\s\+\/\.test\(line\);/);
   assert.match(src, /"ul" === pendingList\.type \? "ul" : "ol"/);
   assert.match(src, /s\.jsx\("blockquote", \{/);
   assert.match(src, /s\.jsx\("pre", \{/);
   assert.match(src, /className: language \? `language-\$\{language\}` : void 0/);
-  assert.match(src, /rest\.match\(\/\\\[\(\[\^\\\]\]\+\)\\\]\\\(\(\[\^\)\\s\]\+\)\\\)\//);
-  assert.match(src, /\/\^\(https\?:\|mailto:\)\/i\.test\(hit\.match\[2\]\)/, 'untrusted URLs are scheme-checked');
+  assert.match(src, /function findLink\(masked, raw, from, blocked\)/);
+  assert.match(src, /\/\^\(https\?:\|mailto:\)\/i\.test\(hit\.match\.href\)/, 'untrusted URLs are scheme-checked');
 
   assert.match(css, /\.mm-ai-markdown ul \{\s*list-style-type: disc;/);
   assert.match(css, /\.mm-ai-markdown ol \{\s*list-style-type: decimal;/);

@@ -32,16 +32,16 @@ function annotationBody() {
 
 // ---- inline-only verified marking ----------------------------------------
 
-test('only a verified inline quote is wrapped in a mark', () => {
+test('only a verified inline quote becomes a span over the untouched text', () => {
     const src = annotationBody();
 
     // The mark branch is guarded by verified && !blockquote && single line.
     assert.match(src, /if \(segment\.verified && !blockquote && !segment\.text\.includes\("\\n"\)\) \{/);
-    assert.match(src, /parts\.push\(`<mark data-mm-quote="\$\{escapeQuoteAttribute\(docId\)\}" data-mm-quote-title="\$\{escapeQuoteAttribute\(title\)\}">\$\{segment\.text\}<\/mark>`\);/);
-    assert.match(src, /marked \+= 1;/);
+    assert.match(src, /marks\.push\(\{\n\s+start: start,\n\s+end: offset,/);
 
-    // Every other quote keeps its original text - no mark is added.
-    assert.match(src, /parts\.push\(segment\.text\);/);
+    // Nothing is injected into the model's text: no mark is ever built.
+    assert.ok(!src.includes('<mark'));
+    assert.ok(!src.includes('parts.push'));
 });
 
 test('verified blockquotes and unverified quotes become end lines, capped at two each', () => {
@@ -59,16 +59,21 @@ test('verified blockquotes and unverified quotes become end lines, capped at two
 
 // ---- mark rendering -------------------------------------------------------
 
-test('RenderInlineMarkdown renders <mark data-mm-quote> as a highlighted mark', () => {
-    const src = between(readQbank(), 'function RenderInlineMarkdown(', 'function IsBulletLine(');
+test('the shared renderer draws the marks and qbank has no duplicate renderer', () => {
+    const qbank = readQbank();
+    const renderer = read('ai-markdown.js');
 
-    assert.ok(src.includes('[ "quote", rest.match(/<mark\\b([^>]*)>([\\s\\S]*?)<\\/mark>/) ]'));
-    assert.match(src, /else if \("quote" === hit\.type\) \{/);
-    assert.match(src, /className: "mm-ai-library-quote"/);
-    assert.match(src, /"data-mm-quote": docId \|\| void 0/);
-    assert.match(src, /title: quoteTitle \? `\$\{quoteTitle\} · Docs #\$\{docId\}` : docId \? `Docs #\$\{docId\}` : void 0/);
-    // The mark body and attributes are data, never re-parsed as markdown.
-    assert.match(src, /children: hit\.match\[2\]/);
+    assert.ok(qbank.includes('import { RenderAIMessageMarkdown } from "./ai-markdown.js";'));
+    assert.ok(!qbank.includes('function RenderInlineMarkdown('), 'the qbank duplicate is gone');
+    assert.ok(!qbank.includes('function RenderAIMessageMarkdown('), 'the qbank duplicate is gone');
+
+    // The mark is an explicit renderer option fed by spans.
+    assert.match(renderer, /function normalizeQuoteMarks\(/);
+    assert.match(renderer, /\[ "quote", rangeFinder\("quote"\) \]/);
+    assert.match(renderer, /className: "mm-ai-library-quote"/);
+    assert.match(renderer, /"data-mm-quote": mark\.docId \? String\(mark\.docId\) : void 0/);
+    // A model-authored <mark> is never a token: no finder matches the tag.
+    assert.ok(!/match\(\/<mark/.test(renderer));
 });
 
 test('the mark color is the walkthrough highlight, not a new palette', () => {
@@ -107,8 +112,9 @@ test('without a session or sources the answer renders unchanged', () => {
     // added: the answer keeps rendering exactly as written.
     assert.match(src, /if \(sourceList\.length > 0\) for \(const entry of annotation\.unmatched\)/);
     assert.match(between(qbank, 'function quoteAnnotationForMessage(', 'function QuoteReferenceLines('), /if \(typeof quoteSources !== "function" \|\| !message \|\| "assistant" !== message\.role\) return null;/);
-    assert.ok(qbank.includes('explanationQuote ? RenderAIMessageMarkdown(explanationQuote.markdown) : RenderAIMessageMarkdown(explanationText)'));
-    assert.ok(qbank.includes('messageQuotes.has(message.id) ? RenderAIMessageMarkdown(messageQuotes.get(message.id).markdown) : RenderAIMessageMarkdown(message.content)'));
+    // The renderer always gets the original text plus the verified spans.
+    assert.ok(qbank.includes('RenderAIMessageMarkdown(explanationText, { quoteMarks: explanationQuote?.marks })'));
+    assert.ok(qbank.includes('RenderAIMessageMarkdown(message.content, { quoteMarks: messageQuotes.get(message.id)?.marks })'));
 });
 
 // ---- counts ---------------------------------------------------------------
@@ -122,14 +128,13 @@ function loadAnnotation() {
         const { annotateLibraryQuotes } = await import(pathToFileURL(path.join(process.cwd(), 'public', 'assets', 'ai-quote-highlight.js')).href);
         const src = annotationBody();
         return new Function(
-            'annotateLibraryQuotes', 'isBlockquoteQuote', 'escapeQuoteAttribute',
+            'annotateLibraryQuotes', 'isBlockquoteQuote',
             'oneLineQuote', 'truncateQuoteLine', 'quoteLineText',
             'QUOTE_LINE_LIMIT', 'QUOTE_TITLE_MAX',
             `${src}\nreturn buildLibraryQuoteAnnotation;`
         )(
             annotateLibraryQuotes,
             (text) => /^\s*>/.test(String(text ?? '')),
-            (value) => String(value ?? ''),
             (value) => String(value ?? '').replace(/\s+/g, ' ').trim(),
             (value, max = 80) => {
                 const flat = String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -200,8 +205,33 @@ test('counts: no sources still reports the quoted spans', async () => {
     assert.equal(result.markdown, answer);
 });
 
-test('the annotation model carries every count field', () => {
-    assert.match(annotationBody(), /return \{ markdown: parts\.join\(""\), lines, marked, sources: sourceList\.length, matched, unverified \};/);
+test('the annotation model carries the spans and every count field', () => {
+    assert.match(annotationBody(), /return \{ markdown: text, marks, lines, marked: marks\.length, sources: sourceList\.length, matched, unverified \};/);
+});
+
+test('counts: a verified quote is a span over the untouched answer', async () => {
+    const annotate = await loadAnnotation();
+    const quote = 'the renin angiotensin system raises blood pressure';
+    const answer = `First "${quote}" then more.`;
+    const result = annotate(answer, [ { docId: '7', title: 'Cardiology', text: `Background. ${quote}.` } ]);
+
+    // The text is never rewritten: no mark tag, no reference line.
+    assert.equal(result.markdown, answer);
+    assert.equal(result.marks.length, 1);
+    const [ mark ] = result.marks;
+    assert.equal(answer.slice(mark.start, mark.end), `"${quote}"`);
+    assert.equal(mark.docId, '7');
+    assert.equal(mark.title, 'Cardiology');
+});
+
+test('counts: a model-authored mark is never trusted', async () => {
+    const annotate = await loadAnnotation();
+    const answer = 'A <mark data-mm-quote="9">forged</mark> claim.';
+    const result = annotate(answer, []);
+
+    assert.equal(result.markdown, answer);
+    assert.deepEqual(result.marks, []);
+    assert.equal(result.marked, 0);
 });
 
 // ---- diagnostics ----------------------------------------------------------
