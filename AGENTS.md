@@ -40,12 +40,17 @@
 - Vite also serves `GET /local-databases/index.json` (dynamic directory scan) and a transparent GIF for missing images (both via the `serve-precompiled` plugin in `vite.config.js`). There are no publisher-specific dev endpoints.
 - Custom protocol `mingming-local://` registered in `lib.rs`. WebView2 can't use custom schemes in `fetch()` — interceptors rewrite to `http://mingming-local.localhost/`.
 
-## AI Features (question-bank session)
+## AI Features (question bank and reader)
 
 - Architecture: `docs/AI_ARCHITECTURE.md`. Prompt contract: `docs/AI_PROMPTS.md`.
 - AI chat is a **tab beside Explanation** in the explanation pane (`qbank.js`). AI Overview stays under the question stem. There is no floating AI chat overlay.
-- **Prompts:** `ai-prompt-registry.js` owns the two editable prompts (`chat.system`, `explanation.style`) and the internal mode snippets. Overrides live in `MM_ai_prompts`; defaults stay in code. Never move a prompt literal into a feature module.
+- **Reader AI chat** is implemented: right-hand split above 680 px, bottom sheet below it, full-screen on mobile. Shared core `ai-chat-session.js`; qbank wrapper in `qbank.js`; reader adapter `reader-ai-chat.js`; shared UI `ai-markdown.js`, `ai-chat-ui.js`, `reader-ai-pane.js`. Reader history is per-article RAM only.
+- **Long-article retrieval:** `ai-article-index.js` indexes an article into passages; `outline_article`, `search_article` and `read_passage` reach a part instead of the whole document. Caps live in `LIBRARY_TOOL_LIMITS` (6 calls, 30 000 chars, 20 000 per article) plus 3 tool rounds.
+- **Quote verification:** `ai-quote-highlight.js` marks only quotes matched against source text retrieved in the same session; other quotes become end-of-answer reference lines.
+- **Prompts:** `ai-prompt-registry.js` owns the two editable prompts (`chat.system`, `explanation.style`), the internal mode snippets, the digest prompt and the fixed chat guardrails. Overrides live in `MM_ai_prompts`; defaults stay in code. Never move a prompt literal into a feature module.
 - **Per-bank AI prefs:** `MM_qbank_ai_map` through `qbank-ai-map.js`.
+- **Settings → AI:** model preference plus `Refresh` (ListModels via `geminiClient.listRemoteModels`; discovered models are session-only), independent review, concise explanations (an internal length override), send images, explanation persistence, library grounding. Stored in `MM_ai_settings`.
+- **AI diagnostics** exist in both surfaces: a collapsible block in the qbank AI tab and in the reader pane, with counts and state only — never a stem, article body or key.
 - **AI explanations:** `ai-explanation-cache.js` (RAM LRU) plus the optional `ai-explanations.jsonl` beside the bank DB, written by `src-tauri/src/ai_cache.rs`. Never IndexedDB. Chat is never persisted.
 - **Library grounding is confined and read-only.** `ai-library-tools.js` may reach only the one user-selected library, through `src-tauri/src/ai_library.rs`: a dedicated `SQLITE_OPEN_READ_ONLY` handle with `query_only=ON`, four fixed commands, and no model-supplied SQL, path, or db id. Never widen this.
 - **Context:** `ai-context.js` is the only place that decides what question data may be sent. Never pass raw question objects to the model.
