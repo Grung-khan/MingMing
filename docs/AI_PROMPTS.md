@@ -56,7 +56,7 @@ The `explanation.style` GROUNDING block, with source tools available:
 - Gather enough evidence: usually 2-4 citations, with at least one from each available source that has relevant material.
 - Library: search the table of contents or full text, read the best article, and cite its document id as `Docs #<id>` (or `[doc:<id>]`). Do not claim a source you did not read.
 - Online: search PubMed for the key claim, read the abstract, and cite `[pmid:<id>]`; use PMC passages for detail.
-- When relying on a library article, quote the decisive phrase verbatim before explaining it.
+- When relying on a library article, quote the decisive phrase verbatim before explaining it; every cited source needs at least one short exact quote.
 - Independent review (no correct answer supplied): verify the answer against the sources before concluding.
 - If no source tool is available, or nothing relevant is found, say so briefly and answer from the question.
 
@@ -142,9 +142,10 @@ When Settings → AI → `Short AI explanations` is on, the explanation request 
 
 ## Verbatim library quote rule
 
-- `explanation.style` asks the model to quote the decisive phrase verbatim in double quotes before explaining it, and never to put a paraphrase inside quotation marks.
+- `explanation.style` requires at least one short exact quote (<=25 words) for every cited source, inline or in the References section as `Quoted: "..." - Title (Docs #id)`, and forbids paraphrases inside quotation marks. If the model cannot quote a source exactly, it must not cite it.
+- `CHAT_GUARDRAILS` carries the same exact-quote rule, so a prompt override cannot remove it.
+- `ai-quote-highlight.js` verifies quoted spans against the text of documents retrieved in the same session: only quotes it can match are marked. Matching normalizes case, whitespace, markdown emphasis, curly quotes, dashes and non-breaking spaces. Verified blockquotes/multi-line quotes and unmatched quotes are moved to reference lines at the end, and unmatched ones are labelled unverified.
 - The guardrails restrict citations to sources a tool supplied in this conversation, local or online, by document id or PMID/PMCID.
-- `ai-quote-highlight.js` verifies quoted spans against the text of documents retrieved in the same session: only quotes it can match are marked. Verified blockquotes/multi-line quotes and unmatched quotes are moved to reference lines at the end, and unmatched ones are labelled unverified.
 
 ## Online sources (PubMed/PMC)
 
