@@ -226,19 +226,30 @@ function toolErrorReason(value) {
     return reason && "[object Object]" !== reason || (reason = "Tool execution failed."), reason.length > 300 ? `${reason.slice(0, 300)}…` : reason;
 }
 
+// A credential must never reach a surfaced error string. The key is only
+// removed when it is long enough to be a real key, so a short fragment cannot
+// mangle the message.
+function redactSecret(text, secret) {
+    const value = String(text ?? "");
+    return "string" == typeof secret && secret.length >= 8 ? value.split(secret).join("[redacted]") : value;
+}
+
 // Reads a failed response body ONCE. `message` is the server's error.message
-// when the body is JSON (fallback: a trimmed raw snippet), capped at 200 chars;
-// `raw` keeps the full text for the legacy status checks (an API_KEY_INVALID
-// reason can live in error.details, not error.message). It only ever contains
-// the server's own response text, never the API key or the request content.
-async function readApiError(response) {
+// when the body is JSON (fallback: a trimmed raw snippet), capped at 200 chars
+// and with the API key redacted; `raw` keeps the full text for the legacy status
+// checks (an API_KEY_INVALID reason can live in error.details, not
+// error.message). It only ever contains the server's own response text, never
+// the request content.
+async function readApiError(response, secret) {
     let raw = "";
     try {
         raw = await response.text();
     } catch {
         raw = "";
     }
-    const text = String(raw ?? "");
+    const text = String(raw ?? ""), trimmedText = text.trim(),
+        // An empty body or an empty JSON container carries no server reason.
+        fallback = "" === trimmedText || "{}" === trimmedText || "[]" === trimmedText ? "" : trimmedText;
     let message = "";
     try {
         const parsed = JSON.parse(text), fromError = parsed?.error;
@@ -246,11 +257,17 @@ async function readApiError(response) {
         else if ("string" == typeof fromError) message = fromError;
         else if ("string" == typeof parsed?.message) message = parsed.message;
     } catch {}
-    message = (message || text).replace(/\s+/g, " ").trim().slice(0, 200);
+    message = redactSecret(message || fallback, secret).replace(/\s+/g, " ").trim().slice(0, 200);
     return {
         message: message,
         raw: text
     };
+}
+
+// The final error of a rate-limited attempt: the model name plus whatever the
+// API said about it, when it said anything.
+function rateLimitError(model, detail) {
+    return new Error(detail ? `Rate limited on ${model}: ${detail}` : `Rate limited on ${model}`);
 }
 
 // Parses an SSE body from :streamGenerateContent?alt=sse. Non-`data:` lines,
@@ -639,7 +656,7 @@ const GeminiClientClass = class e {
                     break;
                 }
                 if (t.rateLimited) {
-                    this.markKeyRateLimited(a), this.markRateLimited(l), o = new Error(`Rate limited on ${l}`);
+                    this.markKeyRateLimited(a), this.markRateLimited(l), o = rateLimitError(l, t.message);
                     continue;
                 }
                 if (!t.text) throw new Error("Empty response from Gemini API. Please try again.");
@@ -736,7 +753,7 @@ const GeminiClientClass = class e {
                     break;
                 }
                 if (t.rateLimited) {
-                    this.markKeyRateLimited(e), this.markRateLimited(l), o = new Error(`Rate limited on ${l}`);
+                    this.markKeyRateLimited(e), this.markRateLimited(l), o = rateLimitError(l, t.message);
                     continue;
                 }
                 if (!t.text) throw new Error("Empty response from Gemini API. Please try again.");
@@ -837,13 +854,17 @@ const GeminiClientClass = class e {
                 }
             })
         });
-        if (429 === r.status) return {
-            ok: !1,
-            status: 429,
-            rateLimited: !0
-        };
+        if (429 === r.status) {
+            const apiError = await readApiError(r, a);
+            return {
+                ok: !1,
+                status: 429,
+                rateLimited: !0,
+                message: apiError.message
+            };
+        }
         if (!r.ok) {
-            const apiError = await readApiError(r);
+            const apiError = await readApiError(r, a);
             if (400 === r.status && apiError.raw.includes("API_KEY_INVALID")) throw new Error("Invalid Gemini API key. Please check your key in Settings → AI Features.");
             if (400 === r.status && isContextLengthError(apiError.raw)) throw createContextLengthError();
             if (404 === r.status) return {
@@ -855,7 +876,8 @@ const GeminiClientClass = class e {
             if (403 === r.status) return {
                 ok: !1,
                 status: 403,
-                rateLimited: !0
+                rateLimited: !0,
+                message: apiError.message
             };
             i.error("Gemini API error", {
                 status: r.status,
@@ -866,6 +888,7 @@ const GeminiClientClass = class e {
                 error.status = 400;
                 throw error;
             }
+            if (r.status >= 500 && apiError.message) throw new Error(`AI service error (${r.status}): ${apiError.message}`);
             throw new Error("AI service temporarily unavailable. Please try again later.");
         }
         const l = await r.json(), c = l?.candidates?.[0]?.content?.parts?.[0]?.text;
@@ -941,13 +964,17 @@ const GeminiClientClass = class e {
             }),
             signal: o.signal
         });
-        if (429 === response.status) return {
-            ok: !1,
-            status: 429,
-            rateLimited: !0
-        };
+        if (429 === response.status) {
+            const apiError = await readApiError(response, a);
+            return {
+                ok: !1,
+                status: 429,
+                rateLimited: !0,
+                message: apiError.message
+            };
+        }
         if (!response.ok) {
-            const apiError = await readApiError(response);
+            const apiError = await readApiError(response, a);
             i.warn("AI request error", {
                 model: e,
                 status: response.status,
@@ -964,7 +991,8 @@ const GeminiClientClass = class e {
             if (403 === response.status) return {
                 ok: !1,
                 status: 403,
-                rateLimited: !0
+                rateLimited: !0,
+                message: apiError.message
             };
             i.error("Gemini API error", {
                 status: response.status,
@@ -975,6 +1003,7 @@ const GeminiClientClass = class e {
                 error.status = 400;
                 throw error;
             }
+            if (response.status >= 500 && apiError.message) throw new Error(`AI service error (${response.status}): ${apiError.message}`);
             throw new Error("AI service temporarily unavailable. Please try again later.");
         }
         if (stream) {
@@ -1039,7 +1068,7 @@ const GeminiClientClass = class e {
                     break;
                 }
                 if (i.rateLimited) {
-                    this.markKeyRateLimited(n), this.markRateLimited(l), o = new Error(`Rate limited on ${l}`);
+                    this.markKeyRateLimited(n), this.markRateLimited(l), o = rateLimitError(l, i.message);
                     continue;
                 }
                 if (!i.text) throw new Error("Empty response from AI. Please try again.");
@@ -1121,7 +1150,7 @@ const GeminiClientClass = class e {
                         break keyLoop;
                     }
                     if (result.rateLimited) {
-                        this.markKeyRateLimited(key), this.markRateLimited(model), lastError = new Error(`Rate limited on ${model}`);
+                        this.markKeyRateLimited(key), this.markRateLimited(model), lastError = rateLimitError(model, result.message);
                         if (toolRounds > 0) throw lastError;
                         continue keyLoop;
                     }
