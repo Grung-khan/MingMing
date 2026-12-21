@@ -120,10 +120,10 @@ test('declarations: exactly seven tools, data arguments only', async () => {
     assert.equal(declarations.length, 7);
 
     assert.deepEqual(ONLINE_TOOL_LIMITS, {
-        maxNetworkCalls: 8,
+        maxNetworkCalls: 12,
         maxCalls: 10,
-        maxTotalChars: 20000,
-        maxArticleChars: 15000,
+        maxTotalChars: 40000,
+        maxArticleChars: 20000,
     });
     assert.ok(Object.isFrozen(ONLINE_TOOL_LIMITS));
 
@@ -336,16 +336,16 @@ test('network budget: a PubMed search costs two calls and is refused when it can
     assert.equal(invoke.calls.length, 1);
 });
 
-test('network budget: four PubMed searches exhaust the default eight', async () => {
+test('network budget: six PubMed searches exhaust the default twelve', async () => {
     const { session } = await sessionWith();
-    for (const query of ['heart', 'lung', 'kidney', 'liver']) {
+    for (const query of ['heart', 'lung', 'kidney', 'liver', 'brain', 'skin']) {
         assert.equal((await session.execute('search_pubmed', { query })).ok, true);
     }
-    assert.equal(session.networkCalls, 8);
+    assert.equal(session.networkCalls, 12);
 
-    const fifth = await session.execute('search_pubmed', { query: 'brain' });
-    assert.equal(fifth.ok, false);
-    assert.equal(fifth.code, 'budget_exhausted');
+    const seventh = await session.execute('search_pubmed', { query: 'bone' });
+    assert.equal(seventh.ok, false);
+    assert.equal(seventh.code, 'budget_exhausted');
 });
 
 test('call budget: maxCalls counts model-facing calls', async () => {
