@@ -49,7 +49,7 @@ const readOk = () => ({ id: 10, title: 'Heart', content: '<p>Hello <b>world</b><
 
 // ---- declarations ---------------------------------------------------------
 
-test('declarations: exactly eight tools and no database, path or SQL field', async () => {
+test('declarations: exactly ten tools and no database, path or SQL field', async () => {
     const { buildLibraryToolDeclarations } = await load();
     const declarations = buildLibraryToolDeclarations();
 
@@ -62,6 +62,8 @@ test('declarations: exactly eight tools and no database, path or SQL field', asy
         'outline_article',
         'search_article',
         'read_passage',
+        'search_figures',
+        'read_figure',
     ]);
 
     const forbidden = ['db_id', 'dbId', 'library_id', 'libraryId', 'path', 'sql', 'file', 'database'];
@@ -102,6 +104,12 @@ test('declarations: exactly eight tools and no database, path or SQL field', asy
     const readPassage = declarations.find((d) => d.name === 'read_passage');
     assert.deepEqual(Object.keys(readPassage.parameters.properties), ['doc_id', 'passage_id', 'context']);
 
+    const searchFigures = declarations.find((d) => d.name === 'search_figures');
+    assert.deepEqual(Object.keys(searchFigures.parameters.properties), ['doc_id', 'query', 'limit']);
+
+    const readFigure = declarations.find((d) => d.name === 'read_figure');
+    assert.deepEqual(Object.keys(readFigure.parameters.properties), ['doc_id', 'figure_id']);
+
     const required = Object.fromEntries(
         declarations.map((d) => [d.name, d.parameters.required]),
     );
@@ -114,6 +122,8 @@ test('declarations: exactly eight tools and no database, path or SQL field', asy
         outline_article: ['doc_id'],
         search_article: ['doc_id', 'query'],
         read_passage: ['doc_id', 'passage_id'],
+        search_figures: ['doc_id', 'query'],
+        read_figure: ['doc_id', 'figure_id'],
     });
 });
 
@@ -1453,4 +1463,199 @@ test('read_passage returns neighbours as context and rejects unknown passages', 
     const missing = await session.execute('read_passage', { doc_id: 10, passage_id: 'p9999' });
     assert.equal(missing.ok, false);
     assert.equal(missing.code, 'unknown_passage');
+});
+
+// ---- figures --------------------------------------------------------------
+
+// One article with captioned figures, a remote image and an inline data: URL.
+const FIGURE_HTML = `
+    <h1>Imaging</h1>
+    <figure><img src="images/chest.png" alt="Chest radiograph">
+        <figcaption>Figure 1. Chest radiograph shows cardiomegaly.</figcaption></figure>
+    <figure><img src="images/ecg.png" alt="ECG tracing">
+        <figcaption>Figure 2. Chest lead ECG with tachycardia.</figcaption></figure>
+    <figure><img src="https://example.test/remote.png" alt="Remote chest">
+        <figcaption>Figure 3. Remote chest image.</figcaption></figure>
+    <figure><img src="data:image/png;base64,iVBORw0KGgo=" alt="Inline chest">
+        <figcaption>Figure 4. Inline chest drawing.</figcaption></figure>
+`;
+
+const figureReadOk = () => ({ id: 10, title: 'Imaging', content: FIGURE_HTML });
+
+test('search_figures returns figure metadata from one document read', async () => {
+    const { session, invoke } = await sessionWith({ db_ai_read_document: figureReadOk });
+
+    const result = await session.execute('search_figures', { doc_id: 10, query: 'chest' });
+    assert.equal(result.ok, true);
+    assert.equal(result.data.docId, '10');
+    assert.equal(result.data.title, 'Imaging');
+    assert.ok(result.data.figures.length > 0);
+
+    for (const figure of result.data.figures) {
+        assert.match(figure.figureId, /^f\d+$/);
+        assert.equal(typeof figure.src, 'string');
+        assert.equal(typeof figure.caption, 'string');
+        assert.equal(typeof figure.heading, 'string');
+        assert.ok(figure.score > 0);
+    }
+    assert.equal(result.data.figures[0].heading, 'Imaging');
+
+    // Only the document read: no image bytes are fetched for any figure.
+    assert.deepEqual(invoke.calls.map((call) => call.command), ['db_ai_read_document']);
+    assert.deepEqual(invoke.calls[0].args, { req: { doc_id: '10', db_id: 'lib-1' } });
+});
+
+test('search_figures then read_figure reuses the cached index', async () => {
+    const { session, invoke } = await sessionWith({ db_ai_read_document: figureReadOk });
+
+    const search = await session.execute('search_figures', { doc_id: 10, query: 'chest' });
+    const figureId = search.data.figures[0].figureId;
+
+    const read = await session.execute('read_figure', { doc_id: 10, figure_id: figureId });
+    assert.equal(read.ok, true);
+    assert.equal(read.data.docId, '10');
+    assert.equal(read.data.title, 'Imaging');
+    assert.equal(read.data.figureId, figureId);
+    assert.equal(read.data.heading, 'Imaging');
+    assert.equal(read.data.isDataUrl, false);
+    assert.ok(read.data.caption.length > 0);
+
+    assert.equal(invoke.calls.length, 1);
+    assert.equal(session.calls, 2);
+});
+
+test('read_figure returns a data: URL as metadata and never fetches it', async () => {
+    const { session, invoke } = await sessionWith({ db_ai_read_document: figureReadOk });
+
+    const read = await session.execute('read_figure', { doc_id: 10, figure_id: 'f4' });
+    assert.equal(read.ok, true);
+    assert.equal(read.data.isDataUrl, true);
+    assert.match(read.data.src, /^data:image\/png;base64,/);
+    assert.equal(invoke.calls.length, 1);
+});
+
+test('a remote figure source is metadata only, never fetched', async () => {
+    const { session, invoke } = await sessionWith({ db_ai_read_document: figureReadOk });
+
+    const read = await session.execute('read_figure', { doc_id: 10, figure_id: 'f3' });
+    assert.equal(read.ok, true);
+    assert.equal(read.data.src, 'https://example.test/remote.png');
+    assert.equal(read.data.isDataUrl, false);
+    assert.deepEqual(invoke.calls.map((call) => call.command), ['db_ai_read_document']);
+});
+
+test('search_figures and read_figure reject unusable ids before any invoke', async () => {
+    const { session, invoke } = await sessionWith({ db_ai_read_document: figureReadOk });
+
+    const cases = [
+        [await session.execute('search_figures', { doc_id: '0', query: 'chest' }), 'invalid_doc_id'],
+        [await session.execute('search_figures', { doc_id: '  ', query: 'chest' }), 'invalid_doc_id'],
+        [await session.execute('read_figure', { doc_id: 10, figure_id: 'x1' }), 'invalid_figure_id'],
+        [await session.execute('read_figure', { doc_id: 10, figure_id: 'f' }), 'invalid_figure_id'],
+        [await session.execute('read_figure', { doc_id: 10, figure_id: 'f1x' }), 'invalid_figure_id'],
+        [await session.execute('read_figure', { doc_id: 10 }), 'invalid_figure_id'],
+        [await session.execute('read_figure', { doc_id: 10, figure_id: {} }), 'invalid_figure_id'],
+        [await session.execute('read_figure', { doc_id: '', figure_id: 'f1' }), 'invalid_doc_id'],
+    ];
+    for (const [result, code] of cases) {
+        assert.equal(result.ok, false);
+        assert.equal(result.code, code);
+    }
+
+    assert.equal(invoke.calls.length, 0);
+    assert.equal(session.calls, 0);
+});
+
+test('read_figure rejects a figure id the article does not have', async () => {
+    const { session } = await sessionWith({ db_ai_read_document: figureReadOk });
+
+    const missing = await session.execute('read_figure', { doc_id: 10, figure_id: 'f99' });
+    assert.equal(missing.ok, false);
+    assert.equal(missing.code, 'unknown_figure');
+});
+
+test('search_figures clamps the limit to 1-5', async () => {
+    const content = Array.from(
+        { length: 6 },
+        (_, i) => `<p><img src="i${i}.png" alt="heart"></p>`,
+    ).join('');
+    const { session } = await sessionWith({
+        db_ai_read_document: () => ({ id: 10, title: 'Many', content }),
+    });
+
+    const count = async (limit) => {
+        const args = limit === undefined ? { doc_id: 10, query: 'heart' } : { doc_id: 10, query: 'heart', limit };
+        return (await session.execute('search_figures', args)).data.figures.length;
+    };
+
+    assert.equal(await count(), 3);
+    assert.equal(await count(1), 1);
+    assert.equal(await count(99), 5);
+    assert.equal(await count(0), 1);
+});
+
+test('figure tools charge returned caption and src text to the budget', async () => {
+    const { session } = await sessionWith(
+        { db_ai_read_document: figureReadOk },
+        { maxTotalChars: 30 },
+    );
+
+    const result = await session.execute('search_figures', { doc_id: 10, query: 'chest', limit: 5 });
+    assert.equal(result.ok, true);
+    assert.equal(session.chars, 30);
+    assert.equal(result.data.figures.length, 1);
+    assert.equal(
+        result.data.figures[0].caption.length + result.data.figures[0].src.length,
+        30,
+    );
+
+    const fresh = await sessionWith(
+        { db_ai_read_document: figureReadOk },
+        { maxTotalChars: 20 },
+    );
+    const read = await fresh.session.execute('read_figure', { doc_id: 10, figure_id: 'f3' });
+    assert.equal(read.ok, true);
+    assert.equal(fresh.session.chars, 20);
+    assert.equal(read.data.caption.length, 20);
+    assert.equal(read.data.src, '');
+});
+
+test('figure tools record their provenance without article text', async () => {
+    const { session } = await sessionWith({ db_ai_read_document: figureReadOk });
+
+    await session.execute('search_figures', { doc_id: 10, query: 'chest' });
+    assert.deepEqual(session.getRetrievedDocs(), [
+        { docId: '10', title: 'Imaging', read: true, via: { tool: 'search_figures' } },
+    ]);
+
+    const fresh = await sessionWith({ db_ai_read_document: figureReadOk });
+    await fresh.session.execute('read_figure', { doc_id: 10, figure_id: 'f1' });
+    assert.deepEqual(fresh.session.getRetrievedDocs(), [
+        { docId: '10', title: 'Imaging', read: true, via: { tool: 'read_figure' } },
+    ]);
+});
+
+test('figure tools reject a db id or other smuggled key in args', async () => {
+    const { session, invoke } = await sessionWith({ db_ai_read_document: figureReadOk });
+
+    for (const args of [
+        { doc_id: 10, query: 'chest', db_id: 'other' },
+        { doc_id: 10, query: 'chest', library_id: 'other' },
+        { doc_id: 10, query: 'chest', path: '/etc/passwd' },
+        { doc_id: 10, query: 'chest', sql: 'SELECT 1' },
+    ]) {
+        const rejected = await session.execute('search_figures', args);
+        assert.equal(rejected.ok, false);
+        assert.equal(rejected.code, 'invalid_args');
+    }
+
+    const readRejected = await session.execute('read_figure', {
+        doc_id: 10,
+        figure_id: 'f1',
+        db_id: 'other',
+    });
+    assert.equal(readRejected.code, 'invalid_args');
+
+    assert.equal(invoke.calls.length, 0);
+    assert.equal(session.calls, 0);
 });
