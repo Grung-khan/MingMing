@@ -1280,10 +1280,14 @@ export function extractCitedDocIds(text) {
     return ids;
 }
 
-// Only doc ids actually retrieved in this conversation survive.
+// Only doc ids actually retrieved in this conversation survive. A merged
+// retrieval list can hold the same numeric id from two sources (a local doc id
+// and a PMID are both digits), so online entries are ignored here: this is the
+// local chip builder and an online record must never become a library chip.
 export function filterCitations(text, retrieved) {
     const known = new Set();
     for (const item of Array.isArray(retrieved) ? retrieved : []) {
+        if (item && typeof item === "object" && item.source === "online") continue;
         const id = item && typeof item === "object" ? (item.docId ?? item.id) : item;
         if (id === undefined || id === null || String(id) === "") continue;
         known.add(String(id));

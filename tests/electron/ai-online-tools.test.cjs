@@ -195,6 +195,42 @@ test('deriveOnlineQuery: at most eight terms and at most 160 characters', async 
     for (const term of capped.split(' ')) assert.equal(term.length, 30);
 });
 
+test('search queries are derived to content terms before the invoke', async () => {
+    const { deriveOnlineQuery } = await load();
+    const { session, invoke } = await sessionWith(defaultHandlers(), { maxNetworkCalls: 8 });
+
+    const vignette = [
+        'A 54-year-old patient with heart failure and the following findings:',
+        ...Array.from({ length: 80 }, () => 'the patient is stable and the exam is normal'),
+    ].join(' ');
+    assert.ok(vignette.length >= 2000, `vignette ${vignette.length}`);
+
+    const derived = deriveOnlineQuery(vignette);
+    assert.ok(derived.length > 0 && derived.length <= 160, `derived ${derived.length}`);
+    assert.notEqual(derived, vignette);
+
+    const pubmed = await session.execute('search_pubmed', { query: vignette });
+    assert.equal(pubmed.ok, true);
+    assert.equal(
+        invoke.calls[0].args.req.term,
+        derived,
+        'the invoke receives the derived term string, not the original text',
+    );
+
+    const pmc = await session.execute('search_pmc', { query: vignette });
+    assert.equal(pmc.ok, true);
+    assert.equal(invoke.calls[1].args.req.term, derived);
+});
+
+test('a query with no content terms is rejected before the invoke', async () => {
+    const { session, invoke } = await sessionWith();
+    const result = await session.execute('search_pubmed', { query: 'the and of with a patient' });
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 'invalid_args');
+    assert.equal(invoke.calls.length, 0);
+    assert.equal(session.calls, 0);
+});
+
 // ---- invoke shape ---------------------------------------------------------
 
 test('every invoke is ncbi_request with a fixed op shape and no URL', async () => {

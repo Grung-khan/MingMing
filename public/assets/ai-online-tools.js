@@ -71,11 +71,14 @@ const JATS_TEXT_MAX = 200000;
 
 // The seven allowlisted tools. A spec is the whole contract: the only argument
 // keys accepted, the required ones, and the limit range when it takes one.
+// `deriveQuery` marks a network search whose query is model text: it is reduced
+// to content terms by deriveOnlineQuery before it can reach NCBI.
 const TOOL_SPECS = Object.freeze({
     search_pubmed: Object.freeze({
         allowed: Object.freeze(["query", "limit"]),
         required: Object.freeze(["query"]),
         limitRange: SEARCH_LIMITS,
+        deriveQuery: true,
     }),
     read_pubmed_abstract: Object.freeze({
         allowed: Object.freeze(["pmid"]),
@@ -85,6 +88,7 @@ const TOOL_SPECS = Object.freeze({
         allowed: Object.freeze(["query", "limit"]),
         required: Object.freeze(["query"]),
         limitRange: SEARCH_LIMITS,
+        deriveQuery: true,
     }),
     read_pmc_article: Object.freeze({
         allowed: Object.freeze(["pmcid"]),
@@ -569,7 +573,12 @@ function normalizeArgs(spec, args) {
     if (spec.allowed.includes("query")) {
         const query = typeof raw.query === "string" ? raw.query.trim() : "";
         if (!query) return { error: "query must be a non-empty string" };
-        out.query = query.slice(0, MAX_QUERY_CHARS);
+        // A network search gets derived content terms, never the model's whole
+        // prose: a vignette must not reach NCBI. Passage search keeps its query
+        // whole - it is matched against one cached article, not sent.
+        const value = spec.deriveQuery ? deriveOnlineQuery(query) : query;
+        if (!value) return { error: "query has no searchable terms", code: "invalid_args" };
+        out.query = value.slice(0, MAX_QUERY_CHARS);
     }
 
     if (spec.allowed.includes("pmid")) {
