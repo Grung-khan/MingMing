@@ -141,7 +141,6 @@ public/assets/*-[A-Z0-9]*.js
 !public/assets/ai-context.js
 !public/assets/ai-chat-controller.js
 !public/assets/ai-explanation-cache.js
-!public/assets/ai-prefetch-queue.js
 !public/assets/ai-library-tools.js
 !public/assets/ai-library-grounding.js
 !public/assets/ai-block-digest.js
