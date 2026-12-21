@@ -1633,6 +1633,10 @@ function formatAiReferences(references) {
     }).filter(Boolean).join("\n");
 }
 
+// Internal suffix for concise mode, never part of the editable explanation
+// template: it compresses the prose while keeping the template's structure.
+const AI_CONCISE_EXPLANATION_OVERRIDE = "LENGTH OVERRIDE (applies over the template): Target 120-180 words of prose. Keep the same section order, third-person tone and mechanism-first method. Compress each section, but keep the correct-option rationale, one short clause per distractor, the bold educational objective and the References section. Skip the quick-reference table unless it is essential.";
+
 function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, references: references, referencesReadyKey: referencesReadyKey = null, library: library = null, libraryGrounding: libraryGrounding = !0, enabled: enabled = !1 } = {}) {
     const [state, setState] = i.useState(aiExplanationIdleState);
     // Disk persistence is a per-install setting, read once. The bank cache is
@@ -1766,7 +1770,14 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                 user_message: ""
             });
             const groundingHint = libraryAtSend?.libraryName ? buildLibraryGroundingHint(libraryAtSend.libraryName) : "";
-            const prompt = groundingHint ? `${renderedPrompt}\n\n${groundingHint}` : renderedPrompt;
+            // Read at request time like the other AI settings: toggling concise
+            // mode applies to the next generation without a session remount.
+            const conciseExplanation = geminiClient.getSettings().conciseExplanations === true;
+            // The override is an internal suffix on the rendered prompt, never
+            // part of the editable template. It is empty when the mode is off,
+            // so the standard prompt stays byte-identical.
+            const lengthOverride = conciseExplanation ? `\n\n${AI_CONCISE_EXPLANATION_OVERRIDE}` : "";
+            const prompt = (groundingHint ? `${renderedPrompt}\n\n${groundingHint}` : renderedPrompt) + lengthOverride;
             const hash = promptHash(PROMPT_IDS.EXPLANATION_STYLE);
             // The key covers the WHOLE rendered prompt (template, references and
             // user message), not just the context text: a prefetched answer made
