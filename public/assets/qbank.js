@@ -3247,7 +3247,7 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                 className: "px-3 py-1.5 rounded-lg text-xs font-semibold",
                 style: {
                     background: "var(--mm-exp-accent)",
-                    color: "var(--primary-foreground, #fff)"
+                    color: "var(--mm-exp-accent-ink, var(--primary-foreground, #fff))"
                 },
                 children: "Open AI Settings"
             }) ]
@@ -3340,7 +3340,7 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                         className: "rounded-lg px-2.5 py-1 text-[11px] font-semibold flex-shrink-0",
                         style: {
                             background: "var(--mm-exp-accent)",
-                            color: "var(--primary-foreground, #fff)"
+                            color: "var(--mm-exp-accent-ink, var(--primary-foreground, #fff))"
                         },
                         children: "Generate AI explanation"
                     }) ]
@@ -3387,7 +3387,7 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                         "aria-label": "Retry AI explanation",
                         className: "mt-1 text-xs font-semibold underline",
                         style: {
-                            color: "var(--mm-exp-accent)"
+                            color: "var(--content-link)"
                         },
                         children: "Retry"
                     }) ]
@@ -3458,7 +3458,7 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                         className: "px-3 py-2 rounded-2xl rounded-br-md text-[13px] leading-relaxed whitespace-pre-wrap break-words",
                         style: {
                             background: "var(--mm-exp-accent)",
-                            color: "var(--primary-foreground, #fff)"
+                            color: "var(--mm-exp-accent-ink, var(--primary-foreground, #fff))"
                         },
                         children: message.content
                     }), s.jsx("p", {
@@ -3692,7 +3692,7 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                         className: "flex items-center justify-center w-7 h-7 rounded-lg transition-all duration-200 flex-shrink-0",
                         style: {
                             background: draft.trim() && !isLoading && !libraryBusy && isAIAvailable ? "var(--mm-exp-accent)" : "var(--mm-exp-surface)",
-                            color: draft.trim() && !isLoading && !libraryBusy && isAIAvailable ? "var(--primary-foreground, #fff)" : "var(--mm-exp-muted)",
+                            color: draft.trim() && !isLoading && !libraryBusy && isAIAvailable ? "var(--mm-exp-accent-ink, var(--primary-foreground, #fff))" : "var(--mm-exp-muted)",
                             cursor: draft.trim() && !isLoading && !libraryBusy && isAIAvailable ? "pointer" : "default"
                         },
                         title: "Send message",
@@ -3737,8 +3737,11 @@ function AiTabActions({messages: messages = [], isAIAvailable: isAIAvailable = !
             "aria-label": "Always use AI explanation for this bank",
             title: "Always use AI explanation for this bank",
             className: "mm-ai-tab-action inline-flex items-center justify-center w-8 h-8 rounded-lg transition-colors disabled:opacity-40",
-            style: {
-                color: prefetchEnabled ? "var(--mm-exp-accent)" : "var(--mm-exp-muted)"
+            style: prefetchEnabled ? {
+                background: "var(--mm-exp-accent)",
+                color: "var(--mm-exp-accent-ink, var(--primary-foreground, #fff))"
+            } : {
+                color: "var(--mm-exp-muted)"
             },
             children: [ s.jsx(SparkleIcon, {
                 className: "w-4 h-4"
@@ -4855,7 +4858,7 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
                         className: "px-3 md:px-4 py-2 rounded hover:opacity-90 text-sm flex items-center gap-2",
                         style: {
                             backgroundColor: "var(--accent-primary)",
-                            color: "white"
+                            color: "var(--mm-accent-ink, var(--primary-foreground, #fff))"
                         },
                         children: [ s.jsx(L, {
                             className: "w-4 h-4"
@@ -4867,7 +4870,7 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
                         className: "px-3 md:px-4 py-2 rounded hover:opacity-90 text-sm w-full sm:w-auto",
                         style: {
                             backgroundColor: "var(--accent-primary)",
-                            color: "white"
+                            color: "var(--mm-accent-ink, var(--primary-foreground, #fff))"
                         },
                         children: "Review Test"
                     }) ]
@@ -5027,7 +5030,7 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
                                 className: "flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center",
                                 style: {
                                     backgroundColor: "var(--accent-primary)",
-                                    color: "white"
+                                    color: "var(--mm-accent-ink, var(--primary-foreground, #fff))"
                                 },
                                 children: s.jsx(a, {
                                     size: 14
@@ -5091,7 +5094,7 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
                             className: "px-3 py-1.5 rounded text-sm hover:opacity-90",
                             style: {
                                 backgroundColor: "running" === digestState.status ? "var(--bg-tertiary)" : "var(--accent-primary)",
-                                color: "running" === digestState.status ? "var(--text-primary)" : "white",
+                                color: "running" === digestState.status ? "var(--text-primary)" : "var(--mm-accent-ink, var(--primary-foreground, #fff))",
                                 border: "running" === digestState.status ? "1px solid var(--border-color)" : "none"
                             },
                             children: "running" === digestState.status ? "Cancel" : "Generate"
@@ -5106,7 +5109,7 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
                         onClick: () => openPreferenceSettings("ai"),
                         className: "underline",
                         style: {
-                            color: "var(--accent-primary)"
+                            color: "var(--content-link)"
                         },
                         children: "Settings → AI"
                     }) ]
