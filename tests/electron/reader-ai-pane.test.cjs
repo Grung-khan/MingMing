@@ -41,12 +41,20 @@ function loadMarkdown() {
 
 function loadChatUi(markdown) {
     const source = stripModule(readSource('ai-chat-ui.js'));
+    // ai-chat-ui uses React hooks (useRef/useEffect/useState). The app imports
+    // them from vendor.js; this harness supplies a minimal stub.
+    const React = {
+        useRef: value => ({ current: value }),
+        useEffect: () => {},
+        useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
+    };
     const factory = new Function(
         's',
         'RenderAIMessageMarkdown',
+        'React',
         `${source}\nreturn { AiMessageList, AiComposer, CitationChips, ToolActivityLine };`
     );
-    return factory(jsxRuntime, markdown.RenderAIMessageMarkdown);
+    return factory(jsxRuntime, markdown.RenderAIMessageMarkdown, React);
 }
 
 function loadPane(chatUi, options = {}) {
