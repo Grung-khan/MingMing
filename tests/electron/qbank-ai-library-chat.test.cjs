@@ -31,8 +31,8 @@ function runTurnBody() {
     return sliceBetween(AI_SESSION, 'const runTurn = React.useCallback', 'const sendMessage = React.useCallback');
 }
 
-function openSessionBody() {
-    return sliceBetween(AI_SESSION, 'const openLibrarySession = React.useCallback', 'const libraryDbId =');
+function openRouterBody() {
+    return sliceBetween(AI_SESSION, 'const openToolRouter = React.useCallback', 'const libraryDbId =');
 }
 
 function aiTabBody() {
@@ -57,9 +57,9 @@ test('all three session screens pass the selected library into the chat hook', (
 
 // ---- confined session lifecycle -------------------------------------------
 
-test('one confined session is created only from a selected db id', () => {
-    const body = openSessionBody();
-    assert.ok(body.includes('createLibraryToolSession({'), 'the session comes from the allowlisted executor');
+test('one confined router is created only from a selected db id', () => {
+    const body = openRouterBody();
+    assert.ok(body.includes('createLibraryToolSession({'), 'the local session comes from the allowlisted executor');
     assert.ok(body.includes('dbId: String(dbId)'), 'the selected db id is the only database named');
     assert.ok(
         body.includes('invoke: (cmd, args) => dbInvoke(cmd, args?.req ?? args)'),
@@ -67,22 +67,29 @@ test('one confined session is created only from a selected db id', () => {
     );
     assert.ok(
         body.includes('if (!dbId || selection?.busy || !selection?.libraryKey || selection.selected.key !== selection.libraryKey) return null;'),
-        'never create a session without a db id, for a pending switch, or for a mismatched selection'
+        'never create a router without a db id, for a pending switch, or for a mismatched selection'
     );
-    assert.ok(body.includes('sessionRef.current'), 'the session is held in a ref');
+    assert.ok(body.includes('routerRef.current'), 'the router is held in a ref');
     assert.ok(body.includes('libraryRef.current'), 'the library selection is held in a ref');
     assert.ok(AI_SESSION.includes('retrievedDocsRef'), 'retrieved docs are held in a ref');
     assert.ok(AI_SESSION.includes('abortRef'), 'the in-flight controller is held in a ref');
+    // The db id stays inside the local session: the router only gets sources.
+    assert.ok(
+        body.includes('{ source: "local", session: localSession, declarations: buildLibraryToolDeclarations() }'),
+        'the local source is one confined session with its own declarations'
+    );
+    assert.ok(body.includes('createAiToolRouter({ sources })'), 'the router is built from sources only');
+    assert.ok(!/createAiToolRouter\(\{[^}]*dbId/.test(body), 'no database id reaches the router');
 });
 
-test('library change, reset, clear and unmount abort and drop the session', () => {
-    const drops = AI_SESSION.match(/dropLibrarySession\(\)/g) || [];
-    assert.ok(drops.length >= 4, 'the effect body, its cleanup, reset and clear all drop the session');
+test('library change, reset, clear and unmount abort and drop the router', () => {
+    const drops = AI_SESSION.match(/dropToolRouter\(\)/g) || [];
+    assert.ok(drops.length >= 4, 'the effect body, its cleanup, reset and clear all drop the router');
     assert.ok(AI_SESSION.includes('controller.abort()'), 'the in-flight request is aborted');
-    assert.ok(AI_SESSION.includes('sessionRef.current = null'), 'the session is dropped');
+    assert.ok(AI_SESSION.includes('routerRef.current = null'), 'the router is dropped');
     assert.ok(AI_SESSION.includes('retrievedDocsRef.current = []'), 'retrieved docs are dropped');
     assert.ok(
-        /return \(\) => dropLibrarySession\(\)/.test(AI_SESSION),
+        /return \(\) => dropToolRouter\(\)/.test(AI_SESSION),
         'unmount (and db change) runs the same drop path'
     );
 
@@ -93,11 +100,11 @@ test('library change, reset, clear and unmount abort and drop the session', () =
 
 // ---- bounded tool loop ----------------------------------------------------
 
-test('sendMessage uses the detailed tool loop with library declarations', () => {
+test('sendMessage uses the detailed tool loop with router declarations', () => {
     const run = runTurnBody();
     assert.ok(
-        AI_SESSION.includes('const tools = session && turn.tools !== false ? buildLibraryToolDeclarations() : undefined;'),
-        'tools are declared only with a session and the adapter wants them'
+        AI_SESSION.includes('const tools = router && turn.tools !== false ? router.declarations() : undefined;'),
+        'tools are declared only with a router and the adapter wants them'
     );
     assert.ok(run.includes('client.generateChatResponseDetailed('), 'the tool-capable call is used');
     assert.ok(run.includes('maxToolRounds: Number.isInteger(turn.maxToolRounds)'), 'the adapter sets the round cap');
@@ -142,10 +149,21 @@ test('the audit log carries metadata only, never results or article text', () =>
     assert.ok(end > start, 'the audit line is complete');
     const audit = run.slice(start, end);
     assert.ok(audit.includes('tool: name'));
-    assert.ok(audit.includes('dbId: active.dbId'));
+    assert.ok(
+        audit.includes('dbId: owner === "local" ? localDbId : void 0'),
+        'a db id is named only for a locally-owned tool'
+    );
     assert.ok(audit.includes('query: "string" == typeof args?.query ? args.query.slice(0, 200) : void 0'));
     assert.ok(audit.includes('docId: args?.doc_id'));
     assert.ok(!audit.includes('outcome'), 'no tool result in the log');
+
+    // The owner and the local db id both come from the send-time capture: the
+    // router decides the source, and the db id is read once from the selection.
+    assert.ok(run.includes('const owner = active.sourceOf(name);'), 'the router owns the name');
+    assert.ok(
+        run.includes('const localDbId = router ? String(libraryRef.current?.selected?.dbId ?? "") : "";'),
+        'the local db id is captured at send time'
+    );
 });
 
 // ---- citations ------------------------------------------------------------
@@ -153,7 +171,7 @@ test('the audit log carries metadata only, never results or article text', () =>
 test('citations are attached to the message but stripped from saved history', () => {
     const run = runTurnBody();
     assert.ok(
-        run.includes('buildCitationChips(result.text, session?.getRetrievedDocs() || [], citationMeta)'),
+        run.includes('buildCitationChips(result.text, router?.getRetrievedDocs() || [], citationMeta)'),
         'only doc ids retrieved in this conversation survive'
     );
     assert.ok(run.includes('citations: citations'), 'the assistant message carries its chips');

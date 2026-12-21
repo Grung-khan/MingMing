@@ -66,12 +66,22 @@ function createHooks() {
 
 function createDeps() {
     const sessions = [];
+    const configs = [];
+    const routers = [];
+    const logs = [];
     const deps = {
         React: null,
-        logger: { info() {}, warn() {}, error() {}, action() {}, debug() {} },
+        logger: {
+            info: (event, data, tag) => logs.push({ level: 'info', event, data, tag }),
+            warn: (event, data, tag) => logs.push({ level: 'warn', event, data, tag }),
+            error() {},
+            action() {},
+            debug() {}
+        },
         geminiClient: { isAvailable: () => true },
         dbInvoke: async () => ({}),
         createLibraryToolSession: config => {
+            configs.push(config);
             const session = {
                 dbId: config.dbId,
                 executed: [],
@@ -84,12 +94,47 @@ function createDeps() {
             sessions.push(session);
             return session;
         },
+        // A stand-in for the real router: same public shape, sources in order,
+        // first source owns a duplicated name.
+        createAiToolRouter: ({ sources, signal } = {}) => {
+            const list = (Array.isArray(sources) ? sources : []).filter(source => source && source.session);
+            const owners = new Map();
+            const declarations = [];
+            for (const source of list) {
+                for (const declaration of Array.isArray(source.declarations) ? source.declarations : []) {
+                    if (owners.has(declaration.name)) continue;
+                    owners.set(declaration.name, source.source);
+                    declarations.push(declaration);
+                }
+            }
+            const router = {
+                sources: list,
+                signal,
+                declarations: () => declarations,
+                sourceOf: name => owners.get(name) || null,
+                execute: async (name, args) => {
+                    const owner = owners.get(name);
+                    if (!owner) return { ok: false, code: 'unknown_tool' };
+                    if (signal && signal.aborted) return { ok: false, code: 'no_session' };
+                    return list.find(source => source.source === owner).session.execute(name, args);
+                },
+                getRetrievedDocs: () => list.flatMap(source =>
+                    (source.session.getRetrievedDocs?.() || []).map(doc => ({ ...doc, source: source.source }))
+                ),
+                getIndexedSources: ids => list.flatMap(source => source.session.getIndexedSources?.(ids) || []),
+                getSources: () => list.map(source => source.source),
+                getStats: () => ({})
+            };
+            routers.push(router);
+            return router;
+        },
         buildLibraryToolDeclarations: () => [ { name: 'search_library' } ],
+        buildOnlineToolDeclarations: () => [ { name: 'search_pubmed' } ],
         wrapLibraryToolData: (name, data) => ({ ok: true, data }),
         buildCitationChips: () => ({ valid: [] }),
         describeToolEvent: (name, phase) => ({ label: `${name}:${phase}`, tone: 'neutral' })
     };
-    return { deps, sessions };
+    return { deps, sessions, configs, routers, logs };
 }
 
 function loadSessionModule(deps) {
@@ -101,8 +146,10 @@ function loadSessionModule(deps) {
         'logger',
         'geminiClient',
         'dbInvoke',
+        'createAiToolRouter',
         'createLibraryToolSession',
         'buildLibraryToolDeclarations',
+        'buildOnlineToolDeclarations',
         'wrapLibraryToolData',
         'buildCitationChips',
         'describeToolEvent',
@@ -115,8 +162,10 @@ function loadSessionModule(deps) {
         deps.logger,
         deps.geminiClient,
         deps.dbInvoke,
+        deps.createAiToolRouter,
         deps.createLibraryToolSession,
         deps.buildLibraryToolDeclarations,
+        deps.buildOnlineToolDeclarations,
         deps.wrapLibraryToolData,
         deps.buildCitationChips,
         deps.describeToolEvent,
@@ -166,9 +215,9 @@ function makeHistory(initial = {}) {
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-function setup({ library = makeLibrary('lib-a', '1', 'Library A'), scope = 'lib-a::1' } = {}) {
+function setup({ library = makeLibrary('lib-a', '1', 'Library A'), scope = 'lib-a::1', onlineSession = null } = {}) {
     const hooks = createHooks();
-    const { deps, sessions } = createDeps();
+    const { deps, sessions, configs, routers, logs } = createDeps();
     deps.React = hooks.runtime;
     const { client, calls } = deferredClient();
     const history = makeHistory();
@@ -180,9 +229,9 @@ function setup({ library = makeLibrary('lib-a', '1', 'Library A'), scope = 'lib-
         citationMeta: () => ({ libraryKey: 'lib-a', libraryName: 'Library A' })
     };
     const { useAiChatSession } = loadSessionModule(deps);
-    const props = { scopeId: scope, library, turnAdapter, history, client };
+    const props = { scopeId: scope, library, turnAdapter, history, client, onlineSession };
     const render = overrides => hooks.render(useAiChatSession, { ...props, ...overrides });
-    return { render, sessions, calls, history, client };
+    return { render, sessions, configs, routers, logs, calls, history, client };
 }
 
 // ---- late replies ---------------------------------------------------------
@@ -274,6 +323,135 @@ test('a failed tool result reaches the model as a fixed reason, never the raw on
     assert.equal(outcome.error, 'Search index unavailable; try the table of contents.');
     assert.ok(!outcome.error.includes('secret-library'));
     assert.ok(!outcome.error.includes('17'));
+    calls[0].resolve({ text: 'done' });
+    await pending;
+});
+
+// ---- tool router composition ---------------------------------------------
+
+test('the local tool source is built from only its own db id', () => {
+    const { render, configs } = setup();
+    render();
+
+    assert.equal(configs.length, 1, 'one local session per chat');
+    const config = configs[0];
+    assert.equal(config.dbId, '1');
+    assert.equal(typeof config.invoke, 'function');
+    // Nothing else is handed to the executor: no second id, no path, no config.
+    assert.deepEqual(Object.keys(config).sort(), [ 'dbId', 'invoke' ]);
+    assert.ok(!JSON.stringify(Object.keys(config)).includes('db_id'));
+});
+
+test('library limits still reach the local session', () => {
+    const { render, configs } = setup();
+    render({ limits: { maxCalls: 2 } });
+    assert.deepEqual(configs[0].limits, { maxCalls: 2 });
+    assert.deepEqual(Object.keys(configs[0]).sort(), [ 'dbId', 'invoke', 'limits' ]);
+});
+
+test('an optional online session joins the router as a second source', () => {
+    const onlineSession = {
+        executed: [],
+        execute: async (name, args) => {
+            onlineSession.executed.push({ name, args });
+            return { ok: true, data: { online: name } };
+        },
+        getRetrievedDocs: () => []
+    };
+    const { render, routers, configs } = setup({ onlineSession });
+    render();
+
+    assert.equal(configs.length, 1, 'the local source still opens once');
+    const router = routers.at(-1);
+    assert.deepEqual(router.getSources(), [ 'local', 'online' ]);
+    assert.deepEqual(router.declarations().map(item => item.name), [ 'search_library', 'search_pubmed' ]);
+    assert.equal(router.sourceOf('search_library'), 'local');
+    assert.equal(router.sourceOf('search_pubmed'), 'online');
+});
+
+test('without an online session the router has one source', () => {
+    const { render, routers } = setup();
+    render();
+    assert.deepEqual(routers.at(-1).getSources(), [ 'local' ]);
+    assert.deepEqual(routers.at(-1).declarations().map(item => item.name), [ 'search_library' ]);
+});
+
+test('turn.tools === false disables every tool for that send', async () => {
+    const { render, calls } = setup();
+    const api = render({
+        turnAdapter: {
+            isReady: () => true,
+            readinessError: () => 'not ready',
+            buildTurn: () => ({ systemPrompt: 'SYS', tools: false }),
+            suggestions: () => [],
+            citationMeta: () => ({})
+        }
+    });
+    const pending = api.sendMessage('hello');
+    await flush();
+
+    assert.equal(calls[0].options.tools, undefined, 'no declaration is offered');
+    calls[0].resolve({ text: 'answer' });
+    await pending;
+});
+
+test('a tool call routes through the router to its owning source', async () => {
+    const onlineSession = {
+        executed: [],
+        execute: async (name, args) => {
+            onlineSession.executed.push({ name, args });
+            return { ok: true, data: { online: name } };
+        },
+        getRetrievedDocs: () => []
+    };
+    const { render, calls, sessions } = setup({ onlineSession });
+    const api = render();
+    const pending = api.sendMessage('question');
+    await flush();
+    const executeTool = calls[0].options.executeTool;
+
+    const localOutcome = await executeTool('search_library', { query: 'x' });
+    const onlineOutcome = await executeTool('search_pubmed', { query: 'y' });
+    const unknownOutcome = await executeTool('delete_everything', {});
+
+    assert.equal(localOutcome.ok, true);
+    assert.equal(sessions.at(-1).executed.length, 1, 'the local tool reached the local session');
+    assert.equal(onlineSession.executed.length, 1, 'the online tool reached the online session');
+    assert.deepEqual(onlineSession.executed[0].args, { query: 'y' }, 'the router adds no argument');
+    assert.equal(unknownOutcome.code, 'unknown_tool');
+    calls[0].resolve({ text: 'done' });
+    await pending;
+});
+
+test('the audit log names a db id only for a local-owned tool', async () => {
+    const onlineSession = {
+        execute: async name => ({ ok: true, data: { online: name } }),
+        getRetrievedDocs: () => []
+    };
+    const { render, calls, logs } = setup({ onlineSession });
+    const api = render();
+    const pending = api.sendMessage('question');
+    await flush();
+    const executeTool = calls[0].options.executeTool;
+
+    await executeTool('search_library', { query: 'heart failure', doc_id: '17' });
+    await executeTool('search_pubmed', { query: 'lung' });
+
+    const audit = logs.filter(entry => entry.event === 'AI library tool call');
+    assert.equal(audit.length, 2);
+    assert.deepEqual(audit[0].data, {
+        tool: 'search_library',
+        dbId: '1',
+        query: 'heart failure',
+        docId: '17'
+    });
+    assert.equal(audit[1].data.tool, 'search_pubmed');
+    assert.equal(audit[1].data.dbId, undefined, 'an online tool never names a db id');
+    assert.equal(audit[1].data.query, 'lung');
+    // Metadata only: no result payload ever reaches the audit line.
+    for (const entry of audit) {
+        assert.deepEqual(Object.keys(entry.data).sort(), [ 'dbId', 'docId', 'query', 'tool' ]);
+    }
     calls[0].resolve({ text: 'done' });
     await pending;
 });
