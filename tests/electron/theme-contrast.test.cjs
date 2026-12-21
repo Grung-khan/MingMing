@@ -18,6 +18,7 @@ const css = read(path.join('public', 'assets', 'mm-ui-legacy.css'));
 const indexCss = read(path.join('public', 'assets', 'index.css'));
 const qbankCss = read(path.join('public', 'assets', 'qbank.css'));
 const qbank = read(path.join('public', 'assets', 'qbank.js'));
+const reader = read(path.join('public', 'assets', 'DatabaseReaderAdapter.js'));
 
 const themeIds = [ ...registry.matchAll(/\bid:\s*"([a-z0-9-]+)"/g) ].map(m => m[1]);
 const escapeRe = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -282,4 +283,23 @@ test('the classic light session skin keeps its blue accent readable', () => {
     assert.ok(ratio >= 4.5, `nbme-primary vs nbme-primary-fg is ${ratio.toFixed(2)}:1`);
     assert.match(css, /:root\[data-theme='light'\] \.nbme-quiz \.mm-explanation-tabs \{\s*--mm-exp-accent-ink: var\(--nbme-primary-fg/,
         'the light session skin must keep its own accent foreground');
+});
+
+test('the reader settings controls pair the accent with the theme ink', () => {
+    const start = reader.indexOf('function ReaderSettingsModal(');
+    assert.ok(start > 0, 'DatabaseReaderAdapter.js must export ReaderSettingsModal');
+    const end = reader.indexOf('\nfunction ', start + 10);
+    const block = reader.slice(start, end > start ? end : reader.length);
+
+    // Every selected pill / appearance / nav choice paints --accent-primary
+    // inline and must name the theme ink, never a literal white.
+    const accentControls = [ ...block.matchAll(/backgroundColor:\s*[^,\n]*"var\(--accent-primary[^"]*\)"([\s\S]{0,300}?)color:\s*([^,\n]+)/g) ];
+    assert.ok(accentControls.length >= 6, `expected six accent-backed settings controls, found ${accentControls.length}`);
+    for (const control of accentControls) {
+        assert.match(control[2], /var\(--mm-accent-ink/, 'an accent-backed settings control must use --mm-accent-ink');
+    }
+
+    const literalWhite = [ ...block.matchAll(/color:\s*"?(?:white|#fff|#ffffff)"?/gi) ].map(m => m[0]);
+    assert.deepEqual(literalWhite, [], 'no literal white foreground in the reader settings');
+    assert.doesNotMatch(block, /text-white/, 'no Tailwind white text in the reader settings');
 });
