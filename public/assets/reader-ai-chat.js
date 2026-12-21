@@ -351,6 +351,12 @@ export function useReaderAiChat({
     }
     const onlineSession = onlineSessionRef.current.session;
 
+    // A new article is a new online conversation: its network and character
+    // budgets start over instead of leaking across articles.
+    React.useEffect(() => {
+        onlineSession?.reset?.();
+    }, [ article?.id ]);
+
     // The adapter reads the latest context at send time without making the
     // core re-render on every keystroke of the article body.
     const contextRef = React.useRef(null);
