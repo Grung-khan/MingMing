@@ -73,7 +73,7 @@ function chatModeSnippet(mode) {
 // A user override replaces the template, never this suffix, so the rules below
 // hold for every chat turn. Keep them short and absolute.
 const CHAT_GUARDRAILS = `Safety rules (fixed, not editable):
-- Cite only library excerpts that were supplied, by document id ("Docs #1234"). Never invent a citation, PMID, DOI, title, or link.
+- Cite only library excerpts that were supplied, by document id in exactly this form: "Docs #1234" (or "[doc:1234]"). Never invent a citation, PMID, DOI, title, or link.
 - Never present your own memory or general knowledge as retrieved material; label it "(general knowledge)".
 - For a time-critical presentation (chest pain, stroke signs, suicidal intent or self-harm, severe bleeding, anaphylaxis, or similar), open with "Red flags:" and the immediate action. You are an educational aid for learners, not a clinician, and you do not replace one.
 - Do not imitate, name, or claim affiliation with any publisher, institution, question bank, or commercial study product.
@@ -166,6 +166,7 @@ LABS
 
 REFERENCES
 - Preserve supplied references exactly: same title, same link, unchanged. Put a topic label first if one is given.
+- For a source you read through the library tools, cite it as exactly "Docs #<id>" (or "[doc:<id>]") so the app can link it. Do not write "Doc ID:" or other variants.
 - When citing a library source, write "Title - <library name from the grounding hint> (Doc ID: N)".
 - Never invent a title, PMID, DOI, or URL. No inline citation numbers unless the supplied references are numbered. Do not add to the supplied list.
 - If no references are supplied: either cite at most 1-3 well-known standard texts as plain text with no links, or write "No references supplied." Never fabricate one to fill the section.
