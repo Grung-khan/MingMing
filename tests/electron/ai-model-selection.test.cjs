@@ -78,13 +78,13 @@ test('a valid preferred model is first and the chain has no duplicates', async (
   assert.deepEqual(models, ['gemini-2.5-flash', 'gemini-3.1-flash-lite-preview', 'gemini-2.5-flash-lite']);
 });
 
-test('an unknown preferred model is ignored and falls back to Auto', async () => {
+test('a safe but unknown preferred model is kept and tried first', async () => {
   const { geminiClient, store, LS_KEYS, GEMINI_MODEL_CHAIN } = await loadModule();
   store.set(LS_KEYS.AI_SETTINGS, JSON.stringify({ preferredModel: 'gemini-99-ultra' }));
-  assert.equal(geminiClient.getSettings().preferredModel, '', 'a stored unknown id sanitizes to Auto');
-  assert.deepEqual(geminiClient.getAvailableModels(), GEMINI_MODEL_CHAIN);
-  geminiClient.saveSettings({ preferredModel: 'not-a-model' });
-  assert.equal(geminiClient.getSettings().preferredModel, '');
+  assert.equal(geminiClient.getSettings().preferredModel, 'gemini-99-ultra', 'a safe id is kept');
+  assert.deepEqual(geminiClient.getAvailableModels(), ['gemini-99-ultra', ...GEMINI_MODEL_CHAIN]);
+  geminiClient.saveSettings({ preferredModel: 'bad model!' });
+  assert.equal(geminiClient.getSettings().preferredModel, '', 'an unsafe id sanitizes to Auto');
   assert.deepEqual(geminiClient.getAvailableModels(), GEMINI_MODEL_CHAIN);
 });
 

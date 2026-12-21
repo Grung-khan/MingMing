@@ -482,7 +482,17 @@ const AiPrivacyCard = () => {
 function AiSettingsPanel() {
     // Write-only key field: `i` is the unsaved draft, never the stored key.
     // `keyConfigured` only records that the saved AI settings already hold one.
-    const t = Ae.getSettings(), [a, s] = r.useState(t.enabled), [i, n] = r.useState(""), [keyConfigured, setKeyConfigured] = r.useState(!!t.apiKey), [l, h] = r.useState(t.additionalApiKeys ?? []), [v, g] = r.useState(!1), [b, y] = r.useState(!1), [f, j] = r.useState(!1), [w, N] = r.useState(!1), [persistExplanations, setPersistExplanations] = r.useState(!!t.persistExplanations), [libraryGrounding, setLibraryGrounding] = r.useState(t.libraryGrounding !== !1), [sendImages, setSendImages] = r.useState(t.sendImages !== !1), [independentReview, setIndependentReview] = r.useState(!!t.independentReview), [conciseExplanations, setConciseExplanations] = r.useState(!!t.conciseExplanations), [preferredModel, setPreferredModel] = r.useState(t.preferredModel || ""), k = r.useCallback(e => {
+    const t = Ae.getSettings(), [a, s] = r.useState(t.enabled), [i, n] = r.useState(""), [keyConfigured, setKeyConfigured] = r.useState(!!t.apiKey), [l, h] = r.useState(t.additionalApiKeys ?? []), [v, g] = r.useState(!1), [b, y] = r.useState(!1), [f, j] = r.useState(!1), [w, N] = r.useState(!1), [persistExplanations, setPersistExplanations] = r.useState(!!t.persistExplanations), [libraryGrounding, setLibraryGrounding] = r.useState(t.libraryGrounding !== !1), [sendImages, setSendImages] = r.useState(t.sendImages !== !1), [independentReview, setIndependentReview] = r.useState(!!t.independentReview), [conciseExplanations, setConciseExplanations] = r.useState(!!t.conciseExplanations), [preferredModel, setPreferredModel] = r.useState(t.preferredModel || ""), [modelOptions, setModelOptions] = r.useState(() => Ae.getModelOptions()), [refreshingModels, setRefreshingModels] = r.useState(!1), [modelRefreshNote, setModelRefreshNote] = r.useState(""), refreshModels = r.useCallback(async () => {
+        setRefreshingModels(!0), setModelRefreshNote("");
+        try {
+            const discovered = await Ae.listRemoteModels(!0), merged = [ ...new Set([ ...Ae.getModelOptions(), ...discovered.map(model => model.id) ]) ];
+            setModelOptions(merged), setModelRefreshNote(`${discovered.length} models`);
+        } catch (error) {
+            setModelRefreshNote(error instanceof Error ? error.message : "Could not load models.");
+        } finally {
+            setRefreshingModels(!1);
+        }
+    }, []), k = r.useCallback(e => {
         s(e), Ae.saveSettings({
             enabled: e,
             apiKey: Ae.getSettings().apiKey,
@@ -647,26 +657,49 @@ function AiSettingsPanel() {
                             },
                             children: "Auto uses the fastest available model and falls back if one is rate-limited."
                         }) ]
-                    }), e.jsx("div", {
-                        className: "shrink-0 ml-4",
-                        children: e.jsxs("select", {
-                            value: preferredModel,
-                            onChange: event => {
-                                const next = event.target.value;
-                                setPreferredModel(next), Ae.saveSettings({
-                                    preferredModel: next
-                                });
+                    }), e.jsxs("div", {
+                        className: "shrink-0 ml-4 flex flex-col items-end gap-1",
+                        children: [ e.jsxs("div", {
+                            className: "flex items-center gap-2",
+                            children: [ e.jsxs("select", {
+                                value: preferredModel,
+                                onChange: event => {
+                                    const next = event.target.value;
+                                    setPreferredModel(next), Ae.saveSettings({
+                                        preferredModel: next
+                                    });
+                                },
+                                className: "mm-themed-select rounded-lg px-2 py-1.5 text-xs",
+                                "aria-label": "AI model",
+                                children: [ e.jsx("option", {
+                                    value: "",
+                                    children: "Auto (recommended)"
+                                }), preferredModel && !modelOptions.includes(preferredModel) && e.jsx("option", {
+                                    value: preferredModel,
+                                    children: preferredModel
+                                }, `saved-${preferredModel}`), modelOptions.map(model => e.jsx("option", {
+                                    value: model,
+                                    children: model
+                                }, model)) ]
+                            }), e.jsx("button", {
+                                onClick: refreshModels,
+                                disabled: refreshingModels,
+                                title: "Fetch the models this API key can use",
+                                className: "px-2 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-50",
+                                style: {
+                                    backgroundColor: "var(--bg-secondary)",
+                                    border: "1px solid var(--border-color)",
+                                    color: "var(--text-primary)"
+                                },
+                                children: refreshingModels ? "Refreshing…" : "Refresh"
+                            }) ]
+                        }), modelRefreshNote && e.jsx("span", {
+                            className: "text-[10px]",
+                            style: {
+                                color: "var(--text-secondary)"
                             },
-                            className: "mm-themed-select rounded-lg px-2 py-1.5 text-xs",
-                            "aria-label": "AI model",
-                            children: [ e.jsx("option", {
-                                value: "",
-                                children: "Auto (recommended)"
-                            }), Ae.getModelOptions().map(model => e.jsx("option", {
-                                value: model,
-                                children: model
-                            }, model)) ]
-                        })
+                            children: modelRefreshNote
+                        }) ]
                     }) ]
                 }), e.jsxs("div", {
                     className: "flex items-center justify-between gap-4 pt-3",
