@@ -14,6 +14,7 @@
 // neutral side of the split. History is a Map in RAM - no web storage, no disk.
 
 import { r as React } from "./vendor.js";
+import { logger } from "./logger.js";
 import { geminiClient } from "./geminiService.js";
 import { useAiChatSession } from "./ai-chat-session.js";
 import { buildReaderAiContext } from "./ai-reader-context.js";
@@ -254,12 +255,21 @@ export function buildReaderTurn({
         latest_user_message: trimmed(latestUserMessage)
     });
 
-    return {
+    const turn = {
         systemPrompt: systemPrompt,
         tools: canGround,
         maxToolRounds: MAX_TOOL_ROUNDS,
         historyOptions: historyOptions
     };
+    // Shape only, never the prompt or the article text: which article and
+    // section went in and whether the library tools were declared.
+    logger.info("AI reader turn", {
+        articleId: articleDocIdOf(article),
+        sectionChars: trimmed(sectionText).length,
+        library: canUseLibrary(library),
+        tools: turn.tools
+    }, "AI");
+    return turn;
 }
 
 // ---------------------------------------------------------------------------

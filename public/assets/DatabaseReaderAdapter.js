@@ -6376,45 +6376,70 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
     // Every step is whitespace-collapsed and capped at 4000 characters (the
     // same cap ai-reader-context.js applies). Only the DOM reads happen here,
     // memoized by article + active nav id, never per render.
+    // The result is { text, source }: source names the step that supplied the
+    // text ("nav" | "heading" | "indexed" | "container" | "none") so the AI
+    // diagnostics can explain an empty or unexpected section.
     const aiSectionText = r.useMemo(() => {
         const MAX = 4000;
         const collapse = value => String(value || "").replace(/\s+/g, " ").trim().slice(0, MAX);
-        // 1) The active nav element (current behaviour).
-        if (activeNavId && typeof document !== "undefined") {
-            const el = document.getElementById(activeNavId);
-            const text = collapse(el ? el.textContent : "");
-            if (text) return text;
-        }
-        const sections = article && Array.isArray(article.sections) ? article.sections : [];
-        // 2) The section whose heading matches the active nav label.
-        const label = activeNavItem ? String(activeNavItem.label || "").trim().toLowerCase() : "";
-        if (label) {
-            const match = sections.find(sec => String((sec && sec.heading) || "").trim().toLowerCase() === label);
-            const text = collapse(match ? xt(match.content || "") : "");
-            if (text) return text;
-        }
-        // 3) The section indexed under the active nav id (section or subsection).
-        if (activeNavId) {
-            for (const sec of sections) {
-                if (String(sec && sec.id) === String(activeNavId)) {
-                    const text = collapse(xt(sec.content || ""));
-                    if (text) return text;
-                }
-                const subs = sec && Array.isArray(sec.subsections) ? sec.subsections : [];
-                const sub = subs.find(entry => String(entry && entry.id) === String(activeNavId));
-                if (sub) {
-                    const text = collapse(xt(sub.content || ""));
-                    if (text) return text;
+        const resolve = () => {
+            // 1) The active nav element (current behaviour).
+            if (activeNavId && typeof document !== "undefined") {
+                const el = document.getElementById(activeNavId);
+                const text = collapse(el ? el.textContent : "");
+                if (text) return { text, source: "nav" };
+            }
+            const sections = article && Array.isArray(article.sections) ? article.sections : [];
+            // 2) The section whose heading matches the active nav label.
+            const label = activeNavItem ? String(activeNavItem.label || "").trim().toLowerCase() : "";
+            if (label) {
+                const match = sections.find(sec => String((sec && sec.heading) || "").trim().toLowerCase() === label);
+                const text = collapse(match ? xt(match.content || "") : "");
+                if (text) return { text, source: "heading" };
+            }
+            // 3) The section indexed under the active nav id (section or subsection).
+            if (activeNavId) {
+                for (const sec of sections) {
+                    if (String(sec && sec.id) === String(activeNavId)) {
+                        const text = collapse(xt(sec.content || ""));
+                        if (text) return { text, source: "indexed" };
+                    }
+                    const subs = sec && Array.isArray(sec.subsections) ? sec.subsections : [];
+                    const sub = subs.find(entry => String(entry && entry.id) === String(activeNavId));
+                    if (sub) {
+                        const text = collapse(xt(sub.content || ""));
+                        if (text) return { text, source: "indexed" };
+                    }
                 }
             }
-        }
-        // 4) Last resort: the article body itself, clearly capped.
-        if (typeof document !== "undefined") {
-            const container = document.querySelector("main.article-reader-container");
-            const text = collapse(container ? container.textContent : "");
-            if (text) return text;
-        }
-        return "";
+            // 4) Last resort: the mounted article body, clearly capped. The
+            // narrow content area is tried first, then the wider containers,
+            // and the content row this component owns is the final element.
+            if (typeof document !== "undefined") {
+                const containers = [
+                    "main.article-reader-container",
+                    ".article-content-area",
+                    "[data-article-content]"
+                ].map(selector => document.querySelector(selector));
+                containers.push(contentContainerRef.current);
+                for (const container of containers) {
+                    const text = collapse(container ? container.textContent : "");
+                    if (text) return { text, source: "container" };
+                }
+            }
+            return { text: "", source: "none" };
+        };
+        const resolved = resolve();
+        // Once per article/nav change: which step won and how many characters
+        // it produced. The section text itself is never logged.
+        Se.info("AI reader section", {
+            articleId: article?.id ?? "",
+            navId: activeNavId || "",
+            label: activeNavItem ? activeNavItem.label || "" : "",
+            source: resolved.source,
+            chars: resolved.text.length
+        }, "MedicalLibraryViewer");
+        return resolved;
     }, [ article?.id, activeNavId ]);
     const aiTocPath = r.useMemo(() => {
         if (!activeNavItem) return [];
@@ -6444,6 +6469,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         }
         let cancelled = !1;
         const name = id.replace(/^local:/i, "");
+        const groundingOn = () => Qe.getSettings().libraryGrounding === !0;
         (async () => {
             try {
                 const {unifiedDatabaseService: service} = await c(async () => {
@@ -6451,9 +6477,13 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                     return { unifiedDatabaseService };
                 }, __vite__mapDeps([ 0, 1, 2 ]), import.meta.url);
                 await service.registerLocalDatabase(name);
-                cancelled || setLibraryRegisteredFor(id);
+                if (cancelled) return;
+                setLibraryRegisteredFor(id);
+                Se.info("AI reader library", { id: id, registered: !0, grounding: groundingOn() }, "MedicalLibraryViewer");
             } catch {
-                cancelled || Se.warn("AI chat library registration failed", { id }, "MedicalLibraryViewer");
+                if (cancelled) return;
+                Se.info("AI reader library", { id: id, registered: !1, grounding: groundingOn() }, "MedicalLibraryViewer");
+                Se.warn("AI chat library registration failed", { id }, "MedicalLibraryViewer");
             }
         })();
         return () => {
@@ -6473,7 +6503,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         library: aiLibrary,
         article: article,
         sectionLabel: activeNavItem ? activeNavItem.label : "",
-        sectionText: aiSectionText,
+        sectionText: aiSectionText.text,
         tocPath: aiTocPath,
         selectedText: pinnedSelection ? pinnedSelection.text : ""
     });
@@ -6485,6 +6515,26 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         return result;
     };
     const aiSettings = Qe.getSettings();
+    // Read-only snapshot for the collapsible diagnostics block: what the next
+    // turn will see, without the article text. toolsDeclared mirrors the guard
+    // buildReaderTurn applies (grounding on and a usable registered library).
+    const aiDiagnostics = {
+        articleId: article?.id ?? "",
+        articleTitle: article?.title || "",
+        sectionLabel: activeNavItem ? activeNavItem.label : "",
+        sectionChars: aiSectionText.text.length,
+        sectionSource: aiSectionText.source,
+        libraryName: aiLibraryName,
+        libraryKey: aiLibraryKey,
+        dbIdPresent: !!aiLibraryDbId,
+        registered: !!libraryRegisteredFor && libraryRegisteredFor === aiLibraryDbId,
+        grounding: aiSettings.libraryGrounding === !0,
+        independentReview: aiSettings.independentReview === !0,
+        toolsDeclared: aiSettings.libraryGrounding === !0 && !!aiLibrary,
+        toolCalls: aiChat.toolStats?.calls || 0,
+        docsRetrieved: aiChat.toolStats?.docs || 0,
+        lastAiError: aiChat.error ? String(aiChat.error) : ""
+    };
     // Minimum viable split: article 360 + divider 4 + chat 300 = 664, so 680
     // is the first width that fits the column layout; below it the chat is a
     // bottom sheet.
@@ -6541,6 +6591,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
             isLoading: aiChat.isLoading,
             error: aiChat.error,
             toolActivity: aiChat.toolActivity,
+            diagnostics: aiDiagnostics,
             isAIAvailable: aiChat.isAIAvailable,
             suggestedQuestions: aiChat.suggestedQuestions,
             onSendMessage: sendAiMessage,

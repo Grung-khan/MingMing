@@ -168,7 +168,12 @@ test('the local library is registered with the pool before grounding is exposed'
     assert.match(effect, /await import\("\.\/index\.js"\)/);
     assert.match(effect, /__vite__mapDeps\(\[ 0, 1, 2 \]\)/);
     assert.match(effect, /await service\.registerLocalDatabase\(name\)/);
-    assert.match(effect, /cancelled \|\| setLibraryRegisteredFor\(id\)/);
+    assert.match(effect, /if \(cancelled\) return;\n                setLibraryRegisteredFor\(id\);/);
+    // Resolve and failure both log the same id-only shape: registration state
+    // and whether grounding is on. Never the library name or path.
+    assert.match(effect, /Se\.info\("AI reader library", \{ id: id, registered: !0, grounding: groundingOn\(\) \}, "MedicalLibraryViewer"\)/);
+    assert.match(effect, /Se\.info\("AI reader library", \{ id: id, registered: !1, grounding: groundingOn\(\) \}, "MedicalLibraryViewer"\)/);
+    assert.match(effect, /const groundingOn = \(\) => Qe\.getSettings\(\)\.libraryGrounding === !0;/);
     // Failure only warns with the id: no throw, no substitute library.
     assert.match(effect, /Se\.warn\("AI chat library registration failed", \{ id \}, "MedicalLibraryViewer"\)/);
     // Closing the pane clears the id, so the next open registers again.
@@ -183,7 +188,7 @@ test('the hook receives the article, the active section, the TOC breadcrumb and 
     const hook = between(ADAPTER, 'const aiChat = useReaderAiChat({', 'const aiSettings');
     assert.match(hook, /article: article,/);
     assert.match(hook, /sectionLabel: activeNavItem \? activeNavItem\.label : "",/);
-    assert.match(hook, /sectionText: aiSectionText,/);
+    assert.match(hook, /sectionText: aiSectionText\.text,/);
     assert.match(hook, /tocPath: aiTocPath,/);
     assert.match(hook, /selectedText: pinnedSelection \? pinnedSelection\.text : ""/);
     // Section text is read from the active section element and memoized by
@@ -203,18 +208,48 @@ test('section text falls back through element, heading, indexed id, then the art
     const element = block.indexOf('document.getElementById(activeNavId)');
     const heading = block.indexOf('String((sec && sec.heading) || "").trim().toLowerCase() === label');
     const byId = block.indexOf('String(sec && sec.id) === String(activeNavId)');
-    const container = block.indexOf('document.querySelector("main.article-reader-container")');
+    const containers = block.indexOf('"main.article-reader-container"');
     assert.ok(element >= 0, 'missing the mounted element step');
     assert.ok(heading > element, 'the heading match must follow the element');
     assert.ok(byId > heading, 'the indexed-id match must follow the heading');
-    assert.ok(container > byId, 'the article body is the last resort');
+    assert.ok(containers > byId, 'the article body is the last resort');
     // Section HTML is stripped with the existing helper, never sent raw.
     assert.match(block, /xt\(match\.content \|\| ""\)/);
     assert.match(block, /xt\(sec\.content \|\| ""\)/);
     assert.match(block, /xt\(sub\.content \|\| ""\)/);
-    // An empty string is only returned after the article body was tried, so a
+    // An empty result is only returned after every container was tried, so a
     // readable article never sends an empty section.
-    assert.ok(container < block.indexOf('return "";'), 'the empty return must come after the last fallback');
+    assert.ok(containers < block.indexOf('return { text: "", source: "none" };'), 'the empty return must come after the last fallback');
+});
+
+test('the section probe names the step that supplied the text', () => {
+    const block = between(ADAPTER, 'const aiSectionText = r.useMemo(() => {', '}, [ article?.id, activeNavId ]);');
+    // The memo returns { text, source }; each fallback returns its own token.
+    const sources = ['nav', 'heading', 'indexed', 'container', 'none'];
+    for (const source of sources) {
+        assert.match(block, new RegExp(`source: "${source}"`), `missing source ${source}`);
+    }
+    // Presence is not enough: the source tokens must follow the fallback order.
+    const positions = sources.map(source => block.indexOf(`source: "${source}"`));
+    for (let index = 1; index < positions.length; index++) {
+        assert.ok(positions[index] > positions[index - 1], `${sources[index]} must come after ${sources[index - 1]}`);
+    }
+    // Wider container fallbacks before giving up: the content area, an
+    // explicit content marker, then the content row the component owns.
+    const selectors = between(block, 'const containers = [', '].map(selector => document.querySelector(selector));');
+    for (const selector of ['"main.article-reader-container"', '".article-content-area"', '"[data-article-content]"']) {
+        assert.ok(selectors.includes(selector), `missing container fallback ${selector}`);
+    }
+    assert.match(block, /containers\.push\(contentContainerRef\.current\)/);
+});
+
+test('the section probe logs the source and size, never the text', () => {
+    const block = between(ADAPTER, 'const aiSectionText = r.useMemo(() => {', '}, [ article?.id, activeNavId ]);');
+    const log = between(block, 'Se.info("AI reader section"', '"MedicalLibraryViewer");');
+    for (const field of ['articleId:', 'navId:', 'label:', 'source: resolved.source', 'chars: resolved.text.length']) {
+        assert.ok(log.includes(field), `missing ${field}`);
+    }
+    assert.doesNotMatch(log, /\btext:/);
 });
 
 // ---- pane props ----------------------------------------------------------
@@ -237,12 +272,36 @@ test('ReaderAiPane receives every domain action and state', () => {
         'onOpenCitation: openAiCitation',
         'onPromptChip: question => sendAiMessage(question)',
         'libraryName: aiLibraryName',
+        'diagnostics: aiDiagnostics',
         'independentReview: aiSettings.independentReview === !0',
         'width: width',
     ]) {
         assert.ok(pane.includes(prop), `pane is missing ${prop}`);
     }
     assert.match(pane, /libraryGrounding: aiSettings\.libraryGrounding === !0 && !!aiLibrary/);
+});
+
+test('the diagnostics snapshot mirrors what the next turn will see', () => {
+    const diag = between(ADAPTER, 'const aiDiagnostics = {', '};');
+    for (const field of [
+        'articleId: article?.id ?? ""',
+        'articleTitle: article?.title || ""',
+        'sectionLabel: activeNavItem ? activeNavItem.label : ""',
+        'sectionChars: aiSectionText.text.length',
+        'sectionSource: aiSectionText.source',
+        'libraryName: aiLibraryName',
+        'libraryKey: aiLibraryKey',
+        'dbIdPresent: !!aiLibraryDbId',
+        'registered: !!libraryRegisteredFor && libraryRegisteredFor === aiLibraryDbId',
+        'grounding: aiSettings.libraryGrounding === !0',
+        'independentReview: aiSettings.independentReview === !0',
+        'toolsDeclared: aiSettings.libraryGrounding === !0 && !!aiLibrary',
+        'toolCalls: aiChat.toolStats?.calls || 0',
+        'docsRetrieved: aiChat.toolStats?.docs || 0',
+        'lastAiError: aiChat.error ? String(aiChat.error) : ""'
+    ]) {
+        assert.ok(diag.includes(field), `missing ${field}`);
+    }
 });
 
 test('a citation scrolls the current document and opens any other through selectArticle', () => {

@@ -238,6 +238,76 @@ test('the library chip is honest when grounding is off and the review badge is o
     assert.match(textOf(active), /Independent review/);
 });
 
+// ---- diagnostics ---------------------------------------------------------
+
+test('the diagnostics block is a collapsed details with the muted small-text contract', () => {
+    const source = readSource('reader-ai-pane.js');
+    assert.match(source, /diagnostics = null/);
+    assert.match(source, /s\.jsxs\("details", \{/);
+    assert.match(source, /className: "mm-reader-ai-diagnostics border-b px-2 py-1 text-\[10px\] leading-snug"/);
+    assert.match(source, /children: "AI diagnostics"/);
+    assert.match(source, /color: "var\(--mm-exp-muted\)"/);
+
+    const block = source.slice(source.indexOf('mm-reader-ai-diagnostics'), source.indexOf('!isAIAvailable'));
+    assert.doesNotMatch(block, /medical advice|diagnosis, or treatment/i);
+});
+
+test('the diagnostics block renders every probe row and is absent without data', () => {
+    const { pane } = paneApi();
+    const diagnostics = {
+        articleId: '42',
+        articleTitle: 'Annular pancreas',
+        sectionLabel: 'Annular pancreas',
+        sectionChars: 0,
+        sectionSource: 'none',
+        libraryName: 'GI Library',
+        libraryKey: 'lib-gi',
+        dbIdPresent: true,
+        registered: true,
+        grounding: true,
+        independentReview: false,
+        toolsDeclared: true,
+        toolCalls: 2,
+        docsRetrieved: 1,
+        lastAiError: 'Search index unavailable'
+    };
+    const tree = pane.ReaderAiPane({ isAIAvailable: true, onSendMessage: () => {}, diagnostics });
+
+    const details = first(tree, node => node.type === 'details');
+    assert.ok(details, 'the block exists');
+    assert.equal(details.props.open, undefined, 'closed by default');
+    assert.equal(textOf(first(details, node => node.type === 'summary')), 'AI diagnostics');
+
+    assert.deepEqual(
+        findAll(details, node => node.type === 'dt').map(textOf),
+        [
+            'Article', 'Section', 'Section chars', 'Library', 'DB id', 'Registered',
+            'Grounding', 'Independent review', 'Tools declared', 'Tool calls',
+            'Docs retrieved', 'Last AI error'
+        ]
+    );
+    assert.deepEqual(
+        findAll(details, node => node.type === 'dd').map(textOf),
+        [
+            '42 · Annular pancreas',
+            'Annular pancreas',
+            '0 · source none',
+            'GI Library · lib-gi',
+            'present',
+            'yes',
+            'on',
+            'off',
+            'yes',
+            '2',
+            '1',
+            'Search index unavailable'
+        ]
+    );
+
+    const plain = pane.ReaderAiPane({ isAIAvailable: true, onSendMessage: () => {} });
+    assert.equal(first(plain, node => node.type === 'details'), undefined, 'no block without diagnostics');
+});
+
 // ---- no-key state ---------------------------------------------------------
 
 test('without a key the setup card is the only state and opens settings', () => {
