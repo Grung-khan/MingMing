@@ -5532,3 +5532,156 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   color: var(--mm-exp-fg);
   background: var(--mm-exp-border);
 }
+
+/* === AI status line and diagnostics ========================================
+   One polite status line and one compact diagnostics block shared by the
+   question-bank AI tab and the reader AI pane. Colours are tokens only: the
+   tone is carried by [data-tone], so the component never hardcodes a colour. */
+.mm-ai-status-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 18px;
+  padding-block: 2px;
+  font-size: 10px;
+  line-height: 1.4;
+  flex-shrink: 0;
+}
+.mm-ai-status-line[data-tone='neutral'] {
+  color: var(--mm-exp-muted);
+}
+.mm-ai-status-line[data-tone='success'] {
+  color: var(--accent-success, #22c55e);
+}
+.mm-ai-status-line[data-tone='error'] {
+  color: var(--incorrect);
+}
+.mm-ai-status-line--compact {
+  padding-block: 0;
+  font-size: 9px;
+}
+/* Two lines, never one: a tool label can carry a query or a reason, and a
+   single-line ellipsis hides exactly the part that matters. */
+.mm-ai-status-label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.mm-ai-diagnostics-summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 4px;
+  border-radius: 6px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--mm-exp-muted);
+  -webkit-user-select: none;
+  user-select: none;
+}
+.mm-ai-diagnostics-summary::-webkit-details-marker {
+  display: none;
+}
+.mm-ai-diagnostics-summary::marker {
+  content: '';
+}
+.mm-ai-diagnostics-summary:hover {
+  background: color-mix(in srgb, var(--mm-exp-fg) 10%, transparent);
+}
+.mm-ai-diagnostics-summary:focus-visible {
+  outline: 2px solid var(--mm-exp-accent);
+  outline-offset: 2px;
+}
+.mm-ai-diagnostics-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+.mm-ai-diagnostics-summary-text {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  line-height: 1.2;
+}
+.mm-ai-diagnostics-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: var(--incorrect);
+}
+/* The panel hangs off the actions bar: .mm-explanation-tab-actions is the
+   positioned ancestor, so the details itself stays static and the panel is
+   right-aligned under the whole bar, not under the icon. */
+.mm-ai-diagnostics-panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 40;
+  width: min(340px, calc(100vw - 24px));
+  max-height: min(50vh, 420px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px 10px;
+  border: 1px solid var(--mm-exp-border);
+  border-radius: 10px;
+  background: var(--mm-exp-surface);
+  color: var(--mm-exp-fg);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+  font-size: 10px;
+  line-height: 1.4;
+  -webkit-overflow-scrolling: touch;
+}
+.mm-ai-diagnostics-group + .mm-ai-diagnostics-group {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--mm-exp-border);
+}
+.mm-ai-diagnostics-group-title {
+  margin: 0 0 4px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--mm-exp-muted);
+}
+.mm-ai-diagnostics-grid {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 10px;
+  margin: 0;
+  font-size: 10px;
+}
+.mm-ai-diagnostics-term {
+  color: var(--mm-exp-muted);
+}
+/* Values wrap; they are never truncated. */
+.mm-ai-diagnostics-value {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  color: var(--mm-exp-fg);
+}
+/* On a phone the panel becomes a bottom sheet: the actions-bar dropdown would
+   otherwise run off the edge of a narrow screen. */
+@media (max-width: 640px) {
+  .mm-ai-diagnostics-panel {
+    position: fixed;
+    inset: 8px;
+    top: auto;
+    z-index: 10000;
+    width: auto;
+    max-height: min(60vh, 420px);
+  }
+}
