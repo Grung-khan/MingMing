@@ -26,7 +26,9 @@ import { r as React } from "./vendor.js";
 import { logger } from "./logger.js";
 import { geminiClient } from "./geminiService.js";
 import { dbInvoke } from "./db-invoke.js";
+import { createAiToolRouter } from "./ai-tool-router.js";
 import { createLibraryToolSession, buildLibraryToolDeclarations } from "./ai-library-tools.js";
+import { buildOnlineToolDeclarations } from "./ai-online-tools.js";
 import { wrapLibraryToolData, buildCitationChips, describeToolEvent } from "./ai-library-grounding.js";
 
 const AI_UNAVAILABLE_MESSAGE = "AI features not configured. Please add your Gemini API key in Settings.";
@@ -80,7 +82,10 @@ function chatErrorText(error) {
     return message || "Failed to get AI response";
 }
 
-export function useAiChatSession({ scopeId, library, turnAdapter, history = null, limits, client = geminiClient } = {}) {
+// `onlineSession` is optional: a confined online tool session that joins the
+// local library session inside the router. Without one the behavior is exactly
+// the library-only chat.
+export function useAiChatSession({ scopeId, library, turnAdapter, history = null, limits, client = geminiClient, onlineSession = null } = {}) {
     const [messages, setMessages] = React.useState([]);
     const [isLoading, setIsLoading] = React.useState(false);
     const [error, setError] = React.useState(null);
@@ -91,7 +96,8 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
 
     const messagesRef = React.useRef([]);
     const libraryRef = React.useRef(null);
-    const sessionRef = React.useRef(null);
+    const routerRef = React.useRef(null);
+    const onlineSessionRef = React.useRef(null);
     const retrievedDocsRef = React.useRef([]);
     const abortRef = React.useRef(null);
     const requestIdRef = React.useRef(0);
@@ -101,6 +107,7 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
     const limitsRef = React.useRef(limits);
 
     libraryRef.current = library || null;
+    onlineSessionRef.current = onlineSession || null;
     turnAdapterRef.current = turnAdapter || null;
     limitsRef.current = limits;
     // Mirrored during render: a reply that lands after the next question (or
@@ -134,41 +141,59 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
         controller && controller.abort();
     }, []);
 
-    const dropLibrarySession = React.useCallback(() => {
+    const dropToolRouter = React.useCallback(() => {
         abortInFlight();
         setIsLoading(false);
-        sessionRef.current = null;
+        routerRef.current = null;
         retrievedDocsRef.current = [];
         setToolActivity(null);
         setToolStats(emptyToolStats());
     }, [abortInFlight]);
 
-    const openLibrarySession = React.useCallback(() => {
+    // One router per chat over the confined sessions: the local library
+    // session (bound to the user-selected library) and, when the caller
+    // supplies one, the online session. Every session closes over its own
+    // confinement; the router never carries a db id, a path or a budget.
+    const openToolRouter = React.useCallback(() => {
         // The resolved library must be the one the select shows. While a switch
         // registers the new library, `selected` still holds the previous one;
-        // opening a session then would ground the answer in the wrong library.
-        // Checked before the cached session: a just-changed key must not reuse it.
+        // opening tools then would ground the answer in the wrong library.
+        // Checked before the cached router: a just-changed key must not reuse it.
         const selection = libraryRef.current;
         const dbId = selection?.selected?.dbId;
         if (!dbId || selection?.busy || !selection?.libraryKey || selection.selected.key !== selection.libraryKey) return null;
-        if (sessionRef.current) return sessionRef.current;
+        if (routerRef.current) return routerRef.current;
         const activeLimits = limitsRef.current;
-        const session = createLibraryToolSession({
+        const localSession = createLibraryToolSession({
             dbId: String(dbId),
             invoke: (cmd, args) => dbInvoke(cmd, args?.req ?? args),
             ...(activeLimits ? { limits: activeLimits } : {})
         });
-        return (sessionRef.current = session), session;
+        const sources = [
+            { source: "local", session: localSession, declarations: buildLibraryToolDeclarations() }
+        ];
+        const online = onlineSessionRef.current;
+        if (online) {
+            sources.push({ source: "online", session: online, declarations: buildOnlineToolDeclarations() });
+        }
+        // No router-level signal here: this router is reused across sends, so
+        // the abort guard is the send-time controller captured by runTurn.
+        const router = createAiToolRouter({ sources });
+        return (routerRef.current = router), router;
     }, []);
 
     const libraryDbId = library?.selected?.dbId ? String(library.selected.dbId) : "";
     const librarySelectionKey = library?.libraryKey || "";
     const librarySelectedKey = library?.selected?.key || "";
+    // Only the presence of an online session reopens the router. The session
+    // object itself is read from a ref, so a caller cannot loop the effect by
+    // passing a fresh object each render; a session is bound for the chat.
+    const hasOnlineSession = !!onlineSession;
     React.useEffect(() => {
-        dropLibrarySession();
-        openLibrarySession();
-        return () => dropLibrarySession();
-    }, [libraryDbId, librarySelectionKey, librarySelectedKey, dropLibrarySession, openLibrarySession]);
+        dropToolRouter();
+        openToolRouter();
+        return () => dropToolRouter();
+    }, [libraryDbId, librarySelectionKey, librarySelectedKey, hasOnlineSession, dropToolRouter, openToolRouter]);
 
     const runTurn = React.useCallback(async ({ text, baseMessages }) => {
         setMessages(baseMessages);
@@ -181,13 +206,18 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
         const myRequestId = requestIdRef.current;
         const myScopeId = scopeIdRef.current;
         const isStaleRequest = () => controller.signal.aborted || requestIdRef.current !== myRequestId || scopeIdRef.current !== myScopeId;
-        const session = openLibrarySession();
-        // Per-send tool counters. The library session is reused across sends,
-        // so ids it already held are not counted again. The values are kept
-        // after the send settles for inspection and zeroed by clear/reset.
+        const router = openToolRouter();
+        // Audit metadata only: a db id is logged for a tool the local source
+        // owns, and the router itself never carries one.
+        const localDbId = router ? String(libraryRef.current?.selected?.dbId ?? "") : "";
+        // Per-send tool counters. The router is reused across sends, so ids it
+        // already held are not counted again. The values are kept after the
+        // send settles for inspection and zeroed by clear/reset.
         const toolCounters = { calls: 0, docIds: new Set() };
         let responseChars = 0;
-        const knownDocIds = new Set((session?.getRetrievedDocs() || []).map(doc => String(doc?.docId ?? "")));
+        // The same doc id in two sources is two different documents.
+        const docKey = doc => `${doc?.source || ""}:${doc?.docId ?? ""}`;
+        const knownDocIds = new Set((router?.getRetrievedDocs() || []).map(docKey));
         const publishToolStats = () => {
             if (isStaleRequest()) return;
             setToolStats({
@@ -199,10 +229,10 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
         try {
             const adapter = turnAdapterRef.current;
             const turn = adapter?.buildTurn?.({ messages: baseMessages, latestUserMessage: text }) || {};
-            const tools = session && turn.tools !== false ? buildLibraryToolDeclarations() : undefined;
+            const tools = router && turn.tools !== false ? router.declarations() : undefined;
             logger.info("AI chat send", {
                 scopeId: myScopeId,
-                library: !!session,
+                library: !!router,
                 tools: !!tools,
                 historyMessages: baseMessages.length
             }, "AI");
@@ -216,21 +246,25 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
             // Bound to the session captured at send time: a library switch or
             // an abort fails the tool closed instead of redirecting the request.
             const executeTool = async (name, args) => {
-                const active = session;
-                if (!active || sessionRef.current !== active || controller.signal.aborted) return {
+                const active = router;
+                if (!active || routerRef.current !== active || controller.signal.aborted) return {
                     ok: false,
                     code: "no_session",
                     error: safeToolReason("no_session")
                 };
+                const owner = active.sourceOf(name);
+                // A db id is named only for a tool the local source owns; the
+                // online source has no database at all. The value is undefined
+                // (and so dropped by the logger) for an online tool.
                 logger.info("AI library tool call", {
                     tool: name,
-                    dbId: active.dbId,
+                    dbId: owner === "local" ? localDbId : void 0,
                     query: "string" == typeof args?.query ? args.query.slice(0, 200) : void 0,
                     docId: args?.doc_id
                 }, "AiTutorChat");
                 logger.info("AI tool call", {
                     tool: name,
-                    dbId: active.dbId,
+                    dbId: owner === "local" ? localDbId : void 0,
                     query: "string" == typeof args?.query ? args.query.slice(0, 120) : void 0,
                     docId: args?.doc_id
                 }, "AI");
@@ -239,8 +273,8 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
                 if (outcome?.ok) {
                     retrievedDocsRef.current = active.getRetrievedDocs();
                     for (const doc of retrievedDocsRef.current) {
-                        const docId = String(doc?.docId ?? "");
-                        if (docId && !knownDocIds.has(docId)) toolCounters.docIds.add(docId);
+                        const docId = docKey(doc);
+                        if (docId !== ":" && !knownDocIds.has(docId)) toolCounters.docIds.add(docId);
                     }
                 }
                 publishToolStats();
@@ -291,7 +325,7 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
             if (isStaleRequest()) return;
             responseChars = (result?.text || "").length;
             const toolsDropped = result?.toolsDropped === true;
-            const citations = buildCitationChips(result.text, session?.getRetrievedDocs() || [], citationMeta).valid;
+            const citations = buildCitationChips(result.text, router?.getRetrievedDocs() || [], citationMeta).valid;
             const assistantMessage = {
                 id: makeMessageId(),
                 role: "assistant",
@@ -330,7 +364,7 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
             }, "AI");
             abortRef.current === controller && requestIdRef.current === myRequestId && scopeIdRef.current === myScopeId && (abortRef.current = null, setToolActivity(null), setIsLoading(false));
         }
-    }, [ abortInFlight, openLibrarySession, client, history ]);
+    }, [ abortInFlight, openToolRouter, client, history ]);
 
     // Not async on purpose: a refused send returns undefined so a caller can
     // tell "nothing started" from "a request is in flight" and keep its draft.
@@ -371,7 +405,7 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
     }, [ abortInFlight ]);
 
     const clearChat = React.useCallback(() => {
-        dropLibrarySession();
+        dropToolRouter();
         if (activeScopeRef.current) try {
             history?.clear?.(activeScopeRef.current);
         } catch (_) {}
@@ -379,16 +413,16 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
         messagesRef.current = [];
         setError(null);
         setHasSavedChat(false);
-    }, [ dropLibrarySession, history ]);
+    }, [ dropToolRouter, history ]);
 
-    // Save the current thread, drop the library session, then load the thread
+    // Save the current thread, drop the tool router, then load the thread
     // for `scope` (or go empty when it is absent). The caller owns its own
     // context: this only moves the chat.
     const resetThread = React.useCallback(scope => {
         if (activeScopeRef.current && messagesRef.current.length > 0) try {
             history?.save?.(activeScopeRef.current, messagesRef.current);
         } catch (_) {}
-        dropLibrarySession();
+        dropToolRouter();
         setMessages([]);
         messagesRef.current = [];
         setIsLoading(false);
@@ -405,7 +439,7 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
             messagesRef.current = saved;
             setHasSavedChat(true);
         } else setHasSavedChat(false);
-    }, [ dropLibrarySession, history ]);
+    }, [ dropToolRouter, history ]);
 
     // Imperative thread update for callers that seed a message (an AI
     // explanation, for example) from the latest history, not a render snapshot.

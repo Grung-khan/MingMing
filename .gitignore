@@ -152,6 +152,7 @@ public/assets/*-[A-Z0-9]*.js
 !public/assets/ai-markdown.js
 !public/assets/ai-online-tools.js
 !public/assets/ai-diagnostics.js
+!public/assets/ai-tool-router.js
 !public/assets/reader-ai-pane.js
 !public/assets/ai-article-index.js
 !public/assets/ai-quote-highlight.js

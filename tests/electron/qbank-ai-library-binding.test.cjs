@@ -50,19 +50,25 @@ test('citation chips carry the library captured when the request started', () =>
     assert.ok(!chipCall.includes('libraryRef.current'), 'the chip meta never re-reads the live ref');
 });
 
-test('a tool session opens only for the library the select shows', () => {
+test('a tool router opens only for the library the select shows', () => {
     const body = AI_SESSION;
 
     const guard = body.indexOf('if (!dbId || selection?.busy || !selection?.libraryKey || selection.selected.key !== selection.libraryKey) return null;');
-    const cached = body.indexOf('if (sessionRef.current) return sessionRef.current;');
+    const cached = body.indexOf('if (routerRef.current) return routerRef.current;');
     assert.ok(body.includes('const selection = libraryRef.current;'));
-    assert.ok(guard >= 0, 'a still-registering switch opens no session');
-    assert.ok(cached > guard, 'the guard runs before a cached session can be reused');
+    assert.ok(guard >= 0, 'a still-registering switch opens no router');
+    assert.ok(cached > guard, 'the guard runs before a cached router can be reused');
     assert.ok(body.includes('const librarySelectionKey = library?.libraryKey || "";'), 'the saved key feeds the effect');
     assert.ok(body.includes('const librarySelectedKey = library?.selected?.key || "";'), 'the resolved key feeds the effect');
     assert.ok(
-        body.includes('[libraryDbId, librarySelectionKey, librarySelectedKey, dropLibrarySession, openLibrarySession]'),
-        'a key change drops and reopens the session'
+        body.includes('[libraryDbId, librarySelectionKey, librarySelectedKey, hasOnlineSession, dropToolRouter, openToolRouter]'),
+        'a key change (or an online session appearing) drops and reopens the router'
+    );
+    // The router is composed from confined sessions; it is never handed a db id.
+    assert.ok(body.includes('createAiToolRouter({ sources })'), 'the router is built from sources only');
+    assert.ok(
+        !/createAiToolRouter\(\{[^}]*dbId/.test(body),
+        'no database id reaches the router - the local session keeps it'
     );
 });
 

@@ -32,7 +32,11 @@ function runTurnBody() {
 }
 
 function abortInFlightBody() {
-    return sliceBetween(AI_SESSION, 'const abortInFlight = React.useCallback', 'const openLibrarySession = React.useCallback');
+    return sliceBetween(AI_SESSION, 'const abortInFlight = React.useCallback', 'const dropToolRouter = React.useCallback');
+}
+
+function dropToolRouterBody() {
+    return sliceBetween(AI_SESSION, 'const dropToolRouter = React.useCallback', 'const openToolRouter = React.useCallback');
 }
 
 function clearChatBody() {
@@ -41,10 +45,6 @@ function clearChatBody() {
 
 function resetThreadBody() {
     return sliceBetween(AI_SESSION, 'const resetThread = React.useCallback', '// Imperative thread update');
-}
-
-function dropLibrarySessionBody() {
-    return sliceBetween(AI_SESSION, 'const dropLibrarySession = React.useCallback', 'const openLibrarySession = React.useCallback');
 }
 
 function wrapperResetBody() {
@@ -68,12 +68,12 @@ test('every abort bumps the generation, and reset/clear/db change abort', () => 
     const abort = abortInFlightBody();
     assert.match(abort, /requestIdRef\.current \+= 1/, 'aborting invalidates the old generation');
     assert.match(abort, /controller\.abort\(\)/, 'the in-flight controller is aborted');
-    assert.match(abort, /dropLibrarySession = React\.useCallback\(\(\) => \{\s*abortInFlight\(\)/, 'dropping the session aborts first');
+    assert.match(dropToolRouterBody(), /dropToolRouter = React\.useCallback\(\(\) => \{\s*abortInFlight\(\)/, 'dropping the router aborts first');
 
-    assert.match(clearChatBody(), /dropLibrarySession\(\)/, 'clearChat aborts and bumps');
-    assert.match(resetThreadBody(), /dropLibrarySession\(\)/, 'resetThread aborts and bumps');
+    assert.match(clearChatBody(), /dropToolRouter\(\)/, 'clearChat aborts and bumps');
+    assert.match(resetThreadBody(), /dropToolRouter\(\)/, 'resetThread aborts and bumps');
     // The db-change effect and its cleanup run the same drop path.
-    assert.equal((AI_SESSION.match(/dropLibrarySession\(\)/g) || []).length >= 4, true);
+    assert.equal((AI_SESSION.match(/dropToolRouter\(\)/g) || []).length >= 4, true);
 });
 
 test('the generation check runs before every message write', () => {
@@ -115,13 +115,14 @@ test('all three session screens pass the bank scope and the question id', () => 
 
 // ---- captured tool session ---------------------------------------------
 
-test('executeTool closes over the session captured at send time', () => {
+test('executeTool closes over the router captured at send time', () => {
     const run = runTurnBody();
-    assert.match(run, /const session = openLibrarySession\(\)/, 'the session is captured once per send');
-    assert.match(run, /const active = session;/, 'the tool executor uses the captured session');
-    assert.ok(!run.includes('const active = sessionRef.current;'), 'never the mutable ref');
-    assert.match(run, /sessionRef\.current !== active/, 'a library switch fails the tool closed');
+    assert.match(run, /const router = openToolRouter\(\)/, 'the router is captured once per send');
+    assert.match(run, /const active = router;/, 'the tool executor uses the captured router');
+    assert.ok(!run.includes('const active = routerRef.current;'), 'never the mutable ref');
+    assert.match(run, /routerRef\.current !== active/, 'a library switch fails the tool closed');
     assert.match(run, /code: "no_session"/);
+    assert.match(run, /retrievedDocsRef\.current = active\.getRetrievedDocs\(\);/, 'provenance is read from the captured router');
 });
 
 // ---- question identity guard -------------------------------------------
@@ -261,8 +262,10 @@ test('a send counts its tool calls and dedupes retrieved doc ids', () => {
     const run = runTurnBody();
     assert.match(run, /const toolCounters = \{ calls: 0, docIds: new Set\(\) \}/, 'one counter per send');
     assert.match(run, /toolCounters\.calls \+= 1/, 'every executed call is counted');
-    assert.match(run, /const docId = String\(doc\?\.docId \?\? ""\)/, 'docs are keyed by id');
-    assert.match(run, /if \(docId && !knownDocIds\.has\(docId\)\) toolCounters\.docIds\.add\(docId\)/, 'a Set dedupes ids, and a reused session does not recount old ones');
+    assert.match(run, /const docKey = doc => `\$\{doc\?\.source \|\| ""\}:\$\{doc\?\.docId \?\? ""\}`/, 'docs are keyed by source and id');
+    assert.match(run, /const knownDocIds = new Set\(\(router\?\.getRetrievedDocs\(\) \|\| \[\]\)\.map\(docKey\)\)/, 'a reused router does not recount old docs');
+    assert.match(run, /const docId = docKey\(doc\)/, 'each retrieved doc is keyed the same way');
+    assert.match(run, /if \(docId !== ":" && !knownDocIds\.has\(docId\)\) toolCounters\.docIds\.add\(docId\)/, 'a Set dedupes ids per source');
     assert.match(run, /docs: toolCounters\.docIds\.size/, 'the exposed count is the unique id count');
     assert.match(run, /setToolStats\(emptyToolStats\(\)\)/, 'each send starts from zero');
     assert.match(run, /setToolStats\(\{\s*calls: toolCounters\.calls,\s*docs: toolCounters\.docIds\.size\s*\}\)/, 'the counter is published per call');
@@ -272,9 +275,9 @@ test('a send counts its tool calls and dedupes retrieved doc ids', () => {
 });
 
 test('clear and reset zero the tool counters', () => {
-    assert.match(dropLibrarySessionBody(), /setToolStats\(emptyToolStats\(\)\)/, 'dropping the session zeroes the counters');
-    assert.match(clearChatBody(), /dropLibrarySession\(\)/, 'clear goes through the drop');
-    assert.match(resetThreadBody(), /dropLibrarySession\(\)/, 'reset goes through the drop');
+    assert.match(dropToolRouterBody(), /setToolStats\(emptyToolStats\(\)\)/, 'dropping the router zeroes the counters');
+    assert.match(clearChatBody(), /dropToolRouter\(\)/, 'clear goes through the drop');
+    assert.match(resetThreadBody(), /dropToolRouter\(\)/, 'reset goes through the drop');
 });
 
 // ---- diagnostics -------------------------------------------------------
