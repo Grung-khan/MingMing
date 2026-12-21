@@ -95,6 +95,7 @@ export function ReaderAiPane({
         [ "DB id", diag.dbIdPresent ? "present" : "missing" ],
         [ "Registered", yesNo(diag.registered) ],
         [ "Library status", diag.libraryStatus || "(none)" ],
+        [ "Library registration error", diag.libraryRegistrationError || "none" ],
         [ "Grounding", diag.grounding ? "on" : "off" ],
         [ "Independent review", diag.independentReview ? "on" : "off" ],
         [ "Tools declared", yesNo(diag.toolsDeclared) ],

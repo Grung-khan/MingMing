@@ -24,6 +24,41 @@ function between(source, start, end) {
     return source.slice(from, to);
 }
 
+// The adapter cannot be imported under Node (vendor + DOM), but the section
+// probe is a self-contained memo, so it is extracted and executed with stubs.
+function loadSectionProbe() {
+    const block = between(ADAPTER, 'const aiSectionText = r.useMemo(() => {', '}, [ article?.id, activeNavId ]);');
+    const factory = new Function(
+        'r', 'Se', 'document', 'activeNavId', 'activeNavItem', 'article', 'xt', 'contentContainerRef',
+        `${block}});\nreturn aiSectionText;`
+    );
+    return ({ navId = '', navText = '', navLabel = '', sections = [], containers = [] } = {}) => {
+        const elements = new Map();
+        if (navId && navText) elements.set(navId, { textContent: navText });
+        const queue = containers.map(text => ({ textContent: text }));
+        const logged = [];
+        const result = factory(
+            { useMemo: callback => callback() },
+            { info: (message, data) => logged.push({ message, data }) },
+            {
+                getElementById: id => elements.get(id) || null,
+                querySelector: () => queue.shift() || null,
+            },
+            navId,
+            navLabel ? { label: navLabel, level: 0 } : null,
+            { id: '42', sections },
+            html => String(html || '').replace(/<[^>]*>/g, ''),
+            { current: null }
+        );
+        return { result, logged };
+    };
+}
+
+function loadSanitizer() {
+    const source = between(ADAPTER, 'function sanitizeRegistrationError', '\n}');
+    return new Function(`${source}\n}; return sanitizeRegistrationError;`)();
+}
+
 // ---- module wiring -------------------------------------------------------
 
 test('the reader imports the neutral chat hook and pane, never qbank', () => {
@@ -168,14 +203,16 @@ test('the local library is registered with the pool before grounding is exposed'
     assert.match(effect, /await import\("\.\/index\.js"\)/);
     assert.match(effect, /__vite__mapDeps\(\[ 0, 1, 2 \]\)/);
     assert.match(effect, /await service\.registerLocalDatabase\(name\)/);
-    assert.match(effect, /if \(cancelled\) return;\n                setLibraryRegisteredFor\(id\);/);
-    // Resolve and failure both log the same id-only shape: registration state
-    // and whether grounding is on. Never the library name or path.
-    assert.match(effect, /Se\.info\("AI reader library", \{ id: id, registered: !0, grounding: groundingOn\(\) \}, "MedicalLibraryViewer"\)/);
-    assert.match(effect, /Se\.info\("AI reader library", \{ id: id, registered: !1, grounding: groundingOn\(\) \}, "MedicalLibraryViewer"\)/);
+    assert.match(effect, /if \(cancelled\) return;\s*setLibraryRegisteredFor\(id\);/);
+    // Resolve and failure both log the same id-only shape: registration state,
+    // which path succeeded and whether grounding is on. Never the library name
+    // or path.
+    assert.match(effect, /Se\.info\("AI reader library", \{ id: id, registered: !0, via: via, grounding: groundingOn\(\) \}, "MedicalLibraryViewer"\)/);
+    assert.match(effect, /Se\.info\("AI reader library", \{ id: id, registered: !1, via: via, error: reason, grounding: groundingOn\(\) \}, "MedicalLibraryViewer"\)/);
     assert.match(effect, /const groundingOn = \(\) => Qe\.getSettings\(\)\.libraryGrounding === !0;/);
-    // Failure only warns with the id: no throw, no substitute library.
-    assert.match(effect, /Se\.warn\("AI chat library registration failed", \{ id \}, "MedicalLibraryViewer"\)/);
+    // Failure only warns with the id and the sanitized reason: no throw, no
+    // substitute library.
+    assert.match(effect, /Se\.warn\("AI chat library registration failed", \{ id: id, via: via, error: reason \}, "MedicalLibraryViewer"\)/);
     // Closing the pane clears the id, so the next open registers again.
     assert.match(effect, /setLibraryRegisteredFor\(previous => previous \? "" : previous\)/);
     // Grounding carries the registered id only.
@@ -188,9 +225,13 @@ test('library status is off, pending, ready or unavailable, with a retry', () =>
     assert.match(ADAPTER, /const \[libraryRegistrationAttempt, setLibraryRegistrationAttempt\] = r\.useState\(0\);/);
     assert.match(ADAPTER, /const retryLibraryRegistration = r\.useCallback\(\(\) => \{/);
     assert.match(ADAPTER, /setLibraryRegistrationAttempt\(attempt => attempt \+ 1\);/);
-    assert.match(ADAPTER, /setLibraryRegistrationFailedFor\(""\);\n        setLibraryRegistrationAttempt/, 'a retry clears the failure so it reads as pending again');
-    // A retry re-runs the registration effect.
-    assert.match(ADAPTER, /\}, \[ aiChatOpen, databaseConfig\?\.id, libraryRegistrationAttempt \]\);/);
+    // A retry clears the failure and the stale reason so it reads as pending
+    // again, then re-runs the registration effect.
+    const retry = between(ADAPTER, 'const retryLibraryRegistration = r.useCallback(() => {', '}, []);');
+    assert.match(retry, /setLibraryRegistrationFailedFor\(""\);/);
+    assert.match(retry, /setLibraryRegistrationError\(\{ id: "", reason: "" \}\);/);
+    assert.match(retry, /setLibraryRegistrationAttempt\(attempt => attempt \+ 1\);/);
+    assert.match(ADAPTER, /\}, \[ aiChatOpen, databaseConfig\?\.id, databaseConfig\?\.manifest\?\.primaryDb, libraryRegistrationAttempt \]\);/);
 
     const status = between(ADAPTER, 'const aiLibraryRegistered =', '// Read-only snapshot');
     for (const value of [ '"off"', '"ready"', '"unavailable"', '"pending"' ]) {
@@ -242,18 +283,23 @@ test('section text falls back through element, heading, indexed id, then the art
     assert.match(block, /xt\(sub\.content \|\| ""\)/);
     // An empty result is only returned after every container was tried, so a
     // readable article never sends an empty section.
-    assert.ok(containers < block.indexOf('return { text: "", source: "none" };'), 'the empty return must come after the last fallback');
+    assert.ok(containers < block.indexOf('source: "none"'), 'the empty return must come after the last fallback');
+    // A short candidate never stops the chain: it is only the final fallback.
+    assert.match(block, /const MIN_SECTION_CHARS = 200;/);
+    assert.match(block, /const accept = \(text, source\) =>/);
+    assert.match(block, /text\.length >= MIN_SECTION_CHARS \? \{ text, source \} : \(keepShort\(text, source\), null\)/);
+    assert.match(block, /return shortest \|\| \{ text: "", source: "none" \};/);
 });
 
 test('the section probe names the step that supplied the text', () => {
     const block = between(ADAPTER, 'const aiSectionText = r.useMemo(() => {', '}, [ article?.id, activeNavId ]);');
-    // The memo returns { text, source }; each fallback returns its own token.
-    const sources = ['nav', 'heading', 'indexed', 'container', 'none'];
+    // The memo returns { text, source }; each fallback passes its own token.
+    const sources = ['"nav"', '"heading"', '"indexed"', '"container"', '"none"'];
     for (const source of sources) {
-        assert.match(block, new RegExp(`source: "${source}"`), `missing source ${source}`);
+        assert.ok(block.includes(source), `missing source ${source}`);
     }
     // Presence is not enough: the source tokens must follow the fallback order.
-    const positions = sources.map(source => block.indexOf(`source: "${source}"`));
+    const positions = sources.map(source => block.indexOf(source));
     for (let index = 1; index < positions.length; index++) {
         assert.ok(positions[index] > positions[index - 1], `${sources[index]} must come after ${sources[index - 1]}`);
     }
@@ -273,6 +319,112 @@ test('the section probe logs the source and size, never the text', () => {
         assert.ok(log.includes(field), `missing ${field}`);
     }
     assert.doesNotMatch(log, /\btext:/);
+});
+
+test('a short nav anchor does not stop the chain; the source token names the winner', () => {
+    const probe = loadSectionProbe();
+
+    // The nav anchor holds only the heading (12 chars): the article body wins.
+    const viaContainer = probe({ navId: 'A1', navText: 'Introduction', containers: [ '', 'x'.repeat(500) ] });
+    assert.equal(viaContainer.result.source, 'container');
+    assert.equal(viaContainer.result.text.length, 500);
+    assert.deepEqual(viaContainer.logged.at(-1).data, {
+        articleId: '42',
+        navId: 'A1',
+        label: '',
+        source: 'container',
+        chars: 500,
+    });
+
+    // A long heading section wins before the indexed/container steps.
+    const viaHeading = probe({
+        navId: 'A1',
+        navText: 'Introduction',
+        navLabel: 'Intro',
+        sections: [ { heading: 'Intro', content: 'h'.repeat(250) } ],
+    });
+    assert.equal(viaHeading.result.source, 'heading');
+    assert.equal(viaHeading.result.text.length, 250);
+
+    // An indexed section is reached when nav and heading are short.
+    const viaIndexed = probe({
+        navId: 'A1',
+        navText: 'Introduction',
+        sections: [ { id: 'A1', content: 'i'.repeat(220) } ],
+    });
+    assert.equal(viaIndexed.result.source, 'indexed');
+    assert.equal(viaIndexed.result.text.length, 220);
+});
+
+test('without a long candidate the longest short one is kept', () => {
+    const probe = loadSectionProbe();
+
+    const longest = probe({ navId: 'A1', navText: 'abc', containers: [ '', '0123456789' ] });
+    assert.equal(longest.result.source, 'container');
+    assert.equal(longest.result.text, '0123456789');
+
+    // A tie keeps the first candidate in chain order.
+    const tie = probe({ navId: 'A1', navText: 'abcd', containers: [ 'wxyz' ] });
+    assert.equal(tie.result.source, 'nav');
+    assert.equal(tie.result.text, 'abcd');
+
+    // Exactly 200 chars is accepted at the nav step.
+    const exact = probe({ navId: 'A1', navText: 'n'.repeat(200), containers: [ 'z'.repeat(500) ] });
+    assert.equal(exact.result.source, 'nav');
+});
+
+test('the section probe keeps the 4000 cap and the empty result', () => {
+    const probe = loadSectionProbe();
+
+    const capped = probe({ containers: [ 'x'.repeat(5000) ] });
+    assert.equal(capped.result.text.length, 4000);
+    assert.equal(capped.result.source, 'container');
+
+    assert.deepEqual(probe({}).result, { text: '', source: 'none' });
+});
+
+// ---- registration error reporting ---------------------------------------
+
+test('registration errors are sanitized: absolute paths removed, capped at 120', () => {
+    const sanitize = loadSanitizer();
+
+    assert.equal(sanitize(new Error('failed to open /home/me/secret/lib.db: no such file')), 'failed to open <path>: no such file');
+    assert.equal(sanitize('cannot read C:\\Users\\Me\\AppData\\lib.db'), 'cannot read <path>');
+    assert.equal(sanitize('file:///home/me/lib.db'), '<path>');
+    assert.doesNotMatch(sanitize('bad /home/me/x'), /\/home/);
+    assert.equal(sanitize('x'.repeat(500)).length, 120);
+    assert.equal(sanitize(null), '');
+});
+
+test('a failed service registration falls back to a direct db_register for the selected id', () => {
+    const effect = between(ADAPTER, 'const [libraryRegisteredFor, setLibraryRegisteredFor] = r.useState("");', 'const aiLibrary = aiChatOpen');
+
+    assert.ok(effect.includes('const primaryDb = databaseConfig?.manifest?.primaryDb || `${name}.db`;'));
+    // Service first; the direct register only after it threw.
+    const service = effect.indexOf('await service.registerLocalDatabase(name);');
+    const direct = effect.indexOf('await dbInvoke("db_register", {');
+    assert.ok(service >= 0, 'the service path exists');
+    assert.ok(direct > service, 'the fallback runs only after the service path');
+
+    // The path is this resource's folder + its own primary DB, never a path
+    // from the model or another library.
+    assert.match(effect, /path: `local-databases\/\$\{name\}\/\$\{primaryDb\}`/);
+    assert.match(effect, /dbId: name/);
+    assert.match(effect, /schema: \{\}/);
+    assert.doesNotMatch(effect, /selectedLibraryPath|anotherLibrary/);
+
+    // Each successful path is labelled, and a resolved direct register is a
+    // success, not a failure.
+    assert.match(effect, /markRegistered\("service"\)/);
+    const directBlock = between(effect, 'await dbInvoke("db_register"', 'markFailed(');
+    assert.match(directBlock, /markRegistered\("direct"\)/);
+    assert.match(effect, /markFailed\("direct"/);
+});
+
+test('the diagnostics expose the registration error for the selected id', () => {
+    assert.match(ADAPTER, /libraryRegistrationError: aiLibraryRegistrationError/);
+    const reason = between(ADAPTER, 'const aiLibraryRegistrationError =', ';');
+    assert.match(reason, /libraryRegistrationError\.id === aiLibraryDbId/);
 });
 
 // ---- pane props ----------------------------------------------------------
