@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const { pathToFileURL } = require('url');
 
 const readQbank = () =>
   fs.readFileSync(path.join(process.cwd(), 'public', 'assets', 'qbank.js'), 'utf8');
@@ -33,7 +34,7 @@ test('AI explanation hook is manual, bounded, prompt-driven and cached', () => {
 
   assert.match(
     hook,
-    /function useAiExplanation\(\{ context: context, bankKey: bankKey, dbId: dbId, references: references, referencesReadyKey: referencesReadyKey = null, library: library = null, libraryGrounding: libraryGrounding = !0, enabled: enabled = !1 \} = \{\}\)/
+    /function useAiExplanation\(\{ context: context, bankKey: bankKey, dbId: dbId, references: references, referencesReadyKey: referencesReadyKey = null, library: library = null, libraryGrounding: libraryGrounding = !0, onlineSession: onlineSession = null, enabled: enabled = !1 \} = \{\}\)/
   );
   // State shape.
   for (const field of ['status: "idle"', 'text: ""', 'error: null', 'truncated: !1', 'usage: null', 'model: null']) {
@@ -124,22 +125,27 @@ test('AI explanation grounds through the confined library session', () => {
   );
 
   // Declarations come from the shared builder, never a hardcoded tool name.
-  assert.match(hook, /const tools = librarySession \? buildLibraryToolDeclarations\(\) : void 0;/);
+  assert.match(hook, /const tools = router \? router\.declarations\(\) : void 0;/);
   assert.match(hook, /tools: tools,/);
   assert.match(hook, /maxToolRounds: 3/);
+  assert.match(hook, /forceFirstToolCall: !!router,/);
   assert.match(hook, /executeTool: executeTool,/);
   assert.match(hook, /onToolCall: onToolCall,/);
   assert.match(hook, /onToolResult: onToolResult/);
 
   // The hint is appended after rendering, never put into the template.
+  assert.match(hook, /const groundingHint = \[/);
   assert.match(
     hook,
-    /const groundingHint = libraryAtSend\?\.libraryName \? buildLibraryGroundingHint\(libraryAtSend\.libraryName\) : "";/
+    /libraryAtSend\?\.libraryName \? buildLibraryGroundingHint\(libraryAtSend\.libraryName\) : ""/
   );
+  assert.match(hook, /onlineAtSend \? buildOnlineGroundingHint\(\) : ""/);
+  assert.match(hook, /\]\.filter\(Boolean\)\.join\("\\n\\n"\)/);
   assert.match(hook, /const prompt = \(groundingHint \? `\$\{renderedPrompt\}\\n\\n\$\{groundingHint\}` : renderedPrompt\) \+ lengthOverride \+ figureRule;/);
 
-  // Citations come only from docs retrieved in this request.
-  assert.match(hook, /buildCitationChips\(result\.text, librarySession\.getRetrievedDocs\(\), \{/);
+  // Citations come only from docs retrieved in this request, split by source.
+  assert.match(hook, /buildCitationChips\(result\.text, localDocs, \{/);
+  assert.match(hook, /onlineCitationChips\(result\.text, retrievedDocs\.filter\(doc => doc\?\.source === "online"\)\)/);
 
   // Sessions and tool details are logged as metadata only.
   assert.match(hook, /at\.info\("AI library tool session created", \{ dbId: librarySession\.dbId \}, "AI"\)/);
@@ -147,6 +153,68 @@ test('AI explanation grounds through the confined library session', () => {
   assert.match(hook, /at\.info\("AI explanation tools", \{ count: tools\.length \}, "AI"\)/);
   assert.match(hook, /at\.info\("AI explanation ready", \{/);
   assert.match(hook, /at\.info\("AI explanation cache hit", \{/);
+});
+
+test('AI explanation routes over the local library and the online session', () => {
+  const src = readQbank();
+  const hook = explanationHook(src);
+
+  // The same shared online session the chat gets, read at request time.
+  assert.match(hook, /const onlineSessionRef = i\.useRef\(onlineSession\);/);
+  assert.match(hook, /onlineSessionRef\.current = onlineSession;/);
+  assert.match(hook, /const onlineAtSend = onlineSessionRef\.current \|\| null;/);
+
+  // One router over both confined sessions, local first.
+  const routerBlock = sliceBetween(hook, 'if (librarySession || onlineAtSend) {', 'const libraryAtSend');
+  assert.match(routerBlock, /router = createAiToolRouter\(\{/);
+  assert.match(routerBlock, /signal: controller\.signal/);
+  assert.match(routerBlock, /source: "local", session: librarySession, declarations: buildLibraryToolDeclarations\(\)/);
+  assert.match(routerBlock, /source: "online", session: onlineAtSend, declarations: buildOnlineToolDeclarations\(\)/);
+
+  // Executed through the router, never a session directly.
+  assert.match(hook, /const owner = router\.sourceOf\(name\);/);
+  assert.match(hook, /const outcome = await router\.execute\(name, args\);/);
+  assert.doesNotMatch(hook, /librarySession\.execute\(/);
+  assert.match(hook, /dbId: owner === "local" \? librarySession\?\.dbId : void 0/);
+
+  // Online counters are exposed for the merged diagnostics rows.
+  assert.match(hook, /onlineStats: \{ enabled: !!onlineSession, \.\.\.onlineStats \},/);
+  assert.match(hook, /normalizeOnlineErrorCode\(outcome\?\.code\)/);
+
+  // Dropped when the request settles.
+  const finallyBlock = sliceBetween(hook, '} finally {', '}, []);');
+  assert.match(finallyBlock, /router = null/);
+
+  // The web build never has an online session: the hook only uses what it is
+  // given, and the gate that creates one requires the Tauri bridge.
+  assert.doesNotMatch(hook, /createOnlineToolSession\(/);
+  assert.match(src, /geminiClient\.getSettings\(\)\.onlineSources === !0 && isAiLibraryAvailable\(\)/);
+});
+
+test('merged chips: local ids stay local, online ids need a retrieved document', async () => {
+  const src = readQbank();
+  const helper = sliceBetween(src, 'function onlineCitationChips(', 'function citationChipTitle(');
+  const { extractOnlineCitedIds } = await import(
+    pathToFileURL(path.join(process.cwd(), 'public', 'assets', 'ai-online-tools.js')).href
+  );
+  // eslint-disable-next-line no-new-func
+  const onlineCitationChips = new Function('extractOnlineCitedIds', `${helper}; return onlineCitationChips;`)(extractOnlineCitedIds);
+
+  const retrieved = [
+    { source: 'local', docId: '123', title: 'A library article' },
+    { source: 'online', docId: '123', kind: 'pubmed', pmid: '123', title: 'A paper' },
+    { source: 'online', docId: 'PMC456', kind: 'pmc', pmcid: 'PMC456', title: 'A full text' }
+  ];
+  const text = 'See [pmid:123], [pmcid:PMC456] and [pmid:999].';
+  const chips = onlineCitationChips(text, retrieved);
+
+  assert.deepEqual(chips.map(chip => chip.docId), ['123', 'PMC456'], 'an unretrieved id is dropped');
+  assert.ok(chips.every(chip => chip.source === 'online'), 'a local document never becomes an online chip');
+  assert.equal(chips[0].kind, 'pubmed');
+  assert.equal(chips[0].url, 'https://pubmed.ncbi.nlm.nih.gov/123/');
+  assert.equal(chips[1].kind, 'pmc');
+  assert.equal(chips[1].url, 'https://www.ncbi.nlm.nih.gov/pmc/articles/PMC456/');
+  assert.deepEqual(onlineCitationChips('no ids', retrieved), []);
 });
 
 test('AI tab renders the explanation card above the chat with every state', () => {
@@ -205,6 +273,12 @@ test('all three session screens wire the explanation hook into the gated AI tab'
     hookMounts.filter(block => /references: \[\]/.test(block)).length,
     1,
     'Amboss has no reference list and passes an empty one'
+  );
+
+  assert.equal(
+    hookMounts.filter(block => /onlineSession: onlineChatSession/.test(block)).length,
+    3,
+    'every session screen shares its online session with the explanation'
   );
 
   const tabProps = src.match(

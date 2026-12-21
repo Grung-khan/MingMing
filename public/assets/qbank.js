@@ -141,8 +141,9 @@ import { RenderAIMessageMarkdown } from "./ai-markdown.js";
 import { AiStatusLine, AiDiagnostics, AiFigureStrip } from "./ai-chat-ui.js";
 import { buildQbankDiagnosticGroups } from "./ai-diagnostics.js";
 import { dbInvoke } from "./db-invoke.js";
-import { useAiChatSession, isAbortLikeError, emptyToolStats } from "./ai-chat-session.js";
-import { createOnlineToolSession, buildOnlineToolDeclarations } from "./ai-online-tools.js";
+import { useAiChatSession, isAbortLikeError, emptyToolStats, emptyOnlineStats } from "./ai-chat-session.js";
+import { createAiToolRouter } from "./ai-tool-router.js";
+import { createOnlineToolSession, buildOnlineToolDeclarations, extractOnlineCitedIds } from "./ai-online-tools.js";
 import { buildOnlineGroundingHint } from "./reader-ai-chat.js";
 
 import { interceptImagesInElement as interceptImagesInElement, processImagesInHtml as processImagesInHtml, imageLoader as imageLoader, loadMediaFromLocal as loadMediaFromLocal } from "./imageInterceptor.js";
@@ -1739,7 +1740,7 @@ function formatAiReferences(references) {
 // template: it compresses the prose while keeping the template's structure.
 const AI_CONCISE_EXPLANATION_OVERRIDE = "LENGTH OVERRIDE (applies over the template): Target 120-180 words of prose. Keep the same section order, third-person tone and mechanism-first method. Compress each section, but keep the correct-option rationale, one short clause per distractor, the bold educational objective and the References section. Skip the quick-reference table unless it is essential.";
 
-function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, references: references, referencesReadyKey: referencesReadyKey = null, library: library = null, libraryGrounding: libraryGrounding = !0, enabled: enabled = !1 } = {}) {
+function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, references: references, referencesReadyKey: referencesReadyKey = null, library: library = null, libraryGrounding: libraryGrounding = !0, onlineSession: onlineSession = null, enabled: enabled = !1 } = {}) {
     const [state, setState] = i.useState(aiExplanationIdleState);
     // Disk persistence is a per-install setting, re-read while the hook stays
     // mounted: the Settings modal does not remount the session.
@@ -1751,6 +1752,9 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
     const [cacheWrite, setCacheWrite] = i.useState({ status: "idle" });
     // Per-request tool counters: calls made and distinct docs retrieved.
     const [toolStats, setToolStats] = i.useState(emptyToolStats);
+    // Online-source counters for this request, merged into the shared
+    // diagnostics Online group. Counts and one tool code only.
+    const [onlineStats, setOnlineStats] = i.useState(emptyOnlineStats);
     const abortRef = i.useRef(null);
     const contextRef = i.useRef(context);
     const bankKeyRef = i.useRef(bankKey);
@@ -1758,6 +1762,7 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
     const referencesRef = i.useRef(references);
     const libraryRef = i.useRef(library);
     const libraryGroundingRef = i.useRef(libraryGrounding);
+    const onlineSessionRef = i.useRef(onlineSession);
     const loadedDbIdRef = i.useRef(null);
     // identity key -> "written" | "failed": a failed disk append is retried on
     // the next memory hit, a successful one is not repeated.
@@ -1768,10 +1773,12 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
     referencesRef.current = references;
     libraryRef.current = library;
     libraryGroundingRef.current = libraryGrounding;
+    onlineSessionRef.current = onlineSession;
     const reset = i.useCallback(() => {
         abortRef.current && abortRef.current.abort();
         abortRef.current = null;
         setToolStats(emptyToolStats());
+        setOnlineStats(emptyOnlineStats());
         setState(aiExplanationIdleState());
     }, []);
     // A new question aborts the in-flight request and clears the card.
@@ -1779,6 +1786,7 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
         abortRef.current && abortRef.current.abort();
         abortRef.current = null;
         setToolStats(emptyToolStats());
+        setOnlineStats(emptyOnlineStats());
         setState(aiExplanationIdleState());
     }, [ context?.questionId ]);
     i.useEffect(() => () => {
@@ -1889,9 +1897,18 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
         const toolCounters = { calls: 0, docIds: new Set() };
         let retrievedChars = 0;
         setToolStats(emptyToolStats());
+        setOnlineStats(emptyOnlineStats());
+        let onlineStatsAtRun = emptyOnlineStats();
         let librarySession = null;
+        // One router per request over the confined sessions. Dropped in the
+        // finally block, like the library session.
+        let router = null;
         try {
             const choices = Array.isArray(questionContext.choices) ? questionContext.choices : [];
+            // The online session is shared with the chat and read at request
+            // time: enabling it in Settings applies to the next generation.
+            // The web build has no Tauri bridge, so it never has one.
+            const onlineAtSend = onlineSessionRef.current || null;
             // Read at request time, like the persistence setting: a toggle in
             // Settings applies without a session remount.
             const independentReview = geminiClient.getSettings().independentReview === !0;
@@ -1922,6 +1939,19 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                     }, "AI");
                 }
             }
+            // One router over the confined sessions: the local library (only
+            // when the selection above is usable) and the online NCBI session
+            // (only when the user enabled it). The router carries no db id,
+            // path, host or budget of its own; each session keeps its own.
+            if (librarySession || onlineAtSend) {
+                router = createAiToolRouter({
+                    signal: controller.signal,
+                    sources: [
+                        ...(librarySession ? [ { source: "local", session: librarySession, declarations: buildLibraryToolDeclarations() } ] : []),
+                        ...(onlineAtSend ? [ { source: "online", session: onlineAtSend, declarations: buildOnlineToolDeclarations() } ] : [])
+                    ]
+                });
+            }
             const libraryAtSend = librarySession ? {
                 libraryKey: selectedLibrary.key,
                 libraryName: selectedLibrary.name
@@ -1936,7 +1966,13 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                 references: formatAiReferences(referencesRef.current),
                 user_message: ""
             });
-            const groundingHint = libraryAtSend?.libraryName ? buildLibraryGroundingHint(libraryAtSend.libraryName) : "";
+            // Both hints are internal suffixes on the rendered prompt, never
+            // part of the editable template. The local hint is kept verbatim
+            // and the online one is appended, never substituted for it.
+            const groundingHint = [
+                libraryAtSend?.libraryName ? buildLibraryGroundingHint(libraryAtSend.libraryName) : "",
+                onlineAtSend ? buildOnlineGroundingHint() : ""
+            ].filter(Boolean).join("\n\n");
             // Read at request time like the other AI settings: toggling concise
             // mode applies to the next generation without a session remount.
             const conciseExplanation = geminiClient.getSettings().conciseExplanations === true;
@@ -2035,32 +2071,55 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                 }
                 return;
             }
-            // find_articles is whatever buildLibraryToolDeclarations currently
-            // declares: the explanation never hardcodes a tool name.
-            const tools = librarySession ? buildLibraryToolDeclarations() : void 0;
+            // Declarations come from the router (local first, online second,
+            // deduped by name), never a hardcoded tool name.
+            const tools = router ? router.declarations() : void 0;
             tools && at.info("AI explanation tools", { count: tools.length }, "AI");
             const executeTool = async (name, args) => {
-                if (!librarySession || controller.signal.aborted) return {
+                if (!router || controller.signal.aborted) return {
                     ok: !1,
                     code: "no_session",
-                    reason: controller.signal.aborted ? "request aborted" : "no library session"
+                    reason: controller.signal.aborted ? "request aborted" : "no tool session"
                 };
+                // The owner decides the audit fields: a db id exists only for
+                // the local source, the online source has no database at all.
+                const owner = router.sourceOf(name);
                 at.info("AI library tool call", {
                     tool: name,
-                    dbId: librarySession.dbId,
+                    dbId: owner === "local" ? librarySession?.dbId : void 0,
                     query: "string" == typeof args?.query ? args.query.slice(0, 200) : "find_articles" === name && "string" == typeof args?.question ? args.question.slice(0, 200) : void 0,
                     docId: args?.doc_id
                 }, "AI");
-                const outcome = await librarySession.execute(name, args);
+                // Bound at call time: the shared online session's counters are
+                // read after this call, never relabelled onto another session.
+                const onlineAtCall = owner === "online" ? onlineAtSend : null;
+                const outcome = await router.execute(name, args);
                 toolCounters.calls += 1;
+                if (onlineAtCall) {
+                    const records = typeof onlineAtCall.getRetrievedDocs === "function" ? onlineAtCall.getRetrievedDocs().length : 0;
+                    const calls = typeof onlineAtCall.calls === "number" ? onlineAtCall.calls : null;
+                    onlineStatsAtRun = {
+                        // The session counter is cumulative; only a session
+                        // that exposes none falls back to a local increment.
+                        calls: null === calls ? onlineStatsAtRun.calls + 1 : calls,
+                        records: records,
+                        // Code only, and only for a failure: never the reason.
+                        lastError: outcome?.ok ? onlineStatsAtRun.lastError : normalizeOnlineErrorCode(outcome?.code)
+                    };
+                    if (!controller.signal.aborted) setOnlineStats(onlineStatsAtRun);
+                }
                 if (outcome?.ok) {
-                    for (const doc of librarySession.getRetrievedDocs()) {
+                    for (const doc of router.getRetrievedDocs()) {
+                        // Library counters stay library-only: online documents
+                        // are reported by the Online group, not here.
+                        if (doc?.source !== "local") continue;
                         const docId = String(doc?.docId ?? "");
                         if (docId) toolCounters.docIds.add(docId);
                     }
                     // Retrieved characters, counted like the chat machine
                     // logs them: the returned payload only, never the prompt.
-                    try {
+                    // Online text is charged to the online session, not here.
+                    if (owner === "local") try {
                         retrievedChars += (typeof outcome.data === "string" ? outcome.data : JSON.stringify(outcome.data ?? "")).length;
                     } catch (_) {
                         // A non-serializable payload contributes nothing.
@@ -2098,6 +2157,10 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                 signal: controller.signal,
                 tools: tools,
                 maxToolRounds: 3,
+                // Any available source (library or online) must be consulted
+                // before the first answer: the transport forces one tool call
+                // on the first request, then falls back to AUTO.
+                forceFirstToolCall: !!router,
                 executeTool: executeTool,
                 onToolCall: onToolCall,
                 onToolResult: onToolResult
@@ -2109,10 +2172,18 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                 abortRef.current === controller && (abortRef.current = null, setState(aiExplanationIdleState()));
                 return;
             }
-            const citations = librarySession ? buildCitationChips(result.text, librarySession.getRetrievedDocs(), {
-                libraryKey: libraryAtSend?.libraryKey,
-                libraryName: libraryAtSend?.libraryName
-            }).valid : [];
+            // Local chips come from the library session only (an online id is
+            // never labelled as a library document), online chips from the
+            // online session only. Both render under the explanation.
+            const retrievedDocs = router ? router.getRetrievedDocs() : [];
+            const localDocs = retrievedDocs.filter(doc => doc?.source === "local");
+            const citations = [
+                ...buildCitationChips(result.text, localDocs, {
+                    libraryKey: libraryAtSend?.libraryKey,
+                    libraryName: libraryAtSend?.libraryName
+                }).valid,
+                ...onlineCitationChips(result.text, retrievedDocs.filter(doc => doc?.source === "online"))
+            ];
             // Quote verification reads the indexes this session already built:
             // no extra library call, and only docs it actually retrieved.
             const quote = librarySession ? buildLibraryQuoteAnnotation(result.text ?? "", librarySession.getIndexedSources([
@@ -2243,6 +2314,9 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
             externalSignal && externalSignal.removeEventListener("abort", abortFromExternal),
             abortRef.current === controller && (abortRef.current = null),
             librarySession && at.info("AI library tool session dropped", { dbId: librarySession.dbId }, "AI"),
+            // The online session is shared with the chat, so it is never reset
+            // here: only this request's router is dropped.
+            router = null,
             librarySession = null;
         }
     }, []);
@@ -2294,6 +2368,7 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
         abortRef.current && abortRef.current.abort();
         abortRef.current = null;
         setToolStats(emptyToolStats());
+        setOnlineStats(emptyOnlineStats());
         // Identity uses the bank db id; the progress key is only a fallback
         // for a bank that is not registered yet.
         await clearBankCache(dbIdRef.current, dbIdRef.current || bankKeyRef.current);
@@ -2309,6 +2384,9 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
         reset: reset,
         clearSaved: clearSaved,
         toolStats: toolStats,
+        // Same shape as the chat's: presence plus counts and one code. The
+        // session is shared, so the caller merges the two instead of summing.
+        onlineStats: { enabled: !!onlineSession, ...onlineStats },
         cacheRead: cacheRead,
         cacheWrite: cacheWrite,
         persistenceEnabled: persistenceEnabled
@@ -3003,6 +3081,46 @@ function onlineCitationIcon() {
     });
 }
 
+// Online chips for an answer: an id is accepted only when the online session
+// actually retrieved it in this conversation, and the URL is rebuilt from the
+// validated id - never read from model text. Same rule as the chat's chips.
+function onlineCitationChips(text, retrieved) {
+    const docs = new Map();
+    for (const doc of Array.isArray(retrieved) ? retrieved : []) {
+        if (!doc || doc.source !== "online") continue;
+        const id = String(doc.docId ?? "");
+        if (!id || docs.has(id)) continue;
+        docs.set(id, doc);
+    }
+    if (docs.size === 0) return [];
+    const chips = [];
+    for (const cited of extractOnlineCitedIds(text)) {
+        const doc = docs.get(cited.id);
+        if (!doc) continue;
+        const title = typeof doc.title === "string" ? doc.title : "";
+        if (cited.kind === "pmid" && /^\d{1,9}$/.test(cited.id)) {
+            chips.push({
+                source: "online",
+                kind: "pubmed",
+                docId: cited.id,
+                pmid: cited.id,
+                title: title,
+                url: `https://pubmed.ncbi.nlm.nih.gov/${cited.id}/`
+            });
+        } else if (cited.kind === "pmcid" && /^PMC\d{1,9}$/.test(cited.id)) {
+            chips.push({
+                source: "online",
+                kind: "pmc",
+                docId: cited.id,
+                pmcid: cited.id,
+                title: title,
+                url: `https://www.ncbi.nlm.nih.gov/pmc/articles/${cited.id}/`
+            });
+        }
+    }
+    return chips;
+}
+
 function citationChipTitle(citation) {
     if (isOnlineCitation(citation)) return onlineCitationUrl(citation);
     const docLabel = `Docs #${citation?.docId}`;
@@ -3174,6 +3292,26 @@ const questionReferencesForDiagnostics = ({ references: references, readyKey: re
     if (!isLocal) return { count: 0, state: "unavailable" };
     if (readyKey !== questionKey) return { count: count, state: "loading" };
     return { count: count, state: count > 0 ? "ready" : "none" };
+};
+// The only online error text diagnostics ever show is a tool code, and only
+// when it is a plain identifier. Anything else collapses to "error".
+const normalizeOnlineErrorCode = code => {
+    const text = "string" == typeof code ? code.trim() : "";
+    return /^[a-z][a-z0-9_]{0,40}$/i.test(text) ? text : "error";
+};
+// The online session is shared by the chat and the explanation card, so the
+// diagnostics merge the two snapshots by taking the higher count - never a
+// sum, which would count one call twice. One tool code survives.
+const mergeOnlineStats = (chatStats, explanationStats) => {
+    const chat = chatStats && "object" === typeof chatStats ? chatStats : {};
+    const explanation = explanationStats && "object" === typeof explanationStats ? explanationStats : {};
+    const count = value => Math.max(0, Math.floor(Number(value) || 0));
+    return {
+        enabled: !!chat.enabled || !!explanation.enabled,
+        calls: Math.max(count(chat.calls), count(explanation.calls)),
+        records: Math.max(count(chat.records), count(explanation.records)),
+        lastError: explanation.lastError || chat.lastError || ""
+    };
 };
 // One input snapshot for the shared diagnostics builder. Calls are additive
 // events across the chat and the explanation card; document ids are not,
@@ -6324,7 +6462,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
     }() : null, [prefetchEnabled, setPrefetchEnabled] = i.useState(() => isBankPrefetchEnabled(progressKey)), prefetchEnabledRef = i.useRef(prefetchEnabled), togglePrefetch = i.useCallback(() => {
         const next = !prefetchEnabledRef.current;
         setBankAiSettings(progressKey, { prefetch: next }), prefetchEnabledRef.current = next, setPrefetchEnabled(next);
-    }, [ progressKey ]), prefetchEnabledForTab = prefetchEnabled && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults && !previewMode, aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiExplanation = useAiExplanation({
+    }, [ progressKey ]), prefetchEnabledForTab = prefetchEnabled && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults && !previewMode, aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), onlineChatSession = useQbankOnlineSession(currentQuestion?.id), aiExplanation = useAiExplanation({
         context: aiExplanationContext,
         bankKey: progressKey,
         dbId: contentDbIdForPath(dbPath),
@@ -6332,10 +6470,11 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         referencesReadyKey: currentQuestion ? String(currentQuestion.id ?? "") : "",
         library: aiLibrary,
         libraryGrounding: geminiClient.getSettings().libraryGrounding,
+        onlineSession: onlineChatSession,
         enabled: prefetchEnabledForTab
     }), perOptionExplanationCount = currentAnswerOptions.reduce((e, t) => e + ((t.explanation || "").trim() ? 1 : 0), 0), matchesSelection = i.useCallback((e, t) => e === t.id || !!e && (e === t.answer_key || e === t.label), []), aiQuestionContainerRef = i.useRef(null), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: aiQuestionContainerRef
-    }), [citationTarget, setCitationTarget] = i.useState(null), onlineChatSession = useQbankOnlineSession(currentQuestion?.id), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey, questionId: currentQuestion?.id, onlineSession: onlineChatSession }), openCitation = i.useCallback(citation => {
+    }), [citationTarget, setCitationTarget] = i.useState(null), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey, questionId: currentQuestion?.id, onlineSession: onlineChatSession }), openCitation = i.useCallback(citation => {
         // Online citations are not documents: the URL is rebuilt from the
         // validated id the confined NCBI session returned, then handed to the
         // platform opener. A model-supplied URL is never opened.
@@ -6385,7 +6524,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
             independentReview: independentReview,
             library: aiLibrary,
             chatToolStats: aiChat.toolStats,
-            onlineStats: aiChat.onlineStats,
+            onlineStats: mergeOnlineStats(aiChat.onlineStats, aiExplanation.onlineStats),
             lastModel: aiExplanation.model,
             lastError: aiChat.error || aiExplanation.error
         }),
@@ -13661,7 +13800,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
     } : null, [prefetchEnabled, setPrefetchEnabled] = i.useState(() => isBankPrefetchEnabled(progressKey)), prefetchEnabledRef = i.useRef(prefetchEnabled), togglePrefetch = i.useCallback(() => {
         const next = !prefetchEnabledRef.current;
         setBankAiSettings(progressKey, { prefetch: next }), prefetchEnabledRef.current = next, setPrefetchEnabled(next);
-    }, [ progressKey ]), prefetchEnabledForTab = prefetchEnabled && ("study" === mode || isReviewMode) && uiSettings.aiChatbot && !showResults && !previewMode, aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiExplanation = useAiExplanation({
+    }, [ progressKey ]), prefetchEnabledForTab = prefetchEnabled && ("study" === mode || isReviewMode) && uiSettings.aiChatbot && !showResults && !previewMode, aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), onlineChatSession = useQbankOnlineSession(currentQuestion?.id), aiExplanation = useAiExplanation({
         context: aiExplanationContext,
         bankKey: progressKey,
         dbId: contentDbIdForPath(dbPath),
@@ -13669,10 +13808,11 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         referencesReadyKey: referencesReadyKey,
         library: aiLibrary,
         libraryGrounding: geminiClient.getSettings().libraryGrounding,
+        onlineSession: onlineChatSession,
         enabled: prefetchEnabledForTab
     }), questionTextRef = i.useRef(null), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: questionTextRef
-    }), [citationTarget, setCitationTarget] = i.useState(null), onlineChatSession = useQbankOnlineSession(currentQuestion?.id), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey, questionId: currentQuestion?.id, onlineSession: onlineChatSession }), openCitation = i.useCallback(citation => {
+    }), [citationTarget, setCitationTarget] = i.useState(null), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey, questionId: currentQuestion?.id, onlineSession: onlineChatSession }), openCitation = i.useCallback(citation => {
         // Online citations are not documents: the URL is rebuilt from the
         // validated id the confined NCBI session returned, then handed to the
         // platform opener. A model-supplied URL is never opened.
@@ -13726,7 +13866,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             independentReview: independentReview,
             library: aiLibrary,
             chatToolStats: aiChat.toolStats,
-            onlineStats: aiChat.onlineStats,
+            onlineStats: mergeOnlineStats(aiChat.onlineStats, aiExplanation.onlineStats),
             lastModel: aiExplanation.model,
             lastError: aiChat.error || aiExplanation.error || referencesError
         }),
@@ -19836,7 +19976,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
     } : null, [prefetchEnabled, setPrefetchEnabled] = i.useState(() => isBankPrefetchEnabled(progressKey)), prefetchEnabledRef = i.useRef(prefetchEnabled), togglePrefetch = i.useCallback(() => {
         const next = !prefetchEnabledRef.current;
         setBankAiSettings(progressKey, { prefetch: next }), prefetchEnabledRef.current = next, setPrefetchEnabled(next);
-    }, [ progressKey ]), prefetchEnabledForTab = prefetchEnabled && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults && !previewMode, aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), aiExplanation = useAiExplanation({
+    }, [ progressKey ]), prefetchEnabledForTab = prefetchEnabled && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults && !previewMode, aiLibrary = useAiLibrarySelection({ progressKey: progressKey, bankId: bankId }), onlineChatSession = useQbankOnlineSession(currentQuestion?.id), aiExplanation = useAiExplanation({
         context: aiExplanationContext,
         bankKey: progressKey,
         dbId: contentDbIdForPath(dbPath),
@@ -19844,10 +19984,11 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         referencesReadyKey: referencesReadyKey,
         library: aiLibrary,
         libraryGrounding: geminiClient.getSettings().libraryGrounding,
+        onlineSession: onlineChatSession,
         enabled: prefetchEnabledForTab
     }), aiWalkthrough = useAIWalkthroughController({
         questionContainerRef: aiQuestionContainerRef
-    }), [citationTarget, setCitationTarget] = i.useState(null), onlineChatSession = useQbankOnlineSession(currentQuestion?.id), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey, questionId: currentQuestion?.id, onlineSession: onlineChatSession }), openCitation = i.useCallback(citation => {
+    }), [citationTarget, setCitationTarget] = i.useState(null), aiChat = useAiTutorChat({ library: aiLibrary, chatScope: progressKey, questionId: currentQuestion?.id, onlineSession: onlineChatSession }), openCitation = i.useCallback(citation => {
         // Online citations are not documents: the URL is rebuilt from the
         // validated id the confined NCBI session returned, then handed to the
         // platform opener. A model-supplied URL is never opened.
@@ -19901,7 +20042,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             independentReview: independentReview,
             library: aiLibrary,
             chatToolStats: aiChat.toolStats,
-            onlineStats: aiChat.onlineStats,
+            onlineStats: mergeOnlineStats(aiChat.onlineStats, aiExplanation.onlineStats),
             lastModel: aiExplanation.model,
             lastError: aiChat.error || aiExplanation.error || referencesError
         }),

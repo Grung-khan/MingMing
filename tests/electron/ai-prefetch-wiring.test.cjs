@@ -154,7 +154,7 @@ test('prefetch effect is opt-in, references-gated, availability-gated and aborts
 
   assert.match(
     hook,
-    /function useAiExplanation\(\{ context: context, bankKey: bankKey, dbId: dbId, references: references, referencesReadyKey: referencesReadyKey = null, library: library = null, libraryGrounding: libraryGrounding = !0, enabled: enabled = !1 \} = \{\}\)/
+    /function useAiExplanation\(\{ context: context, bankKey: bankKey, dbId: dbId, references: references, referencesReadyKey: referencesReadyKey = null, library: library = null, libraryGrounding: libraryGrounding = !0, onlineSession: onlineSession = null, enabled: enabled = !1 \} = \{\}\)/
   );
   assert.match(hook, /if \(!enabled \|\| !cacheReady\) return/);
   assert.match(hook, /if \(!context\?\.questionId\) return/);
