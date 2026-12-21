@@ -125,13 +125,17 @@ test('the library select is themed for dark and light option lists', () => {
   const ui = aiActionsUi(qbank);
 
   const select = sliceBetween(css, '.mm-ai-library-select {', '}');
+  assert.match(select, /appearance: none/);
+  assert.match(select, /-webkit-appearance: none/);
   assert.match(select, /background-color: var\(--mm-exp-surface\)/);
+  assert.match(select, /background-image: url\("data:image\/svg\+xml/);
   assert.match(select, /color: var\(--mm-exp-fg\)/);
   assert.match(select, /border: 1px solid var\(--mm-exp-border\)/);
-  assert.match(select, /max-width: 150px/);
+  assert.match(select, /max-width: 140px/);
+  assert.match(select, /text-overflow: ellipsis/);
 
   const options = sliceBetween(css, '.mm-ai-library-select option,', '}');
-  assert.match(options, /background-color: var\(--nav-bg, var\(--bg-secondary\)\)/);
+  assert.match(options, /background: var\(--nav-bg, var\(--bg-secondary\)\)/);
   assert.match(options, /color: var\(--text-primary\)/);
 
   assert.match(ui, /mm-themed-select mm-ai-library-select min-w-0/);
@@ -156,16 +160,19 @@ test('the library control sits in the top action row, not the composer', () => {
 
   const controlCss = sliceBetween(css, '.mm-ai-library-control {', '}');
   assert.match(controlCss, /flex: 0 0 auto/);
-  assert.match(controlCss, /max-width: 150px/);
+  assert.match(controlCss, /max-width: 140px/);
 });
 
-test('the library power toggle never turns red', () => {
+test('the library power toggle is accent only for an enabled selection', () => {
   const ui = aiActionsUi(readQbank());
-  const power = sliceBetween(ui, '"aria-pressed": !!libraryEnabled', '}) ]');
+  const power = sliceBetween(ui, '"aria-checked": !!libraryEnabled', '}) ]');
 
+  assert.match(ui, /const libraryActive = !!libraryKey && !!libraryEnabled;/);
+  assert.match(power, /"aria-checked": !!libraryEnabled/);
   assert.match(power, /"aria-pressed": !!libraryEnabled/);
-  assert.match(power, /color: libraryEnabled \? "var\(--mm-exp-accent\)" : "var\(--mm-exp-muted\)"/);
-  assert.match(power, /title: libraryEnabled \? "Library grounding on" : "Library grounding off"/);
+  assert.match(power, /"data-library-active": libraryActive/);
+  assert.match(power, /color: libraryActive \? "var\(--mm-exp-accent\)" : "var\(--mm-exp-muted\)"/);
+  assert.match(power, /title: libraryActive \? "Library grounding on" : "Library grounding off"/);
   assert.doesNotMatch(power, /var\(--incorrect\)|#ef4444|#dc2626|\bred\b/);
 });
 

@@ -406,24 +406,29 @@ test('an online citation opens the validated URL, a local one the article reader
 
 // ---- stop controls ------------------------------------------------------
 
-test('both AI surfaces offer a wired Stop while a request runs', () => {
+test('one send/stop control sits in the chat field and routes to the running request', () => {
     const ui = aiTabUi();
     const composer = ui.slice(ui.indexOf('mm-ai-composer-row'));
-    assert.match(composer, /isLoading \? s\.jsx\("button", \{/);
-    assert.match(composer, /onClick: onStopChat/);
+    assert.match(composer, /mm-ai-composer-field relative flex flex-1 items-center min-w-\[120px\] rounded-lg border/);
+    assert.match(composer, /isLoading \|\| explanationRunning \? s\.jsx\("button", \{/);
+    assert.match(composer, /onClick: stopResponse/);
     assert.match(composer, /"aria-label": "Stop AI response"/);
     assert.match(composer, /disabled: !draft\.trim\(\) \|\| isLoading \|\| libraryBusy \|\| !isAIAvailable/, 'send stays disabled while loading');
+    assert.match(composer, /paddingRight: "40px"/, 'text clears the in-field button');
 
-    assert.match(ui, /explanationRunning && s\.jsx\("button", \{/);
-    assert.match(ui, /onClick: onStopExplanation/);
-    assert.match(ui, /"aria-label": "Stop AI explanation"/);
+    const stop = sliceBetween(ui, 'stopResponse = i.useCallback', 'handleKeyDown');
+    assert.match(stop, /isLoading \? "function" == typeof onStopChat && onStopChat\(\) : "function" == typeof onStopExplanation && onStopExplanation\(\)/, 'chat wins while it loads, otherwise the explanation stops');
+
+    // Exactly one stop control in the tab: the header one is gone.
+    assert.equal((ui.match(/"aria-label": "Stop AI response"/g) || []).length, 1);
+    assert.doesNotMatch(ui, /"aria-label": "Stop AI explanation"/);
 
     assert.match(tutorChatBody(), /stop: chat\.stop/, 'the wrapper exposes the machine stop');
     const hook = explanationHook();
     assert.match(hook, /stop: stop,/, 'the explanation hook exposes stop');
-    const stop = sliceBetween(hook, 'const stop = i.useCallback', '// Prefetch:');
-    assert.match(stop, /controller\.abort\(\)/, 'it aborts the current controller');
-    assert.match(stop, /if \(abortRef\.current !== controller\) return;/, 'a superseded run never clears the newer state');
+    const stopFn = sliceBetween(hook, 'const stop = i.useCallback', '// Prefetch:');
+    assert.match(stopFn, /controller\.abort\(\)/, 'it aborts the current controller');
+    assert.match(stopFn, /if \(abortRef\.current !== controller\) return;/, 'a superseded run never clears the newer state');
 });
 
 // ---- seeded explanation as explicit context ----------------------------
