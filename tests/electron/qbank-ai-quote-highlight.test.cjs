@@ -11,6 +11,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const { pathToFileURL } = require('node:url');
 
 const read = (file) => fs.readFileSync(path.join(process.cwd(), 'public', 'assets', file), 'utf8');
 const readQbank = () => read('qbank.js');
@@ -101,11 +102,130 @@ test('without a session or sources the answer renders unchanged', () => {
     const qbank = readQbank();
     const src = annotationBody();
 
-    assert.match(src, /if \(!text \|\| sourceList\.length === 0\) return null;/);
-    assert.match(src, /if \(!annotation\.segments\.length\) return null;/);
+    assert.match(src, /if \(!text\) return null;/);
+    // With no sources the counts are still reported, but no reference line is
+    // added: the answer keeps rendering exactly as written.
+    assert.match(src, /if \(sourceList\.length > 0\) for \(const entry of annotation\.unmatched\)/);
     assert.match(between(qbank, 'function quoteAnnotationForMessage(', 'function QuoteReferenceLines('), /if \(typeof quoteSources !== "function" \|\| !message \|\| "assistant" !== message\.role\) return null;/);
     assert.ok(qbank.includes('explanationQuote ? RenderAIMessageMarkdown(explanationQuote.markdown) : RenderAIMessageMarkdown(explanationText)'));
     assert.ok(qbank.includes('messageQuotes.has(message.id) ? RenderAIMessageMarkdown(messageQuotes.get(message.id).markdown) : RenderAIMessageMarkdown(message.content)'));
+});
+
+// ---- counts ---------------------------------------------------------------
+
+// buildLibraryQuoteAnnotation is local to the browser module, so evaluate its
+// real source with the pure annotator and the small formatting helpers it
+// uses. The counts are behaviour, not a source grep.
+let annotationLoader = null;
+function loadAnnotation() {
+    annotationLoader ||= (async () => {
+        const { annotateLibraryQuotes } = await import(pathToFileURL(path.join(process.cwd(), 'public', 'assets', 'ai-quote-highlight.js')).href);
+        const src = annotationBody();
+        return new Function(
+            'annotateLibraryQuotes', 'isBlockquoteQuote', 'escapeQuoteAttribute',
+            'oneLineQuote', 'truncateQuoteLine', 'quoteLineText',
+            'QUOTE_LINE_LIMIT', 'QUOTE_TITLE_MAX',
+            `${src}\nreturn buildLibraryQuoteAnnotation;`
+        )(
+            annotateLibraryQuotes,
+            (text) => /^\s*>/.test(String(text ?? '')),
+            (value) => String(value ?? ''),
+            (value) => String(value ?? '').replace(/\s+/g, ' ').trim(),
+            (value, max = 80) => {
+                const flat = String(value ?? '').replace(/\s+/g, ' ').trim();
+                return flat.length <= max ? flat : `${flat.slice(0, Math.max(0, max - 3)).trimEnd()}...`;
+            },
+            (segment) => String(segment?.text ?? '').replace(/^["“]/, '').replace(/["”]$/, ''),
+            2,
+            120
+        );
+    })();
+    return annotationLoader;
+}
+
+test('counts: an answer with no quotes', async () => {
+    const annotate = await loadAnnotation();
+    const result = annotate('A plain answer with no quoted passage at all.', [ { docId: '1', title: 'Doc', text: 'unrelated library text' } ]);
+
+    assert.equal(result.sources, 1);
+    assert.equal(result.matched, 0);
+    assert.equal(result.unverified, 0);
+    assert.equal(result.markdown, 'A plain answer with no quoted passage at all.');
+    assert.deepEqual(result.lines, []);
+});
+
+test('counts: a quote verified against a source', async () => {
+    const annotate = await loadAnnotation();
+    const quote = 'the renin angiotensin system raises blood pressure';
+    const result = annotate(`The answer says "${quote}".`, [ { docId: '7', title: 'Cardiology', text: `Background. ${quote}. More text.` } ]);
+
+    assert.equal(result.sources, 1);
+    assert.equal(result.matched, 1);
+    assert.equal(result.unverified, 0);
+    assert.equal(result.marked, 1);
+});
+
+test('counts: a quote that does not match any source', async () => {
+    const annotate = await loadAnnotation();
+    const result = annotate('It claims "a passage about potassium channels that is absent".', [ { docId: '7', title: 'Cardiology', text: 'sodium channels and the heart' } ]);
+
+    assert.equal(result.sources, 1);
+    assert.equal(result.matched, 0);
+    assert.equal(result.unverified, 1);
+    assert.equal(result.marked, 0);
+});
+
+test('counts: multiple sources and multiple quotes', async () => {
+    const annotate = await loadAnnotation();
+    const result = annotate('"first passage alpha beta" and "second passage gamma delta" and "third passage omega"', [
+        { docId: '1', title: 'One', text: 'first passage alpha beta' },
+        { docId: '2', title: 'Two', text: 'second passage gamma delta' }
+    ]);
+
+    assert.equal(result.sources, 2);
+    assert.equal(result.matched, 2);
+    assert.equal(result.unverified, 1);
+});
+
+test('counts: no sources still reports the quoted spans', async () => {
+    const annotate = await loadAnnotation();
+    const answer = 'It claims "a passage about potassium channels that is absent".';
+    const result = annotate(answer, []);
+
+    assert.equal(result.sources, 0);
+    assert.equal(result.matched, 0);
+    assert.equal(result.unverified, 1);
+    // No sources means no reference lines: the answer renders as written.
+    assert.deepEqual(result.lines, []);
+    assert.equal(result.markdown, answer);
+});
+
+test('the annotation model carries every count field', () => {
+    assert.match(annotationBody(), /return \{ markdown: parts\.join\(""\), lines, marked, sources: sourceList\.length, matched, unverified \};/);
+});
+
+// ---- diagnostics ----------------------------------------------------------
+
+test('diagnostics list the quote counts, zero included', () => {
+    const qbank = readQbank();
+
+    assert.match(qbank, /quote: \{\n        sources: Number\(explanation\?\.quote\?\.sources\) > 0 \? Number\(explanation\.quote\.sources\) : 0,\n        matched: Number\(explanation\?\.quote\?\.matched\) > 0 \? Number\(explanation\.quote\.matched\) : 0,\n        unverified: Number\(explanation\?\.quote\?\.unverified\) > 0 \? Number\(explanation\.quote\.unverified\) : 0\n    \}/);
+    assert.ok(qbank.includes('[ "Quote sources", String(aiDiagnostics.quote.sources) ]'));
+    assert.ok(qbank.includes('[ "Quotes matched", String(aiDiagnostics.quote.matched) ]'));
+    assert.ok(qbank.includes('[ "Unverified quotes", String(aiDiagnostics.quote.unverified) ]'));
+});
+
+test('the quote log carries counts only, once per explanation', () => {
+    const qbank = readQbank();
+    const log = between(qbank, 'at.info("AI quotes"', '}, "AI");');
+
+    assert.match(log, /sources: quote\?\.sources \|\| 0/);
+    assert.match(log, /matched: quote\?\.matched \|\| 0/);
+    assert.match(log, /unverified: quote\?\.unverified \|\| 0/);
+    // Counts only: no quote text, title or doc id reaches the log.
+    const withoutCounts = log.replace(/quote\?\.(sources|matched|unverified)/g, '');
+    assert.ok(!/text|title|docId|quote:/.test(withoutCounts));
+    assert.equal(qbank.match(/at\.info\("AI quotes"/g).length, 1);
 });
 
 // ---- end-line rendering ---------------------------------------------------

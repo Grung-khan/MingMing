@@ -1894,6 +1894,14 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                 ...citations.map(citation => citation.docId),
                 ...librarySession.getRetrievedDocs().map(doc => doc.docId)
             ])) : null;
+            // Counts only, never the quote text: this is what tells a reader
+            // whether an unmarked answer had no sources, no quotes, or quotes
+            // that did not verify.
+            at.info("AI quotes", {
+                sources: quote?.sources || 0,
+                matched: quote?.matched || 0,
+                unverified: quote?.unverified || 0
+            }, "AI");
             const seedId = `ai-explanation:${questionContext.questionId}:${hash}`;
             setState({
                 status: "ready",
@@ -2462,25 +2470,30 @@ function quoteLineText(segment) {
 
 // Build the render model for one AI answer: `markdown` has only verified
 // inline quotes wrapped in marks, `lines` holds the compact references.
-// Null means "render the answer unchanged" - no sources, no quotes, or no
-// usable text to annotate.
+// `sources`, `matched` and `unverified` are counts for the diagnostics only -
+// never quote text. Null means "no usable text to annotate".
 function buildLibraryQuoteAnnotation(markdown, sources) {
     const text = typeof markdown === "string" ? markdown : "";
+    if (!text) return null;
     const sourceList = (Array.isArray(sources) ? sources : []).filter(source => source && typeof source === "object");
-    if (!text || sourceList.length === 0) return null;
 
+    // The annotator runs even with no sources so the diagnostics can tell
+    // "no sources" from "no quotes" from "quotes did not verify". With no
+    // sources every quote is unverified, so no reference line is added.
     const annotation = annotateLibraryQuotes(text, sourceList);
-    if (!annotation.segments.length) return null;
 
     const parts = [];
     const lines = [];
     let marked = 0;
+    let matched = 0;
+    let unverified = 0;
     let quotedLines = 0;
     for (const segment of annotation.segments) {
         if (segment.type !== "quote") {
             parts.push(segment.text);
             continue;
         }
+        if (segment.verified) matched += 1; else unverified += 1;
         const blockquote = isBlockquoteQuote(segment.text);
         // A mark must sit on one rendered line: a quote that spans lines is
         // listed instead of wrapped, or the open tag would leak as text.
@@ -2501,23 +2514,22 @@ function buildLibraryQuoteAnnotation(markdown, sources) {
         }
     }
     let unverifiedLines = 0;
-    for (const entry of annotation.unmatched) {
+    if (sourceList.length > 0) for (const entry of annotation.unmatched) {
         if (unverifiedLines >= QUOTE_LINE_LIMIT) break;
         unverifiedLines += 1;
         lines.push(`Unverified quote: "${truncateQuoteLine(entry.quote)}"`);
     }
-    return { markdown: parts.join(""), lines, marked };
+    return { markdown: parts.join(""), lines, marked, sources: sourceList.length, matched, unverified };
 }
 
 // Render-time annotation for a chat message, when the caller can hand in a
-// source provider (a tool session's getIndexedSources). No provider or no
-// sources means the message renders unchanged.
+// source provider (a tool session's getIndexedSources). No provider means the
+// message renders unchanged.
 function quoteAnnotationForMessage(message, quoteSources) {
     if (typeof quoteSources !== "function" || !message || "assistant" !== message.role) return null;
     const docIds = Array.isArray(message.citations) ? message.citations.map(citation => citation?.docId).filter(Boolean) : [];
-    if (docIds.length === 0) return null;
-    const sources = quoteSources(docIds);
-    return Array.isArray(sources) && sources.length > 0 ? buildLibraryQuoteAnnotation(message.content, sources) : null;
+    const sources = docIds.length > 0 ? quoteSources(docIds) : [];
+    return buildLibraryQuoteAnnotation(message.content, Array.isArray(sources) ? sources : []);
 }
 
 // The compact reference lines under an answer. Nothing renders when empty.
@@ -3063,6 +3075,11 @@ const buildAiDiagnostics = ({ references: references, library: library, explanat
         status: explanation?.status || "idle",
         error: explanation?.error ? String(explanation.error) : null
     },
+    quote: {
+        sources: Number(explanation?.quote?.sources) > 0 ? Number(explanation.quote.sources) : 0,
+        matched: Number(explanation?.quote?.matched) > 0 ? Number(explanation.quote.matched) : 0,
+        unverified: Number(explanation?.quote?.unverified) > 0 ? Number(explanation.quote.unverified) : 0
+    },
     prefetch: {
         enabled: !!prefetch?.enabled,
         status: prefetch?.status || "idle"
@@ -3164,6 +3181,9 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
         [ "Retrieved docs", String(aiDiagnostics.toolStats.docs) ],
         [ "Tool session", aiDiagnostics.toolSessionActive ? "active" : "inactive" ],
         [ "Explanation", `${aiDiagnostics.explanation.status}${aiDiagnostics.explanation.error ? ` · ${aiDiagnostics.explanation.error}` : ""}` ],
+        [ "Quote sources", String(aiDiagnostics.quote.sources) ],
+        [ "Quotes matched", String(aiDiagnostics.quote.matched) ],
+        [ "Unverified quotes", String(aiDiagnostics.quote.unverified) ],
         [ "Prefetch", aiDiagnostics.prefetch.enabled ? `on · ${aiDiagnostics.prefetch.status}` : "off" ],
         [ "Independent review", independentReview ? "on" : "off" ],
         [ "Official context", independentReview ? "hidden" : "shown" ],
