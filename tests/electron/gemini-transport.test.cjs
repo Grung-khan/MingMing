@@ -554,20 +554,18 @@ test('a tools 400 twice throws the surfaced message instead of hiding it', async
   assert.equal(calls.length, 2, 'a failed no-tools retry is terminal, not replayed on another model');
 });
 
-test('a non-tool 400 does not trigger the drop-tools retry', async () => {
+test('a non-tool 400 is terminal and does not walk the model chain', async () => {
   const client = await loadClient();
-  const calls = stubFetch([
-    jsonResponse({ error: { message: 'Invalid argument' } }, 400),
-    jsonResponse(okPayload('fallback answer')),
-  ]);
+  const calls = stubFetch([jsonResponse({ error: { message: 'Invalid argument' } }, 400)]);
 
-  const result = await client.generateChatResponseDetailed('p', [], {});
+  await assert.rejects(client.generateChatResponseDetailed('p', [], {}), error => {
+    assert.match(error.message, /AI request failed: Invalid argument/);
+    assert.equal(error.status, 400);
+    return true;
+  });
 
-  assert.equal(calls.length, 2);
-  assert.notEqual(calls[0].url, calls[1].url, 'the second call is the normal model fallback, not a same-model retry');
+  assert.equal(calls.length, 1, 'a malformed request is not replayed on another model');
   assert.equal(calls[0].body.tools, undefined);
-  assert.equal(calls[1].body.tools, undefined);
-  assert.equal(result.text, 'fallback answer');
 });
 
 // ---------------------------------------------------------------
