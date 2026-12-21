@@ -1301,8 +1301,13 @@ function suggestedQuestionsForContext(context) {
 
 // Pure turn assembly: the adapter decides what goes to the model, the neutral
 // machine decides when and how the request runs.
-function buildQbankTurn({ messages, latestUserMessage, context, library }) {
+function buildQbankTurn({ messages, latestUserMessage, context, library, sendImages = !0 }) {
     if (!context) return { systemPrompt: "" };
+    // Send question images is read per request by the caller. The context text
+    // never carries images (ai-context.js has no image section), so the toggle
+    // only affects the image fields (imageUrls/hasImage) and the transport
+    // payload below: dropping the urls is exactly its `images: false` option.
+    if (!sendImages) context = { ...context, imageUrls: [] };
     const intent = classifyChatIntent(latestUserMessage, context);
     const memory = buildTutoringMemory(messages, intent);
     const savedWalkthrough = geminiClient.getSavedWalkthrough(context.questionId);
@@ -1328,10 +1333,10 @@ function buildQbankTurn({ messages, latestUserMessage, context, library }) {
     });
     return {
         systemPrompt: systemPrompt,
-        images: {
+        images: sendImages ? {
             questionHtml: context.questionText,
             imageUrls: context.imageUrls
-        },
+        } : {},
         tools: tools,
         maxToolRounds: 3
     };
@@ -1342,6 +1347,10 @@ function useAiTutorChat({ library: library, chatScope: chatScope, questionId: qu
     const suggestionsRef = i.useRef([]);
     const [ , setContextVersion ] = i.useState(0);
     const [toolsDropped, setToolsDropped] = i.useState(!1);
+    // Send question images is read per send, never at mount: a Settings toggle
+    // applies to the next message without a session remount. buildTurn runs
+    // synchronously inside chat.sendMessage, so the ref is current by then.
+    const sendImagesRef = i.useRef(!0);
 
     const setContext = i.useCallback(context => {
         const summary = extractHtmlTableSummary(context);
@@ -1373,7 +1382,8 @@ function useAiTutorChat({ library: library, chatScope: chatScope, questionId: qu
                 messages: messages,
                 latestUserMessage: latestUserMessage,
                 context: questionContextRef.current,
-                library: library
+                library: library,
+                sendImages: sendImagesRef.current
             }),
             suggestions: () => suggestionsRef.current,
             citationMeta: () => ({
@@ -1384,6 +1394,8 @@ function useAiTutorChat({ library: library, chatScope: chatScope, questionId: qu
     });
 
     const sendMessage = i.useCallback(async (...args) => {
+        // Read at call time so the Settings toggle applies to this send.
+        sendImagesRef.current = geminiClient.getSettings().sendImages !== false;
         setToolsDropped(!1);
         const l = await chat.sendMessage(...args);
         l?.toolsDropped === !0 && setToolsDropped(!0);
@@ -1712,6 +1724,9 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
             // Read at request time, like the persistence setting: a toggle in
             // Settings applies without a session remount.
             const independentReview = geminiClient.getSettings().independentReview === !0;
+            // Read at request time too: Send question images applies to the
+            // next generation without a session remount.
+            const sendImages = geminiClient.getSettings().sendImages !== false;
             const optionsText = choices.map(choice => `${choice?.label ?? ""}. ${choice?.text ?? ""}${!independentReview && choice?.isCorrect ? " (correct)" : ""}`).join("\n");
             // One confined session per request, bound to the library the
             // select shows. A pending switch (`busy`) or a mismatched
@@ -1838,8 +1853,12 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
             } : current);
             const result = await geminiClient.generateChatResponseDetailed(prompt, [], {
                 maxOutputTokens: 4096,
-                questionHtml: questionContext.questionText,
-                imageUrls: questionContext.imageUrls || [],
+                // With images off nothing is offered to the transport, so no
+                // image is fetched and none is sent.
+                ...(sendImages ? {
+                    questionHtml: questionContext.questionText,
+                    imageUrls: questionContext.imageUrls || []
+                } : {}),
                 signal: controller.signal,
                 tools: tools,
                 maxToolRounds: 3,
