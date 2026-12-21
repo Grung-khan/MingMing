@@ -149,6 +149,91 @@ function createAbortError(e) {
     return t.name = "AbortError", e && (t.cause = e), t;
 }
 
+// Retry pacing: a 429 or a 5xx waits before the next candidate instead of
+// hammering the API. A server hint (Retry-After, then RetryInfo.retryDelay)
+// wins over exponential backoff with jitter, and one attempt list is capped.
+const RETRY_BASE_DELAY_MS = 250, RETRY_MAX_DELAY_MS = 2e3, RETRY_TOTAL_CAP_MS = 5e3;
+
+// Retry-After is either a number of seconds or an HTTP date.
+function parseRetryAfterMs(value, now = Date.now()) {
+    if (null == value) return 0;
+    const text = String(value).trim();
+    if (!text) return 0;
+    const seconds = Number(text);
+    if (Number.isFinite(seconds)) return Math.max(0, Math.round(1e3 * seconds));
+    const date = Date.parse(text);
+    return Number.isFinite(date) ? Math.max(0, date - now) : 0;
+}
+
+// Gemini reports its own suggested wait as error.details[].retryDelay ("3.5s").
+function parseRetryInfoDelayMs(raw) {
+    if ("string" != typeof raw || !raw.includes("retryDelay")) return 0;
+    try {
+        const parsed = JSON.parse(raw), details = Array.isArray(parsed?.error?.details) ? parsed.error.details : Array.isArray(parsed?.details) ? parsed.details : [];
+        for (const detail of details) {
+            const type = String(detail?.["@type"] || "");
+            if (type && !type.endsWith("RetryInfo")) continue;
+            const delay = detail?.retryDelay;
+            if ("number" == typeof delay && Number.isFinite(delay)) return Math.max(0, Math.round(delay));
+            if ("string" == typeof delay) {
+                const match = delay.trim().match(/^(\d+(?:\.\d+)?)s$/);
+                if (match) return Math.round(1e3 * Number(match[1]));
+            }
+        }
+    } catch {}
+    return 0;
+}
+
+// Header first, then the body's RetryInfo.
+function retryHintMs(response, raw) {
+    return parseRetryAfterMs(response?.headers?.get?.("retry-after")) || parseRetryInfoDelayMs(raw);
+}
+
+// Exponential backoff with jitter: 250ms, 500ms, 1s, 2s, 2s… capped.
+function exponentialBackoffMs(attempt) {
+    const base = Math.min(RETRY_MAX_DELAY_MS, RETRY_BASE_DELAY_MS * 2 ** Math.max(0, (Number(attempt) || 1) - 1));
+    return Math.round(base * (.5 + .5 * Math.random()));
+}
+
+// Sleeps, but an abort wakes it immediately instead of waiting out the delay.
+function sleepAbortable(ms, signal) {
+    if (signal?.aborted) return Promise.reject(createAbortError());
+    if (!(ms > 0)) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+            signal?.removeEventListener?.("abort", onAbort), resolve();
+        }, ms), onAbort = () => {
+            clearTimeout(timer), reject(createAbortError());
+        };
+        signal?.addEventListener?.("abort", onAbort, { once: !0 });
+    });
+}
+
+// The delay is computed when the failure happens and spent before the next
+// attempt, so a final failure never sleeps. opts.retryDelayMs (tests) replaces
+// the real sleep; opts.onRetryDelay observes the delay that would have been used.
+function noteRetryableFailure(state, hintMs, attempt) {
+    const hint = Number.isFinite(hintMs) && hintMs > 0 ? Math.round(hintMs) : 0;
+    state.pendingDelayMs = hint || exponentialBackoffMs(attempt), state.pendingSource = hint ? "server" : "backoff";
+}
+
+async function waitBeforeRetry(state, opts) {
+    const pending = state.pendingDelayMs, source = state.pendingSource;
+    state.pendingDelayMs = 0, state.pendingSource = "";
+    if (!(pending > 0)) return;
+    const signal = opts?.signal;
+    if (signal?.aborted) throw createAbortError();
+    const remaining = RETRY_TOTAL_CAP_MS - state.waitedMs;
+    if (!(remaining > 0)) return;
+    const delay = Math.min(pending, remaining);
+    state.waitedMs += delay;
+    "function" == typeof opts?.onRetryDelay && opts.onRetryDelay(delay, {
+        source: source
+    });
+    const sleepMs = "number" == typeof opts?.retryDelayMs && opts.retryDelayMs >= 0 ? opts.retryDelayMs : delay;
+    await sleepAbortable(sleepMs, signal);
+}
+
 // Question HTML is untrusted input, so an <img> src may only point at inline
 // data, the app's own custom scheme, or the app's own origin. Anything else is
 // network egress the app never intended to make.
@@ -926,6 +1011,7 @@ const GeminiClientClass = class e {
             headers: {
                 "Content-Type": "application/json"
             },
+            signal: o.signal,
             body: JSON.stringify({
                 systemInstruction: {
                     parts: [ {
@@ -946,7 +1032,8 @@ const GeminiClientClass = class e {
                 ok: !1,
                 status: 429,
                 rateLimited: !0,
-                message: apiError.message
+                message: apiError.message,
+                retryAfterMs: retryHintMs(r, apiError.raw)
             };
         }
         if (!r.ok) {
@@ -974,14 +1061,16 @@ const GeminiClientClass = class e {
                 error.status = 400;
                 throw error;
             }
-            if (r.status >= 500 && apiError.message) throw new Error(`AI service error (${r.status}): ${apiError.message}`);
-            throw new Error("AI service temporarily unavailable. Please try again later.");
+            const error = r.status >= 500 && apiError.message ? new Error(`AI service error (${r.status}): ${apiError.message}`) : new Error("AI service temporarily unavailable. Please try again later.");
+            error.status = r.status, error.retryAfterMs = retryHintMs(r, apiError.raw), error.model = e;
+            throw error;
         }
         const l = await r.json(), c = l?.candidates?.[0]?.content?.parts?.[0]?.text;
         return {
             ok: !0,
             status: 200,
-            text: c || void 0
+            text: c || void 0,
+            model: e
         };
     }
     // Detailed chat transport: same request/fallback rules as callModelChat, plus
@@ -1056,7 +1145,8 @@ const GeminiClientClass = class e {
                 ok: !1,
                 status: 429,
                 rateLimited: !0,
-                message: apiError.message
+                message: apiError.message,
+                retryAfterMs: retryHintMs(response, apiError.raw)
             };
         }
         if (!response.ok) {
@@ -1089,8 +1179,9 @@ const GeminiClientClass = class e {
                 error.status = 400;
                 throw error;
             }
-            if (response.status >= 500 && apiError.message) throw new Error(`AI service error (${response.status}): ${apiError.message}`);
-            throw new Error("AI service temporarily unavailable. Please try again later.");
+            const error = response.status >= 500 && apiError.message ? new Error(`AI service error (${response.status}): ${apiError.message}`) : new Error("AI service temporarily unavailable. Please try again later.");
+            error.status = response.status, error.retryAfterMs = retryHintMs(response, apiError.raw), error.model = e;
+            throw error;
         }
         if (stream) {
             const state = {
@@ -1134,38 +1225,42 @@ const GeminiClientClass = class e {
         };
     }
     async generateChatResponse(e, t, n) {
-        const i = this.getAllApiKeys(), maxOutputTokens = n?.maxOutputTokens,
-            maxHistoryMessages = n?.maxHistoryMessages, maxHistoryChars = n?.maxHistoryChars;
+        const opts = n || {}, i = this.getAllApiKeys(), maxOutputTokens = opts.maxOutputTokens,
+            maxHistoryMessages = opts.maxHistoryMessages, maxHistoryChars = opts.maxHistoryChars;
         if (0 === i.length) throw new Error("No Gemini API key configured. Please add your API key in Settings → AI Features.");
         let a = [];
-        if (n?.questionHtml || n?.imageUrls?.length) {
-            const e = n?.imageUrls?.length ? n.imageUrls : this.extractImageUrls(n?.questionHtml || "");
-            e.length > 0 && (a = (await Promise.all(e.slice(0, 3).map(e => this.fetchImageAsBase64(e, n?.signal)))).filter(e => null !== e));
+        if (opts.questionHtml || opts.imageUrls?.length) {
+            const e = opts.imageUrls?.length ? opts.imageUrls : this.extractImageUrls(opts.questionHtml || "");
+            e.length > 0 && (a = (await Promise.all(e.slice(0, 3).map(e => this.fetchImageAsBase64(e, opts.signal)))).filter(e => null !== e));
         }
-        const s = this.getAvailableModels(), log = createAttemptLog();
-        for (const l of s) for (const n of i) {
-            const i = this.rateLimitedKeys.get(n);
-            if (!(i && Date.now() < i)) try {
+        const s = this.getAvailableModels(), log = createAttemptLog(),
+            retryState = { pendingDelayMs: 0, pendingSource: "", waitedMs: 0 };
+        for (const l of s) for (const key of i) {
+            const cooling = this.rateLimitedKeys.get(key);
+            if (!(cooling && Date.now() < cooling)) try {
+                await waitBeforeRetry(retryState, opts);
                 log.attempts += 1;
-                const i = await this.callModelChat(l, e, t, n, a.length > 0 ? a : void 0, { maxOutputTokens: maxOutputTokens, maxHistoryMessages: maxHistoryMessages, maxHistoryChars: maxHistoryChars });
-                if (i.modelNotFound) {
+                const attempt = await this.callModelChat(l, e, t, key, a.length > 0 ? a : void 0, { maxOutputTokens: maxOutputTokens, maxHistoryMessages: maxHistoryMessages, maxHistoryChars: maxHistoryChars, signal: opts.signal });
+                if (attempt.modelNotFound) {
                     this.markRateLimited(l), log.lastError = new Error(`Model ${l} not available`);
                     break;
                 }
-                if (i.unauthorized) {
-                    log.unauthorized = unauthorizedError(l, i.message);
+                if (attempt.unauthorized) {
+                    log.unauthorized = unauthorizedError(l, attempt.message);
                     break;
                 }
-                if (i.rateLimited) {
-                    this.noteRateLimited(log, s.length, n, l, i.message);
+                if (attempt.rateLimited) {
+                    this.noteRateLimited(log, s.length, key, l, attempt.message), noteRetryableFailure(retryState, attempt.retryAfterMs, log.attempts);
                     continue;
                 }
-                if (!i.text) throw new Error("Empty response from AI. Please try again.");
-                return i.text;
+                if (!attempt.text) throw new Error("Empty response from AI. Please try again.");
+                return attempt.text;
             } catch (r) {
                 const o = r instanceof Error ? r : new Error(String(r));
+                if (isAbortError(o) || opts.signal?.aborted) throw createAbortError(o);
                 if (o.contextLengthExceeded) throw o;
                 if (o.message.includes("API key")) throw o;
+                "number" == typeof o.status && o.status >= 500 && noteRetryableFailure(retryState, o.retryAfterMs, log.attempts);
                 recordAttemptFailure(log, o);
                 continue;
             }
@@ -1182,7 +1277,8 @@ const GeminiClientClass = class e {
         }
         const tools = Array.isArray(opts.tools) && opts.tools.length > 0 ? opts.tools : null,
             maxToolRounds = Number.isInteger(opts.maxToolRounds) && opts.maxToolRounds >= 0 ? opts.maxToolRounds : 3,
-            models = this.getAvailableModels(), log = createAttemptLog();
+            models = this.getAvailableModels(), log = createAttemptLog(),
+            retryState = { pendingDelayMs: 0, pendingSource: "", waitedMs: 0 };
         let streamMode = !!opts.stream && !tools;
         for (const model of models) keyLoop: for (const key of keys) {
             const limitedUntil = this.rateLimitedKeys.get(key);
@@ -1199,6 +1295,7 @@ const GeminiClientClass = class e {
                 for (;;) {
                     let result;
                     try {
+                        await waitBeforeRetry(retryState, opts);
                         log.attempts += 1;
                         result = await this.callModelChatDetailed(model, e, t, key, images.length > 0 ? images : void 0, {
                             stream: streamMode,
@@ -1231,6 +1328,7 @@ const GeminiClientClass = class e {
                         if (streamMode && "number" == typeof streamError.emittedTokens) {
                             if (streamError.emittedTokens > 0) throw streamError;
                             streamMode = !1, recordAttemptFailure(log, streamError);
+                            "number" == typeof streamError.status && streamError.status >= 500 && noteRetryableFailure(retryState, streamError.retryAfterMs, log.attempts);
                             continue keyLoop;
                         }
                         throw streamError;
@@ -1251,6 +1349,7 @@ const GeminiClientClass = class e {
                         this.noteRateLimited(log, models.length, key, model, result.message);
                         const limited = rateLimitError(model, result.message);
                         if (toolRounds > 0) throw limited;
+                        noteRetryableFailure(retryState, result.retryAfterMs, log.attempts);
                         continue keyLoop;
                     }
                     const finishReason = result.finishReason ?? null, truncated = finishReason === TRUNCATING_FINISH_REASON,
@@ -1376,6 +1475,10 @@ const GeminiClientClass = class e {
                 const normalized = error instanceof Error ? error : new Error(String(error));
                 if (normalized.contextLengthExceeded) throw normalized;
                 if (normalized.message.includes("API key")) throw normalized;
+                // A malformed request fails the same way on every model/key.
+                // After the one optional no-tools retry (above), stop the chain.
+                if (400 === normalized.status) throw normalized;
+                "number" == typeof normalized.status && normalized.status >= 500 && noteRetryableFailure(retryState, normalized.retryAfterMs, log.attempts);
                 recordAttemptFailure(log, normalized);
                 continue;
             }
