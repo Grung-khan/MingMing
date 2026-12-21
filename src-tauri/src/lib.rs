@@ -5,6 +5,7 @@ pub mod backup;
 pub mod commands;
 pub mod db_commands;
 pub mod db_pool;
+mod ncbi;
 pub mod notes;
 pub mod paths;
 pub mod qbank;
@@ -155,6 +156,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(UserDataState(Mutex::new(None), Mutex::new(None)))
         .manage(std::sync::Arc::new(DbPool::new(4)))
+        .manage(ncbi::NcbiState::new())
         .register_uri_scheme_protocol("mingming-local", serve_local_file)
         .invoke_handler(tauri::generate_handler![
             commands::read_local_db_file,
@@ -208,6 +210,7 @@ pub fn run() {
             ai_cache::db_ai_cache_append,
             ai_cache::db_ai_cache_clear,
             ai_cache::db_ai_cache_compact,
+            ncbi::ncbi_request,
             notes::notes_list_topics,
             notes::notes_create_topic,
             notes::notes_rename_topic,
