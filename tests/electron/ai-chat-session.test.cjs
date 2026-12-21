@@ -385,6 +385,34 @@ test('without an online session the router has one source', () => {
     assert.deepEqual(routers.at(-1).declarations().map(item => item.name), [ 'search_library' ]);
 });
 
+test('an active online session declares its tools on the send', async () => {
+    const onlineSession = {
+        execute: async () => ({ ok: true, data: {} }),
+        getRetrievedDocs: () => []
+    };
+    const { render, calls } = setup({ onlineSession });
+    const api = render();
+    const pending = api.sendMessage('question');
+    await flush();
+
+    assert.deepEqual(calls[0].options.tools.map(item => item.name), [ 'search_library', 'search_pubmed' ]);
+    calls[0].resolve({ text: 'done' });
+    await pending;
+});
+
+test('a newly supplied online session reopens the tool router', () => {
+    const { render, routers } = setup();
+    render();
+    assert.deepEqual(routers.at(-1).getSources(), [ 'local' ]);
+
+    const onlineSession = {
+        execute: async () => ({ ok: true, data: {} }),
+        getRetrievedDocs: () => []
+    };
+    render({ onlineSession });
+    assert.deepEqual(routers.at(-1).getSources(), [ 'local', 'online' ], 'the router is rebuilt when the session appears');
+});
+
 test('turn.tools === false disables every tool for that send', async () => {
     const { render, calls } = setup();
     const api = render({

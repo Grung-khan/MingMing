@@ -579,3 +579,95 @@ test('errors are coded and short, never a URL or a body', async () => {
     assert.equal(badId.code, 'invalid_id');
     assert.ok(badId.reason.length <= 200);
 });
+
+// ---- opt-in logging -------------------------------------------------------
+
+function collectingLogger() {
+    const entries = [];
+    return {
+        entries,
+        info: (event, data, tag) => entries.push({ level: 'info', event, data, tag }),
+        warn: (event, data, tag) => entries.push({ level: 'warn', event, data, tag }),
+    };
+}
+
+test('an injected logger gets op/status/bytes/cached, never the query or text', async () => {
+    const { createOnlineToolSession } = await load();
+    const logger = collectingLogger();
+    const invoke = fakeInvoke(defaultHandlers());
+    const session = createOnlineToolSession({ invoke, logger });
+
+    await session.execute('search_pubmed', { query: 'heart failure' });
+
+    assert.equal(logger.entries.length, 1);
+    const entry = logger.entries[0];
+    assert.equal(entry.level, 'info');
+    assert.equal(entry.event, 'AI online request');
+    assert.deepEqual(entry.data, {
+        op: 'pubmed_search',
+        status: 200,
+        bytes: PUBMED_SUMMARY.length,
+        cached: false,
+    });
+    assert.equal(entry.tag, 'AI');
+
+    const serialized = JSON.stringify(logger.entries);
+    assert.ok(!serialized.includes('heart failure'), 'the query text is never logged');
+    assert.ok(!serialized.includes('Heart'), 'no upstream text is logged');
+});
+
+test('a cached response is logged as cached', async () => {
+    const { createOnlineToolSession } = await load();
+    const logger = collectingLogger();
+    const invoke = async () => ({ status: 200, body: 'cached body', truncated: false, cached: true });
+    const session = createOnlineToolSession({ invoke, logger });
+
+    await session.execute('search_pmc', { query: 'heart' });
+    assert.equal(logger.entries[0].data.cached, true);
+    assert.equal(logger.entries[0].data.bytes, 'cached body'.length);
+});
+
+test('a failed online request logs its op and fixed code only', async () => {
+    const { createOnlineToolSession } = await load();
+    const logger = collectingLogger();
+    const invoke = fakeInvoke({
+        ...defaultHandlers(),
+        pmc_search: () => {
+            throw new Error('ncbi_http_429');
+        },
+    });
+    const session = createOnlineToolSession({ invoke, logger });
+
+    const result = await session.execute('search_pmc', { query: 'heart failure' });
+
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 'ncbi_http_429');
+    assert.equal(logger.entries.length, 1);
+    assert.equal(logger.entries[0].level, 'warn');
+    assert.equal(logger.entries[0].event, 'AI online request failed');
+    assert.deepEqual(logger.entries[0].data, { op: 'pmc_search', code: 'ncbi_http_429' });
+    assert.ok(!JSON.stringify(logger.entries).includes('heart failure'));
+});
+
+test('a logger that throws never fails a tool call', async () => {
+    const { createOnlineToolSession } = await load();
+    const invoke = fakeInvoke(defaultHandlers());
+    const session = createOnlineToolSession({
+        invoke,
+        logger: {
+            info() {
+                throw new Error('logger boom');
+            },
+        },
+    });
+    const result = await session.execute('search_pubmed', { query: 'heart' });
+    assert.equal(result.ok, true);
+});
+
+test('without a logger nothing is logged', async () => {
+    const { createOnlineToolSession } = await load();
+    const invoke = fakeInvoke(defaultHandlers());
+    const session = createOnlineToolSession({ invoke });
+    const result = await session.execute('search_pubmed', { query: 'heart' });
+    assert.equal(result.ok, true);
+});
