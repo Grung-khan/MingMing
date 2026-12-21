@@ -1729,3 +1729,18 @@ test('a failed read_figure records no figure', async () => {
     assert.equal(missing.code, 'unknown_figure');
     assert.deepEqual(session.getFigures(), []);
 });
+
+test('one huge search hit is a snippet and leaves budget for another search', async () => {
+    const huge = () => ({
+        available: true,
+        results: [{ id: 11, title: 'Huge', content: 'x'.repeat(300000) }],
+    });
+    const { session } = await sessionWith({ db_ai_search: huge }, { maxTotalChars: 40000 });
+
+    const first = await session.execute('search_library', { query: 'heart' });
+    assert.equal(first.ok, true);
+    assert.equal(first.data.results[0].snippet.length, 600);
+
+    const second = await session.execute('search_library', { query: 'lung' });
+    assert.equal(second.ok, true, 'one huge hit must not consume the whole budget');
+});
