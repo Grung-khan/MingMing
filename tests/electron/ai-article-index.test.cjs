@@ -213,6 +213,26 @@ test('the search limit clamps to 1-5 and ties sort by passage order', async () =
     assert.deepEqual(searchPassages(index, 'nothingmatches'), []);
 });
 
+test('a relative score band trims weak passages when the pool exceeds the limit', async () => {
+    const { searchPassages } = await load();
+    const passages = [
+        passageOf('p1', 'heart failure heart failure'),
+        ...Array.from({ length: 5 }, (_, i) => passageOf(`p${i + 2}`, 'heart')),
+    ];
+
+    const results = searchPassages({ passages }, 'heart failure');
+    // Six matches, one strong: the weak tail is dropped instead of filling five slots.
+    assert.equal(results[0].id, 'p1');
+    assert.ok(results.length < 6);
+    assert.ok(results.length >= 1);
+
+    // Equal scores are never trimmed: the band keeps the whole tie.
+    const flat = {
+        passages: Array.from({ length: 6 }, (_, i) => passageOf(`p${i + 1}`, 'same heart text')),
+    };
+    assert.equal(searchPassages(flat, 'heart').length, 5);
+});
+
 // ---- query terms ----------------------------------------------------------
 
 test('query terms lowercase, split, dedupe and drop stopwords and short tokens', async () => {

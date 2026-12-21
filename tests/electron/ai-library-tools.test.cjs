@@ -88,6 +88,10 @@ test('declarations: exactly eight tools and no database, path or SQL field', asy
     assert.match(findArticles.description, /read_article/);
     assert.match(findArticles.description, /search_article/);
     assert.match(findArticles.description, /search_library/);
+    // The ranking fields are part of the contract the model sees.
+    for (const field of ['score', 'matchedTerms', 'sources', 'coverage', 'returned', 'pool', 'cutoff']) {
+        assert.match(findArticles.description, new RegExp(field), `description omits ${field}`);
+    }
 
     const outlineArticle = declarations.find((d) => d.name === 'outline_article');
     assert.deepEqual(Object.keys(outlineArticle.parameters.properties), ['doc_id']);
@@ -761,7 +765,8 @@ test('find_articles merges search and TOC hits by doc id', async () => {
             toc: () => [
                 { id: 1, name: 'Heart Failure TOC', docId: 10, parentId: 0, leaf: 1 },
                 { id: 2, name: 'Edema TOC', docId: 13, parentId: 0, leaf: 1 },
-                { id: 3, name: 'No document', docId: null, parentId: 0, leaf: 0 },
+                { id: 3, name: 'Heart Edema Article', docId: 14, parentId: 0, leaf: 1 },
+                { id: 4, name: 'No document', docId: null, parentId: 0, leaf: 0 },
             ],
         }),
     );
@@ -775,10 +780,14 @@ test('find_articles merges search and TOC hits by doc id', async () => {
     assert.equal(ten[0].title, 'Heart Failure');
     assert.equal(ten[0].snippet, 'heart failure snippet');
 
-    const thirteen = result.data.candidates.find((candidate) => candidate.docId === '13');
-    assert.deepEqual(thirteen.sources, ['toc']);
-    assert.equal(thirteen.title, 'Edema TOC');
-    assert.equal(thirteen.snippet, '');
+    // A TOC-only row with two title terms is kept, without the TOC bonus.
+    const fourteen = result.data.candidates.find((candidate) => candidate.docId === '14');
+    assert.deepEqual(fourteen.sources, ['toc']);
+    assert.equal(fourteen.title, 'Heart Edema Article');
+    assert.equal(fourteen.snippet, '');
+
+    // A TOC-only row matching a single title term is demoted out.
+    assert.ok(!result.data.candidates.some((candidate) => candidate.docId === '13'));
 
     // A TOC row without a document id is not a candidate.
     assert.ok(!result.data.candidates.some((candidate) => candidate.title === 'No document'));
@@ -795,20 +804,20 @@ test('find_articles admits only real document ids and stringifies them', async (
             search: () => ({
                 available: true,
                 results: [
-                    { id: 0, title: 'Zero row', content: 'zero snippet' },
-                    { id: '7', title: 'Seven', content: 'seven snippet' },
+                    { id: 0, title: 'Heart Zero', content: 'zero snippet' },
+                    { id: '7', title: 'Heart Seven', content: 'heart failure seven snippet' },
                 ],
             }),
             toc: () => [
-                { id: 1, name: 'Category', docId: 0, parentId: null, leaf: 0 },
-                { id: 2, name: 'No doc', docId: null, parentId: null, leaf: 0 },
-                { id: 3, name: 'Missing doc', parentId: null, leaf: 0 },
-                { id: 4, name: 'Real', docId: 10, parentId: null, leaf: 1 },
+                { id: 1, name: 'Heart Failure Category', docId: 0, parentId: null, leaf: 0 },
+                { id: 2, name: 'Heart Failure No doc', docId: null, parentId: null, leaf: 0 },
+                { id: 3, name: 'Heart Failure Missing doc', parentId: null, leaf: 0 },
+                { id: 4, name: 'Heart Failure Real', docId: 10, parentId: null, leaf: 1 },
             ],
         }),
     );
 
-    const result = await session.execute('find_articles', { question: 'heart failure' });
+    const result = await session.execute('find_articles', { question: 'heart failure edema' });
     assert.equal(result.ok, true);
 
     const ids = result.data.candidates.map((candidate) => candidate.docId);
@@ -818,20 +827,48 @@ test('find_articles admits only real document ids and stringifies them', async (
     assert.ok(!ids.includes('0'));
 
     const titles = result.data.candidates.map((candidate) => candidate.title);
-    for (const dropped of ['Zero row', 'Category', 'No doc', 'Missing doc']) {
+    for (const dropped of [
+        'Heart Zero',
+        'Heart Failure Category',
+        'Heart Failure No doc',
+        'Heart Failure Missing doc',
+    ]) {
         assert.ok(!titles.includes(dropped), `${dropped} should not be a candidate`);
     }
 });
 
-test('find_articles ranks title matches first and breaks ties by title', async () => {
+test('find_articles ranks by score and breaks ties by doc id, not alphabetically', async () => {
     const { session } = await sessionWith(
         findHandlers({
             search: () => ({
                 available: true,
                 results: [
-                    { id: 1, title: 'Beta', content: '' },
-                    { id: 2, title: 'Alpha', content: '' },
-                    { id: 3, title: 'Heart Failure', content: '' },
+                    { id: 1, title: 'Heart Failure Zeta', content: '' },
+                    { id: 2, title: 'Heart Failure Alpha', content: '' },
+                    { id: 3, title: 'Heart', content: 'failure' },
+                ],
+            }),
+        }),
+    );
+
+    const result = await session.execute('find_articles', { question: 'heart failure cardiology' });
+    assert.equal(result.ok, true);
+    // 1 and 2 tie: doc id order keeps 1 first even though "Alpha" < "Zeta".
+    assert.deepEqual(result.data.candidates.map((candidate) => candidate.docId), ['1', '2', '3']);
+    assert.equal(result.data.candidates[0].score, result.data.candidates[1].score);
+    assert.ok(result.data.candidates[1].score > result.data.candidates[2].score);
+    assert.deepEqual(result.data.candidates[2].matchedTerms, ['heart', 'failure']);
+});
+
+test('find_articles drops rows that match no term and can return fewer than the limit', async () => {
+    const { session } = await sessionWith(
+        findHandlers({
+            search: () => ({
+                available: true,
+                results: [
+                    { id: 1, title: 'Heart Failure', content: 'heart failure' },
+                    { id: 2, title: 'Unrelated Topic', content: 'nothing here' },
+                    { id: 3, title: 'Fever', content: 'fever only' },
                 ],
             }),
         }),
@@ -839,9 +876,155 @@ test('find_articles ranks title matches first and breaks ties by title', async (
 
     const result = await session.execute('find_articles', { question: 'heart failure' });
     assert.equal(result.ok, true);
-    assert.deepEqual(result.data.candidates.map((candidate) => candidate.docId), ['3', '2', '1']);
-    assert.deepEqual(result.data.candidates[0].matchedTerms, ['heart', 'failure']);
-    assert.ok(result.data.candidates[0].score > result.data.candidates[1].score);
+    assert.deepEqual(result.data.candidates.map((candidate) => candidate.docId), ['1']);
+    assert.equal(result.data.returned, 1);
+    // Rows with zero matched terms never enter the pool.
+    assert.equal(result.data.pool, 1);
+
+    const [candidate] = result.data.candidates;
+    assert.deepEqual(candidate.matchedTerms, ['heart', 'failure']);
+    assert.deepEqual(candidate.sources, ['search']);
+    assert.equal(candidate.coverage, 1);
+    assert.ok(candidate.score > 0);
+    assert.ok(result.data.cutoff > 0);
+});
+
+test('find_articles applies the coverage floor and the relative score cutoff', async () => {
+    // Coverage: every row matches one of three terms, so only the best (kept
+    // unconditionally) survives.
+    const weak = await sessionWith(
+        findHandlers({
+            search: () => ({
+                available: true,
+                results: [
+                    { id: 1, title: 'Heart A', content: '' },
+                    { id: 2, title: 'Heart B', content: '' },
+                ],
+            }),
+        }),
+    );
+    const weakResult = await weak.session.execute('find_articles', {
+        question: 'heart failure edema',
+    });
+    assert.equal(weakResult.data.candidates.length, 1);
+    assert.equal(weakResult.data.candidates[0].docId, '1');
+    assert.equal(weakResult.data.candidates[0].coverage, 1 / 3);
+    assert.ok(Math.abs(weakResult.data.cutoff - 1.8) < 1e-9);
+
+    // Score band: a one-term row below 60% of the best is dropped even though
+    // its coverage is not the reason.
+    const banded = await sessionWith(
+        findHandlers({
+            search: () => ({
+                available: true,
+                results: [
+                    { id: 1, title: 'Heart Failure', content: 'heart failure' },
+                    { id: 2, title: 'Heart Note', content: 'heart' },
+                ],
+            }),
+        }),
+    );
+    const bandedResult = await banded.session.execute('find_articles', {
+        question: 'heart failure edema',
+    });
+    assert.deepEqual(bandedResult.data.candidates.map((candidate) => candidate.docId), ['1']);
+    assert.equal(bandedResult.data.pool, 2);
+    assert.equal(bandedResult.data.returned, 1);
+    assert.ok(bandedResult.data.candidates[0].score >= bandedResult.data.cutoff);
+    assert.equal(bandedResult.data.candidates[0].coverage, 2 / 3);
+});
+
+test('find_articles demotes TOC-only rows: two title terms, at most two kept', async () => {
+    const { session } = await sessionWith(
+        findHandlers({
+            search: () => ({
+                available: true,
+                results: [{ id: 1, title: 'Heart Failure', content: '' }],
+            }),
+            toc: () => [
+                { id: 1, name: 'Heart Failure One', docId: 1, parentId: 0, leaf: 1 },
+                { id: 2, name: 'Heart Failure A', docId: 10, parentId: 0, leaf: 1 },
+                { id: 3, name: 'Heart Failure B', docId: 11, parentId: 0, leaf: 1 },
+                { id: 4, name: 'Heart Failure C', docId: 12, parentId: 0, leaf: 1 },
+                { id: 5, name: 'Heart Only', docId: 13, parentId: 0, leaf: 1 },
+            ],
+        }),
+    );
+
+    const result = await session.execute('find_articles', { question: 'heart failure edema' });
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.data.candidates.map((candidate) => candidate.docId), ['1', '10', '11']);
+
+    // A row found by both sources gets the TOC bonus; TOC-only rows do not.
+    assert.deepEqual(result.data.candidates[0].sources, ['search', 'toc']);
+    assert.equal(result.data.candidates[0].score, 9);
+    assert.equal(result.data.candidates[1].score, 7);
+    assert.deepEqual(result.data.candidates[1].sources, ['toc']);
+
+    // Single-title-term TOC rows and the third TOC-only row are dropped.
+    assert.ok(!result.data.candidates.some((candidate) => ['12', '13'].includes(candidate.docId)));
+    assert.equal(result.data.pool, 4);
+});
+
+test('find_articles keeps one candidate per normalized title', async () => {
+    const { session } = await sessionWith(
+        findHandlers({
+            search: () => ({
+                available: true,
+                results: [
+                    { id: 1, title: 'Heart Failure', content: 'heart failure' },
+                    { id: 2, title: 'heart   failure', content: 'heart failure' },
+                    { id: 3, title: 'Heart Failure Treatment', content: 'heart failure' },
+                ],
+            }),
+        }),
+    );
+
+    const result = await session.execute('find_articles', { question: 'heart failure' });
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.data.candidates.map((candidate) => candidate.docId), ['1', '3']);
+    assert.equal(result.data.pool, 3);
+    assert.equal(result.data.returned, 2);
+});
+
+test('find_articles falls back to TOC candidates when full-text search is unavailable', async () => {
+    const { session } = await sessionWith(
+        findHandlers({
+            search: () => ({ available: false, results: [], reason: 'search index not available' }),
+            toc: () => [
+                { id: 1, name: 'Heart Failure One', docId: 10, parentId: 0, leaf: 1 },
+                { id: 2, name: 'Heart Failure Two', docId: 11, parentId: 0, leaf: 1 },
+                { id: 3, name: 'Heart Failure Three', docId: 12, parentId: 0, leaf: 1 },
+                { id: 4, name: 'Heart Only', docId: 13, parentId: 0, leaf: 1 },
+            ],
+        }),
+    );
+
+    const result = await session.execute('find_articles', { question: 'heart failure' });
+    assert.equal(result.ok, true);
+    assert.equal(result.data.available, false);
+    assert.deepEqual(result.data.candidates.map((candidate) => candidate.docId), ['10', '11']);
+    assert.equal(result.data.pool, 3);
+    assert.equal(result.data.returned, 2);
+    for (const candidate of result.data.candidates) {
+        assert.deepEqual(candidate.sources, ['toc']);
+    }
+});
+
+test('find_articles answers a stopword-only question with a note, not a silent empty list', async () => {
+    const { session, invoke } = await sessionWith(findHandlers());
+
+    const result = await session.execute('find_articles', {
+        question: 'which of the following is the most likely',
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.data.available, true);
+    assert.deepEqual(result.data.candidates, []);
+    assert.deepEqual(result.data.queriesTried, []);
+    assert.equal(typeof result.data.note, 'string');
+    assert.ok(result.data.note.length > 0);
+    assert.equal(result.data.returned, 0);
+    assert.equal(invoke.calls.length, 0);
 });
 
 test('find_articles is unavailable only when every search is unavailable', async () => {
@@ -857,6 +1040,9 @@ test('find_articles is unavailable only when every search is unavailable', async
     assert.deepEqual(result.data.candidates, []);
     assert.equal(result.data.truncated, false);
     assert.ok(result.data.queriesTried.length > 0);
+    assert.equal(result.data.returned, 0);
+    assert.equal(result.data.pool, 0);
+    assert.equal(result.data.cutoff, 0);
     assert.equal(session.calls, 1);
 });
 
@@ -864,7 +1050,7 @@ test('find_articles caps candidates at the limit and snippets at 400 chars', asy
     const rows = Array.from({ length: 8 }, (_, index) => ({
         id: index + 1,
         title: `Doc ${index + 1}`,
-        content: 'x'.repeat(1000),
+        content: `heart failure ${'x'.repeat(1000)}`,
     }));
     const handlers = findHandlers({ search: () => ({ available: true, results: rows }) });
 
@@ -902,9 +1088,9 @@ test('find_articles charges returned snippet lengths to the character budget', a
             search: () => ({
                 available: true,
                 results: [
-                    { id: 1, title: 'One', content: 'y'.repeat(300) },
-                    { id: 2, title: 'Two', content: 'y'.repeat(300) },
-                    { id: 3, title: 'Three', content: 'y'.repeat(300) },
+                    { id: 1, title: 'Heart One', content: 'y'.repeat(300) },
+                    { id: 2, title: 'Heart Two', content: 'y'.repeat(300) },
+                    { id: 3, title: 'Heart Three', content: 'y'.repeat(300) },
                 ],
             }),
         }),
