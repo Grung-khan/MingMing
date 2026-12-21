@@ -3092,7 +3092,7 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
     // explanation. The seeded assistant message stays in the hook's history
     // (it is part of the conversation sent to the model) but is filtered out
     // of the rendered thread.
-    const [draft, setDraft] = i.useState(""), messages = isAIAvailable ? chatMessages : [], messageListRef = i.useRef(null), textareaRef = i.useRef(null), nearBottomRef = i.useRef(!1), previousMessageCountRef = i.useRef(messages.length), lastUserMessage = [ ...messages ].reverse().find(e => "user" === e.role)?.content || "", explanationStatus = aiExplanation?.status || "idle", explanationText = isAIAvailable ? aiExplanation?.text || "" : "", explanationError = aiExplanation?.error || "", explanationTruncated = !!aiExplanation?.truncated, explanationCitations = Array.isArray(aiExplanation?.citations) ? aiExplanation.citations : [], explanationToolActivity = aiExplanation?.toolActivity || null, explanationToolsDropped = !!aiExplanation?.toolsDropped, explanationQuote = aiExplanation?.quote || null, [explanationCopied, setExplanationCopied] = i.useState(!1), copyExplanation = i.useCallback(async () => {
+    const [draft, setDraft] = i.useState(""), messages = isAIAvailable ? chatMessages : [], messageListRef = i.useRef(null), textareaRef = i.useRef(null), nearBottomRef = i.useRef(!1), previousMessageCountRef = i.useRef(messages.length), previousAssistantLengthRef = i.useRef(null), lastUserMessage = [ ...messages ].reverse().find(e => "user" === e.role)?.content || "", explanationStatus = aiExplanation?.status || "idle", explanationText = isAIAvailable ? aiExplanation?.text || "" : "", explanationError = aiExplanation?.error || "", explanationTruncated = !!aiExplanation?.truncated, explanationCitations = Array.isArray(aiExplanation?.citations) ? aiExplanation.citations : [], explanationToolActivity = aiExplanation?.toolActivity || null, explanationToolsDropped = !!aiExplanation?.toolsDropped, explanationQuote = aiExplanation?.quote || null, [explanationCopied, setExplanationCopied] = i.useState(!1), copyExplanation = i.useCallback(async () => {
         if (!explanationText) return;
         try {
             await navigator.clipboard.writeText(explanationText), setExplanationCopied(!0), setTimeout(() => setExplanationCopied(!1), 1500);
@@ -3150,23 +3150,56 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
     i.useEffect(() => {
         setDraft(""), textareaRef.current && (textareaRef.current.style.height = "auto");
     }, [ questionId ]);
-    // Auto-scroll only when the thread actually grew and the reader was at the
-    // bottom. The ref starts false, so mounting the tab never jumps, and the
-    // effect watches the message count alone: a new explanation or a loading
-    // flip must not move the thread.
+    // Auto-scroll only when the thread actually grew. A new answer is brought
+    // to its start; a new question, and the streamed growth of the newest
+    // answer, follow the bottom. Mounting never jumps: the refs start at the
+    // mounted state, and a new explanation or a loading flip does not change
+    // the message list.
     i.useEffect(() => {
-        const previousCount = previousMessageCountRef.current;
-        previousMessageCountRef.current = messages.length;
-        if (messages.length <= previousCount) return;
+        const previousCount = previousMessageCountRef.current, newest = messages[messages.length - 1], newestContentLength = "assistant" === newest?.role ? String(newest.content || "").length : 0, previousContentLength = previousAssistantLengthRef.current;
+        previousMessageCountRef.current = messages.length, previousAssistantLengthRef.current = newestContentLength;
+        const countGrew = messages.length > previousCount;
+        // Same row, longer text: the answer is streaming.
+        const contentGrew = !countGrew && "assistant" === newest?.role && null !== previousContentLength && newestContentLength > previousContentLength;
+        if (!countGrew && !contentGrew) return;
         const el = messageListRef.current;
         // Both tab panels stay mounted. While the AI panel is hidden its
         // scroll box measures zero, and scrolling it would move the thread to
         // the top the moment it is shown again.
         if (!el || el.clientHeight === 0) return;
-        const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-        if (!nearBottomRef.current && distanceFromBottom >= 80) return;
-        el.scrollTop = el.scrollHeight, nearBottomRef.current = !0;
-    }, [ messages.length ]);
+        const behavior = "function" == typeof globalThis?.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+        if (countGrew && "assistant" === newest?.role && "ai-explanation" !== newest?.kind) {
+            // The seeded explanation is filtered out of the rendered thread,
+            // so it is never a scroll target. Moving the viewport keeps focus
+            // (and the caret) in the composer.
+            const row = [ ...el.querySelectorAll("[data-message-id]") ].find(node => node.getAttribute("data-message-id") === String(newest.id));
+            if (row && "function" == typeof row.scrollIntoView) {
+                row.scrollIntoView({
+                    block: "start",
+                    inline: "nearest",
+                    behavior: behavior
+                });
+            } else {
+                el.scrollTo({
+                    top: el.scrollHeight,
+                    behavior: behavior
+                }), nearBottomRef.current = !0;
+            }
+            return;
+        }
+        if (countGrew) {
+            el.scrollTo({
+                top: el.scrollHeight,
+                behavior: behavior
+            }), nearBottomRef.current = !0;
+            return;
+        }
+        // Streaming follows only a reader who is already at the bottom.
+        distanceFromBottom < 80 && (el.scrollTo({
+            top: el.scrollHeight,
+            behavior: behavior
+        }), nearBottomRef.current = !0);
+    }, [ messages.length, messages[messages.length - 1]?.content ]);
     const diagnosticRows = aiDiagnostics ? [
         [ "References", aiDiagnosticsReferenceLabel(aiDiagnostics.references) ],
         [ "References ready", aiDiagnostics.references.ready ? "yes" : "no" ],
@@ -3452,6 +3485,7 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                 }) ]
             }), messages.map(message => "user" === message.role ? s.jsx("div", {
                 className: "flex justify-end min-w-0",
+                "data-message-id": message.id,
                 children: s.jsxs("div", {
                     className: "max-w-[85%] min-w-0 break-words",
                     children: [ s.jsx("div", {
@@ -3474,6 +3508,7 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                 })
             }, message.id) : "ai-explanation" === message?.kind ? null : s.jsxs("div", {
                 className: "mm-ai-msg max-w-[90%] min-w-0 break-words",
+                "data-message-id": message.id,
                 children: [ s.jsxs("div", {
                     className: "flex items-center gap-1.5 mb-1",
                     children: [ s.jsx(SparkleIcon, {

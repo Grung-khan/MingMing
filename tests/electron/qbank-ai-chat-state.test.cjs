@@ -202,7 +202,7 @@ test('auto-scroll is skipped while the AI panel has no height', () => {
 
     assert.match(ui, /if \(!el \|\| el\.clientHeight === 0\) return;/, 'a hidden panel is never scrolled');
     assert.ok(
-        ui.indexOf('el.clientHeight === 0') < ui.indexOf('el.scrollTop = el.scrollHeight'),
+        ui.indexOf('el.clientHeight === 0') < ui.indexOf('el.scrollTo({'),
         'the guard runs before the scroll write'
     );
 });

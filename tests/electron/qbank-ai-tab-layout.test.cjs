@@ -34,10 +34,12 @@ test('the thread never scrolls on mount or for a new explanation', () => {
   assert.match(ui, /nearBottomRef = i\.useRef\(!1\)/, 'the near-bottom ref starts false');
   assert.doesNotMatch(ui, /nearBottomRef = i\.useRef\(!0\)/);
   assert.match(ui, /previousMessageCountRef = i\.useRef\(messages\.length\)/);
-  assert.match(ui, /const previousCount = previousMessageCountRef\.current;/);
-  assert.match(ui, /previousMessageCountRef\.current = messages\.length;/);
-  assert.match(ui, /if \(messages\.length <= previousCount\) return;/, 'only a grown thread scrolls');
-  assert.match(ui, /\}, \[ messages\.length \]\);/, 'the effect watches the message count only');
+  assert.match(ui, /const previousCount = previousMessageCountRef\.current,/);
+  assert.match(ui, /previousMessageCountRef\.current = messages\.length,/);
+  assert.match(ui, /const countGrew = messages\.length > previousCount;/);
+  assert.match(ui, /if \(!countGrew && !contentGrew\) return;/, 'only a grown thread or a streaming answer scrolls');
+  assert.match(ui, /if \(countGrew && "assistant" === newest\?\.role && "ai-explanation" !== newest\?\.kind\)/, 'a new answer is scrolled to its start');
+  assert.match(ui, /\}, \[ messages\.length, messages\[messages\.length - 1\]\?\.content \]\);/, 'the effect watches the message count and the newest content only');
   assert.doesNotMatch(ui, /\[ messages, isLoading \]/, 'loading and explanation updates must not scroll');
 });
 
