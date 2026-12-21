@@ -3632,12 +3632,6 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                             children: "Regenerate"
                         }) ]
                     }) ]
-                }), independentReview && !libraryKey && s.jsx("p", {
-                    className: "text-[10px] leading-snug",
-                    style: {
-                        color: "var(--mm-exp-muted)"
-                    },
-                    children: "Select a library for independent review; otherwise the AI uses only its own knowledge."
                 }), "idle" === explanationStatus && s.jsxs("div", {
                     className: "flex items-center justify-between gap-2",
                     children: [ s.jsx("p", {

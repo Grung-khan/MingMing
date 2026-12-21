@@ -109,7 +109,7 @@ test('every AI tab mount receives the independent review state and the tab switc
   }
 });
 
-test('the AI tab shows the badge, the reveal button and the no-library note', () => {
+test('the AI tab shows the badge and the reveal button', () => {
   assert.match(SRC, /children: "Independent review"/, 'badge label');
   assert.ok(
     !SRC.includes('Official answer and explanation are hidden from the AI.'),
@@ -121,16 +121,9 @@ test('the AI tab shows the badge, the reveal button and the no-library note', ()
     /onClick: \(\) => onTabChange\("explanation"\)/,
     'the reveal button opens the official Explanation tab'
   );
-  assert.match(
-    SRC,
-    /independentReview && !libraryKey && s\.jsx\("p"/,
-    'the no-library note is conditional'
-  );
   assert.ok(
-    SRC.includes(
-      'Select a library for independent review; otherwise the AI uses only its own knowledge.'
-    ),
-    'no-library note text'
+    !SRC.includes('Select a library for independent review'),
+    'the no-library note is gone'
   );
 });
 
