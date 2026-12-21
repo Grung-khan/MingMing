@@ -133,6 +133,20 @@ function statusTone(activity) {
     return tone === "success" || tone === "error" ? tone : "neutral";
 }
 
+const STATUS_TOOL_MAX_CHARS = 40;
+
+// The tool tag shown beside the label: the tool identifier, flattened to one
+// line and bounded. It is metadata - the label text is the announced content.
+function statusToolTag(activity) {
+    const value = activity && activity.tool;
+    if (typeof value !== "string") return "";
+    return value
+        .replace(/[\u0000-\u001F\u007F-\u009F]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, STATUS_TOOL_MAX_CHARS);
+}
+
 function activitySpinner(tone) {
     return s.jsx("span", {
         className: "w-3 h-3 rounded-full border-2 animate-spin flex-shrink-0",
@@ -160,6 +174,7 @@ export function AiStatusLine({
 }) {
     const label = activity && typeof activity.label === "string" ? activity.label : "";
     const tone = statusTone(activity);
+    const toolTag = statusToolTag(activity);
     const running = Boolean(activity && activity.running);
     const text = label || (isLoading ? fallbackLabel : "");
     const showSpinner = running || (isLoading && !label);
@@ -176,6 +191,21 @@ export function AiStatusLine({
         style: { color: STATUS_TONES[tone] },
         children: [
             showSpinner && activitySpinner(STATUS_TONES[tone]),
+            toolTag && s.jsx("span", {
+                className: "mm-ai-status-tool",
+                "aria-hidden": "true",
+                style: {
+                    fontSize: "10px",
+                    fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+                    color: "var(--mm-exp-muted)",
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    maxWidth: `${STATUS_TOOL_MAX_CHARS}ch`,
+                    flexShrink: 0
+                },
+                children: toolTag
+            }),
             text && s.jsx("div", {
                 className: "mm-ai-status-label",
                 title: text,
