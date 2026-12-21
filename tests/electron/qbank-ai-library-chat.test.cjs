@@ -200,9 +200,10 @@ test('citations are attached to the message but stripped from saved history', ()
 test('the AI tab renders tool activity and citation sources', () => {
     const tab = aiTabBody();
     assert.ok(tab.includes('toolActivity: toolActivity = null'), 'the activity state is a prop');
-    assert.ok(tab.includes('toolActivity && s.jsxs("div"'), 'the activity line renders above the composer');
-    assert.ok(tab.includes('toolActivity.label'), 'the line shows the described label');
-    assert.ok(tab.includes('animate-spin'), 'a spinner marks the running round');
+    assert.ok(tab.includes('s.jsx(AiStatusLine, {'), 'the shared status line renders above the composer');
+    assert.ok(tab.includes('activity: chatStatusActivity'), 'the chat activity feeds it');
+    assert.ok(tab.includes('source: "chat"'), 'the chat surface is named');
+    assert.ok(!tab.includes('animate-spin'), 'the spinner rules live in the shared component');
     assert.ok(tab.includes('message.citations'), 'assistant messages render their sources');
     assert.ok(tab.includes('citations: explanationCitations'), 'the explanation card renders its sources too');
     const chips = citationSourcesBody();

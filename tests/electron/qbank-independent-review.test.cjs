@@ -135,8 +135,11 @@ test('the AI tab shows the badge, the reveal button and the no-library note', ()
 });
 
 test('diagnostics report independent review and the official context state', () => {
-  assert.match(SRC, /\[ "Independent review", independentReview \? "on" : "off" \]/);
-  assert.match(SRC, /\[ "Official context", independentReview \? "hidden" : "shown" \]/);
+  // The shared builder owns both rows; the screen hands it the real flag.
+  assert.equal((SRC.match(/independentReview: independentReview,\n            library: aiLibrary,/g) || []).length, 3);
+  assert.match(SRC, /buildQbankDiagnosticGroups\(/);
+  assert.ok(!SRC.includes('[ "Independent review"'));
+  assert.ok(!SRC.includes('[ "Official context"'));
 });
 
 test('a dropped tool set is stored and shown in the card and in chat', () => {

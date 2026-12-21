@@ -118,7 +118,7 @@ test('the AI ASSISTANT header row is gone and its actions live in the tab bar', 
 
   const actions = aiTabUi(src).slice(aiTabUi(src).indexOf('function AiTabActions('));
   assert.match(actions, /function AiTabActions\(\{/);
-  assert.match(actions, /role: "status"/);
+  assert.match(actions, /role: "img"/);
   assert.match(actions, /"aria-label": isAIAvailable \? "AI available" : "AI not configured"/);
   assert.match(actions, /"aria-label": "Always use AI explanation for this bank"/);
   assert.match(actions, /"aria-label": "Clear saved AI explanations for this bank"/);

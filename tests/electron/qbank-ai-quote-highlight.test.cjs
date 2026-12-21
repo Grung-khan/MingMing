@@ -236,13 +236,16 @@ test('counts: a model-authored mark is never trusted', async () => {
 
 // ---- diagnostics ----------------------------------------------------------
 
-test('diagnostics list the quote counts, zero included', () => {
+test('diagnostics receive the quote counts from the shared builder', () => {
     const qbank = readQbank();
 
-    assert.match(qbank, /quote: \{\n        sources: Number\(explanation\?\.quote\?\.sources\) > 0 \? Number\(explanation\.quote\.sources\) : 0,\n        matched: Number\(explanation\?\.quote\?\.matched\) > 0 \? Number\(explanation\.quote\.matched\) : 0,\n        unverified: Number\(explanation\?\.quote\?\.unverified\) > 0 \? Number\(explanation\.quote\.unverified\) : 0\n    \}/);
-    assert.ok(qbank.includes('[ "Quote sources", String(aiDiagnostics.quote.sources) ]'));
-    assert.ok(qbank.includes('[ "Quotes matched", String(aiDiagnostics.quote.matched) ]'));
-    assert.ok(qbank.includes('[ "Unverified quotes", String(aiDiagnostics.quote.unverified) ]'));
+    // The explanation's quote annotation is handed to the shared builder,
+    // which owns the zero fallbacks and the row labels.
+    assert.match(qbank, /quote: explanation\?\.quote/);
+    assert.match(qbank, /buildQbankDiagnosticGroups\(/);
+    assert.ok(!qbank.includes('[ "Quote sources"'));
+    assert.ok(!qbank.includes('[ "Quotes matched"'));
+    assert.ok(!qbank.includes('[ "Unverified quotes"'));
 });
 
 test('the quote log carries counts only, once per explanation', () => {
