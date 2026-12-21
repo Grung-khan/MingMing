@@ -1175,9 +1175,19 @@ const GeminiClientClass = class e {
                 },
                 contents: contents,
                 ...(tools ? { tools: [ { functionDeclarations: tools } ] } : {}),
-                // Forced-text round: tools stay declared so the history stays
-                // valid, but the model may not call them again.
-                ...(o.forceText ? { toolConfig: { functionCallingConfig: { mode: "NONE" } } } : {}),
+                // Tool mode for this request:
+                // - forced first call (opts.forceFirstToolCall on round 0): ANY
+                //   makes the model call a tool before it may answer, so the
+                //   explanation gathers evidence instead of skipping it. Only
+                //   the first round; later rounds fall back to AUTO.
+                // - forced-text round: tools stay declared so the history stays
+                //   valid, but the model may not call them again. It always
+                //   wins over the first-call force.
+                ...(tools && o.forceFirstToolCall && 0 === o.toolRound && !o.forceText
+                    ? { toolConfig: { functionCallingConfig: { mode: "ANY" } } }
+                    : o.forceText
+                        ? { toolConfig: { functionCallingConfig: { mode: "NONE" } } }
+                        : {}),
                 generationConfig: {
                     temperature: .4,
                     topP: .95,
@@ -1324,6 +1334,10 @@ const GeminiClientClass = class e {
         }
         const tools = Array.isArray(opts.tools) && opts.tools.length > 0 ? opts.tools : null,
             maxToolRounds = Number.isInteger(opts.maxToolRounds) && opts.maxToolRounds >= 0 ? opts.maxToolRounds : 3,
+            // Force a tool call on the very first model request only (the
+            // explanation sets it when any source is available). Ignored
+            // without tools, and never combined with the forced-text round.
+            forceFirstToolCall = opts.forceFirstToolCall === true,
             models = this.getAvailableModels(), log = createAttemptLog(),
             retryState = { pendingDelayMs: 0, pendingSource: "", waitedMs: 0 };
         let streamMode = !!opts.stream && !tools;
@@ -1352,6 +1366,8 @@ const GeminiClientClass = class e {
                             maxHistoryChars: opts.maxHistoryChars,
                             tools: activeTools,
                             forceText: forceText,
+                            forceFirstToolCall: forceFirstToolCall,
+                            toolRound: toolRounds,
                             extraContents: extraContents
                         });
                     } catch (streamError) {

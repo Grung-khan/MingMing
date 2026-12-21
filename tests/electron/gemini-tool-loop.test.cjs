@@ -344,6 +344,53 @@ test('maxToolRounds defaults to 3', async () => {
   assert.equal(result.text, 'answer');
 });
 
+test('forceFirstToolCall sends ANY on the first tool request only', async () => {
+  const client = await loadClient();
+  const calls = stubFetch([
+    toolCallResponse([{ name: 'search_library', args: { query: 'x' } }]),
+    textResponse('answer'),
+  ]);
+
+  const result = await client.generateChatResponseDetailed('p', [], chatOpts({
+    forceFirstToolCall: true,
+    executeTool: async () => ({ ok: true }),
+  }));
+
+  assert.deepEqual(calls[0].body.toolConfig, { functionCallingConfig: { mode: 'ANY' } }, 'the first request must call a tool');
+  assert.equal(calls[1].body.toolConfig, undefined, 'later rounds fall back to AUTO');
+  assert.equal(result.text, 'answer');
+  assert.equal(result.toolRounds, 1);
+});
+
+test('forceFirstToolCall is ignored when no tools are declared', async () => {
+  const client = await loadClient();
+  const calls = stubFetch([textResponse('plain')]);
+
+  await client.generateChatResponseDetailed('p', [], { forceFirstToolCall: true });
+
+  assert.equal(calls[0].body.tools, undefined);
+  assert.equal(calls[0].body.toolConfig, undefined, 'nothing to call, so no mode');
+});
+
+test('forceFirstToolCall never overrides the forced-text round', async () => {
+  const client = await loadClient();
+  const calls = stubFetch([
+    toolCallResponse([{ name: 'search_library', args: {} }]),
+    toolCallResponse([{ name: 'search_library', args: {} }]),
+    textResponse('final'),
+  ]);
+
+  const result = await client.generateChatResponseDetailed('p', [], chatOpts({
+    forceFirstToolCall: true,
+    maxToolRounds: 1,
+  }));
+
+  assert.deepEqual(calls[0].body.toolConfig, { functionCallingConfig: { mode: 'ANY' } }, 'round 0 is forced');
+  assert.equal(calls[1].body.toolConfig, undefined, 'round 1 is not');
+  assert.deepEqual(calls[2].body.toolConfig, { functionCallingConfig: { mode: 'NONE' } }, 'the forced-text round wins');
+  assert.equal(result.text, 'final');
+});
+
 test('without tools the non-streaming path is unchanged', async () => {
   const client = await loadClient();
   const calls = stubFetch([textResponse('hello')]);

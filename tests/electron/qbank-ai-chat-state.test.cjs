@@ -372,8 +372,32 @@ test('the online diagnostics rows are counts and one code, plus the last model',
 });
 
 test('all three session screens feed online counters and the last model', () => {
-    assert.equal((QBNK.match(/onlineStats: aiChat\.onlineStats,/g) || []).length, 3);
+    assert.equal((QBNK.match(/onlineStats: mergeOnlineStats\(aiChat\.onlineStats, aiExplanation\.onlineStats\),/g) || []).length, 3);
     assert.equal((QBNK.match(/lastModel: aiExplanation\.model,/g) || []).length, 3);
+});
+
+test('the online counters merge by maximum, never by sum', () => {
+    const helper = sliceBetween(QBNK, 'const mergeOnlineStats =', 'const buildQbankDiagnostics');
+    // eslint-disable-next-line no-new-func
+    const mergeOnlineStats = new Function(`${helper}; return mergeOnlineStats;`)();
+
+    // The chat and the explanation read the same shared session, so the
+    // higher count is the session total; summing would double count it.
+    assert.deepEqual(
+        mergeOnlineStats(
+            { enabled: true, calls: 3, records: 2, lastError: 'ncbi_timeout' },
+            { enabled: true, calls: 1, records: 1, lastError: '' }
+        ),
+        { enabled: true, calls: 3, records: 2, lastError: 'ncbi_timeout' }
+    );
+    // A newer explanation error is not hidden by an older chat one.
+    assert.equal(
+        mergeOnlineStats({ enabled: true, calls: 0, records: 0, lastError: 'ncbi_offline' }, { enabled: true, calls: 0, records: 0, lastError: 'ncbi_http_500' }).lastError,
+        'ncbi_http_500'
+    );
+    // Malformed input stays an honest zero, and presence survives either side.
+    assert.deepEqual(mergeOnlineStats(null, { enabled: true, calls: '2', records: 7 }), { enabled: true, calls: 2, records: 7, lastError: '' });
+    assert.deepEqual(mergeOnlineStats(), { enabled: false, calls: 0, records: 0, lastError: '' });
 });
 
 test('online citation chips name the source and keep local chips unchanged', () => {
