@@ -54,6 +54,7 @@
 - **AI explanations:** `ai-explanation-cache.js` (RAM LRU) plus the optional `ai-explanations.jsonl` beside the bank DB, written by `src-tauri/src/ai_cache.rs`. Never IndexedDB. Chat is never persisted.
 - **Library grounding is confined and read-only.** `ai-library-tools.js` may reach only the one user-selected library, through `src-tauri/src/ai_library.rs`: a dedicated `SQLITE_OPEN_READ_ONLY` handle with `query_only=ON`, four fixed commands, and no model-supplied SQL, path, or db id. Never widen this.
 - **Context:** `ai-context.js` is the only place that decides what question data may be sent. Never pass raw question objects to the model.
+- **Online sources are opt-in and Tauri-only.** Off by default; when enabled they are confined to the NCBI host (`eutils.ncbi.nlm.nih.gov`) through the fixed Rust command, sent derived search terms only, and are never the first source when a local library has the answer. The web/PWA build hides them.
 - The AI disclaimer lives in **Settings → AI**, not in chat.
 
 ## Agent Rules of Engagement
@@ -122,7 +123,7 @@
 - A legacy single-blob row is still read and migrated into the row layout; the blob wins for the bank it covers (it is a full snapshot) but the rows keep what the blob does not have.
 - `settings-config.js` `questionBankProgressService` owns the layout. `helpers.safeLocalStorage.entriesWithPrefix()` is how the rows are enumerated.
 
-- **App is offline/free except two live network paths: Gemini AI** (user-provided API key, `geminiService.js`) **and the startup update check** (`public/assets/update-checker.js` → `Grung-khan/MingMing-releases/releases/latest`; see `docs/UPDATE_CHECKER.md`). Every user is owner. No server sync, auth, analytics, avatar, Supabase/Firebase/Sentry calls — all dead. Do NOT delete the Gemini AI path.
+- **App is offline/free except three live network paths: Gemini AI** (user-provided API key, `geminiService.js`), **the startup update check** (`public/assets/update-checker.js` → `Grung-khan/MingMing-releases/releases/latest`; see `docs/UPDATE_CHECKER.md`), **and opt-in online sources** (NCBI, only when the user enables Online sources: only `eutils.ncbi.nlm.nih.gov` through the fixed `ncbi_request` Rust command in `src-tauri/src/ncbi.rs`, no API key or user identity, derived search terms only). Every user is owner. No server sync, auth, analytics, avatar, Supabase/Firebase/Sentry calls — all dead. Do NOT delete the Gemini AI path.
 
 - **`_` is Device (Capacitor), `s` is React** — vendor aliases; true even though Capacitor is removed.
 - **`at` = `safeLocalStorage` from `helpers.js`** — NOT from `local-storage-service.js`.
