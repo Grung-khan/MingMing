@@ -23,7 +23,7 @@ use crate::db_pool::DbPool;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs::{File, Metadata, OpenOptions};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use tauri::{command, State};
@@ -34,7 +34,8 @@ const CACHE_FILE: &str = "ai-explanations.jsonl";
 const MAX_ENTRY_BYTES: usize = 256 * 1024;
 /// Largest cache file. Append refuses to grow past it; compact is the remedy.
 const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
-/// Most entries a read returns (the file itself is also capped at 32 MB).
+/// Most entries a read returns, newest first (the file itself is also capped
+/// at 32 MB).
 const MAX_READ_ENTRIES: usize = 5000;
 
 /// Serializes every file operation: two appends must not interleave, and a
@@ -137,9 +138,13 @@ fn cache_path_for(pool: &DbPool, db_id: &str) -> Result<PathBuf, String> {
     resolve_cache_path(&crate::paths::local_databases_dir(), &db_path)
 }
 
-/// An entry is appendable only when it carries the cache key and the text:
-/// a JSON object with non-empty string `qid`, non-empty string `promptHash`
-/// and string `text`.
+/// An entry is appendable only when it carries the full cache key and the
+/// text: a JSON object with non-empty string `qid`, non-empty string
+/// `promptHash`, non-empty string `cacheKey` and string `text`.
+///
+/// `cacheKey` is required because the loader keys memory by it: a line with
+/// only qid/promptHash can never be loaded, so accepting it would only fill the
+/// file with dead entries.
 fn validate_entry(entry: &serde_json::Value) -> Result<(), String> {
     let obj = entry
         .as_object()
@@ -152,20 +157,32 @@ fn validate_entry(entry: &serde_json::Value) -> Result<(), String> {
         Some(s) if !s.is_empty() => {}
         _ => return Err("AI cache: entry.promptHash must be a non-empty string".to_string()),
     }
+    match obj.get("cacheKey").and_then(|v| v.as_str()) {
+        Some(s) if !s.is_empty() => {}
+        _ => return Err("AI cache: entry.cacheKey must be a non-empty string".to_string()),
+    }
     if !obj.get("text").map(|v| v.is_string()).unwrap_or(false) {
         return Err("AI cache: entry.text must be a string".to_string());
     }
     Ok(())
 }
 
+/// Identity used by compaction: the full `cacheKey` when a line carries one,
+/// else the legacy `(qid, promptHash)` pair. The first tuple element tags which
+/// kind it is, so a legacy pair can never collide with a cache key string.
 fn entry_key(entry: &serde_json::Value) -> Option<(String, String)> {
     let obj = entry.as_object()?;
+    if let Some(key) = obj.get("cacheKey").and_then(|v| v.as_str()) {
+        if !key.is_empty() {
+            return Some(("cacheKey".to_string(), key.to_string()));
+        }
+    }
     let qid = obj.get("qid")?.as_str()?;
     let hash = obj.get("promptHash")?.as_str()?;
     if qid.is_empty() || hash.is_empty() {
         return None;
     }
-    Some((qid.to_string(), hash.to_string()))
+    Some(("legacy".to_string(), format!("{qid}\u{0}{hash}")))
 }
 
 /// How the sidecar is opened.
@@ -286,12 +303,41 @@ fn open_sidecar(path: &Path, mode: OpenMode) -> Result<File, String> {
     Ok(file)
 }
 
-/// Parse object lines from the cache file.
+/// One raw line of the sidecar.
+enum ParsedLine {
+    Entry(serde_json::Value),
+    Malformed,
+    Empty,
+}
+
+/// Classify one raw line. Only JSON objects are entries; a blank line is
+/// neither an entry nor malformed. Never logs line content.
+fn parse_line(buf: &[u8]) -> ParsedLine {
+    let line = match std::str::from_utf8(buf) {
+        Ok(s) => s.trim(),
+        Err(_) => return ParsedLine::Malformed,
+    };
+    if line.is_empty() {
+        return ParsedLine::Empty;
+    }
+    match serde_json::from_str::<serde_json::Value>(line) {
+        Ok(serde_json::Value::Object(obj)) => ParsedLine::Entry(serde_json::Value::Object(obj)),
+        _ => ParsedLine::Malformed,
+    }
+}
+
+/// Parse object lines from the cache file, newest first.
 ///
-/// Reads at most 32 MB (a truncated final line simply fails to parse and is
-/// skipped), keeps only JSON objects, and reports malformed lines. `max_entries`
-/// of 0 means no entry cap (compact must see every line); a read caps it.
-/// Never logs line content.
+/// The file is append-only, so a capped read wants the tail, not the head: the
+/// reader walks backwards from the end in fixed chunks, assembling complete
+/// lines, and stops once `max_entries` valid entries are collected. It never
+/// looks at more than `MAX_FILE_BYTES` even when the file on disk is larger, so
+/// memory stays bounded by the cap. `max_entries` of 0 means no entry cap
+/// (compact must see every line); a read caps it.
+///
+/// A final line without a trailing newline is still parsed (the file may end
+/// mid-write). A line that crosses the cap boundary is discarded: only its tail
+/// is in the window. Never logs line content.
 fn read_raw(path: &Path, max_entries: usize) -> Result<(Vec<serde_json::Value>, usize), String> {
     // A missing cache is empty; a symlink or directory is an error, not empty.
     match std::fs::symlink_metadata(path) {
@@ -299,38 +345,67 @@ fn read_raw(path: &Path, max_entries: usize) -> Result<(Vec<serde_json::Value>, 
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((Vec::new(), 0)),
         Err(e) => return Err(format!("AI cache: inspect {}: {e}", path.display())),
     }
-    let file = open_sidecar(path, OpenMode::Read)?;
-    let mut reader = BufReader::new(file).take(MAX_FILE_BYTES);
-    let mut entries = Vec::new();
+    let mut file = open_sidecar(path, OpenMode::Read)?;
+    let len = file
+        .metadata()
+        .map_err(|e| format!("AI cache: stat {}: {e}", path.display()))?
+        .len();
+    // The earliest byte this read may look at.
+    let start = len.saturating_sub(MAX_FILE_BYTES);
+    let mut pos = len;
+    // Bytes of the line being assembled, newest byte first.
+    let mut pending: Vec<u8> = Vec::new();
+    // Valid entries, newest first.
+    let mut newest_first: Vec<serde_json::Value> = Vec::new();
     let mut malformed = 0usize;
-    let mut buf = Vec::new();
-    loop {
-        buf.clear();
-        let n = reader
-            .read_until(b'\n', &mut buf)
+    // Fixed chunk so one read never loads the whole file.
+    const CHUNK: usize = 64 * 1024;
+    let mut chunk = vec![0u8; CHUNK];
+
+    while pos > start && (max_entries == 0 || newest_first.len() < max_entries) {
+        let want = std::cmp::min(CHUNK as u64, pos - start) as usize;
+        let read_at = pos - want as u64;
+        file.seek(SeekFrom::Start(read_at))
+            .map_err(|e| format!("AI cache: seek {}: {e}", path.display()))?;
+        file.read_exact(&mut chunk[..want])
             .map_err(|e| format!("AI cache: read {}: {e}", path.display()))?;
-        if n == 0 {
-            break;
-        }
-        if max_entries > 0 && entries.len() >= max_entries {
-            break;
-        }
-        let line = match std::str::from_utf8(&buf) {
-            Ok(s) => s.trim(),
-            Err(_) => {
-                malformed += 1;
-                continue;
+        for i in (0..want).rev() {
+            let byte = chunk[i];
+            if byte == b'\n' {
+                // `pending` is now one complete line (reversed).
+                if !pending.is_empty() {
+                    pending.reverse();
+                    match parse_line(&pending) {
+                        ParsedLine::Entry(entry) => newest_first.push(entry),
+                        ParsedLine::Malformed => malformed += 1,
+                        ParsedLine::Empty => {}
+                    }
+                    pending.clear();
+                }
+            } else {
+                pending.push(byte);
             }
-        };
-        if line.is_empty() {
-            continue;
         }
-        match serde_json::from_str::<serde_json::Value>(line) {
-            Ok(serde_json::Value::Object(obj)) => entries.push(serde_json::Value::Object(obj)),
-            _ => malformed += 1,
+        pos = read_at;
+    }
+
+    // A leftover line is complete only when the whole file was read: at a cap
+    // boundary its head may be outside the window.
+    if pos == 0 && !pending.is_empty() {
+        pending.reverse();
+        match parse_line(&pending) {
+            ParsedLine::Entry(entry) => newest_first.push(entry),
+            ParsedLine::Malformed => malformed += 1,
+            ParsedLine::Empty => {}
         }
     }
-    Ok((entries, malformed))
+
+    // Keep the newest entries, then restore file order (oldest first).
+    if max_entries > 0 {
+        newest_first.truncate(max_entries);
+    }
+    newest_first.reverse();
+    Ok((newest_first, malformed))
 }
 
 /// Read the cache: object lines only, malformed lines skipped, capped.
@@ -395,27 +470,36 @@ fn clear_file(path: &Path) -> Result<AiCacheClearResult, String> {
     }
 }
 
-/// Keep the newest entry per `(qid, promptHash)`, drop malformed lines, and
-/// rewrite through a temp file + rename so a crash never leaves a half file.
+/// Keep the newest entry per full `cacheKey` (legacy lines without one fall
+/// back to `(qid, promptHash)`), drop malformed lines, and rewrite through a
+/// temp file + rename so a crash never leaves a half file.
+///
+/// Surviving lines keep their position in the file, and a duplicate is resolved
+/// in favour of its newest occurrence, so a survivor's relative order is the
+/// file's order.
 fn compact_file(path: &Path) -> Result<AiCacheCompactResult, String> {
     let _guard = cache_lock();
     let (entries, malformed) = read_raw(path, 0)?;
     let total = entries.len();
 
-    let mut index: HashMap<(String, String), usize> = HashMap::new();
-    let mut kept_entries: Vec<serde_json::Value> = Vec::new();
+    // Index of the newest occurrence of every key.
+    let mut newest_index: HashMap<(String, String), usize> = HashMap::new();
     let mut unkeyed = 0usize;
-    for entry in entries {
-        match entry_key(&entry) {
-            Some(key) => match index.get(&key) {
-                // Later lines are newer: overwrite in place.
-                Some(&i) => kept_entries[i] = entry,
-                None => {
-                    index.insert(key, kept_entries.len());
-                    kept_entries.push(entry);
-                }
-            },
+    for (i, entry) in entries.iter().enumerate() {
+        match entry_key(entry) {
+            Some(key) => {
+                newest_index.insert(key, i);
+            }
             None => unkeyed += 1,
+        }
+    }
+    // Keep only the newest occurrence of each key, in file order.
+    let mut kept_entries: Vec<serde_json::Value> = Vec::new();
+    for (i, entry) in entries.into_iter().enumerate() {
+        if let Some(key) = entry_key(&entry) {
+            if newest_index.get(&key) == Some(&i) {
+                kept_entries.push(entry);
+            }
         }
     }
     let kept = kept_entries.len();
@@ -540,7 +624,18 @@ mod tests {
         (db, cache)
     }
 
+    /// A full-key entry: the loader keys memory by `cacheKey`, so every
+    /// appendable line carries one.
     fn entry(qid: &str, hash: &str, text: &str) -> Value {
+        entry_with_key(qid, hash, &format!("bank::{qid}::{hash}::model::ctx"), text)
+    }
+
+    fn entry_with_key(qid: &str, hash: &str, key: &str, text: &str) -> Value {
+        json!({ "qid": qid, "promptHash": hash, "cacheKey": key, "text": text })
+    }
+
+    /// A pre-cacheKey line, as an older version of the app wrote it.
+    fn legacy_entry(qid: &str, hash: &str, text: &str) -> Value {
         json!({ "qid": qid, "promptHash": hash, "text": text })
     }
 
@@ -611,6 +706,90 @@ mod tests {
     }
 
     #[test]
+    fn compact_keeps_distinct_cache_keys_for_the_same_question() {
+        let root = temp_root("compact-full-key");
+        let (_db, cache) = bank(&root);
+        // Same question and prompt hash, different model/context variants.
+        append_entry(
+            &cache,
+            &entry_with_key("q1", "h1", "bank::q1::h1::model-a::ctx-a", "variant a"),
+        )
+        .unwrap();
+        append_entry(
+            &cache,
+            &entry_with_key("q1", "h1", "bank::q1::h1::model-b::ctx-b", "variant b"),
+        )
+        .unwrap();
+
+        let c = compact_file(&cache).unwrap();
+        assert_eq!(c.kept, 2);
+        assert_eq!(c.dropped, 0);
+
+        let read = read_entries(&cache).unwrap();
+        let texts: Vec<_> = read.iter().map(|e| e["text"].clone()).collect();
+        assert_eq!(texts, vec![json!("variant a"), json!("variant b")]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn compact_falls_back_to_qid_and_hash_for_legacy_lines() {
+        let root = temp_root("compact-legacy");
+        let (_db, cache) = bank(&root);
+        std::fs::write(
+            &cache,
+            format!(
+                "{}\n{}\n",
+                legacy_entry("q1", "h1", "old"),
+                legacy_entry("q1", "h1", "new")
+            ),
+        )
+        .unwrap();
+
+        let c = compact_file(&cache).unwrap();
+        assert_eq!(c.kept, 1);
+        assert_eq!(c.dropped, 1);
+        let read = read_entries(&cache).unwrap();
+        assert_eq!(read, vec![legacy_entry("q1", "h1", "new")]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn legacy_line_without_cache_key_is_rejected() {
+        let root = temp_root("legacy-reject");
+        let (_db, cache) = bank(&root);
+        let err = append_entry(&cache, &legacy_entry("q1", "h1", "t")).unwrap_err();
+        assert!(err.contains("cacheKey"), "{err}");
+        assert!(!cache.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn read_returns_the_newest_entries() {
+        let root = temp_root("tail");
+        let (_db, cache) = bank(&root);
+        // One more entry than a read returns, so the cap has to choose.
+        let count = MAX_READ_ENTRIES + 1;
+        let mut content = String::new();
+        for i in 0..count {
+            let e = entry(&format!("q{i}"), "h", &format!("text {i}"));
+            content.push_str(&e.to_string());
+            content.push('\n');
+        }
+        std::fs::write(&cache, content).unwrap();
+
+        let read = read_entries(&cache).unwrap();
+        assert_eq!(read.len(), MAX_READ_ENTRIES);
+        // The oldest line fell out of the window, the newest is present.
+        assert_eq!(read.first().unwrap()["qid"], json!("q1"));
+        assert_eq!(
+            read.last().unwrap()["qid"],
+            json!(format!("q{}", count - 1))
+        );
+        assert!(read.iter().all(|e| e["qid"] != json!("q0")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn invalid_entries_are_rejected() {
         let root = temp_root("invalid");
         let (_db, cache) = bank(&root);
@@ -620,8 +799,10 @@ mod tests {
             json!({ "promptHash": "h1", "text": "t" }),
             json!({ "qid": "", "promptHash": "h1", "text": "t" }),
             json!({ "qid": "q1", "promptHash": "", "text": "t" }),
-            json!({ "qid": "q1", "promptHash": "h1" }),
-            json!({ "qid": "q1", "promptHash": "h1", "text": 7 }),
+            json!({ "qid": "q1", "promptHash": "h1", "text": "t" }),
+            json!({ "qid": "q1", "promptHash": "h1", "cacheKey": "", "text": "t" }),
+            json!({ "qid": "q1", "promptHash": "h1", "cacheKey": "k" }),
+            json!({ "qid": "q1", "promptHash": "h1", "cacheKey": "k", "text": 7 }),
         ];
         for entry in bad {
             assert!(append_entry(&cache, &entry).is_err(), "{entry} must be rejected");
