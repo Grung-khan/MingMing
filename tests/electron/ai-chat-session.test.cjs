@@ -130,6 +130,13 @@ function createDeps() {
         },
         buildLibraryToolDeclarations: () => [ { name: 'search_library' } ],
         buildOnlineToolDeclarations: () => [ { name: 'search_pubmed' } ],
+        extractOnlineCitedIds: text => {
+            const cited = [];
+            for (const match of String(text ?? '').matchAll(/\[pmid:(\d{1,9})\]|\[pmcid:(PMC\d{1,9})\]/g)) {
+                cited.push(match[1] ? { kind: 'pmid', id: match[1] } : { kind: 'pmcid', id: match[2] });
+            }
+            return cited;
+        },
         wrapLibraryToolData: (name, data) => ({ ok: true, data }),
         buildCitationChips: () => ({ valid: [] }),
         describeToolEvent: (name, phase) => ({ label: `${name}:${phase}`, tone: 'neutral' })
@@ -150,6 +157,7 @@ function loadSessionModule(deps) {
         'createLibraryToolSession',
         'buildLibraryToolDeclarations',
         'buildOnlineToolDeclarations',
+        'extractOnlineCitedIds',
         'wrapLibraryToolData',
         'buildCitationChips',
         'describeToolEvent',
@@ -166,6 +174,7 @@ function loadSessionModule(deps) {
         deps.createLibraryToolSession,
         deps.buildLibraryToolDeclarations,
         deps.buildOnlineToolDeclarations,
+        deps.extractOnlineCitedIds,
         deps.wrapLibraryToolData,
         deps.buildCitationChips,
         deps.describeToolEvent,
@@ -454,6 +463,84 @@ test('the audit log names a db id only for a local-owned tool', async () => {
     }
     calls[0].resolve({ text: 'done' });
     await pending;
+});
+
+test('an online session opens the router even with no local library', () => {
+    const onlineSession = {
+        calls: 0,
+        execute: async () => ({ ok: true, data: {} }),
+        getRetrievedDocs: () => []
+    };
+    const { render, routers, configs } = setup({ library: null, onlineSession });
+    render();
+
+    assert.equal(configs.length, 0, 'no local session is invented');
+    assert.deepEqual(routers.at(-1).getSources(), [ 'online' ]);
+    assert.deepEqual(routers.at(-1).declarations().map(item => item.name), [ 'search_pubmed' ]);
+});
+
+test('a failed online tool publishes its code and never its query', async () => {
+    const onlineSession = {
+        calls: 0,
+        async execute() {
+            this.calls += 1;
+            return { ok: false, code: 'ncbi_http_429', reason: 'rate limited for heart failure' };
+        },
+        getRetrievedDocs: () => [ { docId: '123', source: 'online' } ]
+    };
+    const { render, calls } = setup({ onlineSession });
+    const api = render();
+    const pending = api.sendMessage('heart failure question');
+    await flush();
+
+    await calls[0].options.executeTool('search_pubmed', { query: 'heart failure' });
+
+    const next = render();
+    assert.equal(next.onlineStats.enabled, true);
+    assert.equal(next.onlineStats.calls, 1);
+    assert.equal(next.onlineStats.records, 1);
+    assert.equal(next.onlineStats.lastError, 'ncbi_http_429');
+    assert.ok(!JSON.stringify(next.onlineStats).includes('heart'), 'no query text is kept');
+    calls[0].resolve({ text: 'done' });
+    await pending;
+});
+
+test('online citations are built only from ids the session retrieved', async () => {
+    const onlineSession = {
+        calls: 0,
+        execute: async () => ({ ok: true, data: {} }),
+        getRetrievedDocs: () => [
+            { docId: '123', source: 'online', kind: 'pubmed', title: 'Heart review', pmid: '123' },
+            { docId: 'PMC456', source: 'online', kind: 'pmc', title: 'Lung study', pmcid: 'PMC456' }
+        ]
+    };
+    const { render, calls } = setup({ onlineSession });
+    const api = render();
+    const pending = api.sendMessage('question');
+    await flush();
+
+    calls[0].resolve({ text: 'Heart [pmid:123], lung [pmcid:PMC456], invented [pmid:999].' });
+    await pending;
+
+    const citations = render().messages.at(-1).citations;
+    assert.deepEqual(citations.map(item => item.docId), [ '123', 'PMC456' ]);
+    assert.equal(citations[0].source, 'online');
+    assert.equal(citations[0].kind, 'pubmed');
+    assert.equal(citations[0].url, 'https://pubmed.ncbi.nlm.nih.gov/123/');
+    assert.equal(citations[1].kind, 'pmc');
+    assert.equal(citations[1].url, 'https://www.ncbi.nlm.nih.gov/pmc/articles/PMC456/');
+});
+
+test('without an online session a pmid in the answer makes no online citation', async () => {
+    const { render, calls } = setup();
+    const api = render();
+    const pending = api.sendMessage('question');
+    await flush();
+
+    calls[0].resolve({ text: 'Invented [pmid:123].' });
+    await pending;
+
+    assert.deepEqual(render().messages.at(-1).citations, []);
 });
 
 // ---- reason mapping ------------------------------------------------------

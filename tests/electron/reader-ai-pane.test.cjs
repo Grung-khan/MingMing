@@ -384,8 +384,44 @@ test('citation chips name the source and call onOpenCitation', () => {
     assert.ok(chip, 'the chip names the document');
     assert.equal(chip.props.title, 'Cardiology · article read');
     assert.equal(chip.props.disabled, false);
+    assert.equal(first(chip, node => node.type === 'svg'), undefined, 'a local chip has no external-link icon');
     chip.props.onClick();
     assert.deepEqual(opened, [citation]);
+});
+
+test('online citation chips name the source, carry the URL and open the whole object', () => {
+    const { chatUi } = paneApi();
+    const opened = [];
+    const pubmed = {
+        source: 'online',
+        kind: 'pubmed',
+        docId: '123',
+        pmid: '123',
+        title: 'Heart failure review',
+        url: 'https://pubmed.ncbi.nlm.nih.gov/123/'
+    };
+    const pmc = {
+        source: 'online',
+        kind: 'pmc',
+        docId: 'PMC456',
+        pmcid: 'PMC456',
+        title: 'Lung study',
+        url: 'https://www.ncbi.nlm.nih.gov/pmc/articles/PMC456/'
+    };
+    const tree = chatUi.CitationChips({ citations: [ pubmed, pmc ], onOpenCitation: value => opened.push(value) });
+    const chips = findAll(tree, node => node.type === 'button');
+
+    assert.equal(chips.length, 2);
+    assert.equal(textOf(chips[0]), 'PubMed · PMID 123');
+    assert.equal(chips[0].props.title, pubmed.url);
+    assert.ok(first(chips[0], node => node.type === 'svg'), 'the external-link icon is shown');
+    assert.equal(textOf(chips[1]), 'PMC · PMCID PMC456');
+    assert.equal(chips[1].props.title, pmc.url);
+    assert.ok(first(chips[1], node => node.type === 'svg'));
+
+    chips[0].props.onClick();
+    chips[1].props.onClick();
+    assert.deepEqual(opened, [ pubmed, pmc ], 'the whole citation object is handed over');
 });
 
 test('citation chips stay visible but disabled without a handler', () => {

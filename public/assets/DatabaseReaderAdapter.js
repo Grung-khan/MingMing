@@ -6703,6 +6703,9 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         && !!aiLibrary.selected?.dbId
         && !aiLibrary.busy
         && aiLibrary.libraryKey === aiLibrary.selected?.key;
+    // Online counters come from the chat session: counts and one error code
+    // only, never a query, a URL or a result payload.
+    const aiOnlineStats = aiChat.onlineStats || {};
     const aiToolsOffered = aiSettings.libraryGrounding === !0 && aiCanUseLibrary;
     // The shared session stats publish calls/docs today; rounds, chars and
     // sources are read when present so the panel never invents a number.
@@ -6732,6 +6735,17 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         // unavailable library; the builder strips paths and caps the text.
         lastAiError: aiChat.error ? String(aiChat.error) : aiLibraryRegistrationError
     });
+    // The online source is separate from the library: its own on/off state,
+    // its own bounded counters and the last tool code (no text).
+    aiDiagnosticGroups.push({
+        title: "Online",
+        rows: [
+            ["Online sources", aiOnlineStats.enabled ? "on" : "off"],
+            ["Online tool calls", String(aiOnlineStats.calls || 0)],
+            ["Online records", String(aiOnlineStats.records || 0)],
+            ["Last NCBI error", aiOnlineStats.lastError || "none"]
+        ]
+    });
     // Minimum viable split: article 360 + divider 4 + chat 300 = 664, so 680
     // is the first width that fits the column layout; below it the chat is a
     // bottom sheet.
@@ -6739,8 +6753,29 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
     const aiChatSheet = aiChatOpen && !isMobile && contentWidth < 680;
     const aiChatEffectiveWidth = Math.min(aiChatMax, Math.max(300, aiChatWidth));
     // A citation for the open document scrolls it; any other document opens
-    // through the same path the table of contents uses.
+    // through the same path the table of contents uses. Online citations are
+    // not documents: their URL is rebuilt from the validated id the online
+    // session returned, then opened by the platform, never by the webview.
     const openAiCitation = citation => {
+        if (citation && citation.source === "online") {
+            const pmid = typeof citation.pmid === "string" ? citation.pmid.trim() : "";
+            const pmcid = typeof citation.pmcid === "string" ? citation.pmcid.trim() : "";
+            const url = /^\d{1,9}$/.test(pmid)
+                ? `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`
+                : /^PMC\d{1,9}$/.test(pmcid)
+                    ? `https://www.ncbi.nlm.nih.gov/pmc/articles/${pmcid}/`
+                    : "";
+            if (!url) return;
+            const runtime = typeof window !== "undefined" && typeof window.getRuntime === "function" ? window.getRuntime() : null;
+            if (runtime && typeof runtime.openExternalUrl === "function") {
+                try {
+                    runtime.openExternalUrl(url);
+                    return;
+                } catch (_) {}
+            }
+            if (typeof window !== "undefined" && typeof window.open === "function") window.open(url, "_blank", "noopener,noreferrer");
+            return;
+        }
         const docId = citation && citation.docId !== null && citation.docId !== undefined ? citation.docId : citation && citation.id;
         if (docId === null || docId === undefined || docId === "") return;
         if (String(docId) === String(article?.id)) {
