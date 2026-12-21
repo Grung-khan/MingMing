@@ -274,7 +274,7 @@ test('read_article strips HTML, caps the article and records the doc', async () 
     assert.equal(result.data.charCount, 8);
     assert.equal(result.data.truncated, true);
     assert.deepEqual(session.getRetrievedDocs(), [
-        { docId: '10', title: 'Heart', via: { tool: 'read_article' } },
+        { docId: '10', title: 'Heart', read: true, via: { tool: 'read_article' } },
     ]);
 });
 
@@ -458,6 +458,7 @@ test('search records via with the normalized query', async () => {
         {
             docId: '10',
             title: 'Heart',
+            read: false,
             snippet: 'heart content',
             via: { tool: 'search_library', query: 'heart' },
         },
@@ -469,7 +470,7 @@ test('read records via read_article with no query', async () => {
 
     await session.execute('read_article', { doc_id: 10 });
     assert.deepEqual(session.getRetrievedDocs(), [
-        { docId: '10', title: 'Heart', via: { tool: 'read_article' } },
+        { docId: '10', title: 'Heart', read: true, via: { tool: 'read_article' } },
     ]);
 });
 
@@ -500,6 +501,7 @@ test('the first retrieval of a doc wins over later ones', async () => {
         {
             docId: '10',
             title: 'Heart',
+            read: true,
             snippet: 'snippet 1',
             via: { tool: 'search_library', query: 'first' },
         },
@@ -527,6 +529,68 @@ test('via carries no article text or snippet', async () => {
         assert.deepEqual(Object.keys(doc.via).sort(), doc.via.query ? ['query', 'tool'] : ['tool']);
         assert.ok(!JSON.stringify(doc.via).includes('SECRET'));
     }
+});
+
+// ---- retrieval stats ------------------------------------------------------
+
+test('find_articles candidates are seen but not read', async () => {
+    const rows = Array.from({ length: 5 }, (_, index) => ({
+        id: index + 1,
+        title: `Heart Failure ${index + 1}`,
+        content: `heart failure snippet ${index + 1}`,
+    }));
+    const { session } = await sessionWith(
+        findHandlers({ search: () => ({ available: true, results: rows }) }),
+    );
+
+    await session.execute('find_articles', { question: 'heart failure' });
+    assert.deepEqual(session.getRetrievalStats(), { seen: 5, read: 0 });
+});
+
+test('read_article marks a doc read', async () => {
+    const { session } = await sessionWith({ db_ai_read_document: readOk });
+
+    await session.execute('read_article', { doc_id: 10 });
+    assert.deepEqual(session.getRetrievalStats(), { seen: 1, read: 1 });
+});
+
+test('search_article marks a doc read', async () => {
+    const { session } = await sessionWith({ db_ai_read_document: longReadOk });
+
+    const result = await session.execute('search_article', { doc_id: 10, query: 'preload' });
+    assert.equal(result.ok, true);
+    assert.deepEqual(session.getRetrievalStats(), { seen: 1, read: 1 });
+});
+
+test('a doc seen then read keeps its first via and flips read', async () => {
+    const { session } = await sessionWith({
+        ...findHandlers({
+            search: () => ({
+                available: true,
+                results: [{ id: 10, title: 'Heart Failure', content: 'heart failure' }],
+            }),
+        }),
+        db_ai_read_document: readOk,
+    });
+
+    await session.execute('find_articles', { question: 'heart failure' });
+    assert.deepEqual(session.getRetrievalStats(), { seen: 1, read: 0 });
+
+    await session.execute('read_article', { doc_id: 10 });
+    const [doc] = session.getRetrievedDocs();
+    assert.deepEqual(doc.via, { tool: 'find_articles' });
+    assert.equal(doc.read, true);
+    assert.deepEqual(session.getRetrievalStats(), { seen: 1, read: 1 });
+});
+
+test('reset clears the retrieval stats', async () => {
+    const { session } = await sessionWith({ db_ai_read_document: readOk });
+
+    await session.execute('read_article', { doc_id: 10 });
+    assert.deepEqual(session.getRetrievalStats(), { seen: 1, read: 1 });
+
+    session.reset();
+    assert.deepEqual(session.getRetrievalStats(), { seen: 0, read: 0 });
 });
 
 // ---- indexed sources ------------------------------------------------------
@@ -667,6 +731,37 @@ test('citation filtering drops ids that were never retrieved', async () => {
 
     // A plain string list is accepted too.
     assert.deepEqual(filterCitations(text, ['12']), { valid: ['12'], dropped: ['34', '56'] });
+});
+
+test('citation extraction recognizes every documented form', async () => {
+    const { extractCitedDocIds } = await load();
+
+    const forms = [
+        '(Doc ID: 189)',
+        'Doc ID 189',
+        'Document ID: 189',
+        '[doc:189]',
+        'Docs #189',
+        'Doc #189',
+        'document 189',
+        'DOC ID: 189',
+    ];
+    for (const text of forms) {
+        assert.deepEqual(extractCitedDocIds(text), ['189'], text);
+    }
+});
+
+test('citation extraction needs a doc keyword, dedupes and keeps order', async () => {
+    const { extractCitedDocIds } = await load();
+
+    // A bare number or a choice number is never a citation.
+    assert.deepEqual(extractCitedDocIds('choice 123, the answer is 456 and item 789'), []);
+
+    // Trailing sentence punctuation is not part of the id.
+    assert.deepEqual(extractCitedDocIds('(Doc ID: 189), doc 12, [doc:189], Docs #12.'), [
+        '189',
+        '12',
+    ]);
 });
 
 // ---- find_articles --------------------------------------------------------
@@ -1294,7 +1389,12 @@ test('passage tools record their provenance without article text', async () => {
 
     const search = await session.execute('search_article', { doc_id: 10, query: '  preload  ' });
     assert.deepEqual(session.getRetrievedDocs(), [
-        { docId: '10', title: 'Hemodynamics', via: { tool: 'search_article', query: 'preload' } },
+        {
+            docId: '10',
+            title: 'Hemodynamics',
+            read: true,
+            via: { tool: 'search_article', query: 'preload' },
+        },
     ]);
 
     await session.execute('read_passage', { doc_id: 10, passage_id: search.data.matches[0].passageId });
@@ -1305,7 +1405,7 @@ test('passage tools record their provenance without article text', async () => {
     const read = await fresh.session.execute('read_passage', { doc_id: 10, passage_id: 'p2' });
     assert.equal(read.ok, true);
     assert.deepEqual(fresh.session.getRetrievedDocs(), [
-        { docId: '10', title: 'Hemodynamics', via: { tool: 'read_passage' } },
+        { docId: '10', title: 'Hemodynamics', read: true, via: { tool: 'read_passage' } },
     ]);
 });
 

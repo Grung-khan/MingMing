@@ -517,19 +517,33 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
         }
     }
 
+    // Tools whose result carries article content the model actually read.
+    // Discovery tools (find_articles, search_library, search_toc, browse_toc,
+    // outline_article) only surface candidates or navigation.
+    const CONTENT_TOOLS = new Set(["read_article", "read_passage", "search_article"]);
+
     // Record one retrieved document with its provenance. The first retrieval of
     // a doc wins: a later search or read keeps the entry (and its via/query) as
-    // it was, and only fills a title that is still missing. `via` carries the
-    // tool and, for search, the query - never article text.
+    // it was, and only fills a title that is still missing. `read` starts false
+    // and is flipped true the first time a content-bearing tool returns the doc,
+    // so discovery candidates are never counted as documents that were read.
+    // `via` carries the tool and, for search, the query - never article text.
     function recordDoc(docIdValue, title, snippet, via) {
         const id = String(docIdValue ?? "");
         if (!id) return;
+        const tool = via && typeof via === "object" ? via.tool : undefined;
+        const contentRead = typeof tool === "string" && CONTENT_TOOLS.has(tool);
         const existing = retrieved.get(id);
         if (existing) {
             if (!existing.title && title) existing.title = String(title);
+            if (contentRead) existing.read = true;
             return;
         }
-        const entry = { docId: id, title: title === null || title === undefined ? "" : String(title) };
+        const entry = {
+            docId: id,
+            title: title === null || title === undefined ? "" : String(title),
+            read: contentRead,
+        };
         if (snippet) entry.snippet = snippet;
         if (via && typeof via === "object" && typeof via.tool === "string") {
             const provenance = { tool: via.tool };
@@ -1117,6 +1131,13 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
         });
     }
 
+    // Unique doc ids seen this session and how many were actually read.
+    function getRetrievalStats() {
+        let read = 0;
+        for (const entry of retrieved.values()) if (entry.read) read += 1;
+        return { seen: retrieved.size, read };
+    }
+
     // Plain text of the documents already retrieved in THIS session whose
     // article index is still cached, for verifying quoted text in an answer.
     // Nothing is invoked: a doc that was never retrieved, or whose index was
@@ -1169,6 +1190,7 @@ export function createLibraryToolSession({ dbId, invoke, limits } = {}) {
         canCall,
         isExhausted,
         getRetrievedDocs,
+        getRetrievalStats,
         getIndexedSources,
         reset,
     };
@@ -1221,18 +1243,37 @@ export function wrapUntrustedSource(text, meta) {
 // Citations
 // ---------------------------------------------------------------------------
 
-// [doc:123], Docs #123 or doc 123 - one pass so ids keep their text order.
-const CITATION_RE =
-    /\[doc:\s*([A-Za-z0-9_.-]+)\]|\bdocs?\s*#\s*([A-Za-z0-9_.-]+)|\bdoc\s+([A-Za-z0-9_.-]+)/gi;
+// A doc-ish keyword is required, so a bare number or "(choice 123)" is never a
+// citation. One pass with one capture group per form keeps ids in text order.
+// The keyword forms are alternated most-specific first: "Doc ID: 123" must not
+// be read as "Doc" followed by the id "ID".
+const CITATION_ID = "([A-Za-z0-9._-]{1,64})";
+const CITATION_RE = new RegExp(
+    [
+        `\\[doc\\s*[:#]?\\s*${CITATION_ID}\\]`,
+        `\\b(?:doc|docs|document)\\s+id\\s*[:#]?\\s*${CITATION_ID}`,
+        `\\b(?:doc|docs|document)\\s*#\\s*${CITATION_ID}`,
+        `\\b(?:doc|docs|document)\\s*:\\s*${CITATION_ID}`,
+        `\\b(?:doc|docs|document)\\s+${CITATION_ID}`,
+    ].join("|"),
+    "gi",
+);
+
+// A trailing period, comma or closing bracket belongs to the sentence, not the
+// id. The id shape itself is already bounded by CITATION_ID.
+const CITATION_TRAILING = /[.,;:!?\])}]+$/;
+
+// A keyword swallowed as an id ("Doc ID" with no number) is not a citation.
+const CITATION_NOT_ID = /^(?:id|doc|docs|document)$/i;
 
 export function extractCitedDocIds(text) {
     const source = String(text ?? "");
     const ids = [];
     const seen = new Set();
     for (const match of source.matchAll(CITATION_RE)) {
-        // A sentence-ending period is punctuation, not part of the id.
-        const id = (match[1] ?? match[2] ?? match[3])?.replace(/\.+$/, "");
-        if (!id || seen.has(id)) continue;
+        const raw = match.slice(1).find((value) => value !== undefined);
+        const id = raw ? raw.replace(CITATION_TRAILING, "") : "";
+        if (!id || CITATION_NOT_ID.test(id) || seen.has(id)) continue;
         seen.add(id);
         ids.push(id);
     }
