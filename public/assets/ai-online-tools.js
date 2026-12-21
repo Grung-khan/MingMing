@@ -32,10 +32,10 @@ import {
 // counts every retrieved character that reaches the model context, and
 // `maxArticleChars` caps one article or abstract.
 export const ONLINE_TOOL_LIMITS = Object.freeze({
-    maxNetworkCalls: 8,
+    maxNetworkCalls: 12,
     maxCalls: 10,
-    maxTotalChars: 20000,
-    maxArticleChars: 15000,
+    maxTotalChars: 40000,
+    maxArticleChars: 20000,
 });
 
 // The one command this module can reach. The op names below are the only
