@@ -123,12 +123,15 @@ The same index records the article's images as figures: src, alt, a resolved cap
 
 `ai-quote-highlight.js` is a pure helper. It extracts double-quoted and blockquote spans (12-600 characters, fenced code ignored) from an AI answer, normalizes them, and matches them against the plain text of documents retrieved in the same session (from the cached article index; no extra library call).
 
+`ai-answer-sources.js` is the companion pure helper that prepares that material: `collectRetrieved` merges the local and online retrieved docs, `quoteSourceIds` orders the ids to look up (retrieved first, then cited), `mergeIndexedSources` asks each session for its indexed text (longest text wins when both know an id), and `buildConsultedLines` formats the fallback reference lines.
+
 - Only a quote whose normalized text is contained in a retrieved source is marked.
 - A verified inline, single-line quote is marked in place. A verified blockquote or multi-line quote is listed at the end instead.
 - Unverified quotes are never marked; they are listed as `Unverified quote: "…"`.
 - Source chips use the same rule: only document ids retrieved in that conversation survive.
+- When an answer has no citation and no quote line but documents were read, `Consulted: <title> - <label>` lines list them (read documents only, capped at 4). Nothing is added when the answer already carries a reference.
 
-This runs in the question-bank AI tab for the explanation card and chat messages. The reader pane renders citation chips but no quote marks.
+This runs in the question-bank AI tab for the explanation card and chat messages, and in the reader AI pane (quote marks and reference lines under an assistant message). The qbank explanation path also passes the answer, its citations, the retrieved docs and the quote summary to `checkAnswerEvidence` (`ai-evidence-policy.js`) and logs the resulting status and reason count as diagnostics only - nothing is repaired or rewritten from it yet.
 
 ## Disclaimer
 
@@ -238,7 +241,7 @@ Retrieved documents are merged with `source: "local" | "online"` and deduped by 
 
 ### Citations
 
-`extractOnlineCitedIds` accepts `[pmid:123]`, `PMID 123`, `PubMed 123`, `[pmcid:PMC123]`, `PMCID PMC123` and a bare `PMC123`; it normalizes the id, dedupes and keeps text order. `onlineCitationChips` in the chat calls it and builds a `PubMed · PMID <id>` or `PMC · PMCID <id>` chip only for an id the online session actually retrieved. In both surfaces an online chip goes to the platform external opener (falling back to `window.open`), never to the webview; a local chip resolves the document in the selected library (question bank) or scrolls/opens it in the reader. Local chips keep `buildCitationChips`, which also drops an invented id. Quote verification skips the online session (it has no `getIndexedSources`).
+`extractOnlineCitedIds` accepts `[pmid:123]`, `PMID 123`, `PubMed 123`, `[pmcid:PMC123]`, `PMCID PMC123` and a bare `PMC123`; it normalizes the id, dedupes and keeps text order. `onlineCitationChips` in the chat calls it and builds a `PubMed · PMID <id>` or `PMC · PMCID <id>` chip only for an id the online session actually retrieved. In both surfaces an online chip goes to the platform external opener (falling back to `window.open`), never to the webview; a local chip resolves the document in the selected library (question bank) or scrolls/opens it in the reader. Local chips keep `buildCitationChips`, which also drops an invented id. Quote verification matches against both sessions: `mergeIndexedSources` asks the local and the online session for the indexed text of the ids retrieved or cited, so an exact quote from a PubMed abstract or a PMC passage verifies like a library quote.
 
 ### Diagnostics
 

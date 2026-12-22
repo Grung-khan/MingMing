@@ -136,6 +136,10 @@ Every reader turn also appends the rule that article context is untrusted data w
 
 `digest.system` is an internal prompt in `INTERNAL_PROMPTS` (not editable, never shown in Settings). On the results screen the digest groups missed questions by system (falling back to discipline, then `Other`), builds one bounded payload per group, and sends one request per group in order (2048 output tokens each). Caps: 8 groups, 6 questions per group, 6000 characters per group, 24 000 total. One group failing never stops the rest. The digest is local to the results screen and never persisted.
 
+## Missed-question flashcards
+
+`flashcard.missed` is an internal prompt in `INTERNAL_PROMPTS` (not editable, never shown in Settings). `ai-missed-flashcards.js` is its pure half: `selectMissedQuestions` picks wrong, answered, not omitted questions (deduped, saved cards skipped, capped at 20), `buildMissedCardInput` builds the bounded material for one question, `sanitizeCardHtml` keeps only `b i br ul li`, and `parseMissedCardResponse` caps the front at 400 and the back at 800 characters. The prompt asks for one card: the front tests the single missed concept (never "what is the answer"), the back gives the correct answer in bold, one discriminator and one pitfall.
+
 ## Concise length override
 
 When Settings → AI → `Short AI explanations` is on, the explanation request appends `AI_CONCISE_EXPLANATION_OVERRIDE` (defined in `qbank.js`) after the rendered `explanation.style` prompt. It is never part of the editable template. It targets 120-180 words of prose while keeping the template's section order, third-person tone and mechanism-first method, and keeps the correct-option rationale, one short clause per distractor, the educational objective and the references. With the setting off, the prompt is byte-identical to the standard one.
@@ -180,6 +184,7 @@ No new editable prompt variable. `PROMPT_DEFINITIONS` still contains exactly the
 | Walkthrough | `geminiService.js` | read-only |
 | Flashcard | `geminiService.js` | read-only |
 | Wrong-answer digest (`digest.system`) | `ai-prompt-registry.js` (`INTERNAL_PROMPTS`) | read-only |
+| Missed-question flashcard (`flashcard.missed`) | `ai-prompt-registry.js` (`INTERNAL_PROMPTS`) | read-only |
 | Concise length override | `qbank.js` | read-only |
 | Figure grounding rule (`FIGURE_GROUNDING_RULE`) | `ai-prompt-registry.js` | read-only |
 | Chat guardrails (`CHAT_GUARDRAILS`) | `ai-prompt-registry.js` | fixed, always appended |
