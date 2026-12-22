@@ -156,6 +156,7 @@ public/assets/*-[A-Z0-9]*.js
 !public/assets/reader-ai-pane.js
 !public/assets/ai-article-index.js
 !public/assets/ai-quote-highlight.js
+!public/assets/ai-evidence-policy.js
 .vendor-build/
 
 # Personal/machine-specific config
