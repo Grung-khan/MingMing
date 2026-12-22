@@ -129,7 +129,7 @@ import { geminiClient as geminiClient } from "./geminiService.js";
 import { buildAiContext } from "./ai-context.js";
 import { PROMPT_IDS, getPromptTemplate, renderPromptTemplate, promptHash } from "./ai-prompt-registry.js";
 import { chatModeSnippet, composeChatSystemPrompt, getInternalPrompt, FIGURE_GROUNDING_RULE } from "./ai-prompt-registry.js";
-import { groupIncorrectAnswers, buildDigestPayloads, summarizeDigestResults, parseDigestGroupMarkdown } from "./ai-block-digest.js";
+import { groupIncorrectAnswers, buildDigestPayloads, summarizeDigestResults, parseDigestGroupMarkdown, digestToNote } from "./ai-block-digest.js";
 import { cacheKey, getCachedExplanation, putCachedExplanation, loadBankCache, persistExplanation, clearBankCache, modeHash, stableHash, pinBankCache } from "./ai-explanation-cache.js";
 import { isBankPrefetchEnabled, setBankAiSettings } from "./qbank-ai-map.js";
 import { getBankLibraryKey } from "./qbank-ai-map.js";
@@ -5153,6 +5153,8 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
     // generate button is the only caller, one request per group, in order.
     const [digestState, setDigestState] = i.useState({ status: "idle", text: "", results: [], current: 0, total: 0, error: null });
     const [digestCopied, setDigestCopied] = i.useState("");
+    const [digestSaveNotice, setDigestSaveNotice] = i.useState("");
+    const digestAutoSaveRef = i.useRef(null);
     const digestAbortRef = i.useRef(null);
     const digestAIAvailable = geminiClient.isAvailable();
     const digestGroups = digestLookup ? groupIncorrectAnswers(questions.map(question => ({
@@ -5171,6 +5173,7 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
     const digestPartial = !digestRunning && digestFailedCount > 0 && digestFailedCount < digestState.results.length;
     const digestErrored = !digestRunning && (Boolean(digestState.error) || (digestState.results.length > 0 && digestFailedCount === digestState.results.length));
     const digestProgress = digestState.total > 0 ? Math.min(100, Math.round(digestState.current / digestState.total * 100)) : 0;
+    const digestHasNoteContent = digestState.results.some(result => !result.error && String(result.text || "").trim());
     const copyDigestText = async (text, copyKey = "digest") => {
         const value = String(text || "");
         if (!value) return;
@@ -5181,7 +5184,60 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
             setDigestCopied("");
         }
     };
+    // The note is built from finished groups only: a failed group has no usable
+    // digest text. digestToNote escapes and caps everything into safe HTML.
+    const saveDigestNote = async ({ auto = false } = {}) => {
+        try {
+            const groups = digestState.results.filter(result => !result.error).map(result => ({
+                label: result.label || result.groupKey,
+                text: result.text,
+                questionIds: result.questionIds || []
+            }));
+            if (0 === groups.length) return false;
+            const system = 1 === groups.length ? groups[0].label : "";
+            const title = `Wrong-answer digest - ${system || new Date().toLocaleDateString()}`;
+            const note = digestToNote({
+                groups: groups,
+                title: title,
+                system: system
+            });
+            if (!note.content) {
+                if (auto) setDigestSaveNotice("Not saved: the digest was empty.");
+                else it.error("Could not save the note: the digest was empty.");
+                return false;
+            }
+            await Notes.createNote({
+                title: note.title,
+                content: note.content,
+                tags: [ "AI", "Digest" ],
+                topicId: null,
+                subtopicId: null,
+                contextType: "digest",
+                contextId: String(sessionId || ""),
+                contextTitle: title
+            });
+            if (auto) setDigestSaveNotice("Saved to notes");
+            else it.success("Saved to notes");
+            return true;
+        } catch (error) {
+            at.warn("Digest note save failed", {
+                message: error instanceof Error ? error.message : String(error)
+            }, "Hr"), it.error("Could not save the note.");
+            return false;
+        }
+    };
     i.useEffect(() => () => digestAbortRef.current?.abort(), []);
+    // Auto-save exactly once per completed run. The results array is the run's
+    // identity: a re-render keeps the same array, a new run replaces it.
+    i.useEffect(() => {
+        if ("done" !== digestState.status || 0 === digestState.results.length) return;
+        if (digestState.results.every(result => result.error)) return;
+        if ("1" !== safeLocalStorage.getItem(Ze.autoSaveDigest)) return;
+        if (digestAutoSaveRef.current === digestState.results) return;
+        // Claim the run before the async write so a re-render cannot duplicate.
+        digestAutoSaveRef.current = digestState.results;
+        saveDigestNote({ auto: true });
+    }, [ digestState.status, digestState.results ]);
     const runBlockDigest = async () => {
         if ("running" === digestState.status || !digestLookup) return;
         const { payloads } = buildDigestPayloads(digestGroups, digestLookup);
@@ -5192,6 +5248,7 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
         const controller = new AbortController;
         digestAbortRef.current = controller;
         setDigestCopied("");
+        setDigestSaveNotice("");
         setDigestState({ status: "running", text: "", results: [], current: 1, total: payloads.length, error: null });
         const results = [];
         for (let index = 0; index < payloads.length; index += 1) {
@@ -5518,16 +5575,6 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
                                 className: "w-3 h-3 animate-spin",
                                 "aria-hidden": "true"
                             }), digestState.current, "/", digestState.total ]
-                        }), digestState.text && s.jsx("button", {
-                            type: "button",
-                            onClick: () => copyDigestText(digestState.text),
-                            className: "px-3 py-1.5 rounded text-xs",
-                            style: {
-                                backgroundColor: "var(--bg-tertiary)",
-                                color: "var(--text-primary)",
-                                border: "1px solid var(--border-color)"
-                            },
-                            children: "digest" === digestCopied ? "Copied" : "Copy"
                         }) ]
                     }) ]
                 }), digestRunning && s.jsxs("div", {
@@ -5676,6 +5723,29 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
                     className: "mm-digest-footer",
                     children: [ s.jsx("span", {
                         children: digestRunning ? `Generating ${digestState.current} of ${digestState.total}…` : digestState.results.length > 0 ? digestPartial || digestErrored ? `${digestFailedCount} of ${digestState.results.length} group(s) not generated` : "Generated from this session only" : "Not generated yet"
+                    }), digestState.text && s.jsx("button", {
+                        type: "button",
+                        onClick: () => copyDigestText(digestState.text),
+                        className: "px-3 py-1.5 rounded text-xs",
+                        style: {
+                            backgroundColor: "var(--bg-tertiary)",
+                            color: "var(--text-primary)",
+                            border: "1px solid var(--border-color)"
+                        },
+                        children: "digest" === digestCopied ? "Copied" : "Copy"
+                    }), digestHasNoteContent && s.jsx("button", {
+                        type: "button",
+                        onClick: () => saveDigestNote(),
+                        className: "px-3 py-1.5 rounded text-xs",
+                        style: {
+                            backgroundColor: "var(--bg-tertiary)",
+                            color: "var(--text-primary)",
+                            border: "1px solid var(--border-color)"
+                        },
+                        children: "Save to notes"
+                    }), digestSaveNotice && s.jsx("span", {
+                        role: "status",
+                        children: digestSaveNotice
                     }), digestAIAvailable && s.jsx("button", {
                         type: "button",
                         onClick: "running" === digestState.status ? cancelBlockDigest : runBlockDigest,
