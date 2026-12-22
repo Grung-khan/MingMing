@@ -756,8 +756,29 @@ export function AiMessageList({ messages, isLoading, error, onRetry, onOpenCitat
 export function AiComposer({ value, onChange, onSend, onStop, isLoading, disabled, placeholder }) {
     const text = typeof value === "string" ? value : "";
     const canSend = text.trim().length > 0 && !isLoading && !disabled;
+    const inputRef = React.useRef(null);
+    // The textarea grows from onInput, but a controlled clear (send) never
+    // fires it: reset the inline height when the value comes back empty.
+    React.useEffect(() => {
+        if (text.length > 0) return;
+        const element = inputRef.current;
+        if (element && element.style) element.style.height = "auto";
+    }, [ text ]);
     const send = () => {
         if (canSend && typeof onSend === "function") onSend();
+    };
+    // outline-none hides the focus ring; this restores a token-based one.
+    const handleFocus = event => {
+        const element = event?.target;
+        if (!element || !element.style) return;
+        element.style.outline = "2px solid var(--mm-exp-accent, var(--accent-primary))";
+        element.style.outlineOffset = "-1px";
+    };
+    const handleBlur = event => {
+        const element = event?.target;
+        if (!element || !element.style) return;
+        element.style.outline = "";
+        element.style.outlineOffset = "";
     };
     const handleKeyDown = event => {
         if (event.key !== "Enter" || event.shiftKey) return;
@@ -783,11 +804,14 @@ export function AiComposer({ value, onChange, onSend, onStop, isLoading, disable
                 className: "mm-ai-composer-row flex flex-wrap items-end gap-2 min-w-0",
                 children: [
                     s.jsx("textarea", {
+                        ref: inputRef,
                         value: text,
                         onChange: event => {
                             if (typeof onChange === "function") onChange(event.target.value);
                         },
                         onKeyDown: handleKeyDown,
+                        onFocus: handleFocus,
+                        onBlur: handleBlur,
                         placeholder: label,
                         "aria-label": label,
                         rows: 1,
