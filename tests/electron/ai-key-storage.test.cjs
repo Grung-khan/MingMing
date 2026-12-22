@@ -51,6 +51,13 @@ test('toggling and editing extra keys preserves the stored key', () => {
   assert.equal(preserved.length, 2, 'both the toggle and the extra-keys save must keep the stored key');
 });
 
+test('the key field and its visibility toggle are labelled', () => {
+  assert.match(panel, /id: "ai-api-key"/, 'the input has an id');
+  assert.match(panel, /htmlFor: "ai-api-key"/, 'the label points at it');
+  assert.match(panel, /"aria-label": v \? "Hide API key" : "Show API key"/, 'the eye names its action');
+  assert.match(panel, /"aria-pressed": v/, 'the eye reports the visible state');
+});
+
 test('geminiService keeps its synchronous getters and plaintext shape', () => {
   for (const getter of ['getSettings()', 'getApiKey()', 'getAllApiKeys()', 'getNextAvailableApiKey()', 'isAvailable()']) {
     assert.match(gemini, new RegExp(`${getter.replace(/[()]/g, m => '\\' + m)}\\s*\\{`), `${getter} must still exist`);

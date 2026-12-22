@@ -29,7 +29,7 @@ test('AI settings exposes the send-images switch through geminiClient', () => {
   assert.match(SETTINGS_SRC, /Ae\.saveSettings\(\{\s*sendImages: next\s*\}\)/);
   // Label, state line, description and accessible switch name.
   assert.match(SETTINGS_SRC, /children: "Send question images"/);
-  assert.match(SETTINGS_SRC, /sendImages \? "On" : "Off"/);
+  assert.match(SETTINGS_SRC, /checked: sendImages,/, 'the switch conveys the state');
   assert.ok(
     SETTINGS_SRC.includes(
       'Attach question images to AI requests. Off sends text only. Images can cost more tokens.'

@@ -107,6 +107,27 @@ test('settings merge preserves preferredModel across unrelated saves', async () 
   assert.equal(geminiClient.getSettings().preferredModel, 'gemini-2.5-flash');
 });
 
+test('the model row wraps and the select ellipsizes on narrow screens', () => {
+  const source = fs.readFileSync(SETTINGS_PATH, 'utf8');
+  assert.match(
+    source,
+    /className: "flex flex-wrap items-start justify-between gap-4 pt-3"/,
+    'the model row may wrap'
+  );
+  assert.match(
+    source,
+    /className: "mm-themed-select w-full rounded-lg px-2 py-1\.5 text-xs sm:w-auto"/,
+    'the select is full width until sm'
+  );
+  assert.match(source, /maxWidth: "min\(240px, 60vw\)"/, 'the select width is capped');
+  assert.match(source, /textOverflow: "ellipsis"/, 'long model ids ellipsize');
+  assert.match(
+    source,
+    /className: "max-w-full break-words text-right text-\[10px\]"/,
+    'the refresh note wraps instead of clipping'
+  );
+});
+
 test('the AI features card renders the model select and saves the choice', () => {
   const source = fs.readFileSync(SETTINGS_PATH, 'utf8');
   assert.match(source, /Ae\.getModelOptions\(\)/, 'options come from the service');
