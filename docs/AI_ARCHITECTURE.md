@@ -24,7 +24,7 @@ Online sources (NCBI) are implemented in both AI surfaces: the Rust transport, t
 | AI status line | One shared `AiStatusLine` in both surfaces: the tool tag, the source (`chat` / `reader`) and a bounded label naming the current query or document id. |
 | Reader AI pane | Chat beside the article: right-hand split, bottom sheet, or full-screen on mobile. Its header holds the library chip, the independent-review badge and the compact diagnostics. |
 | Reader selection toolbar | `Ask AI` pins the selection and opens the chat. |
-| Results screen | Wrong-answer digest, one request per system group. |
+| Results screen | Wrong-answer digest, one request per system group; the card can save the digest to the notebook, and Settings → AI → "Save AI digests to notes" auto-saves each finished run once. |
 | Settings → AI | Connection, model preference + Refresh, explanation persistence, prompt editors, read-only prompt inventory, library grounding, online sources, send images, independent review, concise explanations, privacy preview, disclaimer. |
 | Bank settings | Per-bank `Always use AI explanation` and optional library choice. |
 
