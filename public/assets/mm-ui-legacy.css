@@ -665,6 +665,10 @@ header[class*="border-b"],
   box-shadow:0 1px 3px rgba(0,0,0,0.10),0 1px 0 rgba(255,255,255,0.05) inset !important;
   position:sticky !important;
   top:0 !important;
+  /* Any header with a bottom border lands on 90, above the old in-session
+     library modal (70/71). ArticleReaderModal now uses
+     Z_LAYER.sidebar (100) / +1 from constants.js; keep session chrome below
+     that pair so the modal can never open behind the top bar again. */
   z-index:90 !important;
 }
 [class*="--bg-secondary"][class*="border-b"]::before,
