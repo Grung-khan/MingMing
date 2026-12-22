@@ -5158,7 +5158,15 @@ function buildBlockDigestLookup(questions, answersByQuestionId, selectedAnswerBy
 // one request at a time, abortable, failure-isolated) testable without the app
 // shell. A failed card never stops the rest of the batch.
 // missed-card-batch:start
-async function runMissedCardBatch({ items, generate, parse, save, signal, onProgress } = {}) {
+function missedCardErrorReason(error) {
+    // "message" is read structurally, not via instanceof: an error can come
+    // from another realm (worker, iframe, test sandbox) and still carry one.
+    const message = error && "object" == typeof error && "message" in error ? String(error.message ?? "") : String(error ?? "");
+    const text = message.replace(/\s+/g, " ").trim();
+    return text ? text.slice(0, 120) : "Unknown error";
+}
+
+async function runMissedCardBatch({ items, generate, parse, save, signal, onProgress, onStep, onOutcome } = {}) {
     const list = Array.isArray(items) ? items : [];
     const result = { total: list.length, saved: 0, failed: 0, stopped: false };
     for (let index = 0; index < list.length; index += 1) {
@@ -5166,28 +5174,218 @@ async function runMissedCardBatch({ items, generate, parse, save, signal, onProg
             result.stopped = true;
             break;
         }
-        onProgress?.(index + 1, list.length);
+        const item = list[index];
+        const position = index + 1;
+        onProgress?.(position, list.length);
         try {
-            const raw = await generate(list[index], { signal });
+            onStep?.("generating", position, list.length, item);
+            const raw = await generate(item, { signal });
+            if (signal?.aborted) {
+                result.stopped = true;
+                break;
+            }
+            onStep?.("parsing", position, list.length, item);
             const card = parse(raw);
             if (!card || true !== card.ok) {
                 result.failed += 1;
+                onOutcome?.({ status: "failed", reason: card?.error || "Unusable card", position: position, total: list.length, item: item });
                 continue;
             }
-            const stored = save(list[index], card);
-            if (stored) result.saved += 1;
-            else result.failed += 1;
+            onStep?.("saving", position, list.length, item);
+            const stored = save(item, card);
+            if (stored) {
+                result.saved += 1;
+                onOutcome?.({ status: "saved", reason: "", position: position, total: list.length, item: item });
+            } else {
+                result.failed += 1;
+                onOutcome?.({ status: "failed", reason: "Could not save card", position: position, total: list.length, item: item });
+            }
         } catch (error) {
             if (signal?.aborted) {
                 result.stopped = true;
                 break;
             }
             result.failed += 1;
+            onOutcome?.({ status: "failed", reason: missedCardErrorReason(error), position: position, total: list.length, item: item });
         }
     }
     return result;
 }
 // missed-card-batch:end
+
+// The missed-card batch outlives the results screen: its AbortController,
+// queue position, per-card outcomes and run log live in this module store,
+// keyed by session id. The screen only subscribes, so leaving and returning
+// re-attaches to the same run instead of starting a new one.
+// missed-card-store:start
+const missedCardRuns = new Map;
+const MISSED_CARD_LOG_LIMIT = 400;
+
+function missedCardRunKey(sessionId) {
+    const key = String(sessionId ?? "").trim();
+    return key || "default";
+}
+
+// Human label for a card: system/topic only. The stem is never read here.
+function missedCardLabel(row) {
+    const system = String(row?.system || row?.discipline || "").trim();
+    const topic = String(row?.topic || "").trim();
+    if (system && topic && topic !== system) return `${system} · ${topic}`;
+    if (system || topic) return system || topic;
+    const questionId = String(row?.questionId || "").trim();
+    return questionId ? `Question ${questionId}` : "Question";
+}
+
+function createMissedCardRun(key) {
+    return {
+        key: key,
+        status: "idle",
+        step: "idle",
+        current: 0,
+        total: 0,
+        saved: 0,
+        failed: 0,
+        skipped: 0,
+        completed: 0,
+        controller: null,
+        outcomes: [],
+        log: [],
+        listeners: new Set,
+        promise: null
+    };
+}
+
+function getMissedCardRun(sessionId) {
+    const key = missedCardRunKey(sessionId);
+    let run = missedCardRuns.get(key);
+    if (!run) {
+        run = createMissedCardRun(key);
+        missedCardRuns.set(key, run);
+    }
+    return run;
+}
+
+function missedCardSnapshot(run) {
+    return {
+        status: run.status,
+        step: run.step,
+        current: run.current,
+        total: run.total,
+        saved: run.saved,
+        failed: run.failed,
+        skipped: run.skipped,
+        completed: run.completed,
+        outcomes: run.outcomes.slice(),
+        log: run.log.slice(),
+        running: "running" === run.status
+    };
+}
+
+function notifyMissedCardRun(run) {
+    const snapshot = missedCardSnapshot(run);
+    for (const listener of Array.from(run.listeners)) {
+        try {
+            listener(snapshot);
+        } catch {}
+    }
+}
+
+function appendMissedCardLog(run, step, label, message) {
+    run.log.push({ step: step, label: label || "", message: message || "" });
+    if (run.log.length > MISSED_CARD_LOG_LIMIT) run.log.splice(0, run.log.length - MISSED_CARD_LOG_LIMIT);
+}
+
+function subscribeMissedCardRun(sessionId, listener) {
+    const run = getMissedCardRun(sessionId);
+    run.listeners.add(listener);
+    return () => {
+        run.listeners.delete(listener);
+    };
+}
+
+function stopMissedCardRun(sessionId) {
+    const run = getMissedCardRun(sessionId);
+    if (!run.controller) return;
+    appendMissedCardLog(run, "stopped", "", "Stop requested");
+    notifyMissedCardRun(run);
+    run.controller.abort();
+}
+
+function startMissedCardRun({ sessionId, items, generate, parse, save } = {}) {
+    const run = getMissedCardRun(sessionId);
+    // A second mount (or a double click) joins the live run, never duplicates it.
+    if ("running" === run.status && run.promise) return run.promise;
+    const list = Array.isArray(items) ? items : [];
+    const controller = new AbortController;
+    run.status = "running";
+    run.step = "selecting";
+    run.current = 0;
+    run.total = list.length;
+    run.saved = 0;
+    run.failed = 0;
+    run.skipped = 0;
+    run.completed = 0;
+    run.controller = controller;
+    run.outcomes = [];
+    run.log = [];
+    appendMissedCardLog(run, "selecting", "", `${list.length} missed question(s) selected`);
+    notifyMissedCardRun(run);
+    run.promise = (async () => {
+        const result = await runMissedCardBatch({
+            items: list,
+            signal: controller.signal,
+            generate: generate,
+            parse: parse,
+            save: save,
+            onProgress: (current, total) => {
+                run.current = current;
+                run.total = total;
+                notifyMissedCardRun(run);
+            },
+            onStep: (step, position, total, item) => {
+                run.step = step;
+                run.current = position;
+                run.total = total;
+                const detail = "generating" === step ? "request sent" : "parsing" === step ? "response received" : "writing card";
+                appendMissedCardLog(run, step, missedCardLabel(item), detail);
+                notifyMissedCardRun(run);
+            },
+            onOutcome: outcome => {
+                run.completed = outcome.position;
+                if ("saved" === outcome.status) run.saved += 1;
+                else run.failed += 1;
+                run.outcomes.push({
+                    questionId: String(outcome.item?.questionId || ""),
+                    label: missedCardLabel(outcome.item),
+                    status: outcome.status,
+                    reason: outcome.reason || ""
+                });
+                appendMissedCardLog(run, outcome.status, missedCardLabel(outcome.item), outcome.reason || "");
+                notifyMissedCardRun(run);
+            }
+        });
+        run.controller = null;
+        run.status = result.stopped ? "stopped" : "done";
+        run.step = run.status;
+        run.saved = result.saved;
+        run.failed = result.failed;
+        run.skipped = Math.max(0, run.total - result.saved - result.failed);
+        appendMissedCardLog(run, run.status, "", `${result.saved} saved · ${result.failed} failed · ${run.skipped} skipped`);
+        notifyMissedCardRun(run);
+        return { ...result, skipped: run.skipped };
+    })();
+    return run.promise;
+}
+// missed-card-store:end
+
+const MISSED_CARD_STEP_LABELS = {
+    selecting: "Selecting missed questions",
+    generating: "Generating",
+    parsing: "Parsing",
+    saving: "Saving",
+    stopped: "Stopped",
+    done: "Done"
+};
 
 // The session result rows are the only session input: wrong, answered rows are
 // eligible, an unanswered row is an omission. Extra fields ride along so the
@@ -5234,8 +5432,14 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, bankKey: bankKey,
     // request per card, up to MISSED_CARD_LIMITS.maxCards) and runs one card at
     // a time so Stop takes effect between requests.
     const [missedCardConfirm, setMissedCardConfirm] = i.useState(null);
-    const [missedCardState, setMissedCardState] = i.useState({ status: "idle", current: 0, total: 0, saved: 0, failed: 0 });
-    const missedCardAbortRef = i.useRef(null);
+    const [missedCardState, setMissedCardState] = i.useState(() => missedCardSnapshot(getMissedCardRun(sessionId)));
+    // The run lives in the module store, so this screen only subscribes to it:
+    // on mount (or return) it re-attaches to whatever the store already has.
+    i.useEffect(() => {
+        const run = getMissedCardRun(sessionId);
+        setMissedCardState(missedCardSnapshot(run));
+        return subscribeMissedCardRun(sessionId, snapshot => setMissedCardState(snapshot));
+    }, [ sessionId ]);
     const missedCardRunning = "running" === missedCardState.status;
     const missedCardProgress = missedCardState.total > 0 ? Math.min(100, Math.round(missedCardState.current / missedCardState.total * 100)) : 0;
     const digestAIAvailable = geminiClient.isAvailable();
@@ -5309,7 +5513,6 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, bankKey: bankKey,
         }
     };
     i.useEffect(() => () => digestAbortRef.current?.abort(), []);
-    i.useEffect(() => () => missedCardAbortRef.current?.abort(), []);
     // Auto-save exactly once per completed run. The results array is the run's
     // identity: a re-render keeps the same array, a new run replaces it.
     i.useEffect(() => {
@@ -5364,20 +5567,15 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, bankKey: bankKey,
         setMissedCardConfirm(selection);
     };
     const stopMissedCards = () => {
-        missedCardAbortRef.current?.abort();
+        stopMissedCardRun(sessionId);
     };
     const makeMissedCards = async () => {
         const selection = missedCardConfirm;
         if (!selection || missedCardRunning) return;
         setMissedCardConfirm(null);
-        const controller = new AbortController;
-        missedCardAbortRef.current = controller;
-        const total = selection.selected.length;
-        setMissedCardState({ status: "running", current: 1, total: total, saved: 0, failed: 0 });
-        const batch = await runMissedCardBatch({
+        const batch = await startMissedCardRun({
+            sessionId: sessionId,
             items: selection.selected,
-            signal: controller.signal,
-            onProgress: (current, count) => setMissedCardState(state => ({ ...state, current: current, total: count })),
             generate: (row, options) => {
                 const detail = digestLookup ? digestLookup(row.questionId) : null;
                 const input = buildMissedCardInput({
@@ -5407,9 +5605,7 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, bankKey: bankKey,
                 return saveAiMissedFlashcard({ front: card.front, back: card.back, metadata: metadata });
             }
         });
-        missedCardAbortRef.current = null;
-        setMissedCardState({ status: batch.stopped ? "stopped" : "done", current: 0, total: total, saved: batch.saved, failed: batch.failed });
-        const summary = `${batch.saved} saved · ${batch.failed} failed`;
+        const summary = `${batch.saved} saved · ${batch.failed} failed · ${batch.skipped} skipped`;
         if (batch.stopped) it.info(`AI flashcards stopped: ${summary}`);
         else if (batch.failed > 0 && batch.saved > 0) it.warning(`AI flashcards: ${summary}`);
         else if (batch.saved > 0) it.success(`AI flashcards: ${summary}`);
@@ -5916,14 +6112,6 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, bankKey: bankKey,
                             className: "mm-digest-sub",
                             children: [ "Up to ", MISSED_CARD_LIMITS.maxCards, " card(s) · one AI request per card · tagged AI, Missed, system and session date" ]
                         }) ]
-                    }), missedCardRunning && s.jsxs("span", {
-                        role: "status",
-                        "aria-live": "polite",
-                        className: "inline-flex items-center gap-1 text-xs",
-                        style: {
-                            color: "var(--text-secondary)"
-                        },
-                        children: [ missedCardState.current, "/", missedCardState.total ]
                     }) ]
                 }), missedCardRunning && s.jsxs("div", {
                     className: "mm-digest-progress",
@@ -5941,8 +6129,55 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, bankKey: bankKey,
                         })
                     }), s.jsxs("span", {
                         className: "mm-digest-progress-label",
-                        children: [ "Generating card ", missedCardState.current, " of ", missedCardState.total ]
+                        children: [ MISSED_CARD_STEP_LABELS[missedCardState.step] || "Working", " · card ", missedCardState.current, " of ", missedCardState.total ]
                     }) ]
+                }), missedCardState.log.length > 0 && s.jsx("ol", {
+                    className: "mm-missed-card-log",
+                    role: "log",
+                    "aria-live": "polite",
+                    style: {
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "4px",
+                        margin: 0,
+                        padding: "8px 10px",
+                        listStyle: "none",
+                        maxHeight: "180px",
+                        overflowY: "auto",
+                        overscrollBehavior: "contain",
+                        borderRadius: "8px",
+                        border: "1px solid var(--border-color)",
+                        backgroundColor: "color-mix(in srgb, var(--text-primary) 3%, transparent)",
+                        fontSize: "0.72rem",
+                        lineHeight: 1.4,
+                        color: "var(--text-secondary)"
+                    },
+                    children: missedCardState.log.map((entry, index) => s.jsxs("li", {
+                        className: `mm-missed-card-log-line mm-missed-card-log-line--${entry.step}`,
+                        style: {
+                            display: "flex",
+                            flexWrap: "wrap",
+                            gap: "4px",
+                            minWidth: 0
+                        },
+                        children: [ s.jsx("span", {
+                            className: "mm-missed-card-log-step",
+                            style: {
+                                fontWeight: 600,
+                                color: "failed" === entry.step || "stopped" === entry.step ? "var(--incorrect)" : "var(--text-primary)"
+                            },
+                            children: entry.step
+                        }), entry.label && s.jsxs("span", {
+                            className: "mm-missed-card-log-label",
+                            children: [ "· ", entry.label ]
+                        }), entry.message && s.jsxs("span", {
+                            className: "mm-missed-card-log-message",
+                            style: {
+                                color: "failed" === entry.step ? "var(--incorrect)" : "var(--text-secondary)"
+                            },
+                            children: [ "· ", entry.message ]
+                        }) ]
+                    }, `${index}-${entry.step}-${entry.label}`))
                 }), !digestAIAvailable && s.jsxs("p", {
                     className: "text-sm",
                     style: {
@@ -5958,8 +6193,8 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, bankKey: bankKey,
                     }) ]
                 }), s.jsxs("div", {
                     className: "mm-digest-footer",
-                    children: [ s.jsx("span", {
-                        children: missedCardRunning ? `Generating ${missedCardState.current} of ${missedCardState.total}…` : "stopped" === missedCardState.status ? `Stopped · ${missedCardState.saved} saved · ${missedCardState.failed} failed` : "done" === missedCardState.status ? `${missedCardState.saved} saved · ${missedCardState.failed} failed` : "Not generated yet"
+                    children: [ !missedCardRunning && s.jsx("span", {
+                        children: "stopped" === missedCardState.status ? `Stopped · ${missedCardState.saved} saved · ${missedCardState.failed} failed · ${missedCardState.skipped} skipped` : "done" === missedCardState.status ? `${missedCardState.saved} saved · ${missedCardState.failed} failed · ${missedCardState.skipped} skipped` : "Not generated yet"
                     }), digestAIAvailable && s.jsx("button", {
                         type: "button",
                         onClick: missedCardRunning ? stopMissedCards : planMissedCards,
