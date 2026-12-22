@@ -134,6 +134,7 @@ import { cacheKey, getCachedExplanation, putCachedExplanation, loadBankCache, pe
 import { isBankPrefetchEnabled, setBankAiSettings } from "./qbank-ai-map.js";
 import { getBankLibraryKey } from "./qbank-ai-map.js";
 import { isAiLibraryAvailable, libraryOptionsFromResources, resolveSavedLibrary } from "./ai-library-grounding.js";
+import { buildLibrarySuggestionQuery, shapeLibraryCandidates, createAllowedDocIdGuard } from "./ai-library-suggest.js";
 import { buildLibraryGroundingHint, wrapLibraryToolData, buildCitationChips, describeToolEvent } from "./ai-library-grounding.js";
 import { createLibraryToolSession, buildLibraryToolDeclarations } from "./ai-library-tools.js";
 import { annotateLibraryQuotes } from "./ai-quote-highlight.js";
@@ -10859,7 +10860,29 @@ function openPreferenceSettings(tab) {
     } catch (_) {}
 }
 
-function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTitle: initialArticleTitle, initialDocId: initialDocId, libraryConfig: libraryConfig, bankPath: bankPath}) {
+// The question context the library suggestion picker may read. Before submit
+// only the stem and classification fields are included; the correct answer and
+// explanation join once the question is submitted. The selected answer is
+// never passed: the correct answer already carries the concept.
+function librarySuggestionContext(question, submitted, answerOptions) {
+    if (!question) return null;
+    const context = {
+        topic: question.topic,
+        system: question.system,
+        discipline: question.discipline || question.subject,
+        questionText: question.question_text || question.stem || "",
+        submitted: !!submitted
+    };
+    if (submitted) {
+        const options = Array.isArray(answerOptions) ? answerOptions : [];
+        const correct = options.find(option => option?.is_correct);
+        context.correctAnswerText = correct?.answer_text || correct?.text || question.correct_answer || "";
+        context.explanation = question.explanation || "";
+    }
+    return context;
+}
+
+function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTitle: initialArticleTitle, initialDocId: initialDocId, libraryConfig: libraryConfig, bankPath: bankPath, suggestionContext: suggestionContext}) {
     const {isDark: isDark} = pt(), [libraryDbId, setLibraryDbId] = i.useState(null), [tocEntries, setTocEntries] = i.useState([]), [currentArticle, setCurrentArticle] = i.useState(null), [isLoading, setIsLoading] = i.useState(!1), [progressMessage, setProgressMessage] = i.useState(null), libraryResourceIdRef = i.useRef(null), [tocBreadcrumbPath, setTocBreadcrumbPath] = i.useState([]), [librarySearchQuery, setLibrarySearchQuery] = i.useState(""), [librarySearchResults, setLibrarySearchResults] = i.useState([]), [isSearchingLibrary, setIsSearchingLibrary] = i.useState(!1), [isSearchBarOpen, setIsSearchBarOpen] = i.useState(!1), [isImageViewerOpen, setIsImageViewerOpen] = i.useState(!1), [clickedImage, setClickedImage] = i.useState(null), [isSelectionToolbarVisible, setIsSelectionToolbarVisible] = i.useState(!1), [selectionPopoverPosition, setSelectionPopoverPosition] = i.useState({
         x: 0,
         y: 0
@@ -10871,6 +10894,14 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
         w: 900,
         h: 600
     }), [sidebarWidth, setSidebarWidth] = i.useState(280), [viewportWidth, setViewportWidth] = i.useState(() => "undefined" == typeof window ? 1024 : window.innerWidth), [isTocDrawerOpen, setIsTocDrawerOpen] = i.useState(!1), phoneLayoutRef = i.useRef(!1), windowDragStartRef = i.useRef(null), windowResizeStartRef = i.useRef(null), sidebarResizeStartRef = i.useRef(null), articleBodyRef = i.useRef(null), searchInputRef = i.useRef(null), windowContainerRef = i.useRef(null), lastInitialTitleRef = i.useRef(null), lastInitialDocIdRef = i.useRef(null), activeArticleId = currentArticle ? String(currentArticle.id) : null;
+    // Library suggestions: the query is derived from the open question, the
+    // search runs through the same confined library session as the TOC, and
+    // the guard snapshots what the shaped list may open.
+    const suggestionKey = i.useMemo(() => JSON.stringify(suggestionContext || null), [ suggestionContext ]), suggestionQuery = i.useMemo(() => buildLibrarySuggestionQuery(suggestionContext || {}), [ suggestionKey ]), [suggestionState, setSuggestionState] = i.useState({
+        status: "idle",
+        items: [],
+        groups: []
+    }), suggestionLibraryKey = libraryDbId ? String(libraryDbId) : null, suggestionGuard = i.useMemo(() => createAllowedDocIdGuard(suggestionState.items, suggestionLibraryKey), [ suggestionState.items, suggestionLibraryKey ]);
     i.useEffect(() => {
         if (!isOpen) return;
         const width = window.innerWidth, height = window.innerHeight;
@@ -11008,6 +11039,58 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
             }
         })();
     }, [ libraryDbId ]);
+    // Suggestions are best-effort: a failed or empty search shows a quiet line
+    // and the normal TOC browsing below stays fully usable.
+    i.useEffect(() => {
+        if (!isOpen || !libraryDbId || !suggestionQuery.localQuery) {
+            setSuggestionState({
+                status: "idle",
+                items: [],
+                groups: []
+            });
+            return;
+        }
+        let cancelled = !1;
+        setSuggestionState({
+            status: "loading",
+            items: [],
+            groups: []
+        });
+        (async () => {
+            try {
+                const hits = await ft.search(libraryDbId, suggestionQuery.localQuery, 10);
+                if (cancelled) return;
+                const local = (Array.isArray(hits) ? hits : []).map(hit => {
+                    const title = String(hit?.title || ""), haystack = `${title} ${String(hit?.snippet || "")}`.toLowerCase();
+                    return {
+                        docId: hit?.id ?? hit?.docId,
+                        title: title,
+                        kind: "search",
+                        sources: [ "search" ],
+                        matchedTerms: suggestionQuery.terms.filter(term => haystack.includes(String(term).toLowerCase()))
+                    };
+                });
+                const shaped = shapeLibraryCandidates({ local: local }, { limit: 6 });
+                setSuggestionState({
+                    status: shaped.items.length > 0 ? "ready" : "empty",
+                    items: shaped.items,
+                    groups: shaped.groups
+                });
+            } catch (error) {
+                if (cancelled) return;
+                at.warn("Library suggestions failed", {
+                    error: error
+                }, "ArticleReaderModal"), setSuggestionState({
+                    status: "error",
+                    items: [],
+                    groups: []
+                });
+            }
+        })();
+        return () => {
+            cancelled = !0;
+        };
+    }, [ isOpen, libraryDbId, suggestionKey ]);
     const contentRef = i.useRef(null), remapLibraryAssetPrefix = i.useCallback(e => {
         const t = libraryResourceIdRef.current;
         return t && libraryDbId && t !== libraryDbId ? e.split(`local:${libraryDbId}/`).join(`local:${t}/`) : e;
@@ -11530,7 +11613,16 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
                 setIsLoading(!1);
             }
         }
-    }, [ libraryDbId, remapLibraryAssetPrefix ]), windowBgColor = isDark ? "#1a1a2e" : "#ffffff", windowBorderColor = isDark ? "#2a2a4a" : "#d1d5db", headerBgColor = isDark ? "#16213e" : "#f0f4f8", contentFgColor = isDark ? "#e2e8f0" : "#1e293b", mutedFgColor = isDark ? "#94a3b8" : "#64748b", hoverBgColor = isDark ? "#2a2a4a" : "#e2e8f0", sidebarBgColor = isDark ? "#111827" : "#f8fafc", accentColor = "#3b82f6", activeEntryHighlightColor = isDark ? "#1e3a5f" : "#dbeafe";
+    }, [ libraryDbId, remapLibraryAssetPrefix ]), handleOpenSuggestion = i.useCallback(item => {
+        const docId = String(item?.docId || "");
+        // The guard refuses any id that was not in the shaped list this section
+        // rendered, and any stale library.
+        if (!docId || !suggestionLibraryKey || !suggestionGuard.isAllowed(docId, suggestionLibraryKey)) {
+            it.error("This suggested article is no longer available.");
+            return;
+        }
+        handleOpenSearchResult(docId);
+    }, [ suggestionGuard, suggestionLibraryKey, handleOpenSearchResult ]), windowBgColor = isDark ? "#1a1a2e" : "#ffffff", windowBorderColor = isDark ? "#2a2a4a" : "#d1d5db", headerBgColor = isDark ? "#16213e" : "#f0f4f8", contentFgColor = isDark ? "#e2e8f0" : "#1e293b", mutedFgColor = isDark ? "#94a3b8" : "#64748b", hoverBgColor = isDark ? "#2a2a4a" : "#e2e8f0", sidebarBgColor = isDark ? "#111827" : "#f8fafc", accentColor = "#3b82f6", activeEntryHighlightColor = isDark ? "#1e3a5f" : "#dbeafe";
     if (!isOpen) return null;
     const isPhoneViewport = viewportWidth < 640, effectiveWindowRect = isMaximized ? {
         x: 0,
@@ -11723,6 +11815,62 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
                         onMouseLeave: e => e.currentTarget.style.backgroundColor = "transparent",
                         children: e.text
                     }, t))
+                }) ]
+            }), suggestionQuery.localQuery && s.jsxs("div", {
+                className: "library-suggestions px-3 py-2 shrink-0",
+                style: {
+                    borderBottom: `1px solid ${windowBorderColor}`,
+                    backgroundColor: isDark ? "#0f172a" : "#f8fafc"
+                },
+                children: [ s.jsx("div", {
+                    className: "text-[11px] font-semibold uppercase tracking-wide mb-1.5",
+                    style: {
+                        color: mutedFgColor
+                    },
+                    children: "Suggested for this question"
+                }), "ready" === suggestionState.status ? s.jsx("div", {
+                    className: "flex flex-wrap gap-1.5",
+                    children: suggestionState.items.map((item, index) => s.jsxs("button", {
+                        type: "button",
+                        onClick: () => handleOpenSuggestion(item),
+                        className: "text-left px-2.5 py-1.5 rounded-md border text-xs transition-colors max-w-full",
+                        style: {
+                            color: contentFgColor,
+                            borderColor: windowBorderColor,
+                            backgroundColor: windowBgColor
+                        },
+                        onMouseEnter: e => e.currentTarget.style.backgroundColor = hoverBgColor,
+                        onMouseLeave: e => e.currentTarget.style.backgroundColor = windowBgColor,
+                        children: [ s.jsx("span", {
+                            className: "block font-medium truncate",
+                            children: item.title
+                        }), s.jsxs("span", {
+                            className: "flex items-center gap-1.5",
+                            children: [ item.why && s.jsx("span", {
+                                className: "opacity-70",
+                                children: item.why
+                            }), s.jsx("span", {
+                                className: "px-1 rounded",
+                                style: {
+                                    backgroundColor: activeEntryHighlightColor,
+                                    color: accentColor
+                                },
+                                children: item.badge
+                            }) ]
+                        }) ]
+                    }, `${item.source}-${item.docId || item.pmid || index}`))
+                }) : "idle" === suggestionState.status || "loading" === suggestionState.status ? s.jsx("p", {
+                    className: "text-xs",
+                    style: {
+                        color: mutedFgColor
+                    },
+                    children: "Finding related articles…"
+                }) : s.jsx("p", {
+                    className: "text-xs",
+                    style: {
+                        color: mutedFgColor
+                    },
+                    children: "No related articles found"
                 }) ]
             }), s.jsxs("div", {
                 className: "flex flex-1 overflow-hidden relative",
@@ -15938,7 +16086,8 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             initialArticleTitle: currentQuestion ? referencesByQuestionId[currentQuestionKey]?.find(e => !e.link)?.title || currentQuestion.topic || currentQuestion.system : void 0,
             initialDocId: citationTarget?.docId,
             libraryConfig: citationTarget?.config,
-            bankPath: dbPath
+            bankPath: dbPath,
+            suggestionContext: librarySuggestionContext(currentQuestion, isAnswered || submittedInExam[currentQuestionIndex], currentAnswerOptions)
         }) ]
     });
 }
@@ -21677,7 +21826,8 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             initialArticleTitle: currentQuestion ? referencesByQuestionId[currentQuestionKey]?.find(e => !e.link)?.title || currentQuestion.topic || currentQuestion.system : void 0,
             initialDocId: citationTarget?.docId,
             libraryConfig: citationTarget?.config,
-            bankPath: dbPath
+            bankPath: dbPath,
+            suggestionContext: librarySuggestionContext(currentQuestion, isAnswered || submittedInExam[currentQuestionIndex], currentAnswerOptions)
         }) ]
     });
 }

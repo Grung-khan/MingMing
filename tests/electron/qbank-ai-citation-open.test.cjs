@@ -19,7 +19,7 @@ test('ArticleReaderModal accepts initialDocId and libraryConfig', () => {
 
   assert.match(
     src,
-    /function ArticleReaderModal\(\{isOpen: isOpen, onClose: onClose, initialArticleTitle: initialArticleTitle, initialDocId: initialDocId, libraryConfig: libraryConfig, bankPath: bankPath\}\)/
+    /function ArticleReaderModal\(\{isOpen: isOpen, onClose: onClose, initialArticleTitle: initialArticleTitle, initialDocId: initialDocId, libraryConfig: libraryConfig, bankPath: bankPath, suggestionContext: suggestionContext\}\)/
   );
 });
 
