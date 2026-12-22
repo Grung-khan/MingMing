@@ -525,6 +525,54 @@ test('a citation scrolls the current document and opens any other through select
     assert.match(open, /selectArticle\(docId\)/);
 });
 
+test('a citation opened from the sheet or the full-screen chat closes it before revealing the article', () => {
+    const open = between(ADAPTER, 'const openAiCitation = citation => {', 'const readerAiPane');
+    const overlay = open.indexOf('const overlayChat = aiChatSheet || (aiChatOpen && isMobile);');
+    const close = open.indexOf('if (overlayChat) closeAiChat();');
+    const sameDoc = open.indexOf('String(docId) === String(article?.id)');
+    const select = open.indexOf('selectArticle(docId)');
+    assert.ok(overlay >= 0, 'the overlay modes are not detected');
+    assert.ok(close > overlay, 'the chat must close after the mode is known');
+    assert.ok(sameDoc > close, 'the same-document scroll must run after the close');
+    assert.ok(select > close, 'opening another document must run after the close');
+    // Split keeps the chat open and its thread intact: it is not an overlay.
+    assert.doesNotMatch(open, /aiChatSplit/);
+});
+
+test('the sheet and the full-screen chat have the dialog keyboard lifecycle', () => {
+    const effect = between(
+        ADAPTER,
+        'const aiChatOverlay = aiChatSheet || (aiChatOpen && isMobile);',
+        '}, [ aiChatOpen, aiChatSheet, isMobile ]);'
+    );
+    // Escape closes through the ref, so the handler never holds a stale close.
+    assert.match(effect, /if \("Escape" === ev\.key\) \{/);
+    assert.match(effect, /closeAiChatRef\.current && closeAiChatRef\.current\(\);/);
+    // Focus starts in the composer, not on the close button.
+    assert.match(effect, /const composer = node\.querySelector\("textarea:not\(\[disabled\]\), \[role='textbox'\]"\);/);
+    assert.match(effect, /\(composer \|\| focusables\(\)\[0\] \|\| node\)\.focus\?\.\(\);/);
+    // Tab is trapped: Shift+Tab from the first wraps to the last, Tab from the
+    // last wraps to the first.
+    assert.match(effect, /if \("Tab" !== ev\.key\) return;/);
+    assert.match(effect, /ev\.shiftKey && document\.activeElement === first/);
+    assert.match(effect, /!ev\.shiftKey && document\.activeElement === last && \(ev\.preventDefault\(\), first\.focus\(\)\)/);
+    // Restore only on a real close, never on a split/sheet mode switch.
+    assert.match(effect, /if \(aiChatOverlayRef\.current\) return;/);
+    assert.match(effect, /opener && opener\.focus && opener\.focus\(\);/);
+    assert.match(effect, /aiChatOpenerRef\.current = null;/);
+    // The split pane is not a dialog; the sheet and the portal are.
+    const sheet = between(ADAPTER, 'aiChatSheet && n.jsx("div", {', '}), aiChatOpen && isMobile');
+    assert.match(sheet, /ref: aiChatDialogRef/);
+    assert.match(sheet, /role: "dialog"/);
+    assert.match(sheet, /tabIndex: -1/);
+    const fullscreen = between(ADAPTER, 'aiChatOpen && isMobile && typeof document !== "undefined"', '}), document.body)');
+    assert.match(fullscreen, /ref: aiChatDialogRef/);
+    assert.match(fullscreen, /role: "dialog"/);
+    assert.match(fullscreen, /tabIndex: -1/);
+    const split = between(ADAPTER, 'aiChatSplit && n.jsxs(n.Fragment, {', '}), readerAiPane(aiChatEffectiveWidth)');
+    assert.doesNotMatch(split, /aiChatDialogRef/);
+});
+
 // ---- responsive presentation --------------------------------------------
 
 test('media stays mounted but hidden in split mode, so its state comes back on close', () => {

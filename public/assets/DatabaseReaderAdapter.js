@@ -6261,6 +6261,10 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         }
     });
     const [pinnedSelection, setPinnedSelection] = r.useState(null);
+    // The sheet and the full-screen chat are dialogs: this ref is the dialog
+    // node the keyboard lifecycle traps, the opener is the element focus goes
+    // back to, and the close ref keeps the Escape handler off a stale render.
+    const aiChatDialogRef = r.useRef(null), aiChatOpenerRef = r.useRef(null), closeAiChatRef = r.useRef(null);
     r.useEffect(() => onOpenSettings(() => setReaderSettingsOpen(v => !v)), []);
     // The chat width lives in the same MM_reader_settings object as every other
     // reader preference; only a completed resize writes it.
@@ -6292,6 +6296,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         setAiChatOpen(!1);
         setPinnedSelection(null);
     };
+    closeAiChatRef.current = closeAiChat;
     const toggleAiChat = () => {
         if (aiChatOpen) {
             closeAiChat();
@@ -6752,6 +6757,57 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
     const aiChatSplit = aiChatOpen && !isMobile && contentWidth >= 680;
     const aiChatSheet = aiChatOpen && !isMobile && contentWidth < 680;
     const aiChatEffectiveWidth = Math.min(aiChatMax, Math.max(300, aiChatWidth));
+    // The sheet and the full-screen chat are dialogs, so they get the same
+    // keyboard lifecycle the settings dialog has (UserSettings' useDialogA11y,
+    // implemented locally because importing it back would close a cycle):
+    // Escape closes, focus starts in the composer, Tab stays inside and the
+    // opener gets focus back on close. The split column is an ordinary pane and
+    // is never trapped. The overlay flag is read from a ref so a resize between
+    // split and sheet re-runs the effect without losing the original opener.
+    const aiChatOverlay = aiChatSheet || (aiChatOpen && isMobile);
+    const aiChatOverlayRef = r.useRef(aiChatOverlay);
+    aiChatOverlayRef.current = aiChatOverlay;
+    r.useEffect(() => {
+        if (!aiChatOpen || !aiChatOverlayRef.current) return;
+        const node = aiChatDialogRef.current;
+        if (!node) return;
+        if (!aiChatOpenerRef.current) aiChatOpenerRef.current = document.activeElement;
+        const opener = aiChatOpenerRef.current;
+        const selector = 'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])';
+        const focusables = () => Array.from(node.querySelectorAll(selector)).filter(el => !el.hasAttribute("disabled") && el.getClientRects().length);
+        const timer = setTimeout(() => {
+            const composer = node.querySelector("textarea:not([disabled]), [role='textbox']");
+            (composer || focusables()[0] || node).focus?.();
+        }, 0);
+        const onKey = ev => {
+            if ("Escape" === ev.key) {
+                ev.preventDefault();
+                closeAiChatRef.current && closeAiChatRef.current();
+                return;
+            }
+            if ("Tab" !== ev.key) return;
+            const items = focusables();
+            if (!items.length) {
+                ev.preventDefault();
+                node.focus?.();
+                return;
+            }
+            const first = items[0], last = items[items.length - 1];
+            ev.shiftKey && document.activeElement === first
+                ? (ev.preventDefault(), last.focus())
+                : !ev.shiftKey && document.activeElement === last && (ev.preventDefault(), first.focus());
+        };
+        document.addEventListener("keydown", onKey);
+        return () => {
+            clearTimeout(timer);
+            document.removeEventListener("keydown", onKey);
+            // A mode switch re-runs the effect while the dialog is still open:
+            // only a real close restores focus and clears the opener.
+            if (aiChatOverlayRef.current) return;
+            opener && opener.focus && opener.focus();
+            aiChatOpenerRef.current = null;
+        };
+    }, [ aiChatOpen, aiChatSheet, isMobile ]);
     // A citation for the open document scrolls it; any other document opens
     // through the same path the table of contents uses. Online citations are
     // not documents: their URL is rebuilt from the validated id the online
@@ -6778,6 +6834,11 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         }
         const docId = citation && citation.docId !== null && citation.docId !== undefined ? citation.docId : citation && citation.id;
         if (docId === null || docId === undefined || docId === "") return;
+        // The sheet and the full-screen chat cover the article: close them
+        // first so the citation is actually revealed. The split column leaves
+        // the article visible, so it stays open with its thread intact.
+        const overlayChat = aiChatSheet || (aiChatOpen && isMobile);
+        if (overlayChat) closeAiChat();
         if (String(docId) === String(article?.id)) {
             const container = contentContainerRef.current?.querySelector("main.article-reader-container.overflow-y-auto") || contentContainerRef.current?.querySelector(".overflow-y-auto");
             container && container.scrollTo({
@@ -7082,15 +7143,20 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                 }) ]
             }) ]
         }), aiChatSheet && n.jsx("div", {
+            ref: aiChatDialogRef,
             className: "mm-reader-ai-sheet",
             role: "dialog",
+            "aria-modal": "true",
             "aria-label": "AI chat",
+            tabIndex: -1,
             children: readerAiPane("100%")
         }), aiChatOpen && isMobile && typeof document !== "undefined" && _.createPortal(n.jsx("div", {
+            ref: aiChatDialogRef,
             className: "mm-reader-ai-fullscreen",
             role: "dialog",
             "aria-modal": "true",
             "aria-label": "AI chat",
+            tabIndex: -1,
             // The portal leaves the reader's --reader-* scope, so the page
             // theme tokens are re-applied here.
             style: getPageThemeCssVars(pageThemeColors),
