@@ -152,6 +152,42 @@ function patchNotebookCategory(e, t) {
     });
 }
 
+// AI-generated missed-question cards live in the same deck and card stores as
+// every other flashcard (the Flashcards tab reads these keys), so a separate
+// store would hide them. The deck is created once and reused afterwards.
+// ai-missed-deck:start
+const AI_MISSED_DECK_NAME = "AI - Missed questions";
+function ensureAiMissedDeck() {
+    const decks = readNotebookCategories();
+    const existing = decks.find(deck => deck && deck.name === AI_MISSED_DECK_NAME);
+    if (existing) return existing;
+    const deck = {
+        id: `deck_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+        name: AI_MISSED_DECK_NAME,
+        createdAt: Date.now(),
+        color: "#8b5cf6"
+    };
+    addNotebookCategory(deck);
+    return readNotebookCategories().find(entry => entry && entry.id === deck.id) || deck;
+}
+
+function saveAiMissedFlashcard({ front, back, metadata } = {}) {
+    const deck = ensureAiMissedDeck();
+    const source = metadata && "object" == typeof metadata ? metadata : {};
+    const card = {
+        ...source,
+        id: source.id || `mm${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
+        deckId: deck.id,
+        frontHtml: String(front || ""),
+        backHtml: String(back || ""),
+        tags: Array.isArray(source.tags) ? source.tags : [],
+        createdAt: source.createdAt || Date.now()
+    };
+    addDeckCategory(card);
+    return findCategoryById(card.id) ? { deck, card } : null;
+}
+// ai-missed-deck:end
+
 function filterDeckCategoriesByTags(e) {
     const t = readDeckCategories();
     // Legacy cards may have no tags field at all.
@@ -546,6 +582,7 @@ const FlashcardBankManager = new class {
                 frontHtml: t.frontHtml || "",
                 backHtml: t.backHtml || "",
                 title: "",
+                tags: Array.isArray(t.tags) ? t.tags : [],
                 hasImage: (t.frontImages?.length ?? 0) > 0 || (t.backImages?.length ?? 0) > 0
             }));
         } catch (s) {
@@ -635,6 +672,7 @@ const FlashcardBankManager = new class {
                 frontHtml: a.frontHtml || "",
                 backHtml: a.backHtml || "",
                 title: "",
+                tags: Array.isArray(a.tags) ? a.tags : [],
                 hasImage: (a.frontImages?.length ?? 0) > 0 || (a.backImages?.length ?? 0) > 0
             } : null;
         } catch (t) {
@@ -1404,4 +1442,4 @@ const FlashcardViewer = a.memo(({cardId: e, onClose: t, onCardChange: a, onEdit:
     });
 });
 
-export { FlashcardViewer, getSelectedDeckId, findCategoryById, addNotebookCategory, addDeckCategory, findNotesCategory, updateNotebookCategory, readNotebookCategories, removeNotebookCategory, patchNotebookCategory, removeCategoryById, readDeckCategories, FlashcardBankManager, filterDeckCategoriesByTags, isCardMarked, setSelectedDeckId, updateCategoryById, createCardMarkResolver, migrateCardMarks };
+export { FlashcardViewer, getSelectedDeckId, findCategoryById, addNotebookCategory, addDeckCategory, findNotesCategory, updateNotebookCategory, readNotebookCategories, removeNotebookCategory, patchNotebookCategory, removeCategoryById, readDeckCategories, FlashcardBankManager, filterDeckCategoriesByTags, isCardMarked, setSelectedDeckId, updateCategoryById, createCardMarkResolver, migrateCardMarks, ensureAiMissedDeck, saveAiMissedFlashcard };
