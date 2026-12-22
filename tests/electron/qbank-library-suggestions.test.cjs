@@ -149,7 +149,7 @@ test('the suggestion section stays inside the modal above the session chrome', (
 
   assert.match(modal, /zIndex: Z_LAYER\.sidebar/);
   assert.match(modal, /zIndex: Z_LAYER\.sidebar \+ 1/);
-  assert.match(modal, /\}\), document\.body\);/);
+  assert.match(modal, /\}\), portalTarget\) : null;/);
   assert.ok(
     modal.indexOf('library-suggestions') > modal.indexOf('w.createPortal'),
     'suggestions render inside the portaled modal'
