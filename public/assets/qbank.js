@@ -136,6 +136,7 @@ import { isBankPrefetchEnabled, setBankAiSettings } from "./qbank-ai-map.js";
 import { getBankLibraryKey } from "./qbank-ai-map.js";
 import { isAiLibraryAvailable, libraryOptionsFromResources, resolveSavedLibrary } from "./ai-library-grounding.js";
 import { buildLibrarySuggestionQuery, shapeLibraryCandidates, createAllowedDocIdGuard } from "./ai-library-suggest.js";
+import { hardenRecommendationCandidates, buildLibraryMatchQuery, mergeLibraryMatches, shapeStudyRecommendations, buildAiRecommendationInput, normalizeRecommendationTitle } from "./ai-study-recommend.js";
 import { buildLibraryGroundingHint, wrapLibraryToolData, buildCitationChips, describeToolEvent } from "./ai-library-grounding.js";
 import { createLibraryToolSession, buildLibraryToolDeclarations } from "./ai-library-tools.js";
 import { annotateLibraryQuotes } from "./ai-quote-highlight.js";
@@ -1683,6 +1684,105 @@ function useAiLibrarySelection({ progressKey: progressKey, bankId: bankId } = {}
         busy: busy,
         error: error,
         chooseLibrary: chooseLibrary
+    };
+}
+
+// AI picks: ranks the already-matched recommendation cards with one abortable
+// request. It opens no library session and never sees a marked answer or a
+// question id - the prompt material is built by buildAiRecommendationInput.
+function useAiStudyPicks({ recommendations: recommendations, topics: topics, libraryName: libraryName } = {}) {
+    const [state, setState] = i.useState({
+        status: "idle",
+        error: "",
+        ids: [],
+        order: []
+    }), controllerRef = i.useRef(null), latestRef = i.useRef({
+        recommendations: [],
+        topics: [],
+        libraryName: ""
+    });
+    latestRef.current = {
+        recommendations: Array.isArray(recommendations) ? recommendations : [],
+        topics: Array.isArray(topics) ? topics : [],
+        libraryName: "string" == typeof libraryName ? libraryName : ""
+    };
+    i.useEffect(() => () => {
+        controllerRef.current && controllerRef.current.abort();
+    }, []);
+    const abort = i.useCallback(() => {
+        const controller = controllerRef.current;
+        controllerRef.current = null, controller && controller.abort(), setState({
+            status: "idle",
+            error: "",
+            ids: [],
+            order: []
+        });
+    }, []), run = i.useCallback(async () => {
+        const latest = latestRef.current;
+        if (controllerRef.current || !latest.recommendations.length) return;
+        if (!geminiClient.isAvailable()) return void setState({
+            status: "error",
+            error: "AI features not configured. Add a Gemini API key in Settings.",
+            ids: [],
+            order: []
+        });
+        const controller = new AbortController;
+        controllerRef.current = controller, setState({
+            status: "running",
+            error: "",
+            ids: [],
+            order: []
+        });
+        try {
+            const titles = latest.recommendations.map(item => item.articleTitle), input = buildAiRecommendationInput({
+                missedQuestions: latest.topics,
+                referenceTitles: titles,
+                libraryName: latest.libraryName
+            }), topicsText = input.topics.map((entry, index) => `${index + 1}. ${entry.topic}${entry.snippet ? ` - ${entry.snippet}` : ""}`).join("\n"), prompt = [
+                input.instruction,
+                topicsText ? `Missed topics:\n${topicsText}` : "",
+                `Candidate articles:\n${titles.map(title => `- ${title}`).join("\n")}`,
+                "Reply with at most 3 article titles, one per line, most relevant first. Use the exact title text."
+            ].filter(Boolean).join("\n\n"), text = await geminiClient.generateChatResponse(prompt, [], {
+                maxOutputTokens: 512,
+                signal: controller.signal
+            });
+            if (controller.signal.aborted) return;
+            const picked = [];
+            for (const line of String(text || "").split(/\r?\n/)) {
+                const key = normalizeRecommendationTitle(line.replace(/^[\s\-*\d.)]+/, "")).key;
+                if (!key) continue;
+                const found = latest.recommendations.find(item => normalizeRecommendationTitle(item.articleTitle).key === key);
+                found && !picked.includes(found.articleId) && picked.push(found.articleId);
+            }
+            if (!picked.length) throw new Error("The AI returned no matching article. Try again.");
+            setState({
+                status: "done",
+                error: "",
+                ids: picked,
+                order: [ ...picked, ...latest.recommendations.map(item => item.articleId).filter(id => !picked.includes(id)) ]
+            });
+        } catch (error) {
+            isAbortLikeError(error) || controller.signal.aborted ? setState({
+                status: "idle",
+                error: "",
+                ids: [],
+                order: []
+            }) : setState({
+                status: "error",
+                error: error instanceof Error ? error.message : String(error),
+                ids: [],
+                order: []
+            });
+        } finally {
+            controllerRef.current === controller && (controllerRef.current = null);
+        }
+    }, []);
+    return {
+        state: state,
+        run: run,
+        abort: abort,
+        available: geminiClient.isAvailable()
     };
 }
 
@@ -5419,7 +5519,11 @@ function savedMissedQuestionIds(bankKey) {
 
 const MISSED_CARD_PROMPT_HASH = promptHash("flashcard.missed", getInternalPrompt("flashcard.missed"));
 
-function Hr({sessionTitle: sessionTitle, sessionId: sessionId, bankKey: bankKey, questions: questions, userScore: userScore, mode: mode, totalTime: totalTime, onHome: onHome, onReviewTest: onReviewTest, onPreviousTests: onPreviousTests, onReviewQuestions: onReviewQuestions, scoringResult: scoringResult, studyRecommendations: studyRecommendations, onArticleClick: onArticleClick, digestLookup: digestLookup}) {
+function Hr({sessionTitle: sessionTitle, sessionId: sessionId, bankKey: bankKey, questions: questions, userScore: userScore, mode: mode, totalTime: totalTime, onHome: onHome, onReviewTest: onReviewTest, onPreviousTests: onPreviousTests, onReviewQuestions: onReviewQuestions, scoringResult: scoringResult, studyRecommendations: studyRecommendations, onArticleClick: onArticleClick, digestLookup: digestLookup, studyRecommendationMessage: studyRecommendationMessage, aiPicks: aiPicks}) {
+    const aiPicksOrder = aiPicks && Array.isArray(aiPicks.order) ? aiPicks.order : [], aiPickedIds = aiPicks && Array.isArray(aiPicks.ids) ? aiPicks.ids : [], orderedStudyRecommendations = aiPicksOrder.length && Array.isArray(studyRecommendations) ? [ ...studyRecommendations ].sort((a, b) => {
+        const aIndex = aiPicksOrder.indexOf(a.articleId), bIndex = aiPicksOrder.indexOf(b.articleId);
+        return (aIndex < 0 ? aiPicksOrder.length : aIndex) - (bIndex < 0 ? aiPicksOrder.length : bIndex);
+    }) : studyRecommendations;
     const [correctnessFilter, setCorrectnessFilter] = i.useState("All"), incorrectCount = questions.filter(e => !1 === e.isCorrect).length, displayedQuestions = questions.filter(e => "All" === correctnessFilter || ("Correct" === correctnessFilter ? !0 === e.isCorrect : "Incorrect" === correctnessFilter ? !1 === e.isCorrect : "Omitted" !== correctnessFilter || null === e.isCorrect));
     // Wrong-answer digest: local to this results screen, never persisted. The
     // generate button is the only caller, one request per group, in order.
@@ -5827,22 +5931,44 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, bankKey: bankKey,
                             }) ]
                         }) ]
                     }) ]
-                }), studyRecommendations && studyRecommendations.length > 0 && s.jsxs("div", {
+                }), ((studyRecommendations && studyRecommendations.length > 0) || studyRecommendationMessage) && s.jsxs("div", {
                     className: "rounded-lg p-4 md:p-8 shadow-sm",
                     style: {
                         backgroundColor: "var(--bg-secondary)",
                         border: "1px solid var(--border-color)"
                     },
-                    children: [ s.jsx("h2", {
-                        className: "text-center font-medium mb-4 md:mb-6 text-sm md:text-base",
+                    children: [ s.jsxs("div", {
+                        className: "flex items-center justify-center gap-2 mb-4 md:mb-6 flex-wrap",
+                        children: [ s.jsx("h2", {
+                            className: "text-center font-medium text-sm md:text-base",
+                            style: {
+                                color: "var(--text-primary)"
+                            },
+                            children: "Study Recommendations"
+                        }), aiPicks?.available && aiPicks?.onRun && studyRecommendations && studyRecommendations.length > 0 && s.jsx("button", {
+                            type: "button",
+                            className: "px-2 py-0.5 rounded text-xs",
+                            style: {
+                                backgroundColor: "var(--bg-tertiary)",
+                                color: "var(--text-secondary)",
+                                border: "1px solid var(--border-color)",
+                                cursor: "pointer"
+                            },
+                            onClick: () => "running" === aiPicks.status ? aiPicks.onAbort?.() : aiPicks.onRun?.(),
+                            children: "running" === aiPicks.status ? "Stop AI picks" : "AI picks"
+                        }) ]
+                    }), aiPicks?.error && s.jsx("p", {
+                        role: "alert",
+                        className: "text-center text-xs mb-2",
                         style: {
-                            color: "var(--text-primary)"
+                            color: "var(--text-secondary)"
                         },
-                        children: "Study Recommendations"
-                    }), s.jsx("div", {
+                        children: aiPicks.error
+                    }), studyRecommendations && studyRecommendations.length > 0 ? s.jsx("div", {
                         className: "space-y-2 max-h-64 overflow-y-auto",
-                        children: studyRecommendations.map(e => s.jsxs("button", {
+                        children: orderedStudyRecommendations.map(e => s.jsxs("button", {
                             className: "flex items-center gap-3 px-3 py-2 rounded w-full text-left transition-all duration-150",
+                            title: e.why,
                             style: {
                                 backgroundColor: "var(--bg-tertiary)",
                                 ...onArticleClick ? {
@@ -5873,6 +5999,13 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, bankKey: bankKey,
                                     color: "var(--text-primary)"
                                 },
                                 children: e.articleTitle
+                            }), aiPickedIds.includes(e.articleId) && s.jsx("span", {
+                                className: "flex-shrink-0 px-2 py-0.5 rounded text-xs",
+                                style: {
+                                    backgroundColor: "var(--accent-primary)",
+                                    color: "var(--mm-accent-ink, var(--primary-foreground, #fff))"
+                                },
+                                children: "AI"
                             }), onArticleClick && s.jsx(q, {
                                 className: "flex-shrink-0 w-4 h-4",
                                 style: {
@@ -5888,6 +6021,12 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, bankKey: bankKey,
                                 children: "Library"
                             }) ]
                         }, e.articleId))
+                    }) : s.jsx("p", {
+                        className: "text-center text-xs",
+                        style: {
+                            color: "var(--text-secondary)"
+                        },
+                        children: studyRecommendationMessage
                     }) ]
                 }) ]
             }), hasIncorrectAnswers && s.jsxs("div", {
@@ -11312,6 +11451,179 @@ function buildReferenceLibraryConfig(resource, libraryId) {
     };
 }
 
+// ---- Study recommendations (one builder shared by every session root) ----
+const STUDY_RECOMMENDATION_LIMIT = 10;
+const STUDY_RECOMMENDATION_CANDIDATE_LIMIT = 10;
+const STUDY_RECOMMENDATION_HITS_PER_QUERY = 5;
+
+// The library a recommendation may open: the bank's own AI library choice
+// first, then the reference library mapping. The question bank itself is never
+// a candidate - a recommendation is a library article.
+async function resolveStudyRecommendationLibrary(progressKey, bankPath) {
+    const savedKey = getBankLibraryKey(progressKey);
+    if (savedKey) {
+        try {
+            const catalog = await rt.getCatalog() || [], options = libraryOptionsFromResources(catalog), { option } = resolveSavedLibrary(options, savedKey);
+            if (option) {
+                const libraryKey = String(option.key), libraryDbId = await ft.registerLocalDatabase(libraryKey);
+                if (libraryDbId) {
+                    let config = ft.getConfig(libraryKey);
+                    if (!config && option.resource) {
+                        ft.registerDatabase(buildReferenceLibraryConfig(option.resource, libraryKey)), config = ft.getConfig(libraryKey);
+                    }
+                    return {
+                        libraryKey: libraryKey,
+                        libraryName: option.name || libraryKey,
+                        libraryDbId: libraryDbId,
+                        libraryConfig: config || null,
+                        source: "ai-map"
+                    };
+                }
+            } else at.info("Bank AI library is not installed; using the reference library", {
+                libraryKey: savedKey
+            }, "StudyRecommendations");
+        } catch (error) {
+            at.warn("Could not open the bank AI library", {
+                libraryKey: savedKey,
+                error: error instanceof Error ? error.message : String(error)
+            }, "StudyRecommendations");
+        }
+    }
+    try {
+        const resolved = await resolveReferenceLibrary(bankPath);
+        if (!resolved.library) return null;
+        const libraryKey = String(resolved.library.id), libraryDbId = await ft.registerLocalDatabase(libraryKey);
+        if (!libraryDbId) return null;
+        let config = ft.getConfig(libraryKey);
+        if (!config && resolved.libraryResource) {
+            ft.registerDatabase(buildReferenceLibraryConfig(resolved.libraryResource, libraryKey)), config = ft.getConfig(libraryKey);
+        }
+        return {
+            libraryKey: libraryKey,
+            libraryName: resolved.library.name || libraryKey,
+            libraryDbId: libraryDbId,
+            libraryConfig: config || null,
+            source: "reference"
+        };
+    } catch (error) {
+        at.warn("Could not open the reference library", {
+            error: error instanceof Error ? error.message : String(error)
+        }, "StudyRecommendations");
+        return null;
+    }
+}
+
+// One shared builder for both session roots. Reads the bank's own Refs entries
+// for missed/omitted questions, hardens the titles, matches them in exactly one
+// library, and keeps only guarded doc ids. Never throws.
+async function buildStudyRecommendations({ bankDbId: bankDbId, bankPath: bankPath, progressKey: progressKey, questions: questions, selectedAnswerByIndex: selectedAnswerByIndex, referencesByQuestionId: referencesByQuestionId } = {}) {
+    const outcome = {
+        items: [],
+        message: "",
+        topics: [],
+        source: "",
+        libraryKey: "",
+        libraryName: "",
+        libraryConfig: null
+    };
+    try {
+        const list = Array.isArray(questions) ? questions : [], answers = selectedAnswerByIndex && "object" == typeof selectedAnswerByIndex ? selectedAnswerByIndex : {}, cachedReferences = referencesByQuestionId && "object" == typeof referencesByQuestionId ? referencesByQuestionId : {}, references = [], topics = [], missedQuestionIds = [];
+        for (let index = 0; index < list.length; index += 1) {
+            const question = list[index];
+            if (!question) continue;
+            const correct = void 0 !== answers[index] ? answers[index] === question.correct_answer : null;
+            if (!0 === correct) continue;
+            const questionId = String(question.question_id || question.id || "");
+            if (!questionId) continue;
+            missedQuestionIds.push(questionId);
+            // Only classification and a stem snippet: never the marked state,
+            // the chosen answer, the correct answer or the question id.
+            topics.push({
+                topic: question.topic || question.system || question.discipline || "",
+                system: question.system || "",
+                discipline: question.discipline || "",
+                stem: question.question_text || question.stem || ""
+            });
+            let refs = cachedReferences[questionId];
+            if (!refs) {
+                try {
+                    refs = await ft.getReferences(bankDbId, questionId);
+                } catch (_) {
+                    refs = [];
+                }
+            }
+            for (const ref of Array.isArray(refs) ? refs : []) {
+                if (!ref || ref.link || !ref.title) continue;
+                references.push({
+                    title: ref.title,
+                    questionId: questionId
+                });
+            }
+        }
+        outcome.topics = topics;
+        const candidates = hardenRecommendationCandidates({
+            references: references,
+            missedQuestionIds: missedQuestionIds,
+            perTitleLimit: STUDY_RECOMMENDATION_CANDIDATE_LIMIT
+        });
+        if (!candidates.length) return outcome;
+        const library = await resolveStudyRecommendationLibrary(progressKey, bankPath);
+        if (!library) {
+            outcome.message = "No library linked for study recommendations";
+            return outcome;
+        }
+        outcome.source = library.source, outcome.libraryKey = library.libraryKey, outcome.libraryName = library.libraryName, outcome.libraryConfig = library.libraryConfig;
+        at.info("Resolved study recommendation library", {
+            libraryKey: library.libraryKey,
+            source: library.source
+        }, "StudyRecommendations");
+        const hits = [];
+        await Promise.all(candidates.map(async candidate => {
+            const query = buildLibraryMatchQuery(candidate.title);
+            if (!query) return;
+            try {
+                const rows = await ft.search(library.libraryDbId, query, STUDY_RECOMMENDATION_HITS_PER_QUERY);
+                for (const row of Array.isArray(rows) ? rows : []) hits.push({
+                    docId: row.id,
+                    title: row.title,
+                    snippet: row.snippet,
+                    forTitle: candidate.title
+                });
+            } catch (error) {
+                at.warn("Library match failed", {
+                    title: candidate.title,
+                    error: error instanceof Error ? error.message : String(error)
+                }, "StudyRecommendations");
+            }
+        }));
+        const guard = createAllowedDocIdGuard(hits, library.libraryKey), cards = mergeLibraryMatches({
+            candidates: candidates,
+            libraryHits: hits,
+            allowedDocId: {
+                guard: guard,
+                libraryKey: library.libraryKey
+            }
+        });
+        outcome.items = shapeStudyRecommendations(cards, {
+            limit: STUDY_RECOMMENDATION_LIMIT
+        });
+        if (!outcome.items.length) outcome.message = `No related articles found in ${library.libraryName}`;
+        at.info("Built study recommendations", {
+            source: library.source,
+            libraryKey: library.libraryKey,
+            candidateCount: candidates.length,
+            hitCount: hits.length,
+            recommendationCount: outcome.items.length
+        }, "StudyRecommendations");
+        return outcome;
+    } catch (error) {
+        at.warn("Study recommendations failed", {
+            error: error instanceof Error ? error.message : String(error)
+        }, "StudyRecommendations");
+        return outcome;
+    }
+}
+
 function openPreferenceSettings(tab) {
     try {
         window.dispatchEvent(new CustomEvent("mm-open-settings", { detail: { tab: tab || "preferences" } }));
@@ -14562,7 +14874,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         return Array.from({
             length: e.blocks
         }, (e, r) => r < s ? t + 1 : t);
-    }(usmleConfig) : null, totalBlocks = usmleConfig?.blocks ?? 0, [currentBlock, setCurrentBlock] = i.useState(0), [blockTimeRemaining, setBlockTimeRemaining] = i.useState(usmleConfig ? 60 * usmleConfig.blockTimeMinutes : 0), [breakTimeRemaining, setBreakTimeRemaining] = i.useState(usmleConfig ? 60 * usmleConfig.totalBreakMinutes : 0), [examPhase, setExamPhase] = i.useState("block"), [blockAnswers, setBlockAnswers] = i.useState([]), allQuestionsRef = i.useRef([]), allAnswersRef = i.useRef({}), usmleResultsRef = i.useRef([]), [isEndBlockModalOpen, setIsEndBlockModalOpen] = i.useState(!1), [isMediaViewerOpen, setIsMediaViewerOpen] = i.useState(!1), [clickedMedia, setClickedMedia] = i.useState(null), [isMediaGalleryOpen, setIsMediaGalleryOpen] = i.useState(!1), [mediaGalleryItems, setMediaGalleryItems] = i.useState([]), [mediaGalleryIndex, setMediaGalleryIndex] = i.useState(0), [mediaViewedIndexes, setMediaViewedIndexes] = i.useState(new Set), [questionAudioFiles, setQuestionAudioFiles] = i.useState([]), [explanationAudioFiles, setExplanationAudioFiles] = i.useState([]), [referencesByQuestionId, setReferencesByQuestionId] = i.useState({}), [referencesReadyKey, setReferencesReadyKey] = i.useState(""), [referencesError, setReferencesError] = i.useState(null), [isLibraryArticleOpen, setIsLibraryArticleOpen] = i.useState(!1), [libraryArticleTitle, setLibraryArticleTitle] = i.useState(), [studyRecommendations, setStudyRecommendations] = i.useState([]), [eliminatedAnswers, setEliminatedAnswers] = i.useState({}), [isFlashcardCreatorOpen, setIsFlashcardCreatorOpen] = i.useState(!1), [isFlashcardCreatorMinimized, setIsFlashcardCreatorMinimized] = i.useState(!1), {openNotebook: openNotebook} = _t(), [pendingFlashcard, setPendingFlashcard] = i.useState({
+    }(usmleConfig) : null, totalBlocks = usmleConfig?.blocks ?? 0, [currentBlock, setCurrentBlock] = i.useState(0), [blockTimeRemaining, setBlockTimeRemaining] = i.useState(usmleConfig ? 60 * usmleConfig.blockTimeMinutes : 0), [breakTimeRemaining, setBreakTimeRemaining] = i.useState(usmleConfig ? 60 * usmleConfig.totalBreakMinutes : 0), [examPhase, setExamPhase] = i.useState("block"), [blockAnswers, setBlockAnswers] = i.useState([]), allQuestionsRef = i.useRef([]), allAnswersRef = i.useRef({}), usmleResultsRef = i.useRef([]), [isEndBlockModalOpen, setIsEndBlockModalOpen] = i.useState(!1), [isMediaViewerOpen, setIsMediaViewerOpen] = i.useState(!1), [clickedMedia, setClickedMedia] = i.useState(null), [isMediaGalleryOpen, setIsMediaGalleryOpen] = i.useState(!1), [mediaGalleryItems, setMediaGalleryItems] = i.useState([]), [mediaGalleryIndex, setMediaGalleryIndex] = i.useState(0), [mediaViewedIndexes, setMediaViewedIndexes] = i.useState(new Set), [questionAudioFiles, setQuestionAudioFiles] = i.useState([]), [explanationAudioFiles, setExplanationAudioFiles] = i.useState([]), [referencesByQuestionId, setReferencesByQuestionId] = i.useState({}), [referencesReadyKey, setReferencesReadyKey] = i.useState(""), [referencesError, setReferencesError] = i.useState(null), [isLibraryArticleOpen, setIsLibraryArticleOpen] = i.useState(!1), [libraryArticleTitle, setLibraryArticleTitle] = i.useState(), [studyRecommendations, setStudyRecommendations] = i.useState([]), [studyRecommendationInfo, setStudyRecommendationInfo] = i.useState({ message: "", libraryName: "", topics: [] }), [studyRecommendationLibraryConfig, setStudyRecommendationLibraryConfig] = i.useState(null), aiStudyPicks = useAiStudyPicks({ recommendations: studyRecommendations, topics: studyRecommendationInfo.topics, libraryName: studyRecommendationInfo.libraryName }), [eliminatedAnswers, setEliminatedAnswers] = i.useState({}), [isFlashcardCreatorOpen, setIsFlashcardCreatorOpen] = i.useState(!1), [isFlashcardCreatorMinimized, setIsFlashcardCreatorMinimized] = i.useState(!1), {openNotebook: openNotebook} = _t(), [pendingFlashcard, setPendingFlashcard] = i.useState({
         active: !1,
         side: "front"
     }), [uiPreferences, setUiPreferences] = i.useState(() => {
@@ -15816,8 +16128,22 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                 onReviewQuestions: startReviewMode,
                 scoringResult: scoringResult,
                 studyRecommendations: studyRecommendations.length > 0 ? studyRecommendations : void 0,
+                studyRecommendationMessage: studyRecommendationInfo.message,
+                aiPicks: {
+                    available: aiStudyPicks.available,
+                    status: aiStudyPicks.state.status,
+                    error: aiStudyPicks.state.error,
+                    ids: aiStudyPicks.state.ids,
+                    order: aiStudyPicks.state.order,
+                    onRun: aiStudyPicks.run,
+                    onAbort: aiStudyPicks.abort
+                },
                 onArticleClick: studyRecommendations.length > 0 ? (e, t) => {
-                    setLibraryArticleTitle(t), setIsLibraryArticleOpen(!0);
+                    const recommendation = studyRecommendations.find(item => item.articleId === e), target = recommendation?.docId && studyRecommendationLibraryConfig ? {
+                        docId: recommendation.docId,
+                        config: studyRecommendationLibraryConfig
+                    } : null;
+                    setLibraryArticleTitle(t), setCitationTarget(target), setIsLibraryArticleOpen(!0);
                 } : void 0,
                 digestLookup: buildBlockDigestLookup(questions, answersByQuestionId, selectedAnswerByIndex)
             }), s.jsx(ArticleReaderModal, {
@@ -16391,51 +16717,38 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                         });
                     }
                 }
-                if (qbankCapabilitiesFor(bankId, platform).has(QbCap.REFERENCE_RECOMMENDATIONS) && dbPath?.toLowerCase().startsWith("local:")) try {
-                    const e = await resolveDbId(), t = questions.filter((e, t) => {
-                        const s = void 0 !== selectedAnswerByIndex[t] ? selectedAnswerByIndex[t] === e.correct_answer : null;
-                        return !1 === s || null === s;
-                    }).map(e => String(e.question_id || e.id));
-                    if (e) {
-                        const s = new Map;
-                        if (await Promise.all(questions.map(async (t, r) => {
-                            const a = void 0 !== selectedAnswerByIndex[r] ? selectedAnswerByIndex[r] === t.correct_answer : null;
-                            if (!1 !== a && null !== a) return;
-                            const n = String(t.question_id || t.id);
-                            try {
-                                let t = referencesByQuestionId[n];
-                                t || (t = (await ft.getReferences(e, n)).map(e => ({
-                                    title: e.title,
-                                    link: e.link
-                                }))), t.filter(e => !e.link && e.title).forEach(e => {
-                                    const t = s.get(e.title);
-                                    t ? t.count++ : s.set(e.title, {
-                                        title: e.title,
-                                        count: 1
-                                    });
-                                });
-                            } catch {}
-                        })), s.size > 0) {
-                            const r = [ ...s.entries() ].map(([e, {count: t}]) => ({
-                                articleId: e,
-                                articleTitle: e,
-                                count: t
-                            })).sort((e, t) => t.count - e.count).slice(0, 10);
-                            at.info("Built UWorld study recommendations", {
-                                targetDbId: e,
-                                incorrectOrOmittedQuestionIds: t,
-                                recommendationCount: r.length,
-                                recommendations: r
-                            }, "NBMEQuizInterface"), setStudyRecommendations(r);
-                        } else at.info("No UWorld study recommendations found", {
-                            targetDbId: e,
-                            incorrectOrOmittedQuestionIds: t
-                        }, "NBMEQuizInterface");
-                    } else at.info("Unable to resolve UWorld reference database", {
-                        dbPath: dbPath,
-                        incorrectOrOmittedQuestionIds: t
-                    }, "NBMEQuizInterface");
-                } catch {}
+                if (qbankCapabilitiesFor(bankId, platform).has(QbCap.REFERENCE_RECOMMENDATIONS) && dbPath?.toLowerCase().startsWith("local:")) {
+                    setStudyRecommendations([]), setStudyRecommendationInfo({
+                        message: "",
+                        libraryName: "",
+                        topics: []
+                    }), setStudyRecommendationLibraryConfig(null);
+                    (async () => {
+                        try {
+                            const bankDbId = await resolveDbId();
+                            if (!bankDbId) return void at.info("Unable to resolve the question bank database", {
+                                dbPath: dbPath
+                            }, "StudyRecommendations");
+                            const outcome = await buildStudyRecommendations({
+                                bankDbId: bankDbId,
+                                bankPath: dbPath,
+                                progressKey: progressKey,
+                                questions: questions,
+                                selectedAnswerByIndex: selectedAnswerByIndex,
+                                referencesByQuestionId: referencesByQuestionId
+                            });
+                            setStudyRecommendations(outcome.items), setStudyRecommendationInfo({
+                                message: outcome.message,
+                                libraryName: outcome.libraryName,
+                                topics: outcome.topics
+                            }), setStudyRecommendationLibraryConfig(outcome.libraryConfig || null);
+                        } catch (error) {
+                            at.warn("Study recommendations failed", {
+                                error: error instanceof Error ? error.message : String(error)
+                            }, "StudyRecommendations");
+                        }
+                    })();
+                }
                 setShowResults(!0);
             },
             onCancel: () => setIsEndBlockModalOpen(!1),
@@ -20320,7 +20633,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
     }(), pageThemeColors = "mingming" === currentAppearance ? MINGMING_PAGE_THEMES[loadUiPreferences().mingmingPageTheme] : null, pageIsDark = pageThemeColors ? pageThemeColors.isDark : isDark, mediaStylesCss = i.useMemo(() => `\n  .uworld-question-content img,\n  .uworld-explanation-content img {\n    max-width: 60% !important;\n    max-height: 350px;\n    width: auto !important;\n    height: auto !important;\n    display: block;\n    margin: 2em auto;\n    border-radius: 8px;\n    box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.15);\n    transition: transform 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), box-shadow 0.3s ease;\n    border: 3px solid ${themeTokens.accent || themeTokens.border};\n    cursor: zoom-in;\n    background-color: ${themeTokens.contentBg};\n    padding: 4px;\n    object-fit: contain;\n  }\n\n  .uworld-question-content img:hover,\n  .uworld-explanation-content img:hover {\n    transform: scale(1.02);\n    box-shadow: 0 20px 40px -12px rgba(0, 0, 0, 0.25);\n  }\n\n  .uworld-answer-content img {\n    max-width: 100% !important;\n    max-height: 200px !important;\n    width: auto !important;\n    height: auto !important;\n    display: block;\n    margin: 1em 0;\n    border-radius: 6px;\n    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);\n    border: 2px solid ${themeTokens.border};\n    cursor: zoom-in;\n    background-color: ${themeTokens.contentBg};\n    padding: 2px;\n    object-fit: contain;\n  }\n\n  .uworld-answer-content img:hover {\n    transform: scale(1.05);\n    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);\n    transition: all 0.2s ease;\n  }\n\n  @media (max-width: 768px) {\n    .uworld-question-content img,\n    .uworld-explanation-content img {\n      max-width: 85vw !important;\n      max-height: 400px;\n      box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.1);\n    }\n  }\n\n  .uworld-question-content,\n  .uworld-question-content *,\n  .uworld-explanation-content,\n  .uworld-explanation-content * {\n    color: ${themeTokens.contentText} !important;\n    -webkit-font-smoothing: antialiased;\n    -moz-osx-font-smoothing: grayscale;\n    text-rendering: optimizeLegibility;\n    font-weight: 400;\n  }\n\n  .uworld-question-content strong,\n  .uworld-explanation-content strong,\n  .uworld-question-content b,\n  .uworld-explanation-content b {\n    font-weight: 600 !important;\n  }\n\n  /* Tables are styled in qbank.css: article-style frames, shaded header\n     rows, zebra stripes and no inner grid, shared by both skins. */\n\n  /* Hide spacer/sizing rows used in NBME table HTML */\n  .uworld-question-content tr[style*="height:1px"],\n  .uworld-question-content tr[style*="height: 1px"],\n  .uworld-question-content tr[style*="height:3px"],\n  .uworld-question-content tr[style*="height: 3px"],\n  .uworld-explanation-content tr[style*="height:1px"],\n  .uworld-explanation-content tr[style*="height: 1px"],\n  .uworld-explanation-content tr[style*="height:3px"],\n  .uworld-explanation-content tr[style*="height: 3px"] {\n    display: none !important;\n  }\n\n  /* Make anchor tags selectable and prevent link-drag behavior */\n  .uworld-question-content a,\n  .uworld-explanation-content a {\n    user-select: text !important;\n    -webkit-user-select: text !important;\n    -webkit-user-drag: none;\n  }\n`, [ themeTokens ]), {user: user} = et(), userId = user?.id || "anonymous", questionContentRef = i.useRef(null), aiQuestionContainerRef = i.useRef(null), rootRef = i.useRef(null), createdObjectUrlsRef = i.useRef([]), transientStateRef = i.useRef(readTransientCache(sessionId)), transientRestoredRef = i.useRef(!1), {showMobileNav: _, setShowMobileNav: P} = useSwipeNavigation({
         edge: "right",
         enabled: isMobile
-    }), [currentQuestionIndex, setCurrentQuestionIndex] = i.useState(0), [questions, setQuestions] = i.useState([]), [answersByQuestionId, setAnswersByQuestionId] = i.useState({}), [selectedAnswerByIndex, setSelectedAnswerByIndex] = i.useState({}), [answeredByIndex, setAnsweredByIndex] = i.useState({}), [submittedInExam, setSubmittedInExam] = i.useState({}), [markedQuestionIndexes, setMarkedQuestionIndexes] = i.useState(new Set), [isLoadingQuestions, setIsLoadingQuestions] = i.useState(!0), [showResults, setShowResults] = i.useState(!1), [finalTotalTime, setFinalTotalTime] = i.useState(0), [isResuming, setIsResuming] = i.useState(!!resumeSessionId || !!readTransientCache(sessionId)), [activeSessionId, setActiveSessionId] = i.useState(null), [scoringResult, setScoringResult] = i.useState(void 0), [isReviewMode, setIsReviewMode] = i.useState(!1), [reviewQueue, setReviewQueue] = i.useState([]), [reviewPosition, setReviewPosition] = i.useState(0), [loadedQuestionCount, setLoadedQuestionCount] = i.useState(0), [isLoadingMore, setIsLoadingMore] = i.useState(!1), [elapsedTime, setElapsedTime] = i.useState(0), totalTimeRef = i.useRef(0), [isTimerPaused, setIsTimerPaused] = i.useState(!1), [isEndBlockModalOpen, setIsEndBlockModalOpen] = i.useState(!1), [timeSpentByIndex, setTimeSpentByIndex] = i.useState({}), [isMediaViewerOpen, setIsMediaViewerOpen] = i.useState(!1), [clickedMedia, setClickedMedia] = i.useState(null), [isMediaGalleryOpen, setIsMediaGalleryOpen] = i.useState(!1), [mediaGalleryItems, setMediaGalleryItems] = i.useState([]), [mediaGalleryIndex, setMediaGalleryIndex] = i.useState(0), [mediaViewedIndexes, setMediaViewedIndexes] = i.useState(new Set), [questionAudioFiles, setQuestionAudioFiles] = i.useState([]), [explanationAudioFiles, setExplanationAudioFiles] = i.useState([]), [referencesByQuestionId, setReferencesByQuestionId] = i.useState({}), [referencesReadyKey, setReferencesReadyKey] = i.useState(""), [referencesError, setReferencesError] = i.useState(null), [isLibraryArticleOpen, setIsLibraryArticleOpen] = i.useState(!1), [libraryArticleTitle, setLibraryArticleTitle] = i.useState(), [studyRecommendations, setStudyRecommendations] = i.useState([]), [eliminatedAnswers, Je] = i.useState({}), toggleEliminatedAnswer = (e, t) => {
+    }), [currentQuestionIndex, setCurrentQuestionIndex] = i.useState(0), [questions, setQuestions] = i.useState([]), [answersByQuestionId, setAnswersByQuestionId] = i.useState({}), [selectedAnswerByIndex, setSelectedAnswerByIndex] = i.useState({}), [answeredByIndex, setAnsweredByIndex] = i.useState({}), [submittedInExam, setSubmittedInExam] = i.useState({}), [markedQuestionIndexes, setMarkedQuestionIndexes] = i.useState(new Set), [isLoadingQuestions, setIsLoadingQuestions] = i.useState(!0), [showResults, setShowResults] = i.useState(!1), [finalTotalTime, setFinalTotalTime] = i.useState(0), [isResuming, setIsResuming] = i.useState(!!resumeSessionId || !!readTransientCache(sessionId)), [activeSessionId, setActiveSessionId] = i.useState(null), [scoringResult, setScoringResult] = i.useState(void 0), [isReviewMode, setIsReviewMode] = i.useState(!1), [reviewQueue, setReviewQueue] = i.useState([]), [reviewPosition, setReviewPosition] = i.useState(0), [loadedQuestionCount, setLoadedQuestionCount] = i.useState(0), [isLoadingMore, setIsLoadingMore] = i.useState(!1), [elapsedTime, setElapsedTime] = i.useState(0), totalTimeRef = i.useRef(0), [isTimerPaused, setIsTimerPaused] = i.useState(!1), [isEndBlockModalOpen, setIsEndBlockModalOpen] = i.useState(!1), [timeSpentByIndex, setTimeSpentByIndex] = i.useState({}), [isMediaViewerOpen, setIsMediaViewerOpen] = i.useState(!1), [clickedMedia, setClickedMedia] = i.useState(null), [isMediaGalleryOpen, setIsMediaGalleryOpen] = i.useState(!1), [mediaGalleryItems, setMediaGalleryItems] = i.useState([]), [mediaGalleryIndex, setMediaGalleryIndex] = i.useState(0), [mediaViewedIndexes, setMediaViewedIndexes] = i.useState(new Set), [questionAudioFiles, setQuestionAudioFiles] = i.useState([]), [explanationAudioFiles, setExplanationAudioFiles] = i.useState([]), [referencesByQuestionId, setReferencesByQuestionId] = i.useState({}), [referencesReadyKey, setReferencesReadyKey] = i.useState(""), [referencesError, setReferencesError] = i.useState(null), [isLibraryArticleOpen, setIsLibraryArticleOpen] = i.useState(!1), [libraryArticleTitle, setLibraryArticleTitle] = i.useState(), [studyRecommendations, setStudyRecommendations] = i.useState([]), [studyRecommendationInfo, setStudyRecommendationInfo] = i.useState({ message: "", libraryName: "", topics: [] }), [studyRecommendationLibraryConfig, setStudyRecommendationLibraryConfig] = i.useState(null), aiStudyPicks = useAiStudyPicks({ recommendations: studyRecommendations, topics: studyRecommendationInfo.topics, libraryName: studyRecommendationInfo.libraryName }), [eliminatedAnswers, Je] = i.useState({}), toggleEliminatedAnswer = (e, t) => {
         Je(s => {
             const r = new Set(s[e] || []);
             return r.has(t) ? r.delete(t) : r.add(t), {
@@ -21475,8 +21788,22 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                 onReviewQuestions: startReviewMode,
                 scoringResult: scoringResult,
                 studyRecommendations: studyRecommendations.length > 0 ? studyRecommendations : void 0,
+                studyRecommendationMessage: studyRecommendationInfo.message,
+                aiPicks: {
+                    available: aiStudyPicks.available,
+                    status: aiStudyPicks.state.status,
+                    error: aiStudyPicks.state.error,
+                    ids: aiStudyPicks.state.ids,
+                    order: aiStudyPicks.state.order,
+                    onRun: aiStudyPicks.run,
+                    onAbort: aiStudyPicks.abort
+                },
                 onArticleClick: studyRecommendations.length > 0 ? (e, t) => {
-                    setLibraryArticleTitle(t), setIsLibraryArticleOpen(!0);
+                    const recommendation = studyRecommendations.find(item => item.articleId === e), target = recommendation?.docId && studyRecommendationLibraryConfig ? {
+                        docId: recommendation.docId,
+                        config: studyRecommendationLibraryConfig
+                    } : null;
+                    setLibraryArticleTitle(t), setCitationTarget(target), setIsLibraryArticleOpen(!0);
                 } : void 0,
                 digestLookup: buildBlockDigestLookup(questions, answersByQuestionId, selectedAnswerByIndex)
             }), s.jsx(ArticleReaderModal, {
@@ -22068,51 +22395,38 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                         });
                     }
                 }
-                if (qbankCapabilitiesFor(bankId, platform).has(QbCap.REFERENCE_RECOMMENDATIONS) && dbPath?.toLowerCase().startsWith("local:")) try {
-                    const e = await resolveDbId(), t = questions.filter((e, t) => {
-                        const s = void 0 !== selectedAnswerByIndex[t] ? selectedAnswerByIndex[t] === e.correct_answer : null;
-                        return !1 === s || null === s;
-                    }).map(e => String(e.question_id || e.id));
-                    if (e) {
-                        const s = new Map;
-                        if (await Promise.all(questions.map(async (t, r) => {
-                            const a = void 0 !== selectedAnswerByIndex[r] ? selectedAnswerByIndex[r] === t.correct_answer : null;
-                            if (!1 !== a && null !== a) return;
-                            const n = String(t.question_id || t.id);
-                            try {
-                                let t = referencesByQuestionId[n];
-                                t || (t = (await ft.getReferences(e, n)).map(e => ({
-                                    title: e.title,
-                                    link: e.link
-                                }))), t.filter(e => !e.link && e.title).forEach(e => {
-                                    const t = s.get(e.title);
-                                    t ? t.count++ : s.set(e.title, {
-                                        title: e.title,
-                                        count: 1
-                                    });
-                                });
-                            } catch {}
-                        })), s.size > 0) {
-                            const r = [ ...s.entries() ].map(([e, {count: t}]) => ({
-                                articleId: e,
-                                articleTitle: e,
-                                count: t
-                            })).sort((e, t) => t.count - e.count).slice(0, 10);
-                            at.info("Built UWorld study recommendations", {
-                                targetDbId: e,
-                                incorrectOrOmittedQuestionIds: t,
-                                recommendationCount: r.length,
-                                recommendations: r
-                            }, "UWorldQuizInterface"), setStudyRecommendations(r);
-                        } else at.info("No UWorld study recommendations found", {
-                            targetDbId: e,
-                            incorrectOrOmittedQuestionIds: t
-                        }, "UWorldQuizInterface");
-                    } else at.info("Unable to resolve UWorld reference database", {
-                        dbPath: dbPath,
-                        incorrectOrOmittedQuestionIds: t
-                    }, "UWorldQuizInterface");
-                } catch {}
+                if (qbankCapabilitiesFor(bankId, platform).has(QbCap.REFERENCE_RECOMMENDATIONS) && dbPath?.toLowerCase().startsWith("local:")) {
+                    setStudyRecommendations([]), setStudyRecommendationInfo({
+                        message: "",
+                        libraryName: "",
+                        topics: []
+                    }), setStudyRecommendationLibraryConfig(null);
+                    (async () => {
+                        try {
+                            const bankDbId = await resolveDbId();
+                            if (!bankDbId) return void at.info("Unable to resolve the question bank database", {
+                                dbPath: dbPath
+                            }, "StudyRecommendations");
+                            const outcome = await buildStudyRecommendations({
+                                bankDbId: bankDbId,
+                                bankPath: dbPath,
+                                progressKey: progressKey,
+                                questions: questions,
+                                selectedAnswerByIndex: selectedAnswerByIndex,
+                                referencesByQuestionId: referencesByQuestionId
+                            });
+                            setStudyRecommendations(outcome.items), setStudyRecommendationInfo({
+                                message: outcome.message,
+                                libraryName: outcome.libraryName,
+                                topics: outcome.topics
+                            }), setStudyRecommendationLibraryConfig(outcome.libraryConfig || null);
+                        } catch (error) {
+                            at.warn("Study recommendations failed", {
+                                error: error instanceof Error ? error.message : String(error)
+                            }, "StudyRecommendations");
+                        }
+                    })();
+                }
                 setShowResults(!0);
             },
             onCancel: () => setIsEndBlockModalOpen(!1),
