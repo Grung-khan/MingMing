@@ -103,11 +103,35 @@ test('extractQuotedSpans: fenced code blocks are ignored', async () => {
     assert.equal(spans[0].quote, 'this quote lives outside the fence');
 });
 
-test('extractQuotedSpans: spans outside the length limits are skipped', async () => {
+test('extractQuotedSpans: short spans are skipped, long spans are kept and truncated', async () => {
     const { extractQuotedSpans, QUOTE_LIMITS } = await load();
     assert.deepEqual(extractQuotedSpans('"tiny"'), []);
-    assert.deepEqual(extractQuotedSpans(`"${'x'.repeat(QUOTE_LIMITS.maxChars + 1)}"`), []);
-    assert.equal(extractQuotedSpans(`"${'x'.repeat(QUOTE_LIMITS.maxChars)}"`).length, 1);
+
+    const atLimit = extractQuotedSpans(`"${'x'.repeat(QUOTE_LIMITS.maxChars)}"`);
+    assert.equal(atLimit.length, 1);
+    assert.equal(atLimit[0].longQuote, false);
+    assert.equal(atLimit[0].quote.length, QUOTE_LIMITS.maxChars);
+
+    const overLimit = extractQuotedSpans(`"${'x'.repeat(QUOTE_LIMITS.maxChars + 50)}"`);
+    assert.equal(overLimit.length, 1);
+    assert.equal(overLimit[0].longQuote, true);
+    assert.equal(overLimit[0].quote.length, QUOTE_LIMITS.maxChars);
+    assert.equal(overLimit[0].end - overLimit[0].start, QUOTE_LIMITS.maxChars + 52);
+});
+
+test('extractQuotedSpans: nested quotes yield only the outer span', async () => {
+    const { extractQuotedSpans } = await load();
+
+    const straight = 'He wrote "the outer "inner quote" remains" here.';
+    const straightSpans = extractQuotedSpans(straight);
+    assert.equal(straightSpans.length, 1);
+    assert.equal(straightSpans[0].quote, 'the outer "inner quote" remains');
+    assert.equal(straight.slice(straightSpans[0].start, straightSpans[0].end), '"the outer "inner quote" remains"');
+
+    const curly = 'He wrote “the outer “inner quote” remains” here.';
+    const curlySpans = extractQuotedSpans(curly);
+    assert.equal(curlySpans.length, 1);
+    assert.equal(curlySpans[0].quote, 'the outer “inner quote” remains');
 });
 
 test('extractQuotedSpans: overlapping spans yield one, adjacent spans both survive', async () => {
@@ -130,7 +154,6 @@ test('matchQuotesToSources: verified against the matching source, first in order
     const sources = [
         source(),
         source({ docId: 'doc-2', title: 'Nephrology', text: 'The kidneys filter blood and make urine.' }),
-        source({ docId: 'doc-3', title: 'Duplicate', text: 'The heart pumps blood through the body.' }),
     ];
     const spans = extractQuotedSpans('"the heart pumps blood" and "the kidneys filter blood"');
     const matched = matchQuotesToSources(spans, sources);
@@ -172,6 +195,113 @@ test('matchQuotesToSources: sources are capped at maxSources', async () => {
 
     const beyond = matchQuotesToSources(extractQuotedSpans('"passage marker 21"'), sources);
     assert.equal(beyond[0].verified, false);
+});
+
+test('matchQuotesToSources: exact match is verified and carries status/longQuote', async () => {
+    const { extractQuotedSpans, matchQuotesToSources } = await load();
+    const matched = matchQuotesToSources(extractQuotedSpans('"the heart pumps blood"'), [source()]);
+    assert.equal(matched[0].status, 'verified');
+    assert.equal(matched[0].verified, true);
+    assert.equal(matched[0].longQuote, false);
+    assert.equal(matched[0].docId, 'doc-1');
+});
+
+test('matchQuotesToSources: citation markers and doc-id parentheticals are stripped', async () => {
+    const { extractQuotedSpans, matchQuotesToSources } = await load();
+    const sources = [source({ docId: 'd1', text: 'The heart pumps blood through the body.' })];
+    const suffixes = [' [pmid:12345]', ' [pmcid:PMC6789]', ' [doc:abc-1]', ' (Docs #42)', ' (Doc ID: 42)'];
+    for (const suffix of suffixes) {
+        const spans = extractQuotedSpans(`"The heart pumps blood through the body.${suffix}"`);
+        const matched = matchQuotesToSources(spans, sources);
+        assert.equal(matched[0].status, 'verified', suffix);
+        assert.equal(matched[0].docId, 'd1', suffix);
+    }
+});
+
+test('matchQuotesToSources: a long quote matches on its truncated prefix', async () => {
+    const { extractQuotedSpans, matchQuotesToSources, QUOTE_LIMITS } = await load();
+    const body = 'x'.repeat(QUOTE_LIMITS.maxChars + 100);
+    const matched = matchQuotesToSources(extractQuotedSpans(`"${body}"`), [
+        source({ docId: 'd1', text: `${body} tail` }),
+    ]);
+    assert.equal(matched[0].status, 'verified');
+    assert.equal(matched[0].longQuote, true);
+});
+
+test('matchQuotesToSources: ellipsis fragments in order are partial, out of order is not', async () => {
+    const { extractQuotedSpans, matchQuotesToSources } = await load();
+    const sources = [source({ docId: 'd1', text: 'The heart pumps blood through the body and the lungs exchange gas.' })];
+
+    const inOrder = matchQuotesToSources(
+        extractQuotedSpans('"the heart pumps blood ... the lungs exchange gas"'),
+        sources
+    );
+    assert.equal(inOrder[0].status, 'partial');
+    assert.equal(inOrder[0].verified, false);
+    assert.equal(inOrder[0].docId, 'd1');
+
+    const unicodeEllipsis = matchQuotesToSources(
+        extractQuotedSpans('"the heart pumps blood … the lungs exchange gas"'),
+        sources
+    );
+    assert.equal(unicodeEllipsis[0].status, 'partial');
+
+    const reversed = matchQuotesToSources(
+        extractQuotedSpans('"the lungs exchange gas ... the heart pumps blood"'),
+        sources
+    );
+    assert.equal(reversed[0].status, 'unverified');
+});
+
+test('matchQuotesToSources: sentences in order are partial', async () => {
+    const { extractQuotedSpans, matchQuotesToSources } = await load();
+    const sources = [source({ docId: 'd1', text: 'The heart pumps blood. It is strong. The lungs exchange gas.' })];
+    const matched = matchQuotesToSources(
+        extractQuotedSpans('"The heart pumps blood. The lungs exchange gas."'),
+        sources
+    );
+    assert.equal(matched[0].status, 'partial');
+    assert.equal(matched[0].verified, false);
+});
+
+test('matchQuotesToSources: a cited source wins over retrieval order', async () => {
+    const { extractQuotedSpans, matchQuotesToSources } = await load();
+    const sources = [
+        source({ docId: 'd1', title: 'First', text: 'The heart pumps blood.' }),
+        source({ docId: 'd2', title: 'Second', text: 'The heart pumps blood.' }),
+    ];
+    const spans = extractQuotedSpans('"the heart pumps blood"');
+
+    const uncited = matchQuotesToSources(spans, sources);
+    assert.equal(uncited[0].status, 'ambiguous');
+    assert.equal(uncited[0].ambiguous, true);
+    assert.equal('docId' in uncited[0], false);
+
+    const cited = matchQuotesToSources(spans, sources, { citedDocIds: ['d2'] });
+    assert.equal(cited[0].status, 'verified');
+    assert.equal(cited[0].docId, 'd2');
+    assert.equal(cited[0].title, 'Second');
+    assert.notEqual(cited[0].ambiguous, true);
+});
+
+test('matchQuotesToSources: several passages of one document are not ambiguous', async () => {
+    const { extractQuotedSpans, matchQuotesToSources } = await load();
+    const sources = [
+        source({ docId: 'd1', text: 'The heart pumps blood.' }),
+        source({ docId: 'd1', text: 'The heart pumps blood through the body.' }),
+    ];
+    const matched = matchQuotesToSources(extractQuotedSpans('"the heart pumps blood"'), sources);
+    assert.equal(matched[0].status, 'verified');
+    assert.equal(matched[0].docId, 'd1');
+});
+
+test('matchQuotesToSources: no sources means unverified with no docId', async () => {
+    const { extractQuotedSpans, matchQuotesToSources } = await load();
+    const matched = matchQuotesToSources(extractQuotedSpans('"the heart pumps blood"'), []);
+    assert.equal(matched[0].status, 'unverified');
+    assert.equal(matched[0].verified, false);
+    assert.equal('docId' in matched[0], false);
+    assert.equal('title' in matched[0], false);
 });
 
 // ---- annotateLibraryQuotes ------------------------------------------------
