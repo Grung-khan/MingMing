@@ -501,7 +501,7 @@ const AiPrivacyCard = () => {
 function AiSettingsPanel() {
     // Write-only key field: `i` is the unsaved draft, never the stored key.
     // `keyConfigured` only records that the saved AI settings already hold one.
-    const t = Ae.getSettings(), [a, s] = r.useState(t.enabled), [i, n] = r.useState(""), [keyConfigured, setKeyConfigured] = r.useState(!!t.apiKey), [l, h] = r.useState(t.additionalApiKeys ?? []), [v, g] = r.useState(!1), [b, y] = r.useState(!1), [f, j] = r.useState(!1), [w, N] = r.useState(!1), [persistExplanations, setPersistExplanations] = r.useState(!!t.persistExplanations), [libraryGrounding, setLibraryGrounding] = r.useState(t.libraryGrounding !== !1), [sendImages, setSendImages] = r.useState(t.sendImages !== !1), [independentReview, setIndependentReview] = r.useState(!!t.independentReview), [conciseExplanations, setConciseExplanations] = r.useState(!!t.conciseExplanations), [onlineSources, setOnlineSources] = r.useState(!!t.onlineSources), [preferredModel, setPreferredModel] = r.useState(t.preferredModel || ""), [modelOptions, setModelOptions] = r.useState(() => Ae.getModelOptions()), [refreshingModels, setRefreshingModels] = r.useState(!1), [modelRefreshNote, setModelRefreshNote] = r.useState(""), refreshModels = r.useCallback(async () => {
+    const t = Ae.getSettings(), [a, s] = r.useState(t.enabled), [i, n] = r.useState(""), [keyConfigured, setKeyConfigured] = r.useState(!!t.apiKey), [l, h] = r.useState(t.additionalApiKeys ?? []), [v, g] = r.useState(!1), [b, y] = r.useState(!1), [f, j] = r.useState(!1), [w, N] = r.useState(!1), [persistExplanations, setPersistExplanations] = r.useState(!!t.persistExplanations), [libraryGrounding, setLibraryGrounding] = r.useState(t.libraryGrounding !== !1), [sendImages, setSendImages] = r.useState(t.sendImages !== !1), [independentReview, setIndependentReview] = r.useState(!!t.independentReview), [conciseExplanations, setConciseExplanations] = r.useState(!!t.conciseExplanations), [onlineSources, setOnlineSources] = r.useState(!!t.onlineSources), [autoSaveDigest, setAutoSaveDigest] = r.useState(() => X.getItem(ae.autoSaveDigest) === "1"), [preferredModel, setPreferredModel] = r.useState(t.preferredModel || ""), [modelOptions, setModelOptions] = r.useState(() => Ae.getModelOptions()), [refreshingModels, setRefreshingModels] = r.useState(!1), [modelRefreshNote, setModelRefreshNote] = r.useState(""), refreshModels = r.useCallback(async () => {
         setRefreshingModels(!0), setModelRefreshNote("");
         try {
             const discovered = await Ae.listRemoteModels(!0), merged = [ ...new Set([ ...Ae.getModelOptions(), ...discovered.map(model => model.id) ]) ];
@@ -947,6 +947,35 @@ function AiSettingsPanel() {
                                 });
                             },
                             "aria-label": "Short AI explanations"
+                        })
+                    }) ]
+                }), e.jsxs("div", {
+                    className: "flex items-start justify-between gap-4 pt-3",
+                    style: {
+                        borderTop: "1px solid var(--border-color)"
+                    },
+                    children: [ e.jsxs("div", {
+                        className: "min-w-0",
+                        children: [ e.jsx("label", {
+                            htmlFor: "ai-setting-auto-save-digest",
+                            className: "block text-[var(--text-primary)] font-medium cursor-pointer",
+                            children: "Save AI digests to notes"
+                        }), e.jsx("p", {
+                            className: "text-[11px] leading-relaxed mt-0.5",
+                            style: {
+                                color: "var(--text-secondary)"
+                            },
+                            children: "Every wrong-answer digest is saved as a note when it finishes generating."
+                        }) ]
+                    }), e.jsx("div", {
+                        className: "shrink-0 ml-4",
+                        children: e.jsx(Ce, {
+                            id: "ai-setting-auto-save-digest",
+                            checked: autoSaveDigest,
+                            onCheckedChange: next => {
+                                setAutoSaveDigest(next), next ? X.setItem(ae.autoSaveDigest, "1") : X.removeItem(ae.autoSaveDigest);
+                            },
+                            "aria-label": "Save AI digests to notes"
                         })
                     }) ]
                 }) ]
