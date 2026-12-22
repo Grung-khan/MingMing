@@ -4078,7 +4078,9 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
         }), isAIAvailable && s.jsxs("div", {
             className: "mm-ai-composer flex flex-col gap-1 py-1.5 flex-shrink-0",
             style: {
-                backgroundColor: "var(--mm-exp-surface)",
+                // The strip inherits the pane background on purpose: the field
+                // is the one elevated surface, never a band of app background
+                // around an input sitting on the page.
                 paddingInline: "var(--mm-exp-pad)",
                 // No visual padding when the device has no inset; the safe area
                 // is still respected on a phone.

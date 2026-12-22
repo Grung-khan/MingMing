@@ -907,10 +907,11 @@ export function AiComposer({ value, onChange, onSend, onStop, isLoading, disable
     const label = placeholder || "Ask a question...";
 
     return s.jsxs("div", {
-        className: "mm-ai-composer flex flex-col gap-1 py-1.5 border-t flex-shrink-0",
+        className: "mm-ai-composer flex flex-col gap-1 py-1.5 flex-shrink-0",
         style: {
-            borderColor: "var(--mm-exp-border)",
-            backgroundColor: "var(--mm-exp-surface)",
+            // The strip inherits the pane background; the field below is the
+            // one elevated surface, so the composer never paints an
+            // app-background band against the page.
             paddingInline: "var(--mm-exp-pad)",
             paddingBottom: "calc(0.375rem + env(safe-area-inset-bottom, 0px))"
         },
@@ -918,81 +919,109 @@ export function AiComposer({ value, onChange, onSend, onStop, isLoading, disable
             s.jsxs("div", {
                 className: "mm-ai-composer-row flex flex-wrap items-end gap-2 min-w-0",
                 children: [
-                    s.jsx("textarea", {
-                        ref: inputRef,
-                        value: text,
-                        onChange: event => {
-                            if (typeof onChange === "function") onChange(event.target.value);
-                        },
-                        onKeyDown: handleKeyDown,
-                        onFocus: handleFocus,
-                        onBlur: handleBlur,
-                        placeholder: label,
-                        "aria-label": label,
-                        rows: 1,
-                        className: "mm-ai-composer-input flex-1 resize-none rounded-lg border px-2.5 py-1.5 text-[13px] outline-none transition-colors",
+                    s.jsxs("div", {
+                        className: "mm-ai-composer-field relative flex flex-1 items-center min-w-[120px] rounded-lg border",
                         style: {
-                            maxHeight: "96px",
-                            minWidth: "120px",
+                            minHeight: "38px",
                             borderColor: "var(--mm-exp-border)",
-                            backgroundColor: "var(--mm-exp-surface)",
-                            color: "var(--mm-exp-fg)"
+                            backgroundColor: "var(--mm-exp-surface)"
                         },
-                        onInput: event => {
-                            const element = event.target;
-                            element.style.height = "0";
-                            element.style.height = `${Math.min(element.scrollHeight, 96)}px`;
-                        },
-                        disabled: !!disabled
-                    }),
-                    isLoading
-                        ? s.jsx("button", {
-                            type: "button",
-                            onClick: onStop,
-                            disabled: typeof onStop !== "function",
-                            className: "flex items-center justify-center w-7 h-7 rounded-lg transition-all duration-200 flex-shrink-0",
-                            style: {
-                                background: "var(--mm-exp-accent)",
-                                color: "var(--primary-foreground, #fff)",
-                                cursor: typeof onStop === "function" ? "pointer" : "default",
-                                opacity: typeof onStop === "function" ? 1 : 0.5
-                            },
-                            title: "Stop response",
-                            "aria-label": "Stop response",
-                            children: s.jsx("svg", {
-                                className: "w-3.5 h-3.5",
-                                viewBox: "0 0 24 24",
-                                fill: "currentColor",
-                                "aria-hidden": "true",
-                                children: s.jsx("rect", { x: "6", y: "6", width: "12", height: "12", rx: "1.5" })
-                            })
-                        })
-                        : s.jsx("button", {
-                            type: "button",
-                            onClick: send,
-                            disabled: !canSend,
-                            className: "flex items-center justify-center w-7 h-7 rounded-lg transition-all duration-200 flex-shrink-0",
-                            style: {
-                                background: canSend ? "var(--mm-exp-accent)" : "var(--mm-exp-surface)",
-                                color: canSend ? "var(--primary-foreground, #fff)" : "var(--mm-exp-muted)",
-                                cursor: canSend ? "pointer" : "default"
-                            },
-                            title: "Send message",
-                            "aria-label": "Send message",
-                            children: s.jsx("svg", {
-                                className: "w-4 h-4",
-                                fill: "none",
-                                viewBox: "0 0 24 24",
-                                stroke: "currentColor",
-                                strokeWidth: 2,
-                                "aria-hidden": "true",
-                                children: s.jsx("path", {
-                                    strokeLinecap: "round",
-                                    strokeLinejoin: "round",
-                                    d: "M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5"
+                        children: [
+                            s.jsx("textarea", {
+                                ref: inputRef,
+                                value: text,
+                                onChange: event => {
+                                    if (typeof onChange === "function") onChange(event.target.value);
+                                },
+                                onKeyDown: handleKeyDown,
+                                onFocus: handleFocus,
+                                onBlur: handleBlur,
+                                placeholder: label,
+                                "aria-label": label,
+                                rows: 1,
+                                className: "mm-ai-composer-input flex-1 resize-none rounded-lg border px-2.5 py-1.5 text-[13px] outline-none transition-colors",
+                                style: {
+                                    maxHeight: "96px",
+                                    minWidth: "120px",
+                                    // The field owns the border and the surface;
+                                    // the textarea is edge-to-edge and clears the
+                                    // in-field send/stop button.
+                                    paddingBlock: 0,
+                                    paddingRight: "40px",
+                                    overflowX: "hidden",
+                                    whiteSpace: "pre-wrap",
+                                    overflowWrap: "anywhere",
+                                    borderWidth: 0,
+                                    backgroundColor: "transparent",
+                                    color: "var(--mm-exp-fg)"
+                                },
+                                onInput: event => {
+                                    const element = event.target;
+                                    element.style.height = "0";
+                                    element.style.height = `${Math.min(element.scrollHeight, 96)}px`;
+                                },
+                                disabled: !!disabled
+                            }),
+                            isLoading
+                                ? s.jsx("button", {
+                                    type: "button",
+                                    onClick: onStop,
+                                    disabled: typeof onStop !== "function",
+                                    className: "mm-ai-composer-action absolute flex items-center justify-center w-7 h-7 rounded-lg transition-all duration-200 flex-shrink-0",
+                                    style: {
+                                        right: "4px",
+                                        top: "50%",
+                                        transform: "translateY(-50%)",
+                                        width: "32px",
+                                        height: "32px",
+                                        background: "var(--mm-exp-accent)",
+                                        color: "var(--mm-exp-accent-ink, var(--primary-foreground, #fff))",
+                                        cursor: typeof onStop === "function" ? "pointer" : "default",
+                                        opacity: typeof onStop === "function" ? 1 : 0.5
+                                    },
+                                    title: "Stop response",
+                                    "aria-label": "Stop response",
+                                    children: s.jsx("svg", {
+                                        className: "w-3.5 h-3.5",
+                                        viewBox: "0 0 24 24",
+                                        fill: "currentColor",
+                                        "aria-hidden": "true",
+                                        children: s.jsx("rect", { x: "6", y: "6", width: "12", height: "12", rx: "1.5" })
+                                    })
                                 })
-                            })
-                        })
+                                : s.jsx("button", {
+                                    type: "button",
+                                    onClick: send,
+                                    disabled: !canSend,
+                                    className: "mm-ai-composer-action absolute flex items-center justify-center w-7 h-7 rounded-lg transition-all duration-200 flex-shrink-0",
+                                    style: {
+                                        right: "4px",
+                                        top: "50%",
+                                        transform: "translateY(-50%)",
+                                        width: "32px",
+                                        height: "32px",
+                                        background: canSend ? "var(--mm-exp-accent)" : "var(--mm-exp-surface)",
+                                        color: canSend ? "var(--mm-exp-accent-ink, var(--primary-foreground, #fff))" : "var(--mm-exp-muted)",
+                                        cursor: canSend ? "pointer" : "default"
+                                    },
+                                    title: "Send message",
+                                    "aria-label": "Send message",
+                                    children: s.jsx("svg", {
+                                        className: "w-4 h-4",
+                                        fill: "none",
+                                        viewBox: "0 0 24 24",
+                                        stroke: "currentColor",
+                                        strokeWidth: 2,
+                                        "aria-hidden": "true",
+                                        children: s.jsx("path", {
+                                            strokeLinecap: "round",
+                                            strokeLinejoin: "round",
+                                            d: "M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5"
+                                        })
+                                    })
+                                })
+                        ]
+                    })
                 ]
             })
         ]

@@ -5147,7 +5147,9 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 }
 .mm-ai-composer-input::placeholder {
   color: var(--mm-exp-muted);
-  opacity: 0.8;
+  /* The muted token is already the secondary tone; a second opacity cut
+     weakens the placeholder without adding anything. */
+  opacity: 1;
 }
 /* The composer is one row: the compact library chip and its power toggle sit
    left of the textarea. They only wrap above it when there is no room. */
@@ -5155,6 +5157,11 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   padding-block: 6px;
   min-width: 0;
   overflow-x: hidden;
+  /* No surface of its own: the strip inherits the pane it sits in (the reader
+     pane and the qbank explanation pane both paint their own background).
+     The field is the only elevated shape, so an input never sits in a band of
+     app background that disagrees with the page. */
+  background: transparent;
 }
 .mm-ai-composer-row {
   min-width: 0;
@@ -5197,9 +5204,11 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
    button share it, and the button overlays its right end. */
 .mm-ai-composer-field {
   min-width: 0;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .mm-ai-composer-field:focus-within {
   border-color: var(--mm-exp-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mm-exp-accent) 18%, transparent);
 }
 .mm-ai-composer-action {
   border: 0;
@@ -5463,6 +5472,9 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   --mm-exp-border: var(--reader-border-color, var(--border-color));
   --mm-exp-surface: var(--reader-bg-secondary, var(--bg-secondary));
   --mm-exp-accent: var(--reader-accent-primary, var(--accent-primary));
+  /* Same pinned accent foreground as the qbank AI tab: a page colour may
+     re-point --primary-foreground while a session is mounted. */
+  --mm-exp-accent-ink: var(--mm-accent-ink, #FFFFFF);
   flex-shrink: 0;
   overflow: hidden;
 }
