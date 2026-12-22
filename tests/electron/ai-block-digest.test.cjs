@@ -299,7 +299,185 @@ test('digestCacheKey: empty when a part is missing or input is bad', async () =>
     assert.equal(digestCacheKey('b::g::p::m'), '');
 });
 
+// ---- structured parsing ----------------------------------------------------
+
+test('parseDigestGroupMarkdown: splits on Q, Question and ### Q markers in order', async () => {
+    const { parseDigestGroupMarkdown } = await load();
+    const raw = [
+        'Q 2',
+        'Clue: second clue',
+        '',
+        'Question 5',
+        'Clue: fifth clue',
+        '',
+        '### Q9',
+        'Clue: ninth clue',
+    ].join('\n');
+
+    const { items } = parseDigestGroupMarkdown(raw);
+    assert.deepEqual(items.map((item) => item.label), ['Q2', 'Q5', 'Q9']);
+    assert.deepEqual(items.map((item) => item.clue), ['second clue', 'fifth clue', 'ninth clue']);
+});
+
+test('parseDigestGroupMarkdown: reads bold, bulleted and numbered labels', async () => {
+    const { parseDigestGroupMarkdown } = await load();
+    const raw = [
+        'Q 1',
+        '- **Clue:** a clue',
+        '- **Trap**: a trap',
+        '1. Rule - a rule',
+    ].join('\n');
+
+    const [item] = parseDigestGroupMarkdown(raw).items;
+    assert.equal(item.clue, 'a clue');
+    assert.equal(item.trap, 'a trap');
+    assert.equal(item.rule, 'a rule');
+    assert.equal(item.complete, true);
+});
+
+test('parseDigestGroupMarkdown: unrecognised lines accumulate into extra', async () => {
+    const { parseDigestGroupMarkdown } = await load();
+    const [item] = parseDigestGroupMarkdown(['Q 1', 'Clue: c', 'some prose', 'more prose', 'Trap: t'].join('\n')).items;
+
+    assert.equal(item.extra, 'some prose\nmore prose');
+    assert.equal(item.clue, 'c');
+    assert.equal(item.trap, 't');
+});
+
+test('parseDigestGroupMarkdown: no marker yields one fallback item', async () => {
+    const { parseDigestGroupMarkdown } = await load();
+    const { items } = parseDigestGroupMarkdown('Just a paragraph.\nSecond line.');
+
+    assert.equal(items.length, 1);
+    assert.equal(items[0].questionId, null);
+    assert.equal(items[0].label, '');
+    assert.equal(items[0].extra, 'Just a paragraph.\nSecond line.');
+    assert.equal(items[0].complete, false);
+});
+
+test('parseDigestGroupMarkdown: marker outside includedQuestionIds stays unlinked', async () => {
+    const { parseDigestGroupMarkdown } = await load();
+    const [item] = parseDigestGroupMarkdown('Q 4\nClue: c', { includedQuestionIds: ['1', '2'] }).items;
+
+    assert.equal(item.questionId, null);
+    assert.equal(item.label, 'Q4');
+});
+
+test('parseDigestGroupMarkdown: marker matching an included id is linked by string compare', async () => {
+    const { parseDigestGroupMarkdown } = await load();
+    const [numeric] = parseDigestGroupMarkdown('Question 4\nClue: c', { includedQuestionIds: [4, '7'] }).items;
+    const [missing] = parseDigestGroupMarkdown('Q 7\nClue: c', { includedQuestionIds: ['7x'] }).items;
+
+    assert.equal(numeric.questionId, '4');
+    assert.equal(missing.questionId, null);
+});
+
+test('parseDigestGroupMarkdown: complete requires clue, trap and rule', async () => {
+    const { parseDigestGroupMarkdown } = await load();
+    const [partial] = parseDigestGroupMarkdown('Q 1\nClue: c\nTrap: t').items;
+    const [full] = parseDigestGroupMarkdown('Q 1\nClue: c\nTrap: t\nTakeaway: remember this').items;
+
+    assert.equal(partial.complete, false);
+    assert.equal(full.rule, 'remember this');
+    assert.equal(full.complete, true);
+});
+
+test('parseDigestGroupMarkdown: empty input yields no items', async () => {
+    const { parseDigestGroupMarkdown } = await load();
+    assert.deepEqual(parseDigestGroupMarkdown(''), { items: [] });
+    assert.deepEqual(parseDigestGroupMarkdown('   \n '), { items: [] });
+    assert.deepEqual(parseDigestGroupMarkdown(null), { items: [] });
+    assert.deepEqual(parseDigestGroupMarkdown({}), { items: [] });
+});
+
+// ---- merging results -------------------------------------------------------
+
+test('mergeDigestResults: keeps order after a failed group and lists it', async () => {
+    const { mergeDigestResults } = await load();
+    const merged = mergeDigestResults([
+        { groupKey: 'a', label: 'Alpha', status: 'done', raw: 'Q 1\nClue: a' },
+        { groupKey: 'b', label: 'Beta', status: 'failed', raw: '', error: 'model unavailable' },
+        { groupKey: 'c', label: 'Gamma', status: 'done', raw: 'Q 2\nClue: c' },
+    ]);
+
+    assert.equal(merged.generated, 2);
+    assert.deepEqual(merged.failed.map((entry) => entry.label), ['Beta']);
+    assert.equal(merged.raw, 'Q 1\nClue: a\n\nQ 2\nClue: c');
+    const alphaIndex = merged.summary.indexOf('### Alpha');
+    const gammaIndex = merged.summary.indexOf('### Gamma');
+    assert.ok(alphaIndex >= 0 && gammaIndex > alphaIndex);
+    assert.match(merged.summary, /### Not generated\n- Beta: model unavailable/);
+});
+
+test('mergeDigestResults: summary keeps the digest prefix and summarize behaviour', async () => {
+    const { mergeDigestResults } = await load();
+    const merged = mergeDigestResults([
+        { groupKey: 'a', label: 'Alpha', status: 'done', raw: 'Q 1\nClue: a' },
+    ]);
+
+    assert.match(merged.summary, /^## Wrong-answer digest/);
+    assert.match(merged.summary, /### Alpha\nQ 1\nClue: a/);
+
+    assert.deepEqual(mergeDigestResults([]), { summary: '', raw: '', generated: 0, failed: [] });
+    assert.deepEqual(mergeDigestResults(null), { summary: '', raw: '', generated: 0, failed: [] });
+});
+
+test('mergeDigestResults: pending, empty and malformed groups are skipped', async () => {
+    const { mergeDigestResults } = await load();
+    const merged = mergeDigestResults([
+        null,
+        'x',
+        { groupKey: 'p', label: 'Pending', status: 'running' },
+        { groupKey: 'e', label: 'Empty', status: 'done', raw: '   ' },
+    ]);
+
+    assert.deepEqual(merged, { summary: '', raw: '', generated: 0, failed: [] });
+});
+
+// ---- metadata --------------------------------------------------------------
+
+test('digestMeta: honest group, question, request, model and truncation counts', async () => {
+    const { digestMeta } = await load();
+    const meta = digestMeta({
+        groups: [
+            { questionIds: ['1', '2'] },
+            { includedQuestionIds: [2, 3] },
+            { items: [{ questionId: '4' }, { questionId: null }] },
+            { questions: 2 },
+        ],
+        requests: 3,
+        model: 'model-x',
+        truncated: true,
+    });
+
+    assert.deepEqual(meta, { groups: 4, questions: 7, requests: 3, model: 'model-x', truncated: true });
+});
+
+test('digestMeta: accepts a group count and defaults the rest', async () => {
+    const { digestMeta } = await load();
+    assert.deepEqual(digestMeta({ groups: 2 }), { groups: 2, questions: 0, requests: 0, model: '', truncated: false });
+    assert.deepEqual(digestMeta(null), { groups: 0, questions: 0, requests: 0, model: '', truncated: false });
+    assert.deepEqual(digestMeta({ groups: [], requests: -1, truncated: 'yes' }), {
+        groups: 0,
+        questions: 0,
+        requests: 0,
+        model: '',
+        truncated: true,
+    });
+});
+
 // ---- non-throwing ----------------------------------------------------------
+
+test('structured entry points tolerate garbage without throwing', async () => {
+    const digest = await load();
+    const garbage = [null, undefined, 0, 1, 'x', '', true, [], {}, [null, 1, 'a', {}, []]];
+
+    for (const value of garbage) {
+        assert.doesNotThrow(() => digest.parseDigestGroupMarkdown(value, value));
+        assert.doesNotThrow(() => digest.mergeDigestResults(value));
+        assert.doesNotThrow(() => digest.digestMeta(value));
+    }
+});
 
 test('every entry point tolerates garbage without throwing', async () => {
     const digest = await load();

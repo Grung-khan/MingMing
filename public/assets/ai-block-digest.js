@@ -282,6 +282,210 @@ export function summarizeDigestResults(results) {
 }
 
 // ---------------------------------------------------------------------------
+// Structured group parsing
+// ---------------------------------------------------------------------------
+
+// A question marker at the start of a line: "Q 3", "Question 3", "### Q3",
+// optionally wrapped in bold. Anything after it is the marker remainder.
+const ITEM_MARKER_RE = /^\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*(Q|Question)\s*(\d+)\b\s*(?:\*\*|__)?\s*[:.\-–—)]?\s*(.*)$/i;
+
+// A field label inside an item: "Clue:", "- **Trap**:", "1. Rule -", ...
+const ITEM_FIELD_RE = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\*\*|__)?\s*(Clue|Trap|Rule|Takeaway|Remember|Topic)\s*(?:\*\*|__)?\s*(?::|-|–|—)\s*(.*)$/i;
+
+function emptyDigestItem() {
+    return {
+        questionId: null,
+        label: "",
+        topic: "",
+        clue: "",
+        trap: "",
+        rule: "",
+        extra: "",
+        complete: false,
+    };
+}
+
+function cleanFieldValue(value) {
+    let text = textOf(value);
+    text = text.replace(/^[\s:;,–—-]+/, "").replace(/[\s:;,–—-]+$/, "");
+    // "**Clue:** text" leaves the opening emphasis in the value; drop a
+    // dangling emphasis marker at either end.
+    text = text.replace(/^(\*\*|__)\s*/, "").replace(/\s*(\*\*|__)$/, "");
+    return text.trim();
+}
+
+function appendFieldValue(current, value) {
+    return current ? `${current}\n${value}` : value;
+}
+
+function applyItemField(item, name, value) {
+    const key = String(name).toLowerCase();
+    const text = cleanFieldValue(value);
+    if (!text) return;
+
+    if (key === "clue") item.clue = appendFieldValue(item.clue, text);
+    else if (key === "trap") item.trap = appendFieldValue(item.trap, text);
+    else if (key === "topic") item.topic = text;
+    // Rule, Takeaway and Remember all describe the rule to keep.
+    else item.rule = appendFieldValue(item.rule, text);
+}
+
+function parseItemSegment(segment, includedIds) {
+    const item = emptyDigestItem();
+    item.label = `Q${segment.number}`;
+    // The marker is only a number; it links when that number is one of the
+    // questions actually sent (string compare, so 4 and "4" agree).
+    if (includedIds.has(segment.number)) item.questionId = segment.number;
+
+    const remainder = textOf(segment.rest);
+    const remainderField = remainder ? ITEM_FIELD_RE.exec(remainder) : null;
+    if (remainderField) {
+        applyItemField(item, remainderField[1], remainderField[2]);
+    } else if (remainder) {
+        item.topic = cleanFieldValue(remainder);
+    }
+
+    for (const line of segment.lines) {
+        const field = ITEM_FIELD_RE.exec(line);
+        if (field) {
+            applyItemField(item, field[1], field[2]);
+            continue;
+        }
+        const extraLine = line.trim();
+        if (!extraLine) continue;
+        item.extra = item.extra ? `${item.extra}\n${extraLine}` : extraLine;
+    }
+
+    item.complete = Boolean(item.clue && item.trap && item.rule);
+    return item;
+}
+
+export function parseDigestGroupMarkdown(raw, options) {
+    const text = typeof raw === "string" ? raw : "";
+    if (!text.trim()) return { items: [] };
+
+    const includedIds = new Set(
+        (isPlainObject(options) && Array.isArray(options.includedQuestionIds) ? options.includedQuestionIds : [])
+            .map((id) => textOf(id))
+            .filter((id) => id !== "")
+    );
+
+    const segments = [];
+    let current = null;
+    for (const line of text.split(/\r?\n/)) {
+        const marker = ITEM_MARKER_RE.exec(line);
+        if (marker) {
+            current = { number: marker[2], rest: marker[3] || "", lines: [] };
+            segments.push(current);
+            continue;
+        }
+        // Text before the first marker is preamble, not an item.
+        if (current) current.lines.push(line);
+    }
+
+    if (segments.length === 0) {
+        return { items: [{ ...emptyDigestItem(), extra: text.trim() }] };
+    }
+
+    return { items: segments.map((segment) => parseItemSegment(segment, includedIds)) };
+}
+
+// ---------------------------------------------------------------------------
+// Merging per-group results
+// ---------------------------------------------------------------------------
+
+const FAILED_STATUSES = new Set(["failed", "error", "errored", "failure", "aborted", "cancelled", "canceled"]);
+const DONE_STATUSES = new Set(["done", "complete", "completed", "success", "succeeded", "ok", "ready", "finished"]);
+
+export function mergeDigestResults(groups) {
+    const list = Array.isArray(groups) ? groups : [];
+    const sections = [];
+    const raws = [];
+    const failed = [];
+    let generated = 0;
+
+    for (const group of list) {
+        if (!isPlainObject(group)) continue;
+
+        const groupKey = textOf(group.groupKey) || textOf(group.key);
+        const label = textOf(group.label) || groupKey || "Untitled group";
+        const status = textOf(group.status).toLowerCase();
+        const raw = typeof group.raw === "string" ? group.raw : textOf(group.raw);
+        const hasError = group.error != null && group.error !== "" && group.error !== false;
+        const errorText = hasError ? shortError(group.error) : "";
+
+        if (hasError || FAILED_STATUSES.has(status)) {
+            failed.push({ groupKey, label, error: errorText || "not generated" });
+            continue;
+        }
+
+        // Only a finished group with real text contributes to the digest.
+        const finished = status === "" || DONE_STATUSES.has(status);
+        if (!finished || !raw.trim()) continue;
+
+        generated += 1;
+        raws.push(raw);
+        sections.push({ groupKey, label, text: raw });
+    }
+
+    const summary = summarizeDigestResults([
+        ...sections,
+        ...failed.map((entry) => ({ groupKey: entry.groupKey, label: entry.label, error: entry.error })),
+    ]);
+
+    return { summary, raw: raws.join("\n\n"), generated, failed };
+}
+
+// ---------------------------------------------------------------------------
+// Run metadata
+// ---------------------------------------------------------------------------
+
+export function digestMeta(input) {
+    const source = isPlainObject(input) ? input : {};
+    const groupsValue = source.groups;
+    const groupList = Array.isArray(groupsValue) ? groupsValue : [];
+
+    const seenIds = new Set();
+    let questions = 0;
+
+    for (const group of groupList) {
+        if (!isPlainObject(group)) continue;
+
+        const idList = Array.isArray(group.questionIds)
+            ? group.questionIds
+            : Array.isArray(group.includedQuestionIds)
+                ? group.includedQuestionIds
+                : null;
+
+        if (idList) {
+            for (const id of idList) {
+                const key = textOf(id);
+                if (key === "" || seenIds.has(key)) continue;
+                seenIds.add(key);
+                questions += 1;
+            }
+            continue;
+        }
+
+        if (Array.isArray(group.items)) {
+            questions += group.items.length;
+            continue;
+        }
+
+        const count = Number(group.questions ?? group.questionCount);
+        if (Number.isFinite(count) && count > 0) questions += Math.floor(count);
+    }
+
+    return {
+        groups: Array.isArray(groupsValue) ? groupsValue.length : limitOf(groupsValue, 0),
+        questions,
+        requests: limitOf(source.requests, 0),
+        model: textOf(source.model),
+        truncated: Boolean(source.truncated),
+    };
+}
+
+// ---------------------------------------------------------------------------
 // Cache key
 // ---------------------------------------------------------------------------
 
