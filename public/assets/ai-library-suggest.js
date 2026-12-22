@@ -14,14 +14,19 @@
 
 import { extractQueryTerms } from "./ai-article-index.js";
 
-// The local query feeds find_articles, which extracts at most six terms; the
-// online query feeds deriveOnlineQuery, which keeps at most eight terms and
-// 160 characters. Mirroring both caps here means neither query can carry a
-// whole vignette even before the tool-side reduction runs.
+// The local query feeds db_search (the Rust search_rows strategy), which
+// accepts one token per query; the online query feeds deriveOnlineQuery,
+// which keeps at most eight terms and 160 characters. Mirroring both caps
+// here means neither query can carry a whole vignette even before the
+// tool-side reduction runs.
 const LOCAL_MAX_TERMS = 6;
 const LOCAL_MAX_CHARS = 300;
 const ONLINE_MAX_TERMS = 8;
 const ONLINE_MAX_CHARS = 160;
+
+// Why an empty local query is empty, for the picker's diagnostics.
+const EMPTY_NO_TEXT = "no question text";
+const EMPTY_NO_TERMS = "no terms";
 
 function isRecord(value) {
     return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -62,6 +67,29 @@ function capQuery(text, maxChars) {
 // accepted for shape compatibility and deliberately never used: the correct
 // answer already carries the concept, and the tip is commentary, not a search
 // term. Only a strict boolean `submitted: true` unlocks post-answer fields.
+//
+// The local query is ONE term on purpose. The Rust `search_rows` strategy
+// picks per database:
+//
+//   1. a shipped FTS `Search` table -> `quote_fts_query()` quotes every
+//      whitespace token and ANDs them with a prefix wildcard. Quoting removes
+//      all FTS syntax, so an `OR` would be ANDed as the literal word "or";
+//   2. a plain `Search` table -> one LIKE over `%<query>%` against text and
+//      content, so a space becomes an exact-adjacency requirement;
+//   3. no `Search` table -> `quote_fts_query()` over the FTS index on `Docs`.
+//
+// A multi-term string is therefore a conjunction in the two FTS families and
+// a literal phrase in the LIKE family. Both return nothing for a
+// heterogeneous term list (topic + system + discipline + stem words), which
+// is what left the picker empty. A single token is the only shape all three
+// strategies accept, so `localQuery` carries the highest-priority term and
+// `localQueries` lists every term as its own single-term query: a caller that
+// wants OR behaviour runs several searches and merges the hits. Never send
+// raw MATCH syntax.
+//
+// `emptyReason` is "" when there is a query, otherwise "no question text"
+// (no consulted field carried text) or "no terms" (text, but only filler or
+// too-short words survived). It is diagnostic only; nothing branches on it.
 export function buildLibrarySuggestionQuery(input = {}) {
     try {
         const fields = isRecord(input) ? input : {};
@@ -69,29 +97,43 @@ export function buildLibrarySuggestionQuery(input = {}) {
 
         const pool = [];
         const seen = new Set();
-        collectTerms(pool, seen, fields.topic);
-        collectTerms(pool, seen, fields.system);
-        collectTerms(pool, seen, fields.discipline);
-        collectTerms(pool, seen, fields.questionText);
+        let hasText = false;
+        const collect = (value) => {
+            if (textOf(value).trim()) hasText = true;
+            collectTerms(pool, seen, value);
+        };
+        collect(fields.topic);
+        collect(fields.system);
+        collect(fields.discipline);
+        collect(fields.questionText);
         // Everything collected so far is pre-answer: the online query may use
         // these and nothing else.
         const baseCount = pool.length;
 
         if (submitted) {
-            collectTerms(pool, seen, fields.correctAnswerText);
-            collectTerms(pool, seen, fields.explanation);
+            collect(fields.correctAnswerText);
+            collect(fields.explanation);
         }
 
         const localTerms = pool.slice(0, LOCAL_MAX_TERMS);
         const onlineTerms = pool.slice(0, Math.min(baseCount, ONLINE_MAX_TERMS));
+        const localQuery = capQuery(localTerms[0] || "", LOCAL_MAX_CHARS);
 
         return {
-            localQuery: capQuery(localTerms.join(" "), LOCAL_MAX_CHARS),
+            localQuery,
             onlineQuery: capQuery(onlineTerms.join(" "), ONLINE_MAX_CHARS),
             terms: localTerms,
+            localQueries: localTerms.slice(),
+            emptyReason: localQuery ? "" : hasText ? EMPTY_NO_TERMS : EMPTY_NO_TEXT,
         };
     } catch (_) {
-        return { localQuery: "", onlineQuery: "", terms: [] };
+        return {
+            localQuery: "",
+            onlineQuery: "",
+            terms: [],
+            localQueries: [],
+            emptyReason: EMPTY_NO_TEXT,
+        };
     }
 }
 
@@ -290,7 +332,9 @@ export function shapeLibraryCandidates(input = {}, options = {}) {
 // Doc-id guard
 // ---------------------------------------------------------------------------
 
-// A library key is a string (or a number); anything else is invalid.
+// A library key is a non-empty string (or a finite number); anything else is
+// invalid. null is kept distinct from "" so the caller can tell "no key" from
+// "an empty key", but neither can ever allow a pick.
 function keyOf(value) {
     if (typeof value === "string") return value.trim();
     if (typeof value === "number" && Number.isFinite(value)) return String(value);
@@ -302,7 +346,8 @@ function keyOf(value) {
 // library. `isAllowed` is true only for an id in that snapshot AND while the
 // library key is still the one captured here: a switched library (or an
 // invalid key) rejects everything, so a stale pick can never open in another
-// library.
+// library. An empty key is rejected on both sides - a guard built without a
+// library must not allow a pick just because the current key is also empty.
 export function createAllowedDocIdGuard(items, libraryKey) {
     const key = keyOf(libraryKey);
     const allowed = new Set();
@@ -316,9 +361,9 @@ export function createAllowedDocIdGuard(items, libraryKey) {
     return {
         isAllowed(docId, currentLibraryKey) {
             try {
-                if (key === null) return false;
+                if (!key) return false;
                 const current = keyOf(currentLibraryKey);
-                if (current === null || current !== key) return false;
+                if (!current || current !== key) return false;
                 const id = idText(docId);
                 return id ? allowed.has(id) : false;
             } catch (_) {
