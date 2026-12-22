@@ -519,6 +519,162 @@ test('passage tools use the cached index and make no second network call', async
     assert.equal(session.networkCalls, 2);
 });
 
+// ---- indexed sources ------------------------------------------------------
+
+test('search results are retrieved but not read, so they have no source text', async () => {
+    const { session } = await sessionWith();
+
+    await session.execute('search_pubmed', { query: 'heart' });
+    const docs = session.getRetrievedDocs();
+    assert.deepEqual(docs.map((doc) => doc.docId), ['111', '222']);
+    for (const doc of docs) assert.equal(doc.read, false);
+    assert.deepEqual(session.getIndexedSources(['111', '222']), []);
+});
+
+test('read tools fill the source map: abstract, article and passage', async () => {
+    const { session } = await sessionWith(defaultHandlers(), { maxCalls: 10 });
+    const byId = () =>
+        Object.fromEntries(session.getRetrievedDocs().map((doc) => [doc.docId, doc]));
+
+    await session.execute('search_pubmed', { query: 'heart' });
+    const abstract = await session.execute('read_pubmed_abstract', { pmid: '111' });
+    assert.equal(abstract.ok, true);
+    assert.equal(byId()['111'].read, true);
+    assert.equal(byId()['222'].read, false, 'an unread search hit stays unread');
+
+    const abstractSources = session.getIndexedSources(['111']);
+    assert.equal(abstractSources.length, 1);
+    assert.equal(abstractSources[0].docId, '111');
+    assert.equal(abstractSources[0].title, 'Heart failure review');
+    assert.ok(abstractSources[0].text.includes('The abstract text'));
+
+    await session.execute('search_pmc', { query: 'heart' });
+    const article = await session.execute('read_pmc_article', { pmcid: 'PMC333' });
+    assert.equal(article.ok, true);
+    assert.equal(byId()['PMC333'].read, true);
+
+    const articleSources = session.getIndexedSources(['PMC333']);
+    assert.equal(articleSources.length, 1);
+    assert.ok(articleSources[0].text.includes('We studied heart failure carefully.'));
+
+    const search = await session.execute('search_pmc_passage', {
+        pmcid: 'PMC333',
+        query: 'carefully',
+    });
+    assert.equal(search.ok, true);
+    assert.ok(search.data.matches.length >= 1);
+
+    // A passage search is still a search hit: it does not change the read flag
+    // or the stored source.
+    const beforePassage = session.getIndexedSources(['PMC333'])[0].text;
+    const passage = await session.execute('read_pmc_passage', {
+        pmcid: 'PMC333',
+        passage_id: search.data.matches[0].passageId,
+    });
+    assert.equal(passage.ok, true);
+    assert.equal(byId()['PMC333'].read, true);
+    const afterPassage = session.getIndexedSources(['PMC333']);
+    assert.equal(afterPassage.length, 1);
+    assert.equal(afterPassage[0].docId, 'PMC333');
+    assert.ok(afterPassage[0].text.length >= beforePassage.length);
+});
+
+test('getIndexedSources respects per-doc and total caps; options only lower', async () => {
+    const { session } = await sessionWith(defaultHandlers());
+
+    await session.execute('search_pmc', { query: 'heart' });
+    await session.execute('read_pmc_article', { pmcid: 'PMC333' });
+
+    const full = session.getIndexedSources(['PMC333'])[0].text;
+    assert.ok(full.length > 20);
+
+    assert.equal(session.getIndexedSources(['PMC333'], { maxDocChars: 5 })[0].text.length, 5);
+    assert.equal(session.getIndexedSources(['PMC333'], { maxTotalChars: 3 })[0].text.length, 3);
+
+    // A raised or invalid option is clamped to the hard bound.
+    const raised = session.getIndexedSources(['PMC333'], { maxDocChars: 10_000_000 });
+    assert.equal(raised[0].text.length, Math.min(full.length, 60000));
+    const invalid = session.getIndexedSources(['PMC333'], { maxDocChars: -1 });
+    assert.equal(invalid[0].text.length, full.length);
+});
+
+test('stored source text is capped per document', async () => {
+    const longJats = `<article><front><article-title>Long</article-title></front><body><p>${'heart failure '.repeat(6000)}</p></body></article>`;
+    const { session } = await sessionWith({ ...defaultHandlers(), pmc_fulltext: ok(longJats) });
+
+    await session.execute('search_pmc', { query: 'heart' });
+    assert.equal((await session.execute('read_pmc_article', { pmcid: 'PMC333' })).ok, true);
+
+    const [source] = session.getIndexedSources(['PMC333']);
+    assert.equal(source.text.length, 60000);
+});
+
+test('the total cap keeps the newest documents and trims the oldest', async () => {
+    const big = (label) =>
+        `<article><front><article-title>${label}</article-title></front><body><p>${`${label} text `.repeat(6000)}</p></body></article>`;
+    const { session } = await sessionWith(
+        {
+            ...defaultHandlers(),
+            pmc_search: ok(JSON.stringify({ esearchresult: { idlist: ['333', '444'] } })),
+            pmc_fulltext: (req) => ok(req.pmcid === 'PMC333' ? big('alpha') : big('bravo')),
+        },
+        { maxCalls: 10 },
+    );
+
+    await session.execute('search_pmc', { query: 'heart' });
+    assert.equal((await session.execute('read_pmc_article', { pmcid: 'PMC333' })).ok, true);
+    assert.equal((await session.execute('read_pmc_article', { pmcid: 'PMC444' })).ok, true);
+
+    const first = session.getIndexedSources(['PMC333'])[0];
+    const second = session.getIndexedSources(['PMC444'])[0];
+    assert.equal(second.text.length, 60000, 'the newest document is kept whole');
+    assert.equal(first.text.length, 40000, 'the oldest is trimmed to the total cap');
+    assert.equal(first.text.length + second.text.length, 100000);
+});
+
+test('getIndexedSources never invokes the source again', async () => {
+    const { session, invoke } = await sessionWith(defaultHandlers());
+
+    await session.execute('search_pmc', { query: 'heart' });
+    await session.execute('read_pmc_article', { pmcid: 'PMC333' });
+
+    const before = invoke.calls.length;
+    session.getIndexedSources(['PMC333']);
+    assert.equal(invoke.calls.length, before);
+});
+
+test('reset clears the source map and read flags', async () => {
+    const { session } = await sessionWith(defaultHandlers());
+
+    await session.execute('search_pubmed', { query: 'heart' });
+    await session.execute('read_pubmed_abstract', { pmid: '111' });
+    assert.equal(session.getIndexedSources(['111']).length, 1);
+
+    session.reset();
+    assert.deepEqual(session.getRetrievedDocs(), []);
+    assert.deepEqual(session.getIndexedSources(['111']), []);
+
+    // A fresh retrieval starts unread again.
+    await session.execute('search_pubmed', { query: 'heart' });
+    for (const doc of session.getRetrievedDocs()) assert.equal(doc.read, false);
+});
+
+test('getIndexedSources ignores malformed ids and ids never retrieved', async () => {
+    const { session } = await sessionWith(defaultHandlers());
+
+    await session.execute('search_pubmed', { query: 'heart' });
+    await session.execute('read_pubmed_abstract', { pmid: '111' });
+
+    const bad = ['', null, undefined, '999', 'not-an-id', 'PMC1234567890', 0, -1, {}];
+    assert.deepEqual(session.getIndexedSources(bad), []);
+    assert.deepEqual(session.getIndexedSources('111'), []);
+    assert.deepEqual(
+        session.getIndexedSources(['111', '111', 'PMC111']).map((source) => source.docId),
+        ['111'],
+        'ids are deduped',
+    );
+});
+
 // ---- citations ------------------------------------------------------------
 
 test('extractOnlineCitedIds: every form, deduped and in text order', async () => {
