@@ -36,7 +36,8 @@ const EDITABLE_PROMPT_IDS = Object.freeze([ PROMPT_IDS.CHAT_SYSTEM, PROMPT_IDS.E
 // Internal prompts are code-only: they are not in PROMPT_DEFINITIONS, never
 // appear in Settings, and a stored override can never reach them.
 const INTERNAL_PROMPTS = Object.freeze({
-    "digest.system": "You are a medical educator summarizing a learner's missed questions by system. Be concise, name the decisive clue and the common trap for each question, and give one rule to remember. No filler, no invented references."
+    "digest.system": "You are a medical educator summarizing a learner's missed questions by system. Be concise, name the decisive clue and the common trap for each question, and give one rule to remember. No filler, no invented references.",
+    "flashcard.missed": "Write ONE short flashcard for a learner who missed one medical question. Front: test the single missed concept, never \"what is the answer\", at most 2 sentences, and do not restate the vignette. Back: line 1 the correct answer in bold, line 2 one discriminator, line 3 one pitfall; at most 3 short lines. Use only the supplied material; the provided explanation is authoritative. HTML only with b, i, br, ul, li. Return ONLY JSON {\"front\":\"...\",\"back\":\"...\"}."
 });
 
 function getInternalPrompt(id) {

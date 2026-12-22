@@ -158,6 +158,8 @@ public/assets/*-[A-Z0-9]*.js
 !public/assets/ai-quote-highlight.js
 !public/assets/ai-evidence-policy.js
 !public/assets/ai-library-suggest.js
+!public/assets/ai-missed-flashcards.js
+!public/assets/ai-answer-sources.js
 .vendor-build/
 
 # Personal/machine-specific config
