@@ -851,23 +851,25 @@ function AiSettingsPanel() {
                     }) ]
                 }) ]
             }) ]
-        }), e.jsxs("section", {
-            className: "space-y-3",
-            children: [ e.jsx("h4", {
-                className: "text-[11px] font-semibold uppercase tracking-wide",
-                style: {
-                    color: "var(--text-secondary)",
-                    margin: 0
-                },
-                children: "Explanations"
-            }), e.jsxs("div", {
-                className: "flex items-start justify-between gap-4",
+        }) ]
+    }), e.jsx(SettingsCard, {
+        title: "AI explanations",
+        description: "How the AI writes, stores and reviews its explanations.",
+        icon: e.jsx(c, {
+            size: 16
+        }),
+        children: e.jsxs("div", {
+            className: "space-y-3 max-w-lg",
+            children: [ e.jsxs("div", {
+                className: "flex items-center justify-between gap-4",
                 children: [ e.jsxs("div", {
-                    className: "min-w-0",
                     children: [ e.jsx("label", {
                         htmlFor: "ai-setting-persist-explanations",
                         className: "block text-[var(--text-primary)] font-medium cursor-pointer",
                         children: "Save AI explanations"
+                    }), e.jsx("div", {
+                        className: "text-[var(--text-secondary)] text-sm",
+                        children: persistExplanations ? "On" : "Off"
                     }), e.jsx("p", {
                         className: "text-[11px] leading-relaxed mt-0.5",
                         style: {
@@ -887,100 +889,106 @@ function AiSettingsPanel() {
                         },
                         "aria-label": "Save AI explanations"
                     })
-                }), e.jsxs("div", {
-                    className: "flex items-start justify-between gap-4 pt-3",
-                    style: {
-                        borderTop: "1px solid var(--border-color)"
-                    },
-                    children: [ e.jsxs("div", {
-                        className: "min-w-0",
-                        children: [ e.jsx("label", {
-                            htmlFor: "ai-setting-independent-review",
-                            className: "block text-[var(--text-primary)] font-medium cursor-pointer",
-                            children: "Independent review"
-                        }), e.jsx("p", {
-                            className: "text-[11px] leading-relaxed mt-0.5",
-                            style: {
-                                color: "var(--text-secondary)"
-                            },
-                            children: "The AI answers without seeing the marked answer, your answer, or the provided explanation. It relies on the question and the library you select. Applies to AI explanations and chat."
-                        }) ]
+                }) ]
+            }), e.jsxs("div", {
+                className: "flex items-center justify-between gap-4 pt-3",
+                style: {
+                    borderTop: "1px solid var(--border-color)"
+                },
+                children: [ e.jsxs("div", {
+                    children: [ e.jsx("label", {
+                        htmlFor: "ai-setting-independent-review",
+                        className: "block text-[var(--text-primary)] font-medium cursor-pointer",
+                        children: "Independent review"
                     }), e.jsx("div", {
-                        className: "shrink-0 ml-4",
-                        children: e.jsx(Ce, {
-                            id: "ai-setting-independent-review",
-                            checked: independentReview,
-                            onCheckedChange: next => {
-                                setIndependentReview(next), Ae.saveSettings({
-                                    independentReview: next
-                                });
-                            },
-                            "aria-label": "Independent review"
-                        })
+                        className: "text-[var(--text-secondary)] text-sm",
+                        children: independentReview ? "On" : "Off"
+                    }), e.jsx("p", {
+                        className: "text-[11px] leading-relaxed mt-0.5",
+                        style: {
+                            color: "var(--text-secondary)"
+                        },
+                        children: "The AI answers without seeing the marked answer, your answer, or the provided explanation. It relies on the question and the library you select. Applies to AI explanations and chat."
                     }) ]
-                }), e.jsxs("div", {
-                    className: "flex items-start justify-between gap-4 pt-3",
-                    style: {
-                        borderTop: "1px solid var(--border-color)"
-                    },
-                    children: [ e.jsxs("div", {
-                        className: "min-w-0",
-                        children: [ e.jsx("label", {
-                            htmlFor: "ai-setting-concise-explanations",
-                            className: "block text-[var(--text-primary)] font-medium cursor-pointer",
-                            children: "Short AI explanations"
-                        }), e.jsx("p", {
-                            className: "text-[11px] leading-relaxed mt-0.5",
-                            style: {
-                                color: "var(--text-secondary)"
-                            },
-                            children: "Aim for 120-180 words instead of 300-500, keeping the same structure, tone and teaching method. The educational objective and references stay."
-                        }) ]
+                }), e.jsx("div", {
+                    className: "shrink-0 ml-4",
+                    children: e.jsx(Ce, {
+                        id: "ai-setting-independent-review",
+                        checked: independentReview,
+                        onCheckedChange: next => {
+                            setIndependentReview(next), Ae.saveSettings({
+                                independentReview: next
+                            });
+                        },
+                        "aria-label": "Independent review"
+                    })
+                }) ]
+            }), e.jsxs("div", {
+                className: "flex items-center justify-between gap-4 pt-3",
+                style: {
+                    borderTop: "1px solid var(--border-color)"
+                },
+                children: [ e.jsxs("div", {
+                    children: [ e.jsx("label", {
+                        htmlFor: "ai-setting-concise-explanations",
+                        className: "block text-[var(--text-primary)] font-medium cursor-pointer",
+                        children: "Short AI explanations"
                     }), e.jsx("div", {
-                        className: "shrink-0 ml-4",
-                        children: e.jsx(Ce, {
-                            id: "ai-setting-concise-explanations",
-                            checked: conciseExplanations,
-                            onCheckedChange: next => {
-                                setConciseExplanations(next), Ae.saveSettings({
-                                    conciseExplanations: next
-                                });
-                            },
-                            "aria-label": "Short AI explanations"
-                        })
+                        className: "text-[var(--text-secondary)] text-sm",
+                        children: conciseExplanations ? "On" : "Off"
+                    }), e.jsx("p", {
+                        className: "text-[11px] leading-relaxed mt-0.5",
+                        style: {
+                            color: "var(--text-secondary)"
+                        },
+                        children: "Aim for 120-180 words instead of 300-500, keeping the same structure, tone and teaching method. The educational objective and references stay."
                     }) ]
-                }), e.jsxs("div", {
-                    className: "flex items-start justify-between gap-4 pt-3",
-                    style: {
-                        borderTop: "1px solid var(--border-color)"
-                    },
-                    children: [ e.jsxs("div", {
-                        className: "min-w-0",
-                        children: [ e.jsx("label", {
-                            htmlFor: "ai-setting-auto-save-digest",
-                            className: "block text-[var(--text-primary)] font-medium cursor-pointer",
-                            children: "Save AI digests to notes"
-                        }), e.jsx("p", {
-                            className: "text-[11px] leading-relaxed mt-0.5",
-                            style: {
-                                color: "var(--text-secondary)"
-                            },
-                            children: "Every wrong-answer digest is saved as a note when it finishes generating."
-                        }) ]
+                }), e.jsx("div", {
+                    className: "shrink-0 ml-4",
+                    children: e.jsx(Ce, {
+                        id: "ai-setting-concise-explanations",
+                        checked: conciseExplanations,
+                        onCheckedChange: next => {
+                            setConciseExplanations(next), Ae.saveSettings({
+                                conciseExplanations: next
+                            });
+                        },
+                        "aria-label": "Short AI explanations"
+                    })
+                }) ]
+            }), e.jsxs("div", {
+                className: "flex items-center justify-between gap-4 pt-3",
+                style: {
+                    borderTop: "1px solid var(--border-color)"
+                },
+                children: [ e.jsxs("div", {
+                    children: [ e.jsx("label", {
+                        htmlFor: "ai-setting-auto-save-digest",
+                        className: "block text-[var(--text-primary)] font-medium cursor-pointer",
+                        children: "Save AI digests to notes"
                     }), e.jsx("div", {
-                        className: "shrink-0 ml-4",
-                        children: e.jsx(Ce, {
-                            id: "ai-setting-auto-save-digest",
-                            checked: autoSaveDigest,
-                            onCheckedChange: next => {
-                                setAutoSaveDigest(next), next ? X.setItem(ae.autoSaveDigest, "1") : X.removeItem(ae.autoSaveDigest);
-                            },
-                            "aria-label": "Save AI digests to notes"
-                        })
+                        className: "text-[var(--text-secondary)] text-sm",
+                        children: autoSaveDigest ? "On" : "Off"
+                    }), e.jsx("p", {
+                        className: "text-[11px] leading-relaxed mt-0.5",
+                        style: {
+                            color: "var(--text-secondary)"
+                        },
+                        children: "Every wrong-answer digest is saved as a note when it finishes generating."
                     }) ]
+                }), e.jsx("div", {
+                    className: "shrink-0 ml-4",
+                    children: e.jsx(Ce, {
+                        id: "ai-setting-auto-save-digest",
+                        checked: autoSaveDigest,
+                        onCheckedChange: next => {
+                            setAutoSaveDigest(next), next ? X.setItem(ae.autoSaveDigest, "1") : X.removeItem(ae.autoSaveDigest);
+                        },
+                        "aria-label": "Save AI digests to notes"
+                    })
                 }) ]
             }) ]
-        }) ]
+        })
     }), e.jsx(ApiKeysDialog, {
             open: w,
             initialKeys: l,
