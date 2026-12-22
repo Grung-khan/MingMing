@@ -4,6 +4,55 @@ All notable changes to MingMing will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.15.3] - 2026-12-22
+
+### Added
+
+- **Online sources (NCBI), opt-in.** The AI can search PubMed and read abstracts, then search PubMed Central and traverse full text by outline, passage search and passage reads. Off by default, Tauri-only, confined to one NCBI host through a fixed Rust command; derived search terms only; results cached and rate-limited. Online citations open the article externally.
+- **Reader AI chat.** Right-hand split above 680px, bottom sheet below, full-screen on mobile. Selected article text can be sent with the Ask AI action. Per-article RAM history, grounded in the open library, with source chips.
+- **Library figures for the AI.** Articles are indexed with captioned figures; the AI can search captions and read a figure. Figures it actually read appear under its answer - local images inline, remote ones as links only.
+- **Model choice.** A preferred model in Settings → AI, plus Refresh to list the models the API key can use. Auto keeps the fallback chain.
+- **Independent review.** Hide the marked answer, your answer and the provided explanation from the AI so it reasons from the question and selected sources.
+- **Short AI explanations.** An optional 120-180 word mode with the same structure and teaching method.
+- **Send question images** setting, now honoured by both AI paths.
+- **Stop control** for a running AI request, in the composer.
+- **Verified library quotes.** The AI must quote exact source text; verified quotes are highlighted with the walkthrough colour, unverified or non-inline quotes are listed at the end.
+
+### Changed
+
+- AI status is one shared line naming the tool and source; diagnostics live in the header with honest counters (question references vs library sources, tool calls, retrieved docs, rounds, chars, quote matches, last model, online rows).
+- AI library controls sit in the header and disappear when grounding is off.
+- The reader AI pane follows the article typography.
+- "Official explanation" is now "Provided explanation"; "Official answer" is "Marked answer".
+- Larger tool budgets: library 10 calls / 40 000 chars (explanation 8 / 30 000), online 12 network calls / 10 calls / 40 000 chars.
+
+### Fixed
+
+- Model fallback advances per model before benching a key; 403 is authorization; retries back off with Retry-After/RetryInfo; the real API error is shown.
+- AI explanations are reused across revisits and relaunches (stable identity, provenance fallback, persistence lifecycle, sidecar compaction and dedupe).
+- Tool-turn ordering (400), forced final answer at the round cap, history windowing.
+- One search hit can no longer consume the whole library budget.
+- Shared markdown renderer: sup/sub, entities, protected math, table pipes; no model HTML execution.
+- Cache-key bank collisions, stale chat responses, per-bank chat scope.
+- Modern Dark/Light contrast, AI tab spacing and scrollbars, flashcard sheet anchored right.
+- Backup import refuses the AI key store; Reset keeps AI settings, prompts and per-bank preferences.
+
+### Under the hood
+
+- New modules: shared chat core, tool router, online tools, article index, quote verification, diagnostics builder, reader chat UI.
+- Rust: confined NCBI transport, read-only AI library handle, per-bank explanation sidecar.
+- Gate: eight steps, about 1 500 tests.
+
+### Downloads
+
+| Platform | File | Download |
+|---|---|---|
+| Android | `MingMing-0.15.3.apk` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.15.3/MingMing-0.15.3.apk) |
+| Windows | `MingMing_0.15.3_x64-setup.exe` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.15.3/MingMing_0.15.3_x64-setup.exe) |
+| Linux (deb) | `MingMing_0.15.3_amd64.deb` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.15.3/MingMing_0.15.3_amd64.deb) |
+| Linux (rpm) | `MingMing-0.15.3-1.x86_64.rpm` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.15.3/MingMing-0.15.3-1.x86_64.rpm) |
+| PWA (iOS / macOS / any browser) | `MingMing PWA` | [Open PWA](https://grung-khan.github.io/MingMing-pwa/) |
+
 ## [0.15.2] - 2026-12-21
 
 ### Added
