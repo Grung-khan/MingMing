@@ -4195,7 +4195,6 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
             subsectionId: (range && range.subsectionId) || ""
         });
     }, [ onAskAi, selectedRange, selectedText ]);
-    const headerDocId = readableDocId(article && article.id);
     return n.jsxs("main", {
         className: `flex-1 overflow-y-auto overflow-x-hidden article-reader-container ${readerCaps.has(READER_CAPABILITY.EMBEDDED_SHELL) ? "mm-reader-embedded" : ""} ${sectionCollapseAvailable ? (sectionsCollapsed ? "mm-sections-collapsed" : "mm-sections-expanded") : ""}`,
         onMouseMove: navItems && navItems.length > 1 ? showNavRail : void 0,
@@ -4225,19 +4224,7 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
                 tag: "h1",
                 className: "article-title",
                 sanitizeLevel: "MEDICAL"
-            }), headerDocId ? n.jsx("span", {
-                className: "article-doc-id",
-                title: "Document id",
-                style: {
-                    color: "var(--reader-text-secondary)",
-                    fontFamily: "var(--font-sans)",
-                    fontSize: "0.75rem",
-                    fontWeight: 400,
-                    whiteSpace: "nowrap",
-                    opacity: .7
-                },
-                children: `Doc #${headerDocId}`
-            }) : null ]
+            }) ]
         }), n.jsx("div", {
             ref: contentRootRef,
             className: "select-text article-content-area",
@@ -4894,7 +4881,7 @@ const EXAM_EMPHASIS_OPTIONS = [ {
 // ----------------------------------------------------------------
 // Sidebar — navigation toolbar & key exam controls
 // ----------------------------------------------------------------
-function ReaderTopBar({onMenuClick: onMenuClick, canGoBackInHistory: canGoBackInHistory = !1, onHistoryBack: onHistoryBack, onFallbackBack: onFallbackBack, isHighlightsVisible: isHighlightsVisible, onToggleHighlights: onToggleHighlights, onSettingsClick: onSettingsClick, onBookmarkClick: onBookmarkClick, isBookmarked: isBookmarked = !1, sectionCollapseAvailable: sectionCollapseAvailable = !1, sectionsCollapsed: sectionsCollapsed = !1, onToggleSections: onToggleSections, readerProfile: readerProfile = null, markupState: markupState = {}, onMarkupChange: onMarkupChange, libraryName: libraryName, onNotebookClick: onNotebookClick, onFlashcardClick: onFlashcardClick, aiChatEnabled: aiChatEnabled = !1, aiChatOpen: aiChatOpen = !1, onToggleAiChat: onToggleAiChat, noteViewer: noteViewer = !1}) {
+function ReaderTopBar({onMenuClick: onMenuClick, canGoBackInHistory: canGoBackInHistory = !1, onHistoryBack: onHistoryBack, onFallbackBack: onFallbackBack, isHighlightsVisible: isHighlightsVisible, onToggleHighlights: onToggleHighlights, onSettingsClick: onSettingsClick, onBookmarkClick: onBookmarkClick, isBookmarked: isBookmarked = !1, sectionCollapseAvailable: sectionCollapseAvailable = !1, sectionsCollapsed: sectionsCollapsed = !1, onToggleSections: onToggleSections, readerProfile: readerProfile = null, markupState: markupState = {}, onMarkupChange: onMarkupChange, libraryName: libraryName, onNotebookClick: onNotebookClick, onFlashcardClick: onFlashcardClick, aiChatEnabled: aiChatEnabled = !1, aiChatOpen: aiChatOpen = !1, onToggleAiChat: onToggleAiChat, noteViewer: noteViewer = !1, docId: docId = ""}) {
     const actionBase = "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border text-xs font-medium transition-all whitespace-nowrap",
         actionIcon = actionBase + " w-8 px-0",
         actionLabel = actionBase + " px-2 sm:px-2.5",
@@ -5014,6 +5001,16 @@ function ReaderTopBar({onMenuClick: onMenuClick, canGoBackInHistory: canGoBackIn
                             lineHeight: "1.2"
                         },
                         children: libraryName || "Library"
+                    }), docId && n.jsx("span", {
+                        className: "hidden shrink-0 items-center rounded-full border px-2 py-0.5 text-[11px] font-medium sm:inline-flex",
+                        title: "Document id",
+                        style: {
+                            borderColor: "var(--reader-border-color)",
+                            color: "var(--reader-text-secondary)",
+                            fontFamily: "var(--font-sans)",
+                            whiteSpace: "nowrap"
+                        },
+                        children: `Doc #${docId}`
                     }) ]
                 }), n.jsxs("div", {
                     className: "flex min-w-0 items-center gap-1.5 overflow-x-auto pb-0.5 sm:gap-2 lg:shrink-0 lg:max-w-[calc(100vw-14rem)] xl:max-w-none",
@@ -6980,6 +6977,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                 markupState: markupState,
                 onMarkupChange: (id, value) => setMarkupState(s => ({ ...s, [id]: value })),
                 libraryName: libraryName,
+                docId: readableDocId(article && article.id),
                 onNotebookClick: noteViewer ? void 0 : () => {
                     openNotebook();
                 },
