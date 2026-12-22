@@ -388,6 +388,42 @@ test('digest.system is internal, non-editable and immune to stored overrides', a
   assert.equal(getInternalPrompt(id), INTERNAL_PROMPTS[id]);
 });
 
+test('flashcard.missed is internal, non-editable and immune to stored overrides', async () => {
+  const storage = freshStorage();
+  const {
+    INTERNAL_PROMPTS,
+    getInternalPrompt,
+    EDITABLE_PROMPT_IDS,
+    PROMPT_IDS,
+    PROMPT_DEFINITIONS,
+    getAllPromptTemplates,
+    savePromptTemplate,
+  } = await load();
+  const id = 'flashcard.missed';
+
+  assert.ok(Object.isFrozen(INTERNAL_PROMPTS));
+  assert.equal(typeof INTERNAL_PROMPTS[id], 'string');
+  assert.ok(INTERNAL_PROMPTS[id].length > 0);
+  assert.match(INTERNAL_PROMPTS[id], /front/i);
+  assert.match(INTERNAL_PROMPTS[id], /back/i);
+  assert.match(INTERNAL_PROMPTS[id], /\{"front"/);
+  assert.equal(getInternalPrompt(id), INTERNAL_PROMPTS[id]);
+
+  assert.ok(!EDITABLE_PROMPT_IDS.includes(id), 'flashcard.missed must not be editable');
+  assert.ok(!Object.values(PROMPT_IDS).includes(id), 'flashcard.missed is not a user prompt id');
+  assert.equal(PROMPT_DEFINITIONS[id], undefined, 'flashcard.missed has no editable definition');
+  assert.equal(getAllPromptTemplates()[id], undefined);
+  assert.equal(savePromptTemplate(id, 'override attempt').ok, false);
+
+  // A hand-written override in storage cannot change the internal text.
+  const { LS_KEYS } = await loadConstants();
+  storage.setItem(LS_KEYS.AI_PROMPTS, JSON.stringify({
+    version: 1,
+    prompts: { [id]: { template: 'hijacked', updatedAt: 1 } },
+  }));
+  assert.equal(getInternalPrompt(id), INTERNAL_PROMPTS[id]);
+});
+
 test('the figure rule is internal: in the guardrails, never a template variable', async () => {
   freshStorage();
   const { FIGURE_GROUNDING_RULE, CHAT_GUARDRAILS, PROMPT_IDS, PROMPT_DEFINITIONS } = await load();
