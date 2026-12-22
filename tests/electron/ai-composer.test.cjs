@@ -254,3 +254,27 @@ test('source: the composer wires the focus handlers, the ref effect and keeps IM
     assert.match(source, /isComposing/);
     assert.match(source, /keyCode === 229/);
 });
+
+test('source: the field is the one elevated surface and owns the send button', () => {
+    const source = fs.readFileSync(MODULE, 'utf8');
+
+    // The strip inherits the pane; it never paints an app-background band.
+    const strip = source.slice(source.indexOf('mm-ai-composer flex'), source.indexOf('mm-ai-composer-row'));
+    assert.doesNotMatch(strip, /backgroundColor/, 'the composer strip has no surface of its own');
+
+    // The field carries the border and the surface, like the qbank composer.
+    const field = source.slice(source.indexOf('mm-ai-composer-field'), source.indexOf('mm-ai-composer-input'));
+    assert.match(field, /borderColor: "var\(--mm-exp-border\)"/);
+    assert.match(field, /backgroundColor: "var\(--mm-exp-surface\)"/);
+
+    // The textarea is edge-to-edge inside the field and clears the button.
+    const textarea = source.slice(source.indexOf('mm-ai-composer-input'), source.indexOf('onInput:'));
+    assert.match(textarea, /borderWidth: 0/);
+    assert.match(textarea, /backgroundColor: "transparent"/);
+    assert.match(textarea, /paddingRight: "40px"/);
+
+    // Send and Stop both overlay the right end of the field.
+    assert.equal((source.match(/mm-ai-composer-action absolute/g) || []).length, 2);
+    assert.equal((source.match(/right: "4px"/g) || []).length, 2);
+    assert.match(source, /color: "var\(--mm-exp-accent-ink, var\(--primary-foreground, #fff\)\)"/);
+});

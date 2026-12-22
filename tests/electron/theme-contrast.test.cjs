@@ -229,6 +229,7 @@ const SURFACE_BUTTONS = [
     [ 'AI tab action', '--mm-exp-surface', '--mm-exp-muted' ],
     [ 'Auto pill (off)', '--mm-exp-surface', '--mm-exp-muted' ],
     [ 'composer textarea', '--mm-exp-surface', '--mm-exp-fg' ],
+    [ 'composer placeholder', '--mm-exp-surface', '--mm-exp-muted' ],
     [ 'library select', '--mm-exp-surface', '--mm-exp-fg' ],
     [ 'digest Cancel', '--bg-tertiary', '--text-primary' ],
 ];

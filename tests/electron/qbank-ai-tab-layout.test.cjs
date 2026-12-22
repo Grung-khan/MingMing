@@ -166,5 +166,8 @@ test('AI sections use the pane padding token instead of extra px-3/px-4', () => 
   const ui = aiTabUi(readQbank());
 
   assert.ok(count(ui, /paddingInline: "var\(--mm-exp-pad\)"/g) >= 3, 'thread, tool line and composer share the pad');
-  assert.match(ui, /style: \{\s*backgroundColor: "var\(--mm-exp-surface\)",\s*paddingInline: "var\(--mm-exp-pad\)"/);
+  // The composer keeps the pad but no longer paints its own surface: it
+  // inherits the pane, and the field is the one elevated shape.
+  assert.match(ui, /style: \{\s*paddingInline: "var\(--mm-exp-pad\)"/);
+  assert.doesNotMatch(ui, /backgroundColor: "var\(--mm-exp-surface\)",\s*paddingInline: "var\(--mm-exp-pad\)"/);
 });

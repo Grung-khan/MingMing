@@ -59,11 +59,18 @@ test('the composer keeps the content pad and clips sideways overflow', () => {
 
   assert.match(composer, /overflow-x: hidden;/);
   assert.match(composer, /min-width: 0;/);
+  // The strip inherits the pane; it never paints its own surface.
+  assert.match(composer, /background: transparent;/);
   assert.match(rule(css, '.mm-ai-composer-row'), /min-width: 0;/);
+  assert.match(rule(css, '.mm-ai-composer-field'), /transition: border-color/);
+  assert.match(rule(css, '.mm-ai-composer-field:focus-within'), /border-color: var\(--mm-exp-accent\);/);
 
   const start = src.indexOf('"mm-ai-composer flex');
   assert.ok(start >= 0, 'composer mount exists');
-  assert.match(src.slice(start, start + 400), /paddingInline: "var\(--mm-exp-pad\)"/);
+  const mount = src.slice(start, src.indexOf('mm-ai-composer-row', start));
+  assert.match(mount, /paddingInline: "var\(--mm-exp-pad\)"/);
+  assert.doesNotMatch(mount, /backgroundColor: "var\(--mm-exp-surface\)"/, 'the strip paints no surface');
+  assert.match(src, /mm-ai-composer-field[^"]*rounded-lg border[\s\S]{0,200}backgroundColor: "var\(--mm-exp-surface\)"/, 'the field is the elevated surface');
 });
 
 test('the Explanation tab content uses the same pad as the AI tab', () => {
