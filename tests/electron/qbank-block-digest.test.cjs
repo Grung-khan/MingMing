@@ -34,7 +34,7 @@ test('the digest module and the internal prompt accessor are imported', () => {
 
   assert.match(
     src,
-    /import \{ groupIncorrectAnswers, buildDigestPayloads, summarizeDigestResults \} from "\.\/ai-block-digest\.js";/
+    /import \{ groupIncorrectAnswers, buildDigestPayloads, summarizeDigestResults, parseDigestGroupMarkdown \} from "\.\/ai-block-digest\.js";/
   );
   assert.match(
     src,
@@ -89,7 +89,7 @@ test('requests run sequentially, one group at a time, with an abort signal', () 
     /await geminiClient\.generateChatResponse\(`\$\{getInternalPrompt\("digest\.system"\)\}\\n\\n\$\{payload\.text\}`, \[\], \{ maxOutputTokens: 2048, signal: controller\.signal \}\)/
   );
   assert.match(hr, /setDigestState\(state => \(\{ \.\.\.state, current: index \+ 1 \}\)\)/);
-  assert.match(hr, /children: \[ s\.jsx\(p, \{\s*className: "w-3 h-3 animate-spin",\s*"aria-hidden": "true"\s*\}\), digestState\.current, "\/", digestState\.total \]/);
+  assert.match(hr, /children: \[ s\.jsx\("span", \{\s*className: "w-3 h-3 animate-spin",\s*"aria-hidden": "true"\s*\}\), digestState\.current, "\/", digestState\.total \]/);
 
   const loop = hr.indexOf('for (let index = 0; index < payloads.length; index += 1)');
   assert.ok(hr.indexOf('await geminiClient.generateChatResponse') > loop, 'the await is inside the loop');
@@ -103,20 +103,89 @@ test('one failing group is recorded and the loop continues', () => {
 
   const loop = hr.slice(hr.indexOf('for (let index = 0; index < payloads.length; index += 1)'));
   assert.match(loop, /try \{[\s\S]*?\} catch \(error\) \{/);
-  assert.match(loop, /results\.push\(\{ groupKey: payload\.groupKey, label: payload\.label, error: controller\.signal\.aborted \? "Cancelled" : error \}\)/);
+  assert.match(loop, /results\.push\(\{ groupKey: payload\.groupKey, label: payload\.label, error: controller\.signal\.aborted \? "Cancelled" : error, questionIds: payload\.includedQuestionIds \}\)/);
   assert.doesNotMatch(loop, /throw error/, 'a group error is never rethrown');
 });
 
-test('the merged summary is rendered with the shared AI markdown renderer and kept in local state', () => {
+test('the digest renders structured groups from the parsed markdown and stays in local state', () => {
   const hr = hrSource(readQbank());
 
   assert.match(hr, /text: summarizeDigestResults\(results\)/);
-  assert.match(hr, /digestState\.text && s\.jsx\("div", \{/);
-  assert.match(hr, /children: RenderAIMessageMarkdown\(digestState\.text\)/);
-  assert.match(hr, /const \[digestState, setDigestState\] = i\.useState\(\{ status: "idle", text: "", current: 0, total: 0, error: null \}\)/);
+  assert.match(hr, /const \[digestState, setDigestState\] = i\.useState\(\{ status: "idle", text: "", results: \[\], current: 0, total: 0, error: null \}\)/);
+  assert.match(hr, /digestState\.results\.map\(\(result, groupIndex\) => \{/);
+  assert.match(hr, /parseDigestGroupMarkdown\(result\.text, \{\s*includedQuestionIds: result\.questionIds \|\| \[\]\s*\}\)/);
+  assert.match(hr, /className: "mm-digest-group"/);
+  assert.match(hr, /className: "mm-digest-group-body"/);
 
   // No persistence: the digest lives only in this screen's state.
   assert.doesNotMatch(hr, /localStorage|setJSON|IndexedDB/);
+});
+
+test('the card emits the documented markup contract for each state', () => {
+  const hr = hrSource(readQbank());
+
+  // Card shell and run-state modifiers.
+  assert.match(hr, /className: `mm-digest-card mb-4 md:mb-8\$\{digestRunning \? " is-running" : ""\}\$\{digestPartial \? " is-partial" : ""\}\$\{digestErrored \? " is-error" : ""\}`/);
+  assert.match(hr, /className: "mm-digest-head"/);
+  assert.match(hr, /className: "mm-digest-title"/);
+  assert.match(hr, /className: "mm-digest-sub"/);
+  assert.match(hr, /className: "mm-digest-actions"/);
+  assert.match(hr, /className: "mm-digest-footer"/);
+
+  // Progress track/fill/label while the run is going.
+  assert.match(hr, /className: "mm-digest-progress-track"/);
+  assert.match(hr, /className: "mm-digest-progress-fill"/);
+  assert.match(hr, /"--mm-digest-progress": `\$\{digestProgress\}%`/);
+  assert.match(hr, /className: "mm-digest-progress-label"/);
+
+  // Group shell: details + summary head, title, count, actions and body.
+  assert.match(hr, /s\.jsxs\("details", \{\s*className: "mm-digest-group",\s*open: true/);
+  assert.match(hr, /className: "mm-digest-group-head"/);
+  assert.match(hr, /className: "mm-digest-group-title"/);
+  assert.match(hr, /className: "mm-digest-group-count"/);
+  assert.match(hr, /className: "mm-digest-group-actions"/);
+
+  // Item rows carry the clue/trap/rule rails.
+  assert.match(hr, /className: "mm-digest-row mm-digest-row--clue"/);
+  assert.match(hr, /className: "mm-digest-row mm-digest-row--trap"/);
+  assert.match(hr, /className: "mm-digest-row mm-digest-row--rule"/);
+  assert.match(hr, /className: "mm-digest-row-label"/);
+  assert.match(hr, /className: "mm-digest-row-body"/);
+
+  // Chips: failed/done on groups, done/partial/missed on items.
+  assert.match(hr, /groupFailed \? "mm-digest-chip--failed" : "mm-digest-chip--done"/);
+  assert.match(hr, /const itemKind = item\.complete \? "done" : \(item\.clue \|\| item\.trap \|\| item\.rule \|\| item\.extra\) \? "partial" : "missed"/);
+  assert.match(hr, /className: `mm-digest-chip mm-digest-chip--\$\{itemKind\}`/);
+
+  // The primary action lives in the footer.
+  assert.match(hr, /className: "mm-digest-primary"/);
+});
+
+test('the card has exactly one digest heading', () => {
+  const hr = hrSource(readQbank());
+
+  assert.equal(count(hr, /AI digest of missed questions/g), 1, 'one h2-equivalent title');
+  assert.match(hr, /s\.jsx\("h2", \{\s*className: "mm-digest-title"/);
+  assert.doesNotMatch(hr, /## Wrong-answer digest/);
+  assert.doesNotMatch(hr, /RenderAIMessageMarkdown\(digestState\.text\)/);
+});
+
+test('the rendered digest is bounded by a scroll container', () => {
+  const hr = hrSource(readQbank());
+
+  assert.match(hr, /maxHeight: "60vh"/);
+  assert.match(hr, /overflowY: "auto"/);
+  assert.match(hr, /overscrollBehavior: "contain"/);
+});
+
+test('a Copy action copies the plain digest text and each group', () => {
+  const hr = hrSource(readQbank());
+
+  assert.match(hr, /const copyDigestText = async \(text, copyKey = "digest"\) => \{/);
+  assert.match(hr, /await navigator\.clipboard\.writeText\(value\)/);
+  assert.match(hr, /onClick: \(\) => copyDigestText\(digestState\.text\)/);
+  assert.match(hr, /children: "digest" === digestCopied \? "Copied" : "Copy"/);
+  assert.match(hr, /copyDigestText\(groupFailed \? `\$\{result\.label \|\| result\.groupKey\}: \$\{groupErrorText\}` : result\.text, `group-\$\{groupIndex\}`\)/);
 });
 
 test('the lookup reads stem, explanation, correct answer and the chosen answer', () => {
@@ -135,7 +204,7 @@ test('the running counter is a polite live region and the error is an alert', ()
   assert.match(hr, /role: "status",\s*"aria-live": "polite"/);
   assert.match(hr, /className: "w-3 h-3 animate-spin"/);
 
-  const error = sliceBetween(hr, 'digestState.error && s.jsx("p", {', 'digestState.text &&');
+  const error = sliceBetween(hr, 'digestState.error && s.jsx("p", {', 'digestState.results.length > 0 &&');
   assert.match(error, /role: "alert"/);
   assert.match(error, /color: "var\(--incorrect\)"/);
   assert.doesNotMatch(error, /#ef4444/, 'the hard-coded red is gone');
