@@ -288,7 +288,7 @@ test('the explanation style asks for library citations by title, library and doc
   const id = PROMPT_IDS.EXPLANATION_STYLE;
   const template = PROMPT_DEFINITIONS[id].defaultTemplate;
 
-  assert.match(template, /Title - <library name from the grounding hint> \(Doc ID: N\)/);
+  assert.match(template, /Title - <library name from the grounding hint> - Docs #<id>/);
   assert.deepEqual(validatePromptTemplate(id, template), {
     ok: true,
     errors: [],
@@ -300,6 +300,17 @@ test('the explanation style asks for library citations by title, library and doc
     ['question', 'options', 'correct_answer', 'references', 'user_message'],
     'no new template variable was added'
   );
+});
+
+test('the explanation style uses one canonical local reference form', async () => {
+  freshStorage();
+  const { PROMPT_IDS, PROMPT_DEFINITIONS } = await load();
+  const template = PROMPT_DEFINITIONS[PROMPT_IDS.EXPLANATION_STYLE].defaultTemplate;
+
+  assert.doesNotMatch(template, /Doc ID:/, 'the template never uses the "Doc ID:" variant');
+  assert.match(template, /Docs #<id>/);
+  assert.match(template, /\[pmid:<id>\]/, 'the online PubMed form is kept');
+  assert.match(template, /\[pmcid:<id>\]/, 'the online PMC form is kept');
 });
 
 test('chat mode snippets are internal, complete and frozen', async () => {

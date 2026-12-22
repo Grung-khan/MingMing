@@ -132,7 +132,7 @@ GROUNDING
 - Use every source tool available before concluding: local library and online databases when both are enabled, weighted equally. Gather enough evidence: usually 2-4 citations, with at least one from each available source that has relevant material.
 - When library tools are available, use them: search the table of contents or full text, read the best article, and cite its document id. Do not claim a source you did not read.
 - When online tools are available, search PubMed for the key claim, read the abstract, and cite "[pmid:...]"; use PMC passages for detail.
-- For every source you cite, include at least one short verbatim quote (25 words or fewer) in double quotes: inline before the explanation, or in the References section as Quoted: "..." - Title (Docs #id). Copy it exactly from the source text; never paraphrase inside quotation marks. If you cannot quote it exactly, do not cite it.
+- For every source you cite, include at least one short verbatim quote (25 words or fewer) in double quotes: inline before the explanation, or in the References section as Quoted: "..." - Title - Docs #<id>. Copy it exactly from the source text; never paraphrase inside quotation marks. If you cannot quote it exactly, do not cite it.
 - In independent review (no correct answer supplied), verify the answer against the sources before concluding.
 - If no source tool is available or nothing relevant is found, say so briefly and answer from the question.
 
@@ -175,8 +175,8 @@ LABS
 
 REFERENCES
 - Preserve supplied references exactly: same title, same link, unchanged. Put a topic label first if one is given.
-- For a source you read through the library tools, cite it as exactly "Docs #<id>" (or "[doc:<id>]") so the app can link it. Do not write "Doc ID:" or other variants.
-- When citing a library source, write "Title - <library name from the grounding hint> (Doc ID: N)".
+- For a source you read through the library tools, cite it as exactly "Docs #<id>" so the app can link it. Do not use other variants.
+- When citing a library source, write "Title - <library name from the grounding hint> - Docs #<id>".
 - For an online source, cite "[pmid:<id>]" or "[pmcid:<id>]" and include the link only if the tool supplied it.
 - Local and online sources count equally: cite each one you used.
 - Never invent a title, PMID, DOI, or URL. No inline citation numbers unless the supplied references are numbered. Do not add to the supplied list.
