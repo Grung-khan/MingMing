@@ -284,7 +284,7 @@ test('each card uses the bounded input and the flashcard.missed prompt', () => {
 
 test('a card is saved only through cardMetadata and the shared write path', () => {
   const qbank = readQbank();
-  const save = sliceBetween(qbank, 'save: (row, card) => {', 'missedCardAbortRef.current = null;');
+  const save = sliceBetween(qbank, 'save: (row, card) => {', 'const summary =');
   assert.match(save, /cardMetadata\(\{/);
   assert.match(save, /bankKey: bankKey/);
   assert.match(save, /sessionId: sessionId/);
@@ -303,7 +303,7 @@ test('the batch is confirmed, shows progress, can be stopped and is toasted', ()
   assert.match(card, /role: "progressbar"/);
   assert.match(card, /missedCardRunning \? stopMissedCards : planMissedCards/);
   assert.match(card, /children: missedCardRunning \? "Stop" : "Make AI flashcards"/);
-  assert.match(qbank, /const stopMissedCards = \(\) => \{\n        missedCardAbortRef\.current\?\.abort\(\);/);
+  assert.match(qbank, /const stopMissedCards = \(\) => \{\n        stopMissedCardRun\(sessionId\);/);
 
   const run = sliceBetween(qbank, 'const makeMissedCards = async () => {', 'return s.jsxs("div", {');
   assert.match(run, /it\.success\(`AI flashcards: \$\{summary\}`\)/);
