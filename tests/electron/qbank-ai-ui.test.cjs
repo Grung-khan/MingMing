@@ -10,6 +10,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const { pathToFileURL } = require('node:url');
 
 const QBNK = fs.readFileSync(path.join(process.cwd(), 'public', 'assets', 'qbank.js'), 'utf8');
 
@@ -142,4 +143,111 @@ test('the clear button confirms, awaits and reports the result', () => {
     assert.match(actions, /isOpen: isClearSavedOpen/);
     assert.match(actions, /onConfirm: confirmClearSaved/);
     assert.match(actions, /onCancel: \(\) => setIsClearSavedOpen\(!1\)/);
+});
+
+// ---- quote sources, fallback references, evidence summary ---------------
+
+function loadModule(relativePath) {
+    return import(pathToFileURL(path.join(process.cwd(), relativePath)).href);
+}
+
+// The quote model is pure apart from its collaborators: evaluate the real
+// buildLibraryQuoteAnnotation + buildExplanationQuote from qbank.js with the
+// real shared helpers, so the test exercises the same code the hook runs.
+async function loadQuoteModel() {
+    const { mergeIndexedSources, quoteSourceIds, buildConsultedLines } = await loadModule('public/assets/ai-answer-sources.js');
+    const { annotateLibraryQuotes } = await loadModule('public/assets/ai-quote-highlight.js');
+    const helpers = sliceBetween(QBNK, 'const QUOTE_LINE_MAX = 80;', '// Render-time annotation for a chat message');
+    // eslint-disable-next-line no-new-func
+    return new Function(
+        'annotateLibraryQuotes',
+        'mergeIndexedSources',
+        'quoteSourceIds',
+        'buildConsultedLines',
+        `${helpers}; return { buildLibraryQuoteAnnotation, buildExplanationQuote };`
+    )(annotateLibraryQuotes, mergeIndexedSources, quoteSourceIds, buildConsultedLines);
+}
+
+const onlineSessionStub = (text) => ({
+    getIndexedSources: (ids) => ids.map((id) => ({ docId: id, title: 'Abstract', text })),
+});
+
+const onlineRetrieved = [{ docId: 'pmid:42', source: 'online', title: 'Trial', pmid: '42', read: true }];
+
+test('an online source quote verifies through the explanation quote model', async () => {
+    const { buildExplanationQuote } = await loadQuoteModel();
+    const onlineSession = onlineSessionStub('Patients improved significantly after treatment.');
+
+    const { quote } = buildExplanationQuote(
+        'The trial was clear: "patients improved significantly after treatment" in this cohort.',
+        { librarySession: null, onlineSession, retrievedDocs: onlineRetrieved, citations: [] }
+    );
+
+    assert.ok(quote.sources >= 1, 'the online session supplied a source');
+    assert.ok(quote.matched >= 1, 'the online quote verified');
+    assert.ok(quote.marks.length >= 1, 'the verified online quote is marked');
+});
+
+test('consulted lines fill in only when the answer has no reference', async () => {
+    const { buildExplanationQuote } = await loadQuoteModel();
+    const onlineSession = onlineSessionStub('Patients improved significantly after treatment.');
+    const answer = 'The evidence is limited.';
+
+    const fallback = buildExplanationQuote(answer, { librarySession: null, onlineSession, retrievedDocs: onlineRetrieved, citations: [] }).quote;
+    assert.deepEqual(fallback.lines, [ 'Consulted: Trial - PubMed PMID 42' ], 'a citation-less answer lists what was read');
+
+    const cited = buildExplanationQuote(answer, { librarySession: null, onlineSession, retrievedDocs: onlineRetrieved, citations: [ { docId: 'pmid:42' } ] }).quote;
+    assert.equal(cited.lines.length, 0, 'an existing citation suppresses the fallback');
+
+    const quoted = buildExplanationQuote('> patients improved significantly after treatment', { librarySession: null, onlineSession, retrievedDocs: onlineRetrieved, citations: [] }).quote;
+    assert.ok(quoted.lines.length > 0, 'a verified blockquote owns a line');
+    assert.ok(!quoted.lines.some((line) => line.startsWith('Consulted:')), 'a quote line suppresses the fallback');
+});
+
+test('the quote model merges both sessions and keeps citation ids', async () => {
+    const { buildExplanationQuote } = await loadQuoteModel();
+    const localSession = {
+        getIndexedSources: (ids) => ids.map((id) => ({ docId: id, title: 'Library', text: 'local passage text' })),
+    };
+    const onlineSession = onlineSessionStub('online passage text');
+
+    const out = buildExplanationQuote('plain answer', {
+        librarySession: localSession,
+        onlineSession,
+        retrievedDocs: [
+            { docId: '7', source: 'local', title: 'Local', read: true },
+            { docId: 'pmid:42', source: 'online', title: 'Trial', pmid: '42', read: true },
+        ],
+        citations: [ { docId: 'pmid:42' }, { docId: '' } ],
+    });
+
+    assert.deepEqual(out.citationDocIds, [ 'pmid:42' ]);
+    assert.equal(out.quote.sources, 2, 'both sessions contributed their indexed text');
+});
+
+test('the evidence summary is diagnostics only and logged with the ready line', () => {
+    const call = sliceBetween(QBNK, 'const evidenceReport = checkAnswerEvidence({', '});');
+    assert.match(call, /text: result\.text \?\? ""/);
+    assert.match(call, /citations: citationDocIds/);
+    assert.match(call, /retrieved: retrievedDocs/);
+    assert.match(call, /quote: quote/);
+    assert.match(call, /toolsAvailable: !!router/);
+
+    const ready = sliceBetween(QBNK, 'at.info("AI explanation ready", {', '}, "AI");');
+    assert.match(ready, /evidence: evidenceReport\.status/);
+    assert.match(ready, /evidenceReasons: evidenceReport\.reasons\.length/);
+
+    // No repair round and no UI: the report is never fed back into the run.
+    const block = sliceBetween(QBNK, 'const evidenceReport = checkAnswerEvidence({', 'const seedId =');
+    assert.doesNotMatch(block, /needsRepair|generateChatResponse|setState/);
+});
+
+test('the explanation quote sources are both sessions, not the library alone', () => {
+    const block = sliceBetween(QBNK, 'const { quote, citationDocIds } = buildExplanationQuote(', '// Counts only');
+
+    assert.match(block, /librarySession: librarySession,/);
+    assert.match(block, /onlineSession: onlineAtSend,/);
+    assert.match(block, /retrievedDocs: retrievedDocs,/);
+    assert.match(block, /citations: citations/);
+    assert.doesNotMatch(QBNK.slice(QBNK.indexOf('const retrievedDocs = router'), QBNK.indexOf('const seedId =')), /librarySession\.getIndexedSources/);
 });
