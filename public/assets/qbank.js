@@ -129,7 +129,7 @@ import { geminiClient as geminiClient } from "./geminiService.js";
 import { buildAiContext } from "./ai-context.js";
 import { PROMPT_IDS, getPromptTemplate, renderPromptTemplate, promptHash } from "./ai-prompt-registry.js";
 import { chatModeSnippet, composeChatSystemPrompt, getInternalPrompt, FIGURE_GROUNDING_RULE } from "./ai-prompt-registry.js";
-import { groupIncorrectAnswers, buildDigestPayloads, summarizeDigestResults } from "./ai-block-digest.js";
+import { groupIncorrectAnswers, buildDigestPayloads, summarizeDigestResults, parseDigestGroupMarkdown } from "./ai-block-digest.js";
 import { cacheKey, getCachedExplanation, putCachedExplanation, loadBankCache, persistExplanation, clearBankCache, modeHash, stableHash, pinBankCache } from "./ai-explanation-cache.js";
 import { isBankPrefetchEnabled, setBankAiSettings } from "./qbank-ai-map.js";
 import { getBankLibraryKey } from "./qbank-ai-map.js";
@@ -5151,7 +5151,8 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
     const [correctnessFilter, setCorrectnessFilter] = i.useState("All"), incorrectCount = questions.filter(e => !1 === e.isCorrect).length, displayedQuestions = questions.filter(e => "All" === correctnessFilter || ("Correct" === correctnessFilter ? !0 === e.isCorrect : "Incorrect" === correctnessFilter ? !1 === e.isCorrect : "Omitted" !== correctnessFilter || null === e.isCorrect));
     // Wrong-answer digest: local to this results screen, never persisted. The
     // generate button is the only caller, one request per group, in order.
-    const [digestState, setDigestState] = i.useState({ status: "idle", text: "", current: 0, total: 0, error: null });
+    const [digestState, setDigestState] = i.useState({ status: "idle", text: "", results: [], current: 0, total: 0, error: null });
+    const [digestCopied, setDigestCopied] = i.useState("");
     const digestAbortRef = i.useRef(null);
     const digestAIAvailable = geminiClient.isAvailable();
     const digestGroups = digestLookup ? groupIncorrectAnswers(questions.map(question => ({
@@ -5163,17 +5164,35 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
         topic: question.topic
     }))) : [];
     const hasIncorrectAnswers = questions.some(question => !1 === question.isCorrect);
+    const digestFailedCount = digestState.results.filter(result => result.error).length;
+    const digestRunning = "running" === digestState.status;
+    // A finished run is partial when only some groups failed, and an error when
+    // every group failed (or the run never produced usable text).
+    const digestPartial = !digestRunning && digestFailedCount > 0 && digestFailedCount < digestState.results.length;
+    const digestErrored = !digestRunning && (Boolean(digestState.error) || (digestState.results.length > 0 && digestFailedCount === digestState.results.length));
+    const digestProgress = digestState.total > 0 ? Math.min(100, Math.round(digestState.current / digestState.total * 100)) : 0;
+    const copyDigestText = async (text, copyKey = "digest") => {
+        const value = String(text || "");
+        if (!value) return;
+        try {
+            await navigator.clipboard.writeText(value);
+            setDigestCopied(copyKey);
+        } catch {
+            setDigestCopied("");
+        }
+    };
     i.useEffect(() => () => digestAbortRef.current?.abort(), []);
     const runBlockDigest = async () => {
         if ("running" === digestState.status || !digestLookup) return;
         const { payloads } = buildDigestPayloads(digestGroups, digestLookup);
         if (0 === payloads.length) {
-            setDigestState({ status: "done", text: "", current: 0, total: 0, error: "No usable question text to summarize." });
+            setDigestState({ status: "done", text: "", results: [], current: 0, total: 0, error: "No usable question text to summarize." });
             return;
         }
         const controller = new AbortController;
         digestAbortRef.current = controller;
-        setDigestState({ status: "running", text: "", current: 1, total: payloads.length, error: null });
+        setDigestCopied("");
+        setDigestState({ status: "running", text: "", results: [], current: 1, total: payloads.length, error: null });
         const results = [];
         for (let index = 0; index < payloads.length; index += 1) {
             if (controller.signal.aborted) break;
@@ -5181,14 +5200,14 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
             setDigestState(state => ({ ...state, current: index + 1 }));
             try {
                 const text = await geminiClient.generateChatResponse(`${getInternalPrompt("digest.system")}\n\n${payload.text}`, [], { maxOutputTokens: 2048, signal: controller.signal });
-                results.push({ groupKey: payload.groupKey, label: payload.label, text: text });
+                results.push({ groupKey: payload.groupKey, label: payload.label, text: text, questionIds: payload.includedQuestionIds });
             } catch (error) {
                 // One group failing never stops the rest of the digest.
-                results.push({ groupKey: payload.groupKey, label: payload.label, error: controller.signal.aborted ? "Cancelled" : error });
+                results.push({ groupKey: payload.groupKey, label: payload.label, error: controller.signal.aborted ? "Cancelled" : error, questionIds: payload.includedQuestionIds });
             }
         }
         digestAbortRef.current = null;
-        setDigestState({ status: controller.signal.aborted ? "cancelled" : "done", text: summarizeDigestResults(results), current: 0, total: payloads.length, error: null });
+        setDigestState({ status: controller.signal.aborted ? "cancelled" : "done", text: summarizeDigestResults(results), results: results, current: 0, total: payloads.length, error: null });
     };
     const cancelBlockDigest = () => {
         digestAbortRef.current?.abort();
@@ -5474,30 +5493,20 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
                 }) ]
             }), hasIncorrectAnswers && s.jsxs("div", {
                 "aria-busy": "running" === digestState.status,
-                className: "rounded-lg p-4 md:p-6 shadow-sm mb-4 md:mb-8",
-                style: {
-                    backgroundColor: "var(--bg-secondary)",
-                    border: "1px solid var(--border-color)"
-                },
+                className: `mm-digest-card mb-4 md:mb-8${digestRunning ? " is-running" : ""}${digestPartial ? " is-partial" : ""}${digestErrored ? " is-error" : ""}`,
                 children: [ s.jsxs("div", {
-                    className: "flex items-start justify-between gap-3 flex-wrap",
+                    className: "mm-digest-head",
                     children: [ s.jsxs("div", {
                         className: "min-w-0",
                         children: [ s.jsx("h2", {
-                            className: "font-medium text-sm md:text-base",
-                            style: {
-                                color: "var(--text-primary)"
-                            },
+                            className: "mm-digest-title",
                             children: "AI digest of missed questions"
                         }), digestAIAvailable && s.jsxs("p", {
-                            className: "text-xs mt-1",
-                            style: {
-                                color: "var(--text-secondary)"
-                            },
+                            className: "mm-digest-sub",
                             children: [ digestGroups.length, " group(s) · ", digestGroups.length, " AI request(s)" ]
                         }) ]
                     }), digestAIAvailable && s.jsxs("div", {
-                        className: "flex items-center gap-2",
+                        className: "mm-digest-actions",
                         children: [ "running" === digestState.status && s.jsxs("span", {
                             role: "status",
                             "aria-live": "polite",
@@ -5505,23 +5514,42 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
                             style: {
                                 color: "var(--text-secondary)"
                             },
-                            children: [ s.jsx(p, {
+                            children: [ s.jsx("span", {
                                 className: "w-3 h-3 animate-spin",
                                 "aria-hidden": "true"
                             }), digestState.current, "/", digestState.total ]
-                        }), s.jsx("button", {
-                            onClick: "running" === digestState.status ? cancelBlockDigest : runBlockDigest,
-                            className: "px-3 py-1.5 rounded text-sm hover:opacity-90",
+                        }), digestState.text && s.jsx("button", {
+                            type: "button",
+                            onClick: () => copyDigestText(digestState.text),
+                            className: "px-3 py-1.5 rounded text-xs",
                             style: {
-                                backgroundColor: "running" === digestState.status ? "var(--bg-tertiary)" : "var(--accent-primary)",
-                                color: "running" === digestState.status ? "var(--text-primary)" : "var(--mm-accent-ink, var(--primary-foreground, #fff))",
-                                border: "running" === digestState.status ? "1px solid var(--border-color)" : "none"
+                                backgroundColor: "var(--bg-tertiary)",
+                                color: "var(--text-primary)",
+                                border: "1px solid var(--border-color)"
                             },
-                            children: "running" === digestState.status ? "Cancel" : "Generate"
+                            children: "digest" === digestCopied ? "Copied" : "Copy"
                         }) ]
                     }) ]
+                }), digestRunning && s.jsxs("div", {
+                    className: "mm-digest-progress",
+                    children: [ s.jsx("div", {
+                        className: "mm-digest-progress-track",
+                        role: "progressbar",
+                        "aria-valuemin": 0,
+                        "aria-valuemax": digestState.total,
+                        "aria-valuenow": digestState.current,
+                        children: s.jsx("span", {
+                            className: "mm-digest-progress-fill",
+                            style: {
+                                "--mm-digest-progress": `${digestProgress}%`
+                            }
+                        })
+                    }), s.jsxs("span", {
+                        className: "mm-digest-progress-label",
+                        children: [ "Generating group ", digestState.current, " of ", digestState.total ]
+                    }) ]
                 }), !digestAIAvailable && s.jsxs("p", {
-                    className: "text-sm mt-2",
+                    className: "text-sm",
                     style: {
                         color: "var(--text-secondary)"
                     },
@@ -5535,17 +5563,128 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
                     }) ]
                 }), digestState.error && s.jsx("p", {
                     role: "alert",
-                    className: "text-sm mt-3",
+                    className: "text-sm",
                     style: {
                         color: "var(--incorrect)"
                     },
                     children: digestState.error
-                }), digestState.text && s.jsx("div", {
-                    className: "mt-4 text-sm mm-ai-markdown",
+                }), digestState.results.length > 0 && s.jsx("div", {
+                    className: "mm-digest-groups",
                     style: {
-                        color: "var(--text-primary)"
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "10px",
+                        maxHeight: "60vh",
+                        overflowY: "auto",
+                        overscrollBehavior: "contain"
                     },
-                    children: RenderAIMessageMarkdown(digestState.text)
+                    children: digestState.results.map((result, groupIndex) => {
+                        const groupErrorText = result.error ? String(result.error?.message || result.error) : "";
+                        const parsed = groupErrorText ? { items: [] } : parseDigestGroupMarkdown(result.text, {
+                            includedQuestionIds: result.questionIds || []
+                        });
+                        const groupFailed = Boolean(groupErrorText);
+                        const questionCount = Array.isArray(result.questionIds) ? result.questionIds.length : 0;
+                        return s.jsxs("details", {
+                            className: "mm-digest-group",
+                            open: true,
+                            children: [ s.jsxs("summary", {
+                                className: "mm-digest-group-head",
+                                children: [ s.jsx("span", {
+                                    className: "mm-digest-group-title",
+                                    children: result.label || result.groupKey || "Untitled group"
+                                }), s.jsxs("span", {
+                                    className: "mm-digest-group-count",
+                                    children: [ questionCount, " question(s)" ]
+                                }), s.jsx("span", {
+                                    className: `mm-digest-chip ${groupFailed ? "mm-digest-chip--failed" : "mm-digest-chip--done"}`,
+                                    children: groupFailed ? "Not generated" : "Ready"
+                                }), s.jsx("span", {
+                                    className: "mm-digest-group-actions",
+                                    children: s.jsx("button", {
+                                        type: "button",
+                                        onClick: event => {
+                                            event.preventDefault();
+                                            event.stopPropagation();
+                                            copyDigestText(groupFailed ? `${result.label || result.groupKey}: ${groupErrorText}` : result.text, `group-${groupIndex}`);
+                                        },
+                                        className: "text-xs underline",
+                                        style: {
+                                            color: "var(--content-link)"
+                                        },
+                                        children: `group-${groupIndex}` === digestCopied ? "Copied" : "Copy"
+                                    })
+                                }) ]
+                            }), s.jsx("div", {
+                                className: "mm-digest-group-body",
+                                children: groupFailed ? s.jsx("p", {
+                                    className: "mm-digest-raw",
+                                    children: groupErrorText
+                                }) : parsed.items.length === 0 ? s.jsx("pre", {
+                                    className: "mm-digest-raw",
+                                    children: result.text || ""
+                                }) : parsed.items.map((item, itemIndex) => {
+                                    const itemKind = item.complete ? "done" : (item.clue || item.trap || item.rule || item.extra) ? "partial" : "missed";
+                                    return s.jsxs("div", {
+                                        className: "mm-digest-item",
+                                        children: [ s.jsxs("div", {
+                                            className: "mm-digest-item-head",
+                                            children: [ s.jsx("span", {
+                                                className: "mm-digest-topic",
+                                                children: item.topic || item.label || `Item ${itemIndex + 1}`
+                                            }), s.jsx("span", {
+                                                className: `mm-digest-chip mm-digest-chip--${itemKind}`,
+                                                children: "done" === itemKind ? "Ready" : "partial" === itemKind ? "Partial" : "No detail"
+                                            }) ]
+                                        }), item.clue && s.jsxs("div", {
+                                            className: "mm-digest-row mm-digest-row--clue",
+                                            children: [ s.jsx("span", {
+                                                className: "mm-digest-row-label",
+                                                children: "Clue"
+                                            }), s.jsx("span", {
+                                                className: "mm-digest-row-body",
+                                                children: item.clue
+                                            }) ]
+                                        }), item.trap && s.jsxs("div", {
+                                            className: "mm-digest-row mm-digest-row--trap",
+                                            children: [ s.jsx("span", {
+                                                className: "mm-digest-row-label",
+                                                children: "Trap"
+                                            }), s.jsx("span", {
+                                                className: "mm-digest-row-body",
+                                                children: item.trap
+                                            }) ]
+                                        }), item.rule && s.jsxs("div", {
+                                            className: "mm-digest-row mm-digest-row--rule",
+                                            children: [ s.jsx("span", {
+                                                className: "mm-digest-row-label",
+                                                children: "Rule"
+                                            }), s.jsx("span", {
+                                                className: "mm-digest-row-body",
+                                                children: item.rule
+                                            }) ]
+                                        }), item.extra && s.jsx("p", {
+                                            className: "mm-digest-row-body",
+                                            children: item.extra
+                                        }) ]
+                                    }, `${item.label || "item"}-${itemIndex}`);
+                                })
+                            }) ]
+                        }, `${result.groupKey || result.label || "group"}-${groupIndex}`);
+                    })
+                }), s.jsxs("div", {
+                    className: "mm-digest-footer",
+                    children: [ s.jsx("span", {
+                        children: digestRunning ? `Generating ${digestState.current} of ${digestState.total}…` : digestState.results.length > 0 ? digestPartial || digestErrored ? `${digestFailedCount} of ${digestState.results.length} group(s) not generated` : "Generated from this session only" : "Not generated yet"
+                    }), digestAIAvailable && s.jsx("button", {
+                        type: "button",
+                        onClick: "running" === digestState.status ? cancelBlockDigest : runBlockDigest,
+                        className: "mm-digest-primary",
+                        style: {
+                            marginLeft: "auto"
+                        },
+                        children: "running" === digestState.status ? "Cancel" : digestState.results.length > 0 ? "Regenerate" : "Generate"
+                    }) ]
                 }) ]
             }), s.jsxs("div", {
                 className: "rounded-lg shadow-sm",
