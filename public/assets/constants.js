@@ -50,6 +50,9 @@ const LS_KEYS = {
     AI_WALKTHROUGHS: "MM_ai_walkthroughs",
     AI_CHAT_HISTORY: "MM_ai_chat_history",
     AI_PROMPTS: "MM_ai_prompts",
+    // Standalone flag ("1" or absent, default off) for auto-saving every
+    // generated wrong-answer digest as a note.
+    autoSaveDigest: "mm_ai_autosave_digest",
     FIRST_LAUNCH: "MM_first_launch",
     MIGRATION_COMPLETE: "MM_migration_complete",
     FILTER_PRESETS: "MM_qbank_filter_presets",

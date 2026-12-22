@@ -391,6 +391,244 @@ export function parseDigestGroupMarkdown(raw, options) {
 }
 
 // ---------------------------------------------------------------------------
+// Note rendering
+// ---------------------------------------------------------------------------
+
+// The note is a saved artifact, so its size is bounded like any other user
+// document. The per-group cap keeps one runaway group from eating the whole
+// budget; the total cap is the hard limit.
+export const DIGEST_NOTE_LIMITS = Object.freeze({
+    maxTitleChars: 120,
+    maxContentChars: 20000,
+    maxGroupChars: 6000,
+    maxItemsPerGroup: 20,
+    maxFieldChars: 1200,
+});
+
+const DEFAULT_NOTE_TITLE = "Wrong-answer digest";
+const NOTE_TRUNCATION_MARKER = "<p><i>… digest truncated to fit the note size limit.</i></p>";
+const NOTE_GROUP_TRUNCATION = "<p><i>… more questions were truncated.</i></p>";
+const NOTE_EMPTY_TEXT = "No digest details were available.";
+const PLAIN_TRUNCATION_MARKER = "[truncated]";
+
+const HTML_ESCAPES = Object.freeze({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+});
+
+function escapeHtml(value) {
+    return textOf(value).replace(/[&<>"']/g, (char) => HTML_ESCAPES[char]);
+}
+
+// Escaped text with real line breaks, so a multi-line model field stays a
+// field instead of leaking raw markdown/newlines into the note.
+function htmlText(value, max = DIGEST_NOTE_LIMITS.maxFieldChars) {
+    return escapeHtml(truncateText(value, max)).replace(/\r?\n/g, "<br>");
+}
+
+function plainText(value, max = DIGEST_NOTE_LIMITS.maxFieldChars) {
+    return truncateText(value, max);
+}
+
+function isFailedGroup(group) {
+    if (!isPlainObject(group)) return false;
+    if (group.error != null && group.error !== "" && group.error !== false) return true;
+    return FAILED_STATUSES.has(textOf(group.status).toLowerCase());
+}
+
+// A parsed group's items. Raw model text is accepted too: the digest UI keeps
+// both the text and its parse, and a caller may hold only one.
+function noteItems(group) {
+    const safe = isPlainObject(group) ? group : {};
+    if (isFailedGroup(safe)) return [];
+    if (Array.isArray(safe.items)) return safe.items.filter(isPlainObject);
+    const raw = typeof safe.text === "string" ? safe.text : "";
+    if (!raw.trim()) return [];
+    const ids = Array.isArray(safe.questionIds)
+        ? safe.questionIds
+        : Array.isArray(safe.includedQuestionIds)
+            ? safe.includedQuestionIds
+            : [];
+    return parseDigestGroupMarkdown(raw, { includedQuestionIds: ids }).items.filter(isPlainObject);
+}
+
+function itemHasContent(item) {
+    return ["label", "topic", "clue", "trap", "rule", "extra"].some((key) => textOf(item[key]) !== "");
+}
+
+function renderNoteItem(item, index) {
+    const head = [];
+    const label = textOf(item.label);
+    const topic = textOf(item.topic);
+    if (label) head.push(`<b>${escapeHtml(label)}</b>`);
+    if (topic) head.push(escapeHtml(topic));
+    if (head.length === 0) head.push(`<b>Item ${index + 1}</b>`);
+
+    const details = [];
+    if (textOf(item.clue)) details.push(`<li><b>Clue:</b> ${htmlText(item.clue)}</li>`);
+    if (textOf(item.trap)) details.push(`<li><b>Trap:</b> ${htmlText(item.trap)}</li>`);
+    if (textOf(item.rule)) details.push(`<li><b>Rule:</b> ${htmlText(item.rule)}</li>`);
+    const nested = details.length > 0 ? `<ul>${details.join("")}</ul>` : "";
+    const extra = textOf(item.extra) ? `<p>${htmlText(item.extra)}</p>` : "";
+
+    return `<li>${head.join(" ")}${nested}${extra}</li>`;
+}
+
+function renderNoteGroup(group) {
+    const safe = isPlainObject(group) ? group : {};
+    const label = textOf(safe.label) || textOf(safe.groupKey) || textOf(safe.key) || "Other";
+    const heading = `<h2>${escapeHtml(label)}</h2>`;
+    const usable = noteItems(safe).filter(itemHasContent);
+    const items = usable.slice(0, DIGEST_NOTE_LIMITS.maxItemsPerGroup);
+    if (items.length === 0) return "";
+
+    const open = `${heading}<ul>`;
+    const close = "</ul>";
+    const body = [];
+    let length = open.length + close.length;
+
+    for (let index = 0; index < items.length; index += 1) {
+        const html = renderNoteItem(items[index], index);
+        if (length + html.length > DIGEST_NOTE_LIMITS.maxGroupChars) {
+            // Never emit an empty list: with no item kept, only the heading.
+            if (body.length === 0) return `${heading}${NOTE_GROUP_TRUNCATION}`;
+            return `${open}${body.join("")}${close}${NOTE_GROUP_TRUNCATION}`;
+        }
+        body.push(html);
+        length += html.length;
+    }
+
+    const dropped = usable.length > items.length;
+    return `${open}${body.join("")}${close}${dropped ? NOTE_GROUP_TRUNCATION : ""}`;
+}
+
+// Keep the largest well-formed prefix of a group section: whole list items,
+// then every still-open list/item closed, then a marker. Never cuts inside a
+// tag.
+function closeOpenTags(html) {
+    const stack = [];
+    const tag = /<(\/?)(ul|li)\b[^>]*>/g;
+    let match;
+    while ((match = tag.exec(html))) {
+        if (match[1] === "/") {
+            const index = stack.lastIndexOf(match[2]);
+            if (index >= 0) stack.splice(index, 1);
+        } else {
+            stack.push(match[2]);
+        }
+    }
+    return html + stack.reverse().map((name) => `</${name}>`).join("");
+}
+
+function clipNoteSection(section, max) {
+    if (max <= 0) return "";
+    if (section.length <= max) return section;
+    const room = max - NOTE_GROUP_TRUNCATION.length;
+    if (room <= 0) return "";
+    const cut = section.slice(0, room);
+    const listStart = cut.indexOf("</h2><ul>");
+    const lastItem = cut.lastIndexOf("</li>");
+    if (listStart >= 0 && lastItem > listStart) {
+        return `${closeOpenTags(cut.slice(0, lastItem + "</li>".length))}${NOTE_GROUP_TRUNCATION}`;
+    }
+    const headEnd = cut.indexOf("</h2>");
+    if (headEnd >= 0) return `${cut.slice(0, headEnd + "</h2>".length)}${NOTE_GROUP_TRUNCATION}`;
+    return "";
+}
+
+/**
+ * Turn parsed digest groups into a note: { title, content }.
+ *
+ * groups: [{ label|groupKey, items }] (items from parseDigestGroupMarkdown) or
+ *         [{ label, text, questionIds }] raw model text.
+ * title:  note title; defaults to "Wrong-answer digest".
+ * system: optional subject/system shown in the intro line.
+ *
+ * content is well-formed HTML using only h2, p, ul, li, b, i, br. Every piece
+ * of model text is escaped, empty groups are skipped, and the whole note is
+ * capped at DIGEST_NOTE_LIMITS.maxContentChars with a truncation marker.
+ */
+export function digestToNote(input = {}) {
+    const { groups, title, system } = isPlainObject(input) ? input : {};
+    const noteTitle = truncateText(title, DIGEST_NOTE_LIMITS.maxTitleChars) || DEFAULT_NOTE_TITLE;
+    const systemText = truncateText(system, 200);
+    const intro = `<p>Wrong-answer digest of missed questions${systemText ? ` in ${escapeHtml(systemText)}` : ""}.</p>`;
+
+    const list = Array.isArray(groups) ? groups : [];
+    const sections = [];
+    for (const group of list) {
+        const section = renderNoteGroup(group);
+        if (section) sections.push(section);
+    }
+
+    const max = DIGEST_NOTE_LIMITS.maxContentChars;
+    let content = intro;
+    let remaining = max - content.length - NOTE_TRUNCATION_MARKER.length;
+    let truncated = false;
+
+    for (const section of sections) {
+        if (section.length <= remaining) {
+            content += section;
+            remaining -= section.length;
+            continue;
+        }
+        const clipped = clipNoteSection(section, remaining);
+        if (clipped) content += clipped;
+        truncated = true;
+        break;
+    }
+
+    if (truncated) content += NOTE_TRUNCATION_MARKER;
+    else if (sections.length === 0) content += `<p><i>${NOTE_EMPTY_TEXT}</i></p>`;
+
+    return { title: noteTitle, content };
+}
+
+/**
+ * Plain-text companion of digestToNote, for Copy actions.
+ * Same input shape; returns a bounded string, never throws.
+ */
+export function digestToPlainText(input = {}) {
+    const { groups, title, system } = isPlainObject(input) ? input : {};
+    const noteTitle = truncateText(title, DIGEST_NOTE_LIMITS.maxTitleChars) || DEFAULT_NOTE_TITLE;
+    const systemText = truncateText(system, 200);
+    const lines = [noteTitle, ""];
+    lines.push(`Wrong-answer digest of missed questions${systemText ? ` in ${systemText}` : ""}.`);
+
+    const list = Array.isArray(groups) ? groups : [];
+    for (const group of list) {
+        const safe = isPlainObject(group) ? group : {};
+        const label = textOf(safe.label) || textOf(safe.groupKey) || textOf(safe.key) || "Other";
+        const items = noteItems(safe).filter(itemHasContent).slice(0, DIGEST_NOTE_LIMITS.maxItemsPerGroup);
+        if (items.length === 0) continue;
+
+        lines.push("", label);
+        for (const item of items) {
+            const head = [textOf(item.label), textOf(item.topic)].filter(Boolean).join(" ");
+            lines.push(`- ${head || "Item"}`);
+            for (const [name, value] of [
+                ["Clue", item.clue],
+                ["Trap", item.trap],
+                ["Rule", item.rule],
+            ]) {
+                const text = plainText(value);
+                if (text) lines.push(`  ${name}: ${text.replace(/\r?\n/g, " ")}`);
+            }
+            const extra = plainText(item.extra);
+            if (extra) lines.push(`  ${extra.replace(/\r?\n/g, " ")}`);
+        }
+    }
+
+    const text = lines.join("\n").trim();
+    if (text.length <= DIGEST_NOTE_LIMITS.maxContentChars) return text;
+    const room = DIGEST_NOTE_LIMITS.maxContentChars - PLAIN_TRUNCATION_MARKER.length - 1;
+    return `${text.slice(0, room).trimEnd()}\n${PLAIN_TRUNCATION_MARKER}`;
+}
+
+// ---------------------------------------------------------------------------
 // Merging per-group results
 // ---------------------------------------------------------------------------
 
