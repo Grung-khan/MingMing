@@ -75,7 +75,11 @@ test('actions are real buttons and no dead action is rendered', () => {
     'three action buttons plus the library power toggle'
   );
   assert.match(actions, /onClick: onTogglePrefetch/);
-  assert.match(actions, /onClick: onClearSaved/);
+  assert.match(actions, /onClick: requestClearSaved/);
+  assert.doesNotMatch(actions, /onClick: onClearSaved/, 'the destructive clear goes through the confirmation');
+  assert.match(actions, /const \[isClearSavedOpen, setIsClearSavedOpen\] = i\.useState\(!1\)/);
+  assert.match(actions, /isOpen: isClearSavedOpen/);
+  assert.match(actions, /onConfirm: confirmClearSaved/);
   assert.match(actions, /onClick: onClearChat/);
 
   // Auto is enabled whenever AI is available; Clear saved only with

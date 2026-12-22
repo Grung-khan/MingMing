@@ -2367,14 +2367,18 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
     const clearSaved = i.useCallback(async () => {
         abortRef.current && abortRef.current.abort();
         abortRef.current = null;
-        setToolStats(emptyToolStats());
-        setOnlineStats(emptyOnlineStats());
         // Identity uses the bank db id; the progress key is only a fallback
         // for a bank that is not registered yet.
-        await clearBankCache(dbIdRef.current, dbIdRef.current || bankKeyRef.current);
+        const result = await clearBankCache(dbIdRef.current, dbIdRef.current || bankKeyRef.current);
+        // A failed disk clear keeps memory and diagnostics untouched: the
+        // caller surfaces the error instead of claiming the cache is clear.
+        if (result?.error) return result;
+        setToolStats(emptyToolStats());
+        setOnlineStats(emptyOnlineStats());
         backfilledRef.current.clear();
         setCacheWrite({ status: "cleared", reason: null });
         setState(aiExplanationIdleState());
+        return result;
     }, []);
     return {
         ...state,
@@ -3424,13 +3428,20 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
         const text = draft.trim();
         // While the selected library is still registering, the answer could
         // otherwise be grounded in the previous one.
-        !text || isLoading || libraryBusy || !isAIAvailable || (onSendMessage(text), setDraft(""), textareaRef.current && (textareaRef.current.style.height = "auto"));
+        if (!text || isLoading || libraryBusy || !isAIAvailable) return;
+        // A refused send returns undefined: keep the draft so nothing the user
+        // typed is lost. An accepted send returns the running turn.
+        const sent = onSendMessage(text);
+        sent && (setDraft(""), textareaRef.current && (textareaRef.current.style.height = "auto"));
     }, [ draft, isLoading, libraryBusy, isAIAvailable, onSendMessage ]), stopResponse = i.useCallback(() => {
-        // One stop control: it stops the running chat, otherwise the running
-        // explanation. The composer shows it in the send button's slot.
-        isLoading ? "function" == typeof onStopChat && onStopChat() : "function" == typeof onStopExplanation && onStopExplanation();
-    }, [ isLoading, onStopChat, onStopExplanation ]), handleKeyDown = e => {
-        "Enter" === e.key && !e.shiftKey && (e.preventDefault(), sendMessage());
+        // The composer's stop belongs to the chat; the explanation card owns
+        // its own stop so one control never stops the other request.
+        "function" == typeof onStopChat && onStopChat();
+    }, [ onStopChat ]), handleKeyDown = e => {
+        // Enter during an IME composition commits the candidate, it never
+        // sends. keyCode 229 is the legacy signal some IMEs still send.
+        const composing = e.nativeEvent?.isComposing || 229 === e.keyCode;
+        "Enter" === e.key && !e.shiftKey && !composing && (e.preventDefault(), sendMessage());
     }, handleScroll = () => {
         const el = messageListRef.current;
         el && (nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80);
@@ -3610,6 +3621,17 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                             },
                             children: "View provided explanation"
                         }) ]
+                    }), explanationRunning && "function" == typeof onStopExplanation && s.jsx("button", {
+                        type: "button",
+                        onClick: onStopExplanation,
+                        title: "Stop AI explanation",
+                        "aria-label": "Stop AI explanation",
+                        className: "mm-ai-mini-action rounded px-1.5 py-0.5 text-[10px] font-semibold transition-colors",
+                        style: {
+                            background: "var(--mm-exp-accent)",
+                            color: "var(--mm-exp-accent-ink, var(--primary-foreground, #fff))"
+                        },
+                        children: "Stop"
                     }), "ready" === explanationStatus && s.jsxs("div", {
                         className: "flex items-center gap-1",
                         children: [ s.jsx("button", {
@@ -3978,8 +4000,10 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                             const el = e.target;
                             el.style.height = "0", el.style.height = Math.min(el.scrollHeight, 96) + "px";
                         },
+                        // The explanation runs on its own Stop in the card, so it
+                        // never locks the composer.
                         disabled: isLoading || !isAIAvailable
-                    }), isLoading || explanationRunning ? s.jsx("button", {
+                    }), isLoading ? s.jsx("button", {
                         type: "button",
                         onClick: stopResponse,
                         className: "mm-ai-composer-action absolute flex items-center justify-center w-7 h-7 rounded-lg transition-all duration-200 flex-shrink-0",
@@ -3989,8 +4013,8 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                             transform: "translateY(-50%)",
                             width: "32px",
                             height: "32px",
-                            background: "var(--mm-exp-surface)",
-                            color: "var(--mm-exp-muted)",
+                            background: "var(--mm-exp-accent)",
+                            color: "var(--mm-exp-accent-ink, var(--primary-foreground, #fff))",
                             cursor: "pointer"
                         },
                         title: "Stop AI response",
@@ -4053,6 +4077,13 @@ function AiTabActions({messages: messages = [], isAIAvailable: isAIAvailable = !
     // Accent only when grounding can actually run: a library is selected and
     // the toggle is on. No library, or the toggle off, stays muted.
     const libraryActive = !!libraryKey && !!libraryEnabled;
+    // Clear saved is destructive and asynchronous: confirm first, then report
+    // the real result. A failed clear keeps the diagnostics state and toasts.
+    const [isClearSavedOpen, setIsClearSavedOpen] = i.useState(!1), requestClearSaved = i.useCallback(() => setIsClearSavedOpen(!0), []), confirmClearSaved = i.useCallback(async () => {
+        setIsClearSavedOpen(!1);
+        const result = await onClearSaved?.();
+        result?.error ? it.error(`Could not clear saved AI explanations: ${result.error}`) : it.success("Saved AI explanations cleared");
+    }, [ onClearSaved ]);
     return s.jsxs(s.Fragment, {
         children: [ diagnosticGroups.length > 0 && s.jsx(AiDiagnostics, {
             groups: diagnosticGroups,
@@ -4090,7 +4121,7 @@ function AiTabActions({messages: messages = [], isAIAvailable: isAIAvailable = !
             }) ]
         }), persistenceEnabled && s.jsx("button", {
             type: "button",
-            onClick: onClearSaved,
+            onClick: requestClearSaved,
             "aria-label": "Clear saved AI explanations for this bank",
             title: "Clear saved AI explanations for this bank",
             className: "mm-ai-tab-action inline-flex items-center justify-center w-8 h-8 rounded-lg transition-colors",
@@ -4186,6 +4217,15 @@ function AiTabActions({messages: messages = [], isAIAvailable: isAIAvailable = !
                     children: libraryEnabled ? "On" : "Off"
                 }) ]
             }) ]
+        }), s.jsx(Ps, {
+            isOpen: isClearSavedOpen,
+            title: "Clear saved AI explanations?",
+            message: "Saved AI explanations for this bank will be deleted from this device. This cannot be undone.",
+            confirmText: "Clear saved",
+            cancelText: "Cancel",
+            type: "danger",
+            onConfirm: confirmClearSaved,
+            onCancel: () => setIsClearSavedOpen(!1)
         }) ]
     });
 }
@@ -5399,6 +5439,7 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
                     }) ]
                 }) ]
             }), hasIncorrectAnswers && s.jsxs("div", {
+                "aria-busy": "running" === digestState.status,
                 className: "rounded-lg p-4 md:p-6 shadow-sm mb-4 md:mb-8",
                 style: {
                     backgroundColor: "var(--bg-secondary)",
@@ -5424,11 +5465,16 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
                     }), digestAIAvailable && s.jsxs("div", {
                         className: "flex items-center gap-2",
                         children: [ "running" === digestState.status && s.jsxs("span", {
-                            className: "text-xs",
+                            role: "status",
+                            "aria-live": "polite",
+                            className: "inline-flex items-center gap-1 text-xs",
                             style: {
                                 color: "var(--text-secondary)"
                             },
-                            children: [ digestState.current, "/", digestState.total ]
+                            children: [ s.jsx(p, {
+                                className: "w-3 h-3 animate-spin",
+                                "aria-hidden": "true"
+                            }), digestState.current, "/", digestState.total ]
                         }), s.jsx("button", {
                             onClick: "running" === digestState.status ? cancelBlockDigest : runBlockDigest,
                             className: "px-3 py-1.5 rounded text-sm hover:opacity-90",
@@ -5454,9 +5500,10 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
                         children: "Settings → AI"
                     }) ]
                 }), digestState.error && s.jsx("p", {
+                    role: "alert",
                     className: "text-sm mt-3",
                     style: {
-                        color: "#ef4444"
+                        color: "var(--incorrect)"
                     },
                     children: digestState.error
                 }), digestState.text && s.jsx("div", {
@@ -10580,18 +10627,49 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
         y: 40,
         w: 900,
         h: 600
-    }), [sidebarWidth, setSidebarWidth] = i.useState(280), windowDragStartRef = i.useRef(null), windowResizeStartRef = i.useRef(null), sidebarResizeStartRef = i.useRef(null), articleBodyRef = i.useRef(null), searchInputRef = i.useRef(null), windowContainerRef = i.useRef(null), lastInitialTitleRef = i.useRef(null), lastInitialDocIdRef = i.useRef(null), activeArticleId = currentArticle ? String(currentArticle.id) : null;
+    }), [sidebarWidth, setSidebarWidth] = i.useState(280), [viewportWidth, setViewportWidth] = i.useState(() => "undefined" == typeof window ? 1024 : window.innerWidth), [isTocDrawerOpen, setIsTocDrawerOpen] = i.useState(!1), phoneLayoutRef = i.useRef(!1), windowDragStartRef = i.useRef(null), windowResizeStartRef = i.useRef(null), sidebarResizeStartRef = i.useRef(null), articleBodyRef = i.useRef(null), searchInputRef = i.useRef(null), windowContainerRef = i.useRef(null), lastInitialTitleRef = i.useRef(null), lastInitialDocIdRef = i.useRef(null), activeArticleId = currentArticle ? String(currentArticle.id) : null;
     i.useEffect(() => {
-        if (isOpen) {
-            const e = window.innerWidth, t = window.innerHeight, s = Math.min(900, e - 80), r = Math.min(600, t - 80);
-            setWindowRect({
-                x: Math.max(40, (e - s) / 2),
-                y: Math.max(20, (t - r) / 2),
-                w: s,
-                h: r
-            });
+        if (!isOpen) return;
+        const width = window.innerWidth, height = window.innerHeight;
+        setViewportWidth(width), setIsTocDrawerOpen(!1);
+        if (width < 768) {
+            // A phone window is narrower than the desktop minimum plus the
+            // fixed sidebar: open full-screen instead of squeezing both.
+            phoneLayoutRef.current = !0, setIsMaximized(!0);
+            return;
         }
+        phoneLayoutRef.current && setIsMaximized(!1), phoneLayoutRef.current = !1;
+        const w = Math.min(900, width - 80), h = Math.min(600, height - 80);
+        setWindowRect({
+            x: Math.max(40, (width - w) / 2),
+            y: Math.max(20, (height - h) / 2),
+            w: w,
+            h: h
+        });
     }, [ isOpen, bankPath ]), i.useEffect(() => {
+        if (!isOpen) return;
+        // Keep the floating window inside the viewport after a resize, and
+        // hand the whole screen to the phone layout below 768px.
+        const handleViewportResize = () => {
+            const width = window.innerWidth, height = window.innerHeight;
+            setViewportWidth(width);
+            if (width < 768) {
+                phoneLayoutRef.current = !0, setIsMaximized(!0);
+                return;
+            }
+            phoneLayoutRef.current && setIsMaximized(!1), phoneLayoutRef.current = !1;
+            setWindowRect(rect => {
+                const w = Math.min(rect.w, Math.max(320, width - 16)), h = Math.min(rect.h, Math.max(240, height - 16));
+                return {
+                    x: Math.max(0, Math.min(rect.x, width - w)),
+                    y: Math.max(0, Math.min(rect.y, height - h)),
+                    w: w,
+                    h: h
+                };
+            });
+        };
+        return window.addEventListener("resize", handleViewportResize), () => window.removeEventListener("resize", handleViewportResize);
+    }, [ isOpen ]), i.useEffect(() => {
         if (!isOpen) return;
         let cancelled = !1;
         setLibraryDbId(null), setLibraryState({
@@ -11211,7 +11289,7 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
         }
     }, [ libraryDbId, remapLibraryAssetPrefix ]), windowBgColor = isDark ? "#1a1a2e" : "#ffffff", windowBorderColor = isDark ? "#2a2a4a" : "#d1d5db", headerBgColor = isDark ? "#16213e" : "#f0f4f8", contentFgColor = isDark ? "#e2e8f0" : "#1e293b", mutedFgColor = isDark ? "#94a3b8" : "#64748b", hoverBgColor = isDark ? "#2a2a4a" : "#e2e8f0", sidebarBgColor = isDark ? "#111827" : "#f8fafc", accentColor = "#3b82f6", activeEntryHighlightColor = isDark ? "#1e3a5f" : "#dbeafe";
     if (!isOpen) return null;
-    const effectiveWindowRect = isMaximized ? {
+    const isPhoneViewport = viewportWidth < 640, effectiveWindowRect = isMaximized ? {
         x: 0,
         y: 0,
         w: window.innerWidth,
@@ -11293,6 +11371,29 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
                         },
                         children: [ "— ", currentArticle.title ]
                     }) ]
+                }), isPhoneViewport && s.jsx("button", {
+                    onClick: () => setIsTocDrawerOpen(open => !open),
+                    className: "p-1.5 rounded-md transition-colors",
+                    style: {
+                        color: mutedFgColor
+                    },
+                    onMouseEnter: e => e.currentTarget.style.backgroundColor = hoverBgColor,
+                    onMouseLeave: e => e.currentTarget.style.backgroundColor = "transparent",
+                    title: isTocDrawerOpen ? "Hide table of contents" : "Show table of contents",
+                    "aria-label": isTocDrawerOpen ? "Hide table of contents" : "Show table of contents",
+                    "aria-expanded": isTocDrawerOpen,
+                    children: s.jsxs("svg", {
+                        className: "w-4 h-4",
+                        fill: "none",
+                        viewBox: "0 0 24 24",
+                        stroke: "currentColor",
+                        strokeWidth: 2,
+                        "aria-hidden": "true",
+                        children: [ s.jsx("path", {
+                            strokeLinecap: "round",
+                            d: "M4 6h16M4 12h16M4 18h10"
+                        }) ]
+                    })
                 }), s.jsx("button", {
                     onClick: () => setIsSearchBarOpen(!isSearchBarOpen),
                     className: "p-1.5 rounded-md transition-colors",
@@ -11381,11 +11482,14 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
                     }, t))
                 }) ]
             }), s.jsxs("div", {
-                className: "flex flex-1 overflow-hidden",
-                children: [ s.jsxs("div", {
-                    className: "flex flex-col shrink-0 overflow-hidden",
+                className: "flex flex-1 overflow-hidden relative",
+                children: [ isPhoneViewport && isTocDrawerOpen && s.jsx("div", {
+                    className: "absolute inset-0 z-20 bg-black/30",
+                    onClick: () => setIsTocDrawerOpen(!1)
+                }), (!isPhoneViewport || isTocDrawerOpen) && s.jsxs("div", {
+                    className: isPhoneViewport ? "absolute inset-y-0 left-0 z-30 flex flex-col shrink-0 overflow-hidden shadow-xl" : "flex flex-col shrink-0 overflow-hidden",
                     style: {
-                        width: sidebarWidth,
+                        width: isPhoneViewport ? Math.min(sidebarWidth, Math.max(200, viewportWidth - 40)) : sidebarWidth,
                         backgroundColor: sidebarBgColor,
                         borderRight: `1px solid ${windowBorderColor}`
                     },
@@ -11418,7 +11522,9 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
                                 children: progressMessage
                             }) ]
                         }) : libraryDbId ? tocEntries.length > 0 ? tocEntries.map(e => s.jsxs("button", {
-                            onClick: () => handleTocEntryClick(e),
+                            onClick: () => {
+                                e.docId && isPhoneViewport && setIsTocDrawerOpen(!1), handleTocEntryClick(e);
+                            },
                             className: "w-full text-left px-3 py-2.5 flex items-center gap-1.5 text-[13px] transition-colors",
                             style: {
                                 color: contentFgColor,
@@ -11462,7 +11568,7 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
                             }) ]
                         })
                     }) ]
-                }), s.jsx("div", {
+                }), !isPhoneViewport && s.jsx("div", {
                     className: "w-1 shrink-0 cursor-col-resize flex items-center justify-center group hover:bg-blue-500/20 transition-colors",
                     style: {
                         backgroundColor: "transparent"

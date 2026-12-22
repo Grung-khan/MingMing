@@ -89,7 +89,7 @@ test('requests run sequentially, one group at a time, with an abort signal', () 
     /await geminiClient\.generateChatResponse\(`\$\{getInternalPrompt\("digest\.system"\)\}\\n\\n\$\{payload\.text\}`, \[\], \{ maxOutputTokens: 2048, signal: controller\.signal \}\)/
   );
   assert.match(hr, /setDigestState\(state => \(\{ \.\.\.state, current: index \+ 1 \}\)\)/);
-  assert.match(hr, /children: \[ digestState\.current, "\/", digestState\.total \]/);
+  assert.match(hr, /children: \[ s\.jsx\(p, \{\s*className: "w-3 h-3 animate-spin",\s*"aria-hidden": "true"\s*\}\), digestState\.current, "\/", digestState\.total \]/);
 
   const loop = hr.indexOf('for (let index = 0; index < payloads.length; index += 1)');
   assert.ok(hr.indexOf('await geminiClient.generateChatResponse') > loop, 'the await is inside the loop');
@@ -126,6 +126,19 @@ test('the lookup reads stem, explanation, correct answer and the chosen answer',
   assert.match(lookup, /explanation: question\.explanation \|\| ""/);
   assert.match(lookup, /correctAnswer: correctOption\?\.answer_text \|\| correctOption\?\.text \|\| question\.correct_answer \|\| ""/);
   assert.match(lookup, /chosenAnswer: chosenOption\?\.answer_text \|\| chosenOption\?\.text \|\| \(null == selected \? "" : String\(selected\)\)/);
+});
+
+test('the running counter is a polite live region and the error is an alert', () => {
+  const hr = hrSource(readQbank());
+
+  assert.match(hr, /"aria-busy": "running" === digestState\.status/);
+  assert.match(hr, /role: "status",\s*"aria-live": "polite"/);
+  assert.match(hr, /className: "w-3 h-3 animate-spin"/);
+
+  const error = sliceBetween(hr, 'digestState.error && s.jsx("p", {', 'digestState.text &&');
+  assert.match(error, /role: "alert"/);
+  assert.match(error, /color: "var\(--incorrect\)"/);
+  assert.doesNotMatch(error, /#ef4444/, 'the hard-coded red is gone');
 });
 
 test('all three session results screens pass the digest lookup', () => {

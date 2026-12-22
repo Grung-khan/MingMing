@@ -80,7 +80,7 @@ test('send and suggestions are disabled while the library registers', () => {
 
     const tab = aiTabBody();
     assert.ok(tab.includes('libraryBusy: libraryBusy = !1'), 'the busy flag is a prop');
-    assert.ok(tab.includes('!text || isLoading || libraryBusy || !isAIAvailable ||'), 'the tab send guard');
+    assert.ok(tab.includes('if (!text || isLoading || libraryBusy || !isAIAvailable) return;'), 'the tab send guard');
     assert.ok(tab.includes('disabled: !draft.trim() || isLoading || libraryBusy || !isAIAvailable'), 'the send button');
     assert.ok(
         tab.includes('disabled: isLoading || libraryBusy,\n                        className: "mm-ai-suggestion'),

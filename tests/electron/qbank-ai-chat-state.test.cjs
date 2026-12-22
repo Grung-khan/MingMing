@@ -430,22 +430,29 @@ test('an online citation opens the validated URL, a local one the article reader
 
 // ---- stop controls ------------------------------------------------------
 
-test('one send/stop control sits in the chat field and routes to the running request', () => {
+test('one chat stop control sits in the field and the explanation card owns its own', () => {
     const ui = aiTabUi();
     const composer = ui.slice(ui.indexOf('mm-ai-composer-row'));
     assert.match(composer, /mm-ai-composer-field relative flex flex-1 items-center min-w-\[120px\] rounded-lg border/);
-    assert.match(composer, /isLoading \|\| explanationRunning \? s\.jsx\("button", \{/);
+    assert.match(composer, /isLoading \? s\.jsx\("button", \{/, 'only a chat request replaces Send');
+    assert.doesNotMatch(composer, /explanationRunning \? s\.jsx\("button"/, 'an explanation never replaces Send');
     assert.match(composer, /onClick: stopResponse/);
     assert.match(composer, /"aria-label": "Stop AI response"/);
+    assert.match(composer, /background: "var\(--mm-exp-accent\)"/, 'Stop uses the accent fill');
+    assert.match(composer, /color: "var\(--mm-exp-accent-ink, var\(--primary-foreground, #fff\)\)"/, 'Stop uses the accent ink');
     assert.match(composer, /disabled: !draft\.trim\(\) \|\| isLoading \|\| libraryBusy \|\| !isAIAvailable/, 'send stays disabled while loading');
+    assert.match(composer, /disabled: isLoading \|\| !isAIAvailable/, 'the explanation never disables the textarea');
     assert.match(composer, /paddingRight: "40px"/, 'text clears the in-field button');
 
     const stop = sliceBetween(ui, 'stopResponse = i.useCallback', 'handleKeyDown');
-    assert.match(stop, /isLoading \? "function" == typeof onStopChat && onStopChat\(\) : "function" == typeof onStopExplanation && onStopExplanation\(\)/, 'chat wins while it loads, otherwise the explanation stops');
+    assert.match(stop, /"function" == typeof onStopChat && onStopChat\(\)/, 'the composer stop is the chat stop');
+    assert.doesNotMatch(stop, /onStopExplanation/, 'the composer never stops the explanation');
 
-    // Exactly one stop control in the tab: the header one is gone.
+    // Exactly one control each: the composer's chat stop and the card's
+    // explanation stop, so neither request is left without a way to stop.
     assert.equal((ui.match(/"aria-label": "Stop AI response"/g) || []).length, 1);
-    assert.doesNotMatch(ui, /"aria-label": "Stop AI explanation"/);
+    assert.equal((ui.match(/"aria-label": "Stop AI explanation"/g) || []).length, 1);
+    assert.match(ui, /explanationRunning && "function" == typeof onStopExplanation && s\.jsx\("button", \{/);
 
     assert.match(tutorChatBody(), /stop: chat\.stop/, 'the wrapper exposes the machine stop');
     const hook = explanationHook();
