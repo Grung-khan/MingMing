@@ -48,7 +48,7 @@ import { bs as N, bH as ee, bI as te, bJ as se, bK as re, bL as ae, bM as ne, bN
 
 import { offlineSession as et, useHaptics as tt, localResourceLoader as st, UPDATE_MESSAGES as lt, cn as dt, iconPath as mt, questionBankProgressService as ut, useDeviceViewport as ht, useTheme as pt, iconUrl as gt, unifiedDatabaseService as ft, groupByThenFlatten as bt, LoadingScreen as yt, getThemeColors as vt, processQbankHtml as wt, decodeHtmlEntities as At } from "./index.js";
 
-import { LS_KEYS as Ze } from "./constants.js";
+import { LS_KEYS as Ze, Z_LAYER } from "./constants.js";
 import { logger as at } from "./logger.js";
 import { safeLocalStorage } from "./helpers.js";
 import { unifiedResourceManager as rt } from "./unified-resource-manager.js";
@@ -11217,14 +11217,22 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
         w: window.innerWidth,
         h: window.innerHeight
     } : windowRect;
-    return s.jsxs(s.Fragment, {
+    // The session chrome is a <header> that mm-ui-legacy.css pins to
+    // z-index 90; Z_LAYER.sidebar (100) is the next named layer above it.
+    // Portaled to <body> so the modal also escapes any ancestor stacking
+    // context (the app shell isolates <main> for the themed backgrounds).
+    return w.createPortal(s.jsxs(s.Fragment, {
         children: [ s.jsx("div", {
-            className: "fixed inset-0 bg-black/20 z-[70]",
+            className: "fixed inset-0 bg-black/20",
+            style: {
+                zIndex: Z_LAYER.sidebar
+            },
             onClick: onClose
         }), s.jsxs("div", {
             ref: windowContainerRef,
-            className: "fixed z-[71] flex flex-col overflow-hidden article-reader-container",
+            className: "fixed flex flex-col overflow-hidden article-reader-container",
             style: {
+                zIndex: Z_LAYER.sidebar + 1,
                 left: effectiveWindowRect.x,
                 top: effectiveWindowRect.y,
                 width: effectiveWindowRect.w,
@@ -11593,7 +11601,7 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
                 children: `\n          .library-article-content img {\n            max-width: 100%;\n            height: auto;\n            display: block;\n            margin: 0.75rem auto;\n            border-radius: 4px;\n          }\n          .library-article-content table {\n            width: max-content;\n            min-width: 100%;\n            border-collapse: collapse;\n            margin: 0.75rem 0;\n            font-size: 13px;\n            display: block;\n            overflow-x: auto;\n            overflow-y: hidden;\n            -webkit-overflow-scrolling: touch;\n            table-layout: auto;\n            max-width: 100%;\n          }\n          .library-article-content th,\n          .library-article-content td {\n            border: 1px solid ${windowBorderColor};\n            padding: 6px 8px;\n            text-align: left;\n          }\n          .library-article-content h1,\n          .library-article-content h2,\n          .library-article-content h3 {\n            margin-top: 1rem;\n            margin-bottom: 0.5rem;\n            font-weight: 600;\n          }\n          .article-content-area .library-article-content h1,\n          .article-content-area .library-article-content h2,\n          .article-content-area .library-article-content h3,\n          .article-content-area .library-article-content h4,\n          .article-content-area .library-article-content .article-body-header,\n          .article-content-area .library-article-content .article-body-subheader,\n          .article-content-area .library-article-content .h1,\n          .article-content-area .library-article-content .h2 {\n            color: var(--reader-accent-primary) !important;\n            font-family: var(--font-serif);\n          }\n          .library-article-content {\n            user-select: text;\n            -webkit-user-select: text;\n          }\n          .library-article-content ul,\n          .library-article-content ol {\n            padding-left: 1.5rem;\n            margin: 0.5rem 0;\n          }\n          .library-article-content a {\n            color: ${accentColor};\n            text-decoration: none;\n          }\n          .library-article-content a:hover {\n            text-decoration: none;\n          }\n          .library-article-content mark[data-highlight] {\n            cursor: pointer;\n            transition: opacity 0.15s;\n          }\n          .library-article-content mark[data-highlight]:hover {\n            opacity: 0.7;\n          }\n        `
             }) ]
         }) ]
-    });
+    }), document.body);
 }
 
 function LargestRemainderPercents(e, t, s) {
