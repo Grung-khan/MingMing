@@ -779,7 +779,7 @@ test('tool activity wins over the loading label and keeps its tone', () => {
         toolActivity: { label: 'Library lookup failed', tone: 'error' }
     });
     const errorStatus = first(errorTree, node => node.type === 'div' && node.props.role === 'status');
-    assert.equal(errorStatus.props.style.color, 'var(--incorrect)', 'the tone colours the line');
+    assert.equal(errorStatus.props.style.color, 'var(--mm-exp-tone-error, var(--mm-exp-fg))', 'the tone colours the line');
 });
 
 // ---- draft lifecycle ------------------------------------------------------

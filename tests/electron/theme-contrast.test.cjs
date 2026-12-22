@@ -251,6 +251,177 @@ function checkButtons(id, overrides = {}) {
     return failures;
 }
 
+// ---- AI surface pair matrix ----------------------------------------------
+// Every colour pair an AI surface paints, judged in both token scopes: the
+// qbank explanation tab (.mm-explanation-tabs) and the reader pane
+// (.mm-reader-ai-pane). The reader scope is also judged inside simulated page
+// colour scopes: a page colour re-points --primary-foreground and --reader-*
+// while an AI surface is mounted, and an accent fill must not follow them.
+const readerBlock = css.match(/\.mm-reader-ai-pane\s*\{([\s\S]*?)\n\s*\}/);
+assert.ok(readerBlock, 'mm-ui-legacy.css must define .mm-reader-ai-pane');
+const readerTokens = collectVars(`.mm-reader-ai-pane {${readerBlock[1]}\n}`, '\\.mm-reader-ai-pane', {});
+
+function readerVars(id, overrides = {}) {
+    return { ...themeVars(id), ...readerTokens, ...overrides };
+}
+
+// page-themes.js getPageThemeCssVars() for the light 'paper' palette and a dark
+// palette, truncated to the tokens the AI surfaces read, and the portal case
+// where only the document-root --primary-foreground leaks into the pane.
+const PAGE_LIGHT = {
+    '--primary-foreground': '#f6f1e7',
+    '--reader-accent-primary': '#1a56db',
+    '--reader-bg-primary': '#f6f1e7',
+    '--reader-bg-secondary': '#f6f1e7',
+    '--reader-text-primary': '#1f1a12',
+    '--reader-text-secondary': '#2a241b',
+    '--reader-border-color': '#ddd3c2',
+    '--bg-primary': '#f6f1e7',
+    '--bg-secondary': '#f6f1e7',
+    '--text-primary': '#1f1a12',
+    '--text-secondary': '#2a241b',
+    '--border-color': '#ddd3c2',
+    '--nav-bg': '#f6f1e7',
+    '--content-link': '#1a56db',
+    '--content-link-hover': '#1e40af',
+    '--nbme-bg': '#f6f1e7',
+    '--nbme-fg': '#1f1a12',
+    '--nbme-content-bg': '#f6f1e7',
+    '--nbme-content-text': '#2a241b',
+    '--nbme-border': '#ddd3c2'
+};
+const PAGE_DARK = {
+    '--primary-foreground': '#17191d',
+    '--reader-accent-primary': '#79b8ff',
+    '--reader-bg-primary': '#17191d',
+    '--reader-bg-secondary': '#17191d',
+    '--reader-text-primary': '#e7e9ec',
+    '--reader-text-secondary': '#d3d7dd',
+    '--reader-border-color': '#343841',
+    '--bg-primary': '#17191d',
+    '--bg-secondary': '#17191d',
+    '--text-primary': '#e7e9ec',
+    '--text-secondary': '#d3d7dd',
+    '--border-color': '#343841',
+    '--nav-bg': '#17191d',
+    '--content-link': '#79b8ff',
+    '--content-link-hover': '#a8cfff',
+    '--nbme-bg': '#17191d',
+    '--nbme-fg': '#e7e9ec',
+    '--nbme-content-bg': '#17191d',
+    '--nbme-content-text': '#d3d7dd',
+    '--nbme-border': '#343841'
+};
+const AI_CONTEXTS = [
+    [ 'app', {} ],
+    [ 'page-light', PAGE_LIGHT ],
+    [ 'page-dark', PAGE_DARK ],
+    [ 'portal', { '--primary-foreground': '#f6f1e7' } ]
+];
+
+// [ label, scopes, foreground value, background value, minimum ratio ]
+// A background may be translucent: it is composited over the pane first.
+// 'both' runs in the explanation and reader scopes, 'reader' only in the pane.
+// Decorative-only pairs (not measured, all aria-hidden and paired with text):
+// the sparkle icons (accent on pane), the spinner arcs (border + tone), the
+// chip/table/card borders (separators, not state), the diagnostics icon
+// circles (surface-filled glyph) and the figure placeholder.
+const AI_PAIRS = [
+    [ 'sent message bubble', 'both', 'var(--mm-exp-accent-ink)', 'var(--mm-exp-accent)', 4.5 ],
+    [ 'Send', 'both', 'var(--mm-exp-accent-ink)', 'var(--mm-exp-accent)', 4.5 ],
+    [ 'Stop', 'both', 'var(--mm-exp-accent-ink)', 'var(--mm-exp-accent)', 4.5 ],
+    [ 'library power (on)', 'both', 'var(--mm-exp-accent-ink)', 'var(--mm-exp-accent)', 4.5 ],
+    [ 'reader setup action', 'reader', 'var(--mm-exp-accent-ink)', 'var(--mm-exp-accent)', 4.5 ],
+    [ 'assistant text on pane', 'both', 'var(--mm-exp-fg)', 'var(--bg-primary)', 4.5 ],
+    [ 'assistant text on surface', 'both', 'var(--mm-exp-fg)', 'var(--mm-exp-surface)', 4.5 ],
+    [ 'muted label on pane', 'both', 'var(--mm-exp-muted)', 'var(--bg-primary)', 4.5 ],
+    [ 'muted label on surface', 'both', 'var(--mm-exp-muted)', 'var(--mm-exp-surface)', 4.5 ],
+    [ 'bold emphasis on pane', 'both', 'var(--mm-exp-bold)', 'var(--bg-primary)', 4.5 ],
+    [ 'bold emphasis on surface', 'both', 'var(--mm-exp-bold)', 'var(--mm-exp-surface)', 4.5 ],
+    [ 'status success on pane', 'both', 'var(--mm-exp-tone-success)', 'var(--bg-primary)', 4.5 ],
+    [ 'status success on surface', 'both', 'var(--mm-exp-tone-success)', 'var(--mm-exp-surface)', 4.5 ],
+    [ 'status error on pane', 'both', 'var(--mm-exp-tone-error)', 'var(--bg-primary)', 4.5 ],
+    [ 'status error on surface', 'both', 'var(--mm-exp-tone-error)', 'var(--mm-exp-surface)', 4.5 ],
+    [ 'error box on pane', 'both', 'var(--mm-exp-tone-error)', 'color-mix(in srgb, var(--incorrect) 10%, transparent)', 4.5 ],
+    [ 'markdown link on pane', 'both', 'var(--content-link)', 'var(--bg-primary)', 4.5 ],
+    [ 'markdown link on surface', 'both', 'var(--content-link)', 'var(--mm-exp-surface)', 4.5 ],
+    [ 'markdown link hover on surface', 'both', 'var(--content-link-hover)', 'var(--mm-exp-surface)', 4.5 ],
+    [ 'figure remote link on surface', 'both', 'var(--content-link)', 'var(--mm-exp-surface)', 4.5 ],
+    [ 'inline code on surface', 'both', 'var(--mm-exp-fg)', 'var(--mm-exp-surface)', 4.5 ],
+    [ 'table header on surface', 'both', 'var(--mm-exp-fg)', 'var(--mm-exp-surface)', 4.5 ],
+    [ 'table zebra row', 'both', 'var(--mm-exp-fg)', 'color-mix(in srgb, var(--mm-exp-surface) 65%, transparent)', 4.5 ],
+    [ 'table row hover', 'both', 'var(--mm-exp-fg)', 'color-mix(in srgb, var(--mm-exp-fg) 7%, var(--bg-primary))', 4.5 ],
+    [ 'blockquote on pane', 'both', 'var(--mm-exp-muted)', 'var(--bg-primary)', 4.5 ],
+    [ 'quote reference line', 'both', 'var(--mm-exp-muted)', 'var(--bg-primary)', 4.5 ],
+    [ 'citation chip on surface', 'both', 'var(--mm-exp-muted)', 'var(--mm-exp-surface)', 4.5 ],
+    [ 'figure caption on surface', 'both', 'var(--mm-exp-muted)', 'var(--mm-exp-surface)', 4.5 ],
+    [ 'selection chip on surface', 'both', 'var(--mm-exp-muted)', 'var(--mm-exp-surface)', 4.5 ],
+    [ 'selection remove hover', 'both', 'var(--mm-exp-fg)', 'var(--mm-exp-border)', 4.5 ],
+    [ 'diagnostics summary on pane', 'both', 'var(--mm-exp-muted)', 'var(--bg-primary)', 4.5 ],
+    [ 'tab action hover', 'both', 'var(--mm-exp-muted)', 'color-mix(in srgb, var(--mm-exp-fg) 10%, var(--bg-primary))', 4.5 ],
+    [ 'suggestion hover', 'both', 'var(--mm-exp-muted)', 'color-mix(in srgb, var(--mm-exp-fg) 8%, var(--bg-primary))', 4.5 ],
+    [ 'diagnostics group title on surface', 'both', 'var(--mm-exp-muted)', 'var(--mm-exp-surface)', 4.5 ],
+    [ 'diagnostics value on surface', 'both', 'var(--mm-exp-fg)', 'var(--mm-exp-surface)', 4.5 ],
+    [ 'composer textarea on surface', 'both', 'var(--mm-exp-fg)', 'var(--mm-exp-surface)', 4.5 ],
+    [ 'composer placeholder on surface', 'both', 'var(--mm-exp-muted)', 'var(--mm-exp-surface)', 4.5 ],
+    [ 'library select on surface', 'both', 'var(--mm-exp-fg)', 'var(--mm-exp-surface)', 4.5 ],
+    [ 'library select option', 'both', 'var(--text-primary)', 'var(--nav-bg)', 4.5 ],
+    [ 'verified quote highlight', 'both', 'var(--mm-ai-highlight-fg)', 'var(--mm-ai-highlight-bg)', 4.5 ],
+    // Non-text: a state indicator and the focus ring need 3:1.
+    [ 'diagnostics error dot', 'both', 'var(--mm-exp-tone-error)', 'var(--mm-exp-surface)', 3 ],
+    [ 'focus ring on surface', 'both', 'var(--mm-exp-fg)', 'var(--mm-exp-surface)', 3 ],
+    [ 'focus ring on pane', 'both', 'var(--mm-exp-fg)', 'var(--bg-primary)', 3 ]
+];
+
+function aiPairRatio(vars, fgSpec, bgSpec) {
+    const fg = resolveColor(vars, fgSpec);
+    const bg = resolveColor(vars, bgSpec);
+    if (!fg || !bg) return null;
+    const page = color(vars, '--bg-primary') || [ 0, 0, 0 ];
+    const bgOpaque = bg.alpha >= 1 ? bg.rgb : blend(bg.rgb, page, bg.alpha);
+    return contrast(over(fg, bgOpaque), bgOpaque);
+}
+
+function checkAiPairs(id, scope, overrides) {
+    const vars = scope === 'reader' ? readerVars(id, overrides) : aiVars(id, overrides);
+    const failures = [];
+    for (const [ label, scopes, fgSpec, bgSpec, min ] of AI_PAIRS) {
+        if (scopes !== 'both' && scopes !== scope) continue;
+        const ratio = aiPairRatio(vars, fgSpec, bgSpec);
+        if (ratio == null) failures.push(`${id} ${scope} ${label}: unresolved`);
+        else if (ratio < min) failures.push(`${id} ${scope} ${label}: ${ratio.toFixed(2)}:1 < ${min}:1`);
+    }
+    return failures;
+}
+
+test('every AI surface pair keeps its ratio in every theme and page scope', () => {
+    const failures = [];
+    for (const id of themeIds) {
+        for (const [ context, overrides ] of AI_CONTEXTS) {
+            for (const scope of [ 'explanation', 'reader' ]) {
+                failures.push(...checkAiPairs(id, scope, overrides).map(line => `${context} ${line}`));
+            }
+        }
+    }
+    assert.deepEqual(failures, [], `AI surface contrast failures:\n${failures.join('\n')}`);
+});
+
+test('the AI surfaces never read --primary-foreground bare', () => {
+    const chatUi = read(path.join('public', 'assets', 'ai-chat-ui.js'));
+    assert.deepEqual(
+        [ ...chatUi.matchAll(/var\(--primary-foreground/g) ],
+        [],
+        'ai-chat-ui.js must use --mm-exp-accent-ink on an accent fill'
+    );
+    // The reader pane still inline-styles its setup action with the page token;
+    // the AI CSS block pins the ink for it.
+    assert.match(css, /\.mm-reader-ai-setup button \{[^}]*color: var\(--mm-exp-accent-ink\) !important/,
+        'the reader setup action must be pinned to the accent ink');
+    // The reader accent must stay the app accent so it keeps its theme ink.
+    assert.match(readerTokens['--mm-exp-accent'] || '', /^var\(--accent-primary\)$/,
+        '.mm-reader-ai-pane must not follow a page accent that has no matching ink');
+});
+
 // ---- tests ----------------------------------------------------------------
 test('the registry lists every theme the CSS defines', () => {
     assert.ok(themeIds.length >= 8, `expected at least 8 themes, parsed ${themeIds.length}`);

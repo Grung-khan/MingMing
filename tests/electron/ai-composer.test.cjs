@@ -144,7 +144,7 @@ test('focus draws a token-based outline and blur removes it', () => {
     assert.match(String(node.props.className), /outline-none/, 'the class still hides the default ring');
 
     node.props.onFocus({ target: textarea });
-    assert.equal(textarea.style.outline, '2px solid var(--mm-exp-accent, var(--accent-primary))');
+    assert.equal(textarea.style.outline, '2px solid var(--mm-exp-fg, currentColor)');
     assert.equal(textarea.style.outlineOffset, '-1px');
     assert.doesNotMatch(textarea.style.outline, /#[0-9a-f]{3,8}/i, 'no hex colour');
 
@@ -246,7 +246,7 @@ test('source: the composer wires the focus handlers, the ref effect and keeps IM
     const source = fs.readFileSync(MODULE, 'utf8');
     assert.match(source, /onFocus: handleFocus/);
     assert.match(source, /onBlur: handleBlur/);
-    assert.match(source, /outline = "2px solid var\(--mm-exp-accent, var\(--accent-primary\)\)"/);
+    assert.match(source, /outline = "2px solid var\(--mm-exp-fg, currentColor\)"/);
     assert.match(source, /outlineOffset = "-1px"/);
     assert.match(source, /outlineOffset = ""/);
     assert.match(source, /ref: inputRef/);
@@ -276,5 +276,5 @@ test('source: the field is the one elevated surface and owns the send button', (
     // Send and Stop both overlay the right end of the field.
     assert.equal((source.match(/mm-ai-composer-action absolute/g) || []).length, 2);
     assert.equal((source.match(/right: "4px"/g) || []).length, 2);
-    assert.match(source, /color: "var\(--mm-exp-accent-ink, var\(--primary-foreground, #fff\)\)"/);
+    assert.match(source, /color: "var\(--mm-exp-accent-ink, var\(--mm-accent-ink, #fff\)\)"/);
 });

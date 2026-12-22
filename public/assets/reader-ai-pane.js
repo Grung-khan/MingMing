@@ -216,7 +216,7 @@ export function ReaderAiPane({
                             className: "px-3 py-1.5 rounded-lg text-xs font-semibold",
                             style: {
                                 background: "var(--mm-exp-accent)",
-                                color: "var(--primary-foreground, #fff)"
+                                color: "var(--mm-exp-accent-ink, var(--mm-accent-ink, #fff))"
                             },
                             children: "Open AI Settings"
                         })
