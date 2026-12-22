@@ -47,10 +47,12 @@ test('the privacy sentence is stated exactly once', () => {
   assert.equal(occurrences, 1, 'grounding privacy sentence appears once in Settings -> AI');
 });
 
-test('the settings card is grouped into three labelled subsections', () => {
-  for (const heading of ['Connection', 'Grounding & privacy', 'Explanations']) {
+test('the settings card keeps two subsections and explanations on their own card', () => {
+  for (const heading of ['Connection', 'Grounding & privacy']) {
     assert.ok(SETTINGS_SRC.includes(`children: "${heading}"`), `${heading} heading is rendered`);
   }
+  assert.ok(!SETTINGS_SRC.includes('children: "Explanations"'), 'explanations are no longer an inner subsection');
+  assert.ok(SETTINGS_SRC.includes('title: "AI explanations"'), 'explanations render on a separate card');
 });
 
 test('every AI setting row label toggles its own switch', () => {

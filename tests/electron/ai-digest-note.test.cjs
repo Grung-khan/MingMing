@@ -236,7 +236,7 @@ test('LS_KEYS declares one auto-save key, off by default', async () => {
   assert.doesNotMatch(SETTINGS_SRC, /mm_ai_autosave_digest/);
 });
 
-test('the Settings -> AI row is a labelled switch with no On/Off text', () => {
+test('the Settings -> AI row is a labelled switch with On/Off text', () => {
   assert.match(SETTINGS_SRC, /htmlFor: "ai-setting-auto-save-digest"/);
   assert.match(SETTINGS_SRC, /id: "ai-setting-auto-save-digest"/);
   assert.match(SETTINGS_SRC, /"aria-label": "Save AI digests to notes"/);
@@ -246,5 +246,5 @@ test('the Settings -> AI row is a labelled switch with no On/Off text', () => {
     SETTINGS_SRC.includes('Every wrong-answer digest is saved as a note when it finishes generating.'),
     'the description is rendered'
   );
-  assert.doesNotMatch(SETTINGS_SRC, /autoSaveDigest \? "On"|autoSaveDigest \? "Off"|children: autoSaveDigest/);
+  assert.match(SETTINGS_SRC, /autoSaveDigest \? "On" : "Off"/);
 });
