@@ -34,7 +34,7 @@ test('the digest module and the internal prompt accessor are imported', () => {
 
   assert.match(
     src,
-    /import \{ groupIncorrectAnswers, buildDigestPayloads, summarizeDigestResults, parseDigestGroupMarkdown \} from "\.\/ai-block-digest\.js";/
+    /import \{ groupIncorrectAnswers, buildDigestPayloads, summarizeDigestResults, parseDigestGroupMarkdown, digestToNote \} from "\.\/ai-block-digest\.js";/
   );
   assert.match(
     src,
@@ -186,6 +186,87 @@ test('a Copy action copies the plain digest text and each group', () => {
   assert.match(hr, /onClick: \(\) => copyDigestText\(digestState\.text\)/);
   assert.match(hr, /children: "digest" === digestCopied \? "Copied" : "Copy"/);
   assert.match(hr, /copyDigestText\(groupFailed \? `\$\{result\.label \|\| result\.groupKey\}: \$\{groupErrorText\}` : result\.text, `group-\$\{groupIndex\}`\)/);
+});
+
+test('manual Save to notes builds the note and calls createNote with the digest context', () => {
+  const hr = hrSource(readQbank());
+  const save = sliceBetween(hr, 'const saveDigestNote', 'i.useEffect(() => () => digestAbortRef');
+
+  assert.match(save, /const note = digestToNote\(\{\s*groups: groups,\s*title: title,\s*system: system\s*\}\)/);
+  assert.match(hr, /digestHasNoteContent && s\.jsx\("button", \{[\s\S]*?onClick: \(\) => saveDigestNote\(\),[\s\S]*?children: "Save to notes"/);
+
+  const create = sliceBetween(save, 'await Notes.createNote({', 'if (auto) setDigestSaveNotice');
+  assert.match(create, /title: note\.title/);
+  assert.match(create, /content: note\.content/);
+  assert.match(create, /tags: \[ "AI", "Digest" \]/);
+  assert.match(create, /topicId: null/);
+  assert.match(create, /subtopicId: null/);
+  assert.match(create, /contextType: "digest"/);
+  assert.match(create, /contextId: String\(sessionId \|\| ""\)/);
+  assert.match(create, /contextTitle: title/);
+  assert.doesNotMatch(create, /content: digestState\.text/, 'never stores the markdown summary');
+
+  assert.match(save, /else it\.success\("Saved to notes"\)/);
+});
+
+test('auto-save is off by default and only runs for a completed digest', () => {
+  const hr = hrSource(readQbank());
+
+  // The key is read, never written, at save time; absent means off.
+  assert.equal(count(hr, /Ze\.autoSaveDigest/g), 1);
+  assert.match(hr, /if \("1" !== safeLocalStorage\.getItem\(Ze\.autoSaveDigest\)\) return;/);
+
+  // Only a finished run qualifies: running and aborted (cancelled) runs never reach the save.
+  assert.match(hr, /if \("done" !== digestState\.status \|\| 0 === digestState\.results\.length\) return;/);
+  assert.match(hr, /status: controller\.signal\.aborted \? "cancelled" : "done"/);
+});
+
+test('auto-save runs once per run keyed by the results identity', () => {
+  const hr = hrSource(readQbank());
+
+  assert.match(hr, /const digestAutoSaveRef = i\.useRef\(null\)/);
+  assert.match(hr, /if \(digestAutoSaveRef\.current === digestState\.results\) return;/);
+  assert.match(hr, /digestAutoSaveRef\.current = digestState\.results;/);
+  assert.match(hr, /saveDigestNote\(\{ auto: true \}\)/);
+  assert.match(hr, /\}, \[ digestState\.status, digestState\.results \]\)/);
+});
+
+test('a failure-only run is never saved', () => {
+  const hr = hrSource(readQbank());
+
+  assert.match(hr, /if \(digestState\.results\.every\(result => result\.error\)\) return;/);
+  assert.match(hr, /const digestHasNoteContent = digestState\.results\.some\(result => !result\.error && String\(result\.text \|\| ""\)\.trim\(\)\)/);
+  assert.match(hr, /digestState\.results\.filter\(result => !result\.error\)\.map\(result => \(\{/);
+});
+
+test('auto-save shows a quiet footer line instead of a toast', () => {
+  const hr = hrSource(readQbank());
+  const save = sliceBetween(hr, 'const saveDigestNote', 'i.useEffect(() => () => digestAbortRef');
+
+  assert.match(save, /if \(auto\) setDigestSaveNotice\("Saved to notes"\);\s*else it\.success\("Saved to notes"\)/);
+  assert.match(hr, /digestSaveNotice && s\.jsx\("span", \{\s*role: "status",\s*children: digestSaveNotice\s*\}\)/);
+});
+
+test('empty formatted content is skipped with a reason', () => {
+  const hr = hrSource(readQbank());
+  const save = sliceBetween(hr, 'const saveDigestNote', 'i.useEffect(() => () => digestAbortRef');
+
+  assert.match(save, /if \(!note\.content\) \{/);
+  assert.match(save, /setDigestSaveNotice\("Not saved: the digest was empty\."\)/);
+  assert.match(save, /it\.error\("Could not save the note: the digest was empty\."\)/);
+});
+
+test('a save error is caught and leaves the card usable', () => {
+  const hr = hrSource(readQbank());
+  const save = sliceBetween(hr, 'const saveDigestNote', 'i.useEffect(() => () => digestAbortRef');
+
+  assert.match(save, /const saveDigestNote = async \(\{ auto = false \} = \{\}\) => \{\s*try \{/);
+  assert.match(save, /await Notes\.createNote\(/);
+  assert.match(save, /catch \(error\) \{/);
+  assert.match(save, /it\.error\("Could not save the note\."\)/);
+  assert.match(save, /return false;/);
+  assert.doesNotMatch(save, /throw error/);
+  assert.doesNotMatch(save, /setDigestState/, 'a failed save never clears the digest');
 });
 
 test('the lookup reads stem, explanation, correct answer and the chosen answer', () => {
