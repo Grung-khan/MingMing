@@ -130,6 +130,7 @@ import { buildAiContext } from "./ai-context.js";
 import { PROMPT_IDS, getPromptTemplate, renderPromptTemplate, promptHash } from "./ai-prompt-registry.js";
 import { chatModeSnippet, composeChatSystemPrompt, getInternalPrompt, FIGURE_GROUNDING_RULE } from "./ai-prompt-registry.js";
 import { groupIncorrectAnswers, buildDigestPayloads, summarizeDigestResults, parseDigestGroupMarkdown, digestToNote } from "./ai-block-digest.js";
+import { selectMissedQuestions, buildMissedCardInput, parseMissedCardResponse, cardMetadata, MISSED_CARD_LIMITS } from "./ai-missed-flashcards.js";
 import { cacheKey, getCachedExplanation, putCachedExplanation, loadBankCache, persistExplanation, clearBankCache, modeHash, stableHash, pinBankCache } from "./ai-explanation-cache.js";
 import { isBankPrefetchEnabled, setBankAiSettings } from "./qbank-ai-map.js";
 import { getBankLibraryKey } from "./qbank-ai-map.js";
@@ -155,7 +156,7 @@ import { ConfirmationModal as Ps } from "./ConfirmationModal.js";
 
 import { flashcardProgressService as fps } from "./flashcardProgressService.js";
 
-import "./FlashcardViewer.js";
+import { readDeckCategories as readFlashcardDeckCategories, saveAiMissedFlashcard } from "./FlashcardViewer.js";
 
 import "./dropdown-menu.js";
 
@@ -5143,12 +5144,84 @@ function buildBlockDigestLookup(questions, answersByQuestionId, selectedAnswerBy
             stem: question.question_text || question.stem || "",
             explanation: question.explanation || "",
             correctAnswer: correctOption?.answer_text || correctOption?.text || question.correct_answer || "",
-            chosenAnswer: chosenOption?.answer_text || chosenOption?.text || (null == selected ? "" : String(selected))
+            chosenAnswer: chosenOption?.answer_text || chosenOption?.text || (null == selected ? "" : String(selected)),
+            system: question.system || question.discipline || "",
+            topic: question.topic || "",
+            discipline: question.discipline || ""
         };
     };
 }
 
-function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questions, userScore: userScore, mode: mode, totalTime: totalTime, onHome: onHome, onReviewTest: onReviewTest, onPreviousTests: onPreviousTests, onReviewQuestions: onReviewQuestions, scoringResult: scoringResult, studyRecommendations: studyRecommendations, onArticleClick: onArticleClick, digestLookup: digestLookup}) {
+// ---- AI flashcards from missed questions ----
+// The batch runner is dependency-injected: the AI call, the parser and the
+// card write come from the caller. That keeps the orchestration (sequential,
+// one request at a time, abortable, failure-isolated) testable without the app
+// shell. A failed card never stops the rest of the batch.
+// missed-card-batch:start
+async function runMissedCardBatch({ items, generate, parse, save, signal, onProgress } = {}) {
+    const list = Array.isArray(items) ? items : [];
+    const result = { total: list.length, saved: 0, failed: 0, stopped: false };
+    for (let index = 0; index < list.length; index += 1) {
+        if (signal?.aborted) {
+            result.stopped = true;
+            break;
+        }
+        onProgress?.(index + 1, list.length);
+        try {
+            const raw = await generate(list[index], { signal });
+            const card = parse(raw);
+            if (!card || true !== card.ok) {
+                result.failed += 1;
+                continue;
+            }
+            const stored = save(list[index], card);
+            if (stored) result.saved += 1;
+            else result.failed += 1;
+        } catch (error) {
+            if (signal?.aborted) {
+                result.stopped = true;
+                break;
+            }
+            result.failed += 1;
+        }
+    }
+    return result;
+}
+// missed-card-batch:end
+
+// The session result rows are the only session input: wrong, answered rows are
+// eligible, an unanswered row is an omission. Extra fields ride along so the
+// card prompt and its tags never need the whole question object.
+function missedQuestionRows(questions) {
+    return (Array.isArray(questions) ? questions : []).map(row => ({
+        questionId: row?.questionId,
+        isCorrect: row?.isCorrect,
+        omitted: row?.isCorrect == null,
+        system: row?.system || "",
+        topic: row?.topic || "",
+        discipline: row?.subject || ""
+    }));
+}
+
+// Already-made cards are read from the one flashcard deck store the viewer
+// uses. Cards from another bank never block this bank's question ids; a card
+// with no bank recorded keeps the legacy question-id match.
+function savedMissedQuestionIds(bankKey) {
+    const bank = String(bankKey || "").trim();
+    const saved = new Set();
+    for (const card of readFlashcardDeckCategories()) {
+        const questionId = String(card?.questionId || "").trim();
+        if (!questionId) continue;
+        const cardBank = String(card?.bankKey || "").trim();
+        if (bank && cardBank && cardBank !== bank) continue;
+        saved.add(questionId);
+    }
+    return saved;
+}
+
+const MISSED_CARD_PROMPT_HASH = promptHash("flashcard.missed", getInternalPrompt("flashcard.missed"));
+
+function Hr({sessionTitle: sessionTitle, sessionId: sessionId, bankKey: bankKey, questions: questions, userScore: userScore, mode: mode, totalTime: totalTime, onHome: onHome, onReviewTest: onReviewTest, onPreviousTests: onPreviousTests, onReviewQuestions: onReviewQuestions, scoringResult: scoringResult, studyRecommendations: studyRecommendations, onArticleClick: onArticleClick, digestLookup: digestLookup}) {
     const [correctnessFilter, setCorrectnessFilter] = i.useState("All"), incorrectCount = questions.filter(e => !1 === e.isCorrect).length, displayedQuestions = questions.filter(e => "All" === correctnessFilter || ("Correct" === correctnessFilter ? !0 === e.isCorrect : "Incorrect" === correctnessFilter ? !1 === e.isCorrect : "Omitted" !== correctnessFilter || null === e.isCorrect));
     // Wrong-answer digest: local to this results screen, never persisted. The
     // generate button is the only caller, one request per group, in order.
@@ -5157,6 +5230,14 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
     const [digestSaveNotice, setDigestSaveNotice] = i.useState("");
     const digestAutoSaveRef = i.useRef(null);
     const digestAbortRef = i.useRef(null);
+    // Missed-question flashcards: the batch is confirmed first (one model
+    // request per card, up to MISSED_CARD_LIMITS.maxCards) and runs one card at
+    // a time so Stop takes effect between requests.
+    const [missedCardConfirm, setMissedCardConfirm] = i.useState(null);
+    const [missedCardState, setMissedCardState] = i.useState({ status: "idle", current: 0, total: 0, saved: 0, failed: 0 });
+    const missedCardAbortRef = i.useRef(null);
+    const missedCardRunning = "running" === missedCardState.status;
+    const missedCardProgress = missedCardState.total > 0 ? Math.min(100, Math.round(missedCardState.current / missedCardState.total * 100)) : 0;
     const digestAIAvailable = geminiClient.isAvailable();
     const digestGroups = digestLookup ? groupIncorrectAnswers(questions.map(question => ({
         questionId: question.questionId,
@@ -5228,6 +5309,7 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
         }
     };
     i.useEffect(() => () => digestAbortRef.current?.abort(), []);
+    i.useEffect(() => () => missedCardAbortRef.current?.abort(), []);
     // Auto-save exactly once per completed run. The results array is the run's
     // identity: a re-render keeps the same array, a new run replaces it.
     i.useEffect(() => {
@@ -5269,6 +5351,69 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
     };
     const cancelBlockDigest = () => {
         digestAbortRef.current?.abort();
+    };
+    const planMissedCards = () => {
+        if (missedCardRunning) return;
+        const selection = selectMissedQuestions(missedQuestionRows(questions), savedMissedQuestionIds(bankKey), {
+            maxCards: MISSED_CARD_LIMITS.maxCards
+        });
+        if (0 === selection.selected.length) {
+            it.info(selection.skippedAlreadySaved > 0 ? "Every missed question already has an AI flashcard." : "No missed questions to turn into flashcards.");
+            return;
+        }
+        setMissedCardConfirm(selection);
+    };
+    const stopMissedCards = () => {
+        missedCardAbortRef.current?.abort();
+    };
+    const makeMissedCards = async () => {
+        const selection = missedCardConfirm;
+        if (!selection || missedCardRunning) return;
+        setMissedCardConfirm(null);
+        const controller = new AbortController;
+        missedCardAbortRef.current = controller;
+        const total = selection.selected.length;
+        setMissedCardState({ status: "running", current: 1, total: total, saved: 0, failed: 0 });
+        const batch = await runMissedCardBatch({
+            items: selection.selected,
+            signal: controller.signal,
+            onProgress: (current, count) => setMissedCardState(state => ({ ...state, current: current, total: count })),
+            generate: (row, options) => {
+                const detail = digestLookup ? digestLookup(row.questionId) : null;
+                const input = buildMissedCardInput({
+                    questionId: row.questionId,
+                    system: row.system || detail?.system || "",
+                    contextText: detail?.stem || "",
+                    correctLabel: detail?.correctAnswer || "",
+                    chosenLabel: detail?.chosenAnswer || "",
+                    explanation: detail?.explanation || ""
+                });
+                return geminiClient.generateChatResponse(`${getInternalPrompt("flashcard.missed")}\n\n${input}`, [], {
+                    maxOutputTokens: 512,
+                    signal: options.signal
+                });
+            },
+            parse: parseMissedCardResponse,
+            save: (row, card) => {
+                const metadata = cardMetadata({
+                    question: { id: row.questionId },
+                    bankKey: bankKey,
+                    sessionId: sessionId,
+                    system: row.system,
+                    topic: row.topic,
+                    discipline: row.discipline,
+                    promptHash: MISSED_CARD_PROMPT_HASH
+                });
+                return saveAiMissedFlashcard({ front: card.front, back: card.back, metadata: metadata });
+            }
+        });
+        missedCardAbortRef.current = null;
+        setMissedCardState({ status: batch.stopped ? "stopped" : "done", current: 0, total: total, saved: batch.saved, failed: batch.failed });
+        const summary = `${batch.saved} saved · ${batch.failed} failed`;
+        if (batch.stopped) it.info(`AI flashcards stopped: ${summary}`);
+        else if (batch.failed > 0 && batch.saved > 0) it.warning(`AI flashcards: ${summary}`);
+        else if (batch.saved > 0) it.success(`AI flashcards: ${summary}`);
+        else it.error(`AI flashcards: ${summary}`);
     };
     return s.jsxs("div", {
         className: "min-h-screen",
@@ -5756,6 +5901,83 @@ function Hr({sessionTitle: sessionTitle, sessionId: sessionId, questions: questi
                         },
                         children: "running" === digestState.status ? "Cancel" : digestState.results.length > 0 ? "Regenerate" : "Generate"
                     }) ]
+                }) ]
+            }), hasIncorrectAnswers && s.jsxs("div", {
+                className: `mm-digest-card mb-4 md:mb-8${missedCardRunning ? " is-running" : ""}`,
+                "aria-busy": missedCardRunning,
+                children: [ s.jsxs("div", {
+                    className: "mm-digest-head",
+                    children: [ s.jsxs("div", {
+                        className: "min-w-0",
+                        children: [ s.jsx("h2", {
+                            className: "mm-digest-title",
+                            children: "AI flashcards from missed questions"
+                        }), digestAIAvailable && s.jsxs("p", {
+                            className: "mm-digest-sub",
+                            children: [ "Up to ", MISSED_CARD_LIMITS.maxCards, " card(s) · one AI request per card · tagged AI, Missed, system and session date" ]
+                        }) ]
+                    }), missedCardRunning && s.jsxs("span", {
+                        role: "status",
+                        "aria-live": "polite",
+                        className: "inline-flex items-center gap-1 text-xs",
+                        style: {
+                            color: "var(--text-secondary)"
+                        },
+                        children: [ missedCardState.current, "/", missedCardState.total ]
+                    }) ]
+                }), missedCardRunning && s.jsxs("div", {
+                    className: "mm-digest-progress",
+                    children: [ s.jsx("div", {
+                        className: "mm-digest-progress-track",
+                        role: "progressbar",
+                        "aria-valuemin": 0,
+                        "aria-valuemax": missedCardState.total,
+                        "aria-valuenow": missedCardState.current,
+                        children: s.jsx("span", {
+                            className: "mm-digest-progress-fill",
+                            style: {
+                                "--mm-digest-progress": `${missedCardProgress}%`
+                            }
+                        })
+                    }), s.jsxs("span", {
+                        className: "mm-digest-progress-label",
+                        children: [ "Generating card ", missedCardState.current, " of ", missedCardState.total ]
+                    }) ]
+                }), !digestAIAvailable && s.jsxs("p", {
+                    className: "text-sm",
+                    style: {
+                        color: "var(--text-secondary)"
+                    },
+                    children: [ "Add your Gemini API key in ", s.jsx("button", {
+                        onClick: () => openPreferenceSettings("ai"),
+                        className: "underline",
+                        style: {
+                            color: "var(--content-link)"
+                        },
+                        children: "Settings → AI"
+                    }) ]
+                }), s.jsxs("div", {
+                    className: "mm-digest-footer",
+                    children: [ s.jsx("span", {
+                        children: missedCardRunning ? `Generating ${missedCardState.current} of ${missedCardState.total}…` : "stopped" === missedCardState.status ? `Stopped · ${missedCardState.saved} saved · ${missedCardState.failed} failed` : "done" === missedCardState.status ? `${missedCardState.saved} saved · ${missedCardState.failed} failed` : "Not generated yet"
+                    }), digestAIAvailable && s.jsx("button", {
+                        type: "button",
+                        onClick: missedCardRunning ? stopMissedCards : planMissedCards,
+                        className: "mm-digest-primary",
+                        style: {
+                            marginLeft: "auto"
+                        },
+                        children: missedCardRunning ? "Stop" : "Make AI flashcards"
+                    }) ]
+                }), s.jsx(Ps, {
+                    isOpen: !!missedCardConfirm,
+                    title: "Make AI flashcards?",
+                    message: missedCardConfirm ? `${missedCardConfirm.selected.length} missed question(s) will each send one AI request, one at a time. Cards are saved to "AI - Missed questions".` : "",
+                    confirmText: "Make flashcards",
+                    cancelText: "Cancel",
+                    type: "info",
+                    onConfirm: makeMissedCards,
+                    onCancel: () => setMissedCardConfirm(null)
                 }) ]
             }), s.jsxs("div", {
                 className: "rounded-lg shadow-sm",
@@ -7354,6 +7576,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
             }), s.jsx(Hr, {
                 sessionTitle: sessionTitle,
                 sessionId: sessionId,
+                bankKey: bankId,
                 questions: a,
                 userScore: l,
                 mode: mode,
@@ -15349,6 +15572,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             children: [ s.jsx(Hr, {
                 sessionTitle: sessionTitle,
                 sessionId: sessionId,
+                bankKey: bankId,
                 questions: a,
                 userScore: n,
                 mode: mode,
@@ -21005,6 +21229,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             children: [ s.jsx(Hr, {
                 sessionTitle: sessionTitle,
                 sessionId: sessionId,
+                bankKey: bankId,
                 questions: e,
                 userScore: i,
                 mode: mode,
