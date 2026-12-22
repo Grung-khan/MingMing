@@ -34,6 +34,11 @@ export function ReaderAiPane({
     diagnosticGroups = [],
     isAIAvailable = false,
     suggestedQuestions = [],
+    // Quote verification (optional): a source provider and the documents this
+    // conversation retrieved. The caller supplies both; without them the
+    // thread renders exactly as stored.
+    quoteSources = null,
+    retrievedDocs = [],
     onSendMessage,
     onStop,
     onRetry,
@@ -230,6 +235,8 @@ export function ReaderAiPane({
                             error: error,
                             onRetry: onRetry,
                             onOpenCitation: onOpenCitation,
+                            quoteSources: quoteSources,
+                            retrievedDocs: retrievedDocs,
                             emptyState: isLoading ? null : emptyState
                         }),
                         // One polite live region, in the shared visual

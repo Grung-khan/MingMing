@@ -12,6 +12,8 @@
 
 import { b as s, r as React } from "./vendor.js";
 import { RenderAIMessageMarkdown } from "./ai-markdown.js";
+import { annotateLibraryQuotes } from "./ai-quote-highlight.js";
+import { buildConsultedLines } from "./ai-answer-sources.js";
 
 // ---- citations -----------------------------------------------------------
 
@@ -481,6 +483,110 @@ export function AiDiagnostics({
     });
 }
 
+// ---- quote verification --------------------------------------------------
+
+// The same compact reference limits the question-bank model uses.
+const QUOTE_LINE_MAX = 80;
+const QUOTE_TITLE_MAX = 120;
+const QUOTE_LINE_LIMIT = 2;
+
+function oneLineQuote(value) {
+    return String(value ?? "").replace(/\s+/g, " ").trim();
+}
+
+function truncateQuoteLine(value, max = QUOTE_LINE_MAX) {
+    const flat = oneLineQuote(value);
+    if (flat.length <= max) return flat;
+    return `${flat.slice(0, Math.max(0, max - 3)).trimEnd()}...`;
+}
+
+// A blockquote span starts at its ">" marker, so it is never an inline quote.
+function isBlockquoteQuote(text) {
+    return /^\s*>/.test(String(text ?? ""));
+}
+
+function blockquoteQuoteText(text) {
+    return oneLineQuote(String(text ?? "").replace(/^\s*>\s?/gm, ""));
+}
+
+// The words to show in a reference line, without the surrounding quote marks.
+function quoteLineText(segment) {
+    if (isBlockquoteQuote(segment?.text)) return blockquoteQuoteText(segment.text);
+    return oneLineQuote(String(segment?.text ?? "").replace(/^["“]/, "").replace(/["”]$/, ""));
+}
+
+// Build the render model for one AI answer: `marks` holds the verified inline
+// quotes as {start,end,docId,title} spans over the untouched answer text and
+// `lines` holds the compact references under it. Nothing is ever injected into
+// the model's text. Without a source provider the message renders unchanged
+// (null). An answer that cited nothing and produced no quote line still lists
+// the documents it consulted.
+export function buildMessageQuoteAnnotation(message, quoteSources, retrievedDocs) {
+    if (typeof quoteSources !== "function" || !message || message.role !== "assistant") return null;
+    const content = typeof message.content === "string" ? message.content : "";
+    if (!content) return null;
+    const citationDocIds = Array.isArray(message.citations)
+        ? message.citations.map(citation => citation?.docId).filter(Boolean)
+        : [];
+    const sources = quoteSources(citationDocIds);
+    const sourceList = (Array.isArray(sources) ? sources : []).filter(source => source && typeof source === "object");
+
+    // The annotator runs even with no sources so an answer is never rewritten:
+    // with no sources every quote stays unverified, so no line is added.
+    const annotation = annotateLibraryQuotes(content, sourceList);
+
+    const marks = [];
+    const lines = [];
+    let quotedLines = 0;
+    let offset = 0;
+    for (const segment of annotation.segments) {
+        const start = offset;
+        offset += segment.text.length;
+        if (segment.type !== "quote") continue;
+        const blockquote = isBlockquoteQuote(segment.text);
+        // A mark must sit on one rendered line: a quote that spans lines is
+        // listed instead of marked.
+        if (segment.verified && !blockquote && !segment.text.includes("\n")) {
+            marks.push({
+                start: start,
+                end: offset,
+                docId: oneLineQuote(segment.docId),
+                title: oneLineQuote(segment.title)
+            });
+            continue;
+        }
+        if (segment.verified && quotedLines < QUOTE_LINE_LIMIT) {
+            quotedLines += 1;
+            const title = truncateQuoteLine(segment.title, QUOTE_TITLE_MAX) || "Library";
+            const docId = oneLineQuote(segment.docId);
+            const suffix = docId ? ` (Docs #${docId})` : "";
+            lines.push(`Quoted from library: "${truncateQuoteLine(quoteLineText(segment))}" - ${title}${suffix}`);
+        }
+    }
+    let unverifiedLines = 0;
+    if (sourceList.length > 0) for (const entry of annotation.unmatched) {
+        if (unverifiedLines >= QUOTE_LINE_LIMIT) break;
+        unverifiedLines += 1;
+        lines.push(`Unverified quote: "${truncateQuoteLine(entry.quote)}"`);
+    }
+    if (citationDocIds.length === 0 && lines.length === 0) {
+        lines.push(...buildConsultedLines(retrievedDocs));
+    }
+    return { marks, lines };
+}
+
+// The compact reference lines under an answer. Nothing renders when empty.
+export function QuoteReferenceLines({ lines }) {
+    if (!Array.isArray(lines) || lines.length === 0) return null;
+    return s.jsx("div", {
+        className: "mm-ai-quote-lines",
+        children: lines.map((line, index) => s.jsx("p", {
+            className: "mm-ai-quote-line",
+            children: line
+        }, index))
+    });
+}
+
 // ---- message list --------------------------------------------------------
 
 function aiSparkleIcon(className) {
@@ -544,8 +650,9 @@ function userMessageBubble(message, index, rowRef) {
     }, rowId);
 }
 
-function assistantMessageBubble(message, index, onOpenCitation, rowRef) {
+function assistantMessageBubble(message, index, onOpenCitation, rowRef, quoteSources, retrievedDocs) {
     const rowId = messageRowId(message, index);
+    const quote = buildMessageQuoteAnnotation(message, quoteSources, retrievedDocs);
     return s.jsxs("div", {
         "data-message-id": rowId,
         ref: rowRef,
@@ -568,7 +675,12 @@ function assistantMessageBubble(message, index, onOpenCitation, rowRef) {
                 children: [
                     s.jsx("div", {
                         className: "mm-ai-markdown",
-                        children: RenderAIMessageMarkdown(message?.content)
+                        // The marks are spans over the untouched text, so the
+                        // renderer only draws what was verified.
+                        children: RenderAIMessageMarkdown(message?.content, quote && quote.marks.length > 0 ? { quoteMarks: quote.marks } : undefined)
+                    }),
+                    s.jsx(QuoteReferenceLines, {
+                        lines: quote?.lines
                     }),
                     s.jsx(CitationChips, {
                         citations: message?.citations,
@@ -641,7 +753,10 @@ function scrollRowIntoView(container, row, block, behavior) {
 
 // The thread. `emptyState` is rendered only when there is nothing else to
 // show, so the caller can pass its prompt chips unconditionally.
-export function AiMessageList({ messages, isLoading, error, onRetry, onOpenCitation, emptyState }) {
+// `quoteSources` is optional: (docIds) => sources for quote verification, and
+// `retrievedDocs` feeds the consulted-reference fallback. Without the provider
+// every message renders exactly as stored.
+export function AiMessageList({ messages, isLoading, error, onRetry, onOpenCitation, emptyState, quoteSources = null, retrievedDocs = [] }) {
     const list = Array.isArray(messages) ? messages : [];
     const errorText = error
         ? typeof error === "string"
@@ -716,7 +831,7 @@ export function AiMessageList({ messages, isLoading, error, onRetry, onOpenCitat
                 : list.map((message, index) => {
                     if (message?.role === "user") return userMessageBubble(message, index, setRowRef(messageRowId(message, index)));
                     if (message?.kind === "ai-explanation") return null;
-                    return assistantMessageBubble(message, index, onOpenCitation, setRowRef(messageRowId(message, index)));
+                    return assistantMessageBubble(message, index, onOpenCitation, setRowRef(messageRowId(message, index)), quoteSources, retrievedDocs);
                 }),
             isLoading && s.jsxs("div", {
                 className: "mm-ai-loading flex items-center gap-2 text-xs",

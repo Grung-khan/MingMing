@@ -22,6 +22,7 @@ import { composeChatSystemPrompt, chatModeSnippet } from "./ai-prompt-registry.j
 import { buildLibraryGroundingHint, isAiLibraryAvailable } from "./ai-library-grounding.js";
 import { wrapUntrustedSource } from "./ai-library-tools.js";
 import { createOnlineToolSession } from "./ai-online-tools.js";
+import { quoteSourceIds, mergeIndexedSources } from "./ai-answer-sources.js";
 
 // Mode chips for the reader chat. The ids are CHAT_MODE_SNIPPETS keys in
 // ai-prompt-registry.js; a null mode means "pick one from the message".
@@ -299,6 +300,22 @@ export function buildReaderTurn({
 // Hook
 // ---------------------------------------------------------------------------
 
+// Build the quote-verification source provider from what a chat already owns:
+// read-only handles to its local and online sessions and to the documents it
+// retrieved. The provider only reads indexes those sessions already built - it
+// opens no session and makes no library call. Ids are the retrieved documents
+// first plus whatever the answer cited, deduped by the pure helper; a session
+// ignores an id it never read, so an unknown one costs nothing.
+export function buildReaderQuoteSources({ getLocalSession, getOnlineSession, getRetrievedDocs } = {}) {
+    const read = (handle) => typeof handle === "function" ? handle() : null;
+    return (docIds) => {
+        const sessions = [ read(getLocalSession), read(getOnlineSession) ].filter(Boolean);
+        if (sessions.length === 0) return [];
+        const retrieved = typeof getRetrievedDocs === "function" ? getRetrievedDocs() : [];
+        return mergeIndexedSources(sessions, quoteSourceIds(retrieved, docIds));
+    };
+}
+
 export function useReaderAiChat({
     library = null,
     article = null,
@@ -404,6 +421,18 @@ export function useReaderAiChat({
         }
     });
 
+    // Quote verification reads the sessions and retrieved docs the chat
+    // already owns: no new session, no new library read. The getters are
+    // stable callbacks, so the provider is stable too.
+    const quoteSources = React.useCallback(
+        buildReaderQuoteSources({
+            getLocalSession: chat.getLocalSession,
+            getOnlineSession: chat.getOnlineSession,
+            getRetrievedDocs: chat.getRetrievedDocs
+        }),
+        [ chat.getLocalSession, chat.getOnlineSession, chat.getRetrievedDocs ]
+    );
+
     // Reset the thread when the article changes, and once on mount so a saved
     // RAM thread is restored. Library registration is not part of this key, so
     // it never resets a conversation. The ref keeps a re-created history
@@ -419,6 +448,7 @@ export function useReaderAiChat({
 
     return {
         ...chat,
+        quoteSources: quoteSources,
         articleKey: articleKey,
         selectedText: selection,
         clearSelection: clearSelection

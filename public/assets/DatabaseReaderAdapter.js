@@ -6897,6 +6897,8 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
             onOpenCitation: openAiCitation,
             onPromptChip: question => sendAiMessage(question),
             onRetryLibrary: retryLibraryRegistration,
+            quoteSources: aiChat.quoteSources,
+            retrievedDocs: aiChat.getRetrievedDocs(),
             width: width
         })
     });

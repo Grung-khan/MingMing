@@ -255,6 +255,69 @@ test('the reader adapter opens online citations externally and shows bounded onl
     }
 });
 
+// ---- quote sources -------------------------------------------------------
+
+test('the quote source provider merges the local and online sessions', async () => {
+    const { buildReaderQuoteSources } = await load();
+    const local = {
+        getIndexedSources: ids => ids.includes('42')
+            ? [{ docId: '42', title: 'Cardiology', text: 'local text about preload' }]
+            : []
+    };
+    const online = {
+        getIndexedSources: ids => ids.includes('123')
+            ? [{ docId: '123', title: 'Heart review', text: 'online text about preload and afterload' }]
+            : []
+    };
+    const retrieved = [{ docId: '42', source: 'local' }, { docId: '123', source: 'online' }];
+    const provider = buildReaderQuoteSources({
+        getLocalSession: () => local,
+        getOnlineSession: () => online,
+        getRetrievedDocs: () => retrieved
+    });
+
+    // Retrieved ids are included even when the answer cited nothing.
+    const sources = provider([]);
+    assert.deepEqual(sources.map(source => source.docId).sort(), ['123', '42']);
+    assert.equal(sources.find(source => source.docId === '123').title, 'Heart review');
+
+    // A cited id the retrieval did not record is still asked for.
+    assert.deepEqual(provider(['999']).map(source => source.docId).sort(), ['123', '42']);
+});
+
+test('the quote source provider is defensive and prefers the longer text', async () => {
+    const { buildReaderQuoteSources } = await load();
+    assert.deepEqual(buildReaderQuoteSources()(['1']), [], 'no handles means no sources');
+    assert.deepEqual(buildReaderQuoteSources({ getLocalSession: () => ({}) })(['1']), [], 'a session without the index is skipped');
+
+    const short = { getIndexedSources: () => [{ docId: '9', text: 'short' }] };
+    const long = { getIndexedSources: () => [{ docId: '9', text: 'a much longer passage' }] };
+    const provider = buildReaderQuoteSources({
+        getLocalSession: () => short,
+        getOnlineSession: () => long,
+        getRetrievedDocs: () => [{ docId: '9' }]
+    });
+    assert.equal(provider(['9'])[0].text, 'a much longer passage');
+});
+
+test('the hook exposes the quote provider and the core exposes what it reads', () => {
+    const source = fs.readFileSync(MODULE, 'utf8');
+    assert.match(source, /import \{ quoteSourceIds, mergeIndexedSources \} from "\.\/ai-answer-sources\.js";/);
+    assert.match(source, /mergeIndexedSources\(sessions, quoteSourceIds\(retrieved, docIds\)\)/);
+    assert.match(source, /getLocalSession: chat\.getLocalSession/);
+    assert.match(source, /getOnlineSession: chat\.getOnlineSession/);
+    assert.match(source, /getRetrievedDocs: chat\.getRetrievedDocs/);
+    assert.match(source, /quoteSources: quoteSources/);
+
+    const core = fs.readFileSync(path.join(ASSETS, 'ai-chat-session.js'), 'utf8');
+    // Additive getters over existing refs: no new session and no new state.
+    assert.match(core, /const getToolRouter = React\.useCallback\(\(\) => routerRef\.current, \[\]\);/);
+    assert.match(core, /const getLocalSession = React\.useCallback\(\(\) => localSessionRef\.current, \[\]\);/);
+    assert.match(core, /const getOnlineSession = React\.useCallback\(\(\) => onlineSessionRef\.current, \[\]\);/);
+    assert.match(core, /const getRetrievedDocs = React\.useCallback\(\(\) => retrievedDocsRef\.current, \[\]\);/);
+    assert.match(core, /getToolRouter: getToolRouter,\n\s+getLocalSession: getLocalSession,\n\s+getOnlineSession: getOnlineSession,\n\s+getRetrievedDocs: getRetrievedDocs/);
+});
+
 // ---- turn diagnostics ----------------------------------------------------
 
 test('the turn logs its shape, never the prompt or article text', () => {
