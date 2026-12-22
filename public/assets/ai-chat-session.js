@@ -572,6 +572,16 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
         return next;
     }, []);
 
+    // Read-only handles on what the chat already owns. They read refs, so a
+    // caller can inspect the tool router, its confined sessions and the
+    // documents this conversation retrieved without re-rendering the chat or
+    // opening anything new. Quote verification uses them to read indexes the
+    // sessions already built - no extra library call.
+    const getToolRouter = React.useCallback(() => routerRef.current, []);
+    const getLocalSession = React.useCallback(() => localSessionRef.current, []);
+    const getOnlineSession = React.useCallback(() => onlineSessionRef.current, []);
+    const getRetrievedDocs = React.useCallback(() => retrievedDocsRef.current, []);
+
     return {
         messages: messages,
         isLoading: isLoading,
@@ -589,6 +599,11 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
         retry: retry,
         clearChat: clearChat,
         resetThread: resetThread,
-        updateThread: updateThread
+        updateThread: updateThread,
+        // Additive: what the session already owns, read without new state.
+        getToolRouter: getToolRouter,
+        getLocalSession: getLocalSession,
+        getOnlineSession: getOnlineSession,
+        getRetrievedDocs: getRetrievedDocs
     };
 }

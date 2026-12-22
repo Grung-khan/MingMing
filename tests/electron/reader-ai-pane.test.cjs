@@ -39,8 +39,18 @@ function loadMarkdown() {
     return factory(jsxRuntime, { Fragment: jsxRuntime.Fragment });
 }
 
+// The pure quote/source helpers have no imports: evaluate their real source so
+// the chat UI's annotation model is exercised, not re-implemented here.
+function loadPure(name, exports) {
+    const source = stripModule(readSource(name));
+    const factory = new Function(`${source}\nreturn { ${exports.join(', ')} };`);
+    return factory();
+}
+
 function loadChatUi(markdown) {
     const source = stripModule(readSource('ai-chat-ui.js'));
+    const quotes = loadPure('ai-quote-highlight.js', [ 'annotateLibraryQuotes' ]);
+    const answerSources = loadPure('ai-answer-sources.js', [ 'buildConsultedLines' ]);
     // ai-chat-ui uses React hooks (useRef/useEffect/useState). The app imports
     // them from vendor.js; this harness supplies a minimal stub.
     const React = {
@@ -52,9 +62,17 @@ function loadChatUi(markdown) {
         's',
         'RenderAIMessageMarkdown',
         'React',
-        `${source}\nreturn { AiMessageList, AiComposer, CitationChips, AiStatusLine, AiDiagnostics, AiFigureStrip, figureDisplayKind, figureCaptionText };`
+        'annotateLibraryQuotes',
+        'buildConsultedLines',
+        `${source}\nreturn { AiMessageList, AiComposer, CitationChips, AiStatusLine, AiDiagnostics, AiFigureStrip, figureDisplayKind, figureCaptionText, QuoteReferenceLines, buildMessageQuoteAnnotation };`
     );
-    return factory(jsxRuntime, markdown.RenderAIMessageMarkdown, React);
+    return factory(
+        jsxRuntime,
+        markdown.RenderAIMessageMarkdown,
+        React,
+        quotes.annotateLibraryQuotes,
+        answerSources.buildConsultedLines
+    );
 }
 
 function loadPane(chatUi, options = {}) {
@@ -143,7 +161,7 @@ test('reader-ai-pane imports only vendor + ai modules, never qbank or the adapte
 
     const chatUiImports = [...readSource('ai-chat-ui.js').matchAll(/^import\s+.*?from\s+["']([^"']+)["']/gm)]
         .map(match => match[1]);
-    assert.deepEqual(chatUiImports.sort(), ['./ai-markdown.js', './vendor.js']);
+    assert.deepEqual(chatUiImports.sort(), ['./ai-answer-sources.js', './ai-markdown.js', './ai-quote-highlight.js', './vendor.js']);
 });
 
 test('reader-ai-pane carries no medical disclaimer (it lives in Settings)', () => {
@@ -439,6 +457,103 @@ test('citation chips stay visible but disabled without a handler', () => {
     assert.ok(chip);
     assert.equal(chip.props.disabled, true);
     assert.equal(chip.props.onClick, undefined);
+});
+
+// ---- quote verification ---------------------------------------------------
+
+const ONLINE_CITATION = {
+    source: 'online',
+    kind: 'pubmed',
+    docId: '123',
+    pmid: '123',
+    title: 'Heart review',
+    url: 'https://pubmed.ncbi.nlm.nih.gov/123/'
+};
+
+test('a quote from an online source verifies and is marked over the untouched text', () => {
+    const { pane } = paneApi();
+    const quote = 'heart failure reduces ejection fraction';
+    const content = `The review says "${quote}" clearly.`;
+    const tree = pane.ReaderAiPane({
+        isAIAvailable: true,
+        onSendMessage: () => {},
+        messages: [{ id: 'm1', role: 'assistant', content, citations: [ONLINE_CITATION] }],
+        quoteSources: docIds => docIds.includes('123')
+            ? [{ docId: '123', title: 'Heart review', text: `Background: ${quote} in many patients.` }]
+            : []
+    });
+
+    const marks = findAll(tree, node => node.type === 'mark');
+    assert.equal(marks.length, 1);
+    assert.equal(marks[0].props['data-mm-quote'], '123');
+    assert.equal(marks[0].props.title, 'Heart review · Docs #123');
+    assert.equal(textOf(marks[0]), `"${quote}"`);
+    assert.match(textOf(tree), /PubMed · PMID 123/, 'the citation chip still names the source');
+});
+
+test('an uncited answer with no quote lines lists what it consulted', () => {
+    const { pane } = paneApi();
+    const tree = pane.ReaderAiPane({
+        isAIAvailable: true,
+        onSendMessage: () => {},
+        messages: [{ id: 'm1', role: 'assistant', content: 'A plain answer without quotes.', citations: [] }],
+        quoteSources: () => [],
+        retrievedDocs: [
+            { docId: '42', source: 'local', title: 'Cardiology', read: true },
+            { docId: '77', source: 'local', title: 'Unread', read: false }
+        ]
+    });
+
+    assert.match(textOf(tree), /Consulted: Cardiology - Docs #42/);
+    assert.doesNotMatch(textOf(tree), /Unread/, 'only documents actually read are listed');
+});
+
+test('a cited answer adds no consulted fallback', () => {
+    const { pane } = paneApi();
+    const quote = 'heart failure reduces ejection fraction';
+    const tree = pane.ReaderAiPane({
+        isAIAvailable: true,
+        onSendMessage: () => {},
+        messages: [{ id: 'm1', role: 'assistant', content: `It says "${quote}".`, citations: [ONLINE_CITATION] }],
+        quoteSources: () => [{ docId: '123', title: 'Heart review', text: quote }],
+        retrievedDocs: [{ docId: '42', source: 'local', title: 'Cardiology', read: true }]
+    });
+
+    assert.equal(findAll(tree, node => node.type === 'mark').length, 1);
+    assert.doesNotMatch(textOf(tree), /Consulted:/);
+});
+
+test('without a quote provider the thread renders exactly as stored', () => {
+    const { pane } = paneApi();
+    const tree = pane.ReaderAiPane({
+        isAIAvailable: true,
+        onSendMessage: () => {},
+        messages: [{ id: 'm1', role: 'assistant', content: 'It says "a quoted passage that is not checked".', citations: [] }],
+        retrievedDocs: [{ docId: '42', source: 'local', title: 'Cardiology', read: true }]
+    });
+
+    assert.equal(findAll(tree, node => node.type === 'mark').length, 0);
+    assert.doesNotMatch(textOf(tree), /Consulted:|Unverified quote/);
+});
+
+test('verified blockquotes and unverified quotes become compact reference lines', () => {
+    const { pane } = paneApi();
+    const quoted = 'heart failure reduces ejection fraction';
+    const tree = pane.ReaderAiPane({
+        isAIAvailable: true,
+        onSendMessage: () => {},
+        messages: [{
+            id: 'm1',
+            role: 'assistant',
+            content: `> ${quoted}\n\nAnd it claims "a passage about potassium channels that is absent".`,
+            citations: [ONLINE_CITATION]
+        }],
+        quoteSources: () => [{ docId: '123', title: 'Heart review', text: quoted }]
+    });
+
+    assert.equal(findAll(tree, node => node.type === 'mark').length, 0, 'a blockquote is never an inline mark');
+    assert.match(textOf(tree), /Quoted from library: "heart failure reduces ejection fraction" - Heart review \(Docs #123\)/);
+    assert.match(textOf(tree), /Unverified quote: "a passage about potassium channels that is absent"/);
 });
 
 // ---- figures --------------------------------------------------------------
