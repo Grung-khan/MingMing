@@ -71,6 +71,11 @@ const ARTICLE_CACHE_MAX = 2;
 // Normalized JATS text is bounded before it is indexed.
 const JATS_TEXT_MAX = 200000;
 
+// Source text kept for quote verification, per document and for the whole
+// session. The text is already in memory from a read, so handing it back never
+// invokes the source again; the caps only bound what one answer can carry.
+const INDEXED_SOURCE_LIMITS = Object.freeze({ maxDocChars: 60000, maxTotalChars: 100000 });
+
 // The seven allowlisted tools. A spec is the whole contract: the only argument
 // keys accepted, the required ones, and the limit range when it takes one.
 // `deriveQuery` marks a network search whose query is model text: it is reduced
@@ -183,6 +188,16 @@ function normalizePmcid(value) {
     const id = String(value).trim();
     const match = /^(?:PMC)?(\d{1,9})$/i.exec(id);
     return match ? `PMC${match[1]}` : null;
+}
+
+// A source-map key is a doc id this module retrieved: a PMID or a PMCID.
+// Anything else is ignored rather than looked up.
+function normalizeSourceDocId(value) {
+    if (value === null || value === undefined) return null;
+    const id = String(value).trim();
+    if (!id) return null;
+    if (/^PMC\d{1,9}$/i.test(id)) return normalizePmcid(id);
+    return normalizePmid(id);
 }
 
 // A passage id is "p" plus a positive integer.
@@ -553,6 +568,19 @@ function resolveLimits(overrides) {
     return limits;
 }
 
+// Indexed source caps. An option can lower a cap, never raise it past the
+// hard bound.
+function resolveIndexedSourceLimits(options) {
+    const limits = { ...INDEXED_SOURCE_LIMITS };
+    if (!options || typeof options !== "object" || Array.isArray(options)) return limits;
+    for (const key of Object.keys(limits)) {
+        const value = Number(options[key]);
+        if (!Number.isFinite(value) || value < 0) continue;
+        limits[key] = Math.min(limits[key], Math.floor(value));
+    }
+    return limits;
+}
+
 // Validate `args` against the tool spec and return the normalized values that
 // may be sent to Rust. Unknown keys - host, url, db_id, path, sql, or anything
 // else - are rejected, never forwarded.
@@ -657,6 +685,10 @@ export function createOnlineToolSession({ invoke, limits, logger } = {}) {
     // Article indexes by PMCID, most-recently-used last.
     const articleCache = new Map();
 
+    // Source text returned this session, keyed by doc id, oldest first. Only a
+    // read tool writes here; a search hit never does.
+    const sourceText = new Map();
+
     function articleCacheGet(pmcid) {
         if (!articleCache.has(pmcid)) return null;
         const entry = articleCache.get(pmcid);
@@ -689,6 +721,7 @@ export function createOnlineToolSession({ invoke, limits, logger } = {}) {
             title: title ? String(title) : "",
             source: "online",
             kind,
+            read: false,
         };
         if (kind === "pubmed") {
             entry.pmid = pmid;
@@ -700,6 +733,68 @@ export function createOnlineToolSession({ invoke, limits, logger } = {}) {
             if (url) entry.url = url;
         }
         retrieved.set(id, entry);
+    }
+
+    // A read tool returned this document's content. A search hit stays unread.
+    function markDocRead(docId) {
+        const entry = retrieved.get(String(docId ?? ""));
+        if (entry) entry.read = true;
+    }
+
+    function sourceTextTotal() {
+        let total = 0;
+        for (const text of sourceText.values()) total += text.length;
+        return total;
+    }
+
+    // Remember source text for one doc id. The per-doc cap keeps a body
+    // bounded, and the total cap evicts or trims the OLDEST documents so the
+    // newest are kept. A passage append already inside the stored body is a
+    // no-op.
+    function rememberSourceText(docId, text, { append = false } = {}) {
+        const id = String(docId ?? "");
+        const value = typeof text === "string" ? text.trim() : "";
+        if (!id || !value) return;
+
+        const existing = sourceText.get(id) ?? "";
+        if (append && existing.includes(value)) return;
+
+        let combined = append && existing ? `${existing}\n${value}` : value;
+        const docCap = INDEXED_SOURCE_LIMITS.maxDocChars;
+        if (combined.length > docCap) {
+            // A passage append wants the newest text; a full body keeps its
+            // start.
+            combined = append
+                ? combined.slice(combined.length - docCap)
+                : combined.slice(0, docCap);
+        }
+
+        // Recency: re-remembering a doc moves it to the end.
+        sourceText.delete(id);
+        sourceText.set(id, combined);
+
+        let total = sourceTextTotal();
+        const totalCap = INDEXED_SOURCE_LIMITS.maxTotalChars;
+        while (total > totalCap) {
+            const oldest = sourceText.keys().next().value;
+            if (oldest === undefined) break;
+            const oldestText = sourceText.get(oldest);
+            const overflow = total - totalCap;
+            if (oldestText.length <= overflow) {
+                sourceText.delete(oldest);
+                total -= oldestText.length;
+            } else {
+                sourceText.set(oldest, oldestText.slice(overflow));
+                total = totalCap;
+            }
+        }
+    }
+
+    // The plain text of an indexed article: its blocks, one per line.
+    function indexText(index) {
+        return index && Array.isArray(index.blocks)
+            ? index.blocks.map((block) => block.text).join("\n")
+            : "";
     }
 
     function budgetExhausted() {
@@ -812,6 +907,8 @@ export function createOnlineToolSession({ invoke, limits, logger } = {}) {
 
         const title = pubmedTitles.get(pmid) ?? "";
         recordDoc({ docId: pmid, title, kind: "pubmed", pmid });
+        rememberSourceText(pmid, kept);
+        markDocRead(pmid);
         return {
             ok: true,
             data: {
@@ -893,7 +990,16 @@ export function createOnlineToolSession({ invoke, limits, logger } = {}) {
         }
 
         const cached = articleCacheGet(pmcid);
-        if (cached) return servePmcArticle(pmcid, cached);
+        if (cached) {
+            const served = servePmcArticle(pmcid, cached);
+            // A cached article was read before; only restore its source text
+            // if the cap evicted it in the meantime.
+            if (served.ok && !sourceText.has(pmcid)) {
+                rememberSourceText(pmcid, indexText(cached.index));
+                markDocRead(pmcid);
+            }
+            return served;
+        }
 
         const outcome = await request("pmc_fulltext", { pmcid }, 1);
         if (outcome.error) return outcome.error;
@@ -909,7 +1015,12 @@ export function createOnlineToolSession({ invoke, limits, logger } = {}) {
         const entry = { index, title };
         articleCacheSet(pmcid, entry);
         recordDoc({ docId: pmcid, title, kind: "pmc", pmcid });
-        return servePmcArticle(pmcid, entry);
+        const served = servePmcArticle(pmcid, entry);
+        if (served.ok) {
+            rememberSourceText(pmcid, indexText(index));
+            markDocRead(pmcid);
+        }
+        return served;
     }
 
     function cachedArticle(pmcid) {
@@ -967,6 +1078,16 @@ export function createOnlineToolSession({ invoke, limits, logger } = {}) {
             return { ok: false, code: "unknown_passage", reason: "passage not found in this article" };
         }
 
+        const text = chargeText(passage.text);
+        const before = chargeText(passage.before);
+        const after = chargeText(passage.after);
+        // A passage is a slice of a document read earlier, so it appends to
+        // that document's source text instead of replacing it.
+        rememberSourceText(args.pmcid, [before, text, after].filter(Boolean).join("\n"), {
+            append: true,
+        });
+        markDocRead(args.pmcid);
+
         return {
             ok: true,
             data: {
@@ -974,9 +1095,9 @@ export function createOnlineToolSession({ invoke, limits, logger } = {}) {
                 title: entry.title,
                 passageId: passage.id,
                 heading: passage.heading,
-                text: wrapMaybe(chargeText(passage.text), entry.title),
-                before: wrapMaybe(chargeText(passage.before), entry.title),
-                after: wrapMaybe(chargeText(passage.after), entry.title),
+                text: wrapMaybe(text, entry.title),
+                before: wrapMaybe(before, entry.title),
+                after: wrapMaybe(after, entry.title),
             },
         };
     }
@@ -1031,11 +1152,40 @@ export function createOnlineToolSession({ invoke, limits, logger } = {}) {
         return Array.from(retrieved.values(), (entry) => ({ ...entry }));
     }
 
+    // Plain text of the documents already retrieved AND read in THIS session,
+    // for verifying quoted text in an answer. Nothing is invoked: an unread
+    // search hit, or an id never retrieved, is skipped. One object per doc id,
+    // in the caller's id order, carrying no URL - only the id, the title and
+    // bounded text.
+    function getIndexedSources(docIds, options) {
+        const limits = resolveIndexedSourceLimits(options);
+        const ids = Array.isArray(docIds) ? docIds : [];
+        const seen = new Set();
+        const sources = [];
+        let remaining = limits.maxTotalChars;
+        for (const value of ids) {
+            const id = normalizeSourceDocId(value);
+            if (!id || seen.has(id)) continue;
+            seen.add(id);
+            if (remaining <= 0) break;
+            const entry = retrieved.get(id);
+            if (!entry || entry.read !== true) continue;
+            const text = sourceText.get(id);
+            if (!text) continue;
+            const kept = text.slice(0, Math.min(limits.maxDocChars, remaining));
+            if (!kept) continue;
+            remaining -= kept.length;
+            sources.push({ docId: id, title: String(entry.title || ""), text: kept });
+        }
+        return sources;
+    }
+
     function reset() {
         calls = 0;
         networkCalls = 0;
         chars = 0;
         retrieved.clear();
+        sourceText.clear();
         searchedPmids.clear();
         searchedPmcids.clear();
         pubmedTitles.clear();
@@ -1056,6 +1206,7 @@ export function createOnlineToolSession({ invoke, limits, logger } = {}) {
         canCall,
         isExhausted,
         getRetrievedDocs,
+        getIndexedSources,
         reset,
     };
 }
