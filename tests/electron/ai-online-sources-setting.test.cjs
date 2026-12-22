@@ -127,7 +127,7 @@ test('Settings -> AI renders the online-sources switch through geminiClient', ()
   assert.match(SETTINGS_SRC, /Ae\.saveSettings\(\{\s*onlineSources: next\s*\}\)/);
   // Label, state line, description and accessible switch name.
   assert.match(SETTINGS_SRC, /children: "Online sources \(NCBI\)"/);
-  assert.match(SETTINGS_SRC, /onlineSources \? "On" : "Off"/);
+  assert.match(SETTINGS_SRC, /checked: onlineSources,/, 'the switch conveys the state');
   assert.ok(
     SETTINGS_SRC.includes(
       'Let the AI search PubMed and PubMed Central. Off by default. Only derived search terms, the tool name, app version and a project contact email are sent to NCBI (US) - no libraries, files, notes, chat history or API keys. Do not search for patient identifiers.'

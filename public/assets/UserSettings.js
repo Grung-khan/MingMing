@@ -552,31 +552,39 @@ function AiSettingsPanel() {
         }),
         children: [ e.jsxs("div", {
             className: "space-y-3 max-w-lg",
-            children: [ e.jsxs("div", {
-                className: "flex items-center justify-between",
-                children: [ e.jsxs("div", {
-                    className: "flex items-center gap-3",
-                    children: [ e.jsxs("div", {
-                        children: [ e.jsx("div", {
-                            className: "text-[var(--text-primary)] font-medium",
+            children: [ e.jsxs("section", {
+                className: "space-y-3",
+                children: [ e.jsx("h4", {
+                    className: "text-[11px] font-semibold uppercase tracking-wide",
+                    style: {
+                        color: "var(--text-secondary)",
+                        margin: 0
+                    },
+                    children: "Connection"
+                }), e.jsxs("div", {
+                    className: "flex items-start justify-between gap-4",
+                    children: [ e.jsx("div", {
+                        className: "min-w-0",
+                        children: e.jsx("label", {
+                            htmlFor: "ai-setting-enabled",
+                            className: "block text-[var(--text-primary)] font-medium cursor-pointer",
                             children: "Enable AI"
-                        }), e.jsx("div", {
-                            className: "text-[var(--text-secondary)] text-sm",
-                            children: a ? "On" : "Off"
-                        }) ]
+                        })
+                    }), e.jsx("div", {
+                        className: "shrink-0 ml-4",
+                        children: e.jsx(Ce, {
+                            id: "ai-setting-enabled",
+                            checked: a,
+                            onCheckedChange: k,
+                            "aria-label": "Enable AI"
+                        })
                     }) ]
-                }), e.jsx("div", {
-                    className: "shrink-0 ml-4",
-                    children: e.jsx(Ce, {
-                        checked: a,
-                        onCheckedChange: k
-                    })
-                }) ]
-            }), e.jsxs("div", {
+                }), e.jsxs("div", {
                 className: "space-y-2",
                 children: [ e.jsxs("div", {
                     className: "flex items-center justify-between",
                     children: [ e.jsx("label", {
+                        htmlFor: "ai-api-key",
                         className: "text-sm font-medium text-[var(--text-primary)]",
                         children: "Google Gemini API Key"
                     }), E > 0 && e.jsxs("span", {
@@ -593,6 +601,7 @@ function AiSettingsPanel() {
                     children: [ e.jsxs("div", {
                         className: "relative flex-1",
                         children: [ e.jsx("input", {
+                            id: "ai-api-key",
                             type: v ? "text" : "password",
                             value: i,
                             onChange: e => {
@@ -609,6 +618,8 @@ function AiSettingsPanel() {
                             onBlur: e => e.currentTarget.style.borderColor = "var(--border-color)"
                         }), e.jsx("button", {
                             onClick: () => g(!v),
+                            "aria-label": v ? "Hide API key" : "Show API key",
+                            "aria-pressed": v,
                             className: "absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded",
                             style: {
                                 color: "var(--text-secondary)"
@@ -664,11 +675,12 @@ function AiSettingsPanel() {
                         }), "Clear key" ]
                     }) ]
                 }), e.jsxs("div", {
-                    className: "flex items-center justify-between gap-4 pt-3",
+                    className: "flex flex-wrap items-start justify-between gap-4 pt-3",
                     style: {
                         borderTop: "1px solid var(--border-color)"
                     },
                     children: [ e.jsxs("div", {
+                        className: "min-w-0 flex-1",
                         children: [ e.jsx("div", {
                             className: "text-[var(--text-primary)] font-medium",
                             children: "AI model"
@@ -680,9 +692,9 @@ function AiSettingsPanel() {
                             children: "Auto uses the fastest available model and falls back if one is rate-limited."
                         }) ]
                     }), e.jsxs("div", {
-                        className: "shrink-0 ml-4 flex flex-col items-end gap-1",
+                        className: "flex min-w-0 max-w-full flex-col items-end gap-1 sm:ml-4",
                         children: [ e.jsxs("div", {
-                            className: "flex items-center gap-2",
+                            className: "flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto",
                             children: [ e.jsxs("select", {
                                 value: preferredModel,
                                 onChange: event => {
@@ -691,7 +703,13 @@ function AiSettingsPanel() {
                                         preferredModel: next
                                     });
                                 },
-                                className: "mm-themed-select rounded-lg px-2 py-1.5 text-xs",
+                                className: "mm-themed-select w-full rounded-lg px-2 py-1.5 text-xs sm:w-auto",
+                                style: {
+                                    maxWidth: "min(240px, 60vw)",
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
+                                    whiteSpace: "nowrap"
+                                },
                                 "aria-label": "AI model",
                                 children: [ e.jsx("option", {
                                     value: "",
@@ -716,66 +734,42 @@ function AiSettingsPanel() {
                                 children: refreshingModels ? "Refreshing…" : "Refresh"
                             }) ]
                         }), modelRefreshNote && e.jsx("span", {
-                            className: "text-[10px]",
+                            className: "max-w-full break-words text-right text-[10px]",
                             style: {
                                 color: "var(--text-secondary)"
                             },
                             children: modelRefreshNote
                         }) ]
                     }) ]
-                }), e.jsxs("div", {
-                    className: "flex items-center justify-between gap-4 pt-3",
+                }) ]
+            }), e.jsxs("section", {
+                className: "space-y-3",
+                children: [ e.jsx("h4", {
+                    className: "text-[11px] font-semibold uppercase tracking-wide",
                     style: {
-                        borderTop: "1px solid var(--border-color)"
+                        color: "var(--text-secondary)",
+                        margin: 0
                     },
-                    children: [ e.jsxs("div", {
-                        children: [ e.jsx("div", {
-                            className: "text-[var(--text-primary)] font-medium",
-                            children: "Save AI explanations"
-                        }), e.jsx("div", {
-                            className: "text-[var(--text-secondary)] text-sm",
-                            children: persistExplanations ? "On" : "Off"
-                        }), e.jsx("p", {
-                            className: "text-[11px] leading-relaxed mt-0.5",
-                            style: {
-                                color: "var(--text-secondary)"
-                            },
-                            children: "Stores AI explanations inside each question bank's folder, in a separate file. Chat is never saved. Off by default."
-                        }) ]
-                    }), e.jsx("div", {
-                        className: "shrink-0 ml-4",
-                        children: e.jsx(Ce, {
-                            checked: persistExplanations,
-                            onCheckedChange: next => {
-                                setPersistExplanations(next), Ae.saveSettings({
-                                    persistExplanations: next
-                                });
-                            },
-                            "aria-label": "Save AI explanations"
-                        })
-                    }) ]
+                    children: "Grounding & privacy"
                 }), e.jsxs("div", {
-                    className: "flex items-center justify-between gap-4 pt-3",
-                    style: {
-                        borderTop: "1px solid var(--border-color)"
-                    },
+                    className: "flex items-start justify-between gap-4",
                     children: [ e.jsxs("div", {
-                        children: [ e.jsx("div", {
-                            className: "text-[var(--text-primary)] font-medium",
+                        className: "min-w-0",
+                        children: [ e.jsx("label", {
+                            htmlFor: "ai-setting-library-grounding",
+                            className: "block text-[var(--text-primary)] font-medium cursor-pointer",
                             children: "Library grounding"
-                        }), e.jsx("div", {
-                            className: "text-[var(--text-secondary)] text-sm",
-                            children: libraryGrounding ? "On" : "Off"
                         }), e.jsx("p", {
                             className: "text-[11px] leading-relaxed mt-0.5",
                             style: {
                                 color: "var(--text-secondary)"
                             },
-                            children: "When enabled for a question bank, the AI can read only the library you select there. Retrieved library text is sent to Google Gemini with your question. No library text is sent while grounding is off."
+                            children: "When enabled for a question bank, the AI can read only the library you select there (AI tab -> library selector in a question bank). Retrieved library text is sent to Google Gemini with your question. No library text is sent while grounding is off."
                         }) ]
                     }), e.jsx("div", {
                         className: "shrink-0 ml-4",
                         children: e.jsx(Ce, {
+                            id: "ai-setting-library-grounding",
                             checked: libraryGrounding,
                             onCheckedChange: next => {
                                 setLibraryGrounding(next), Ae.saveSettings({
@@ -786,17 +780,16 @@ function AiSettingsPanel() {
                         })
                     }) ]
                 }), e.jsxs("div", {
-                    className: "flex items-center justify-between gap-4 pt-3",
+                    className: "flex items-start justify-between gap-4 pt-3",
                     style: {
                         borderTop: "1px solid var(--border-color)"
                     },
                     children: [ e.jsxs("div", {
-                        children: [ e.jsx("div", {
-                            className: "text-[var(--text-primary)] font-medium",
+                        className: "min-w-0",
+                        children: [ e.jsx("label", {
+                            htmlFor: "ai-setting-send-images",
+                            className: "block text-[var(--text-primary)] font-medium cursor-pointer",
                             children: "Send question images"
-                        }), e.jsx("div", {
-                            className: "text-[var(--text-secondary)] text-sm",
-                            children: sendImages ? "On" : "Off"
                         }), e.jsx("p", {
                             className: "text-[11px] leading-relaxed mt-0.5",
                             style: {
@@ -807,6 +800,7 @@ function AiSettingsPanel() {
                     }), e.jsx("div", {
                         className: "shrink-0 ml-4",
                         children: e.jsx(Ce, {
+                            id: "ai-setting-send-images",
                             checked: sendImages,
                             onCheckedChange: next => {
                                 setSendImages(next), Ae.saveSettings({
@@ -817,79 +811,16 @@ function AiSettingsPanel() {
                         })
                     }) ]
                 }), e.jsxs("div", {
-                    className: "flex items-center justify-between gap-4 pt-3",
+                    className: "flex items-start justify-between gap-4 pt-3",
                     style: {
                         borderTop: "1px solid var(--border-color)"
                     },
                     children: [ e.jsxs("div", {
-                        children: [ e.jsx("div", {
-                            className: "text-[var(--text-primary)] font-medium",
-                            children: "Independent review"
-                        }), e.jsx("div", {
-                            className: "text-[var(--text-secondary)] text-sm",
-                            children: independentReview ? "On" : "Off"
-                        }), e.jsx("p", {
-                            className: "text-[11px] leading-relaxed mt-0.5",
-                            style: {
-                                color: "var(--text-secondary)"
-                            },
-                            children: "The AI answers without seeing the marked answer, your answer, or the provided explanation. It relies on the question and the library you select. Applies to AI explanations and chat."
-                        }) ]
-                    }), e.jsx("div", {
-                        className: "shrink-0 ml-4",
-                        children: e.jsx(Ce, {
-                            checked: independentReview,
-                            onCheckedChange: next => {
-                                setIndependentReview(next), Ae.saveSettings({
-                                    independentReview: next
-                                });
-                            },
-                            "aria-label": "Independent review"
-                        })
-                    }) ]
-                }), e.jsxs("div", {
-                    className: "flex items-center justify-between gap-4 pt-3",
-                    style: {
-                        borderTop: "1px solid var(--border-color)"
-                    },
-                    children: [ e.jsxs("div", {
-                        children: [ e.jsx("div", {
-                            className: "text-[var(--text-primary)] font-medium",
-                            children: "Short AI explanations"
-                        }), e.jsx("div", {
-                            className: "text-[var(--text-secondary)] text-sm",
-                            children: conciseExplanations ? "On" : "Off"
-                        }), e.jsx("p", {
-                            className: "text-[11px] leading-relaxed mt-0.5",
-                            style: {
-                                color: "var(--text-secondary)"
-                            },
-                            children: "Aim for 120-180 words instead of 300-500, keeping the same structure, tone and teaching method. The educational objective and references stay."
-                        }) ]
-                    }), e.jsx("div", {
-                        className: "shrink-0 ml-4",
-                        children: e.jsx(Ce, {
-                            checked: conciseExplanations,
-                            onCheckedChange: next => {
-                                setConciseExplanations(next), Ae.saveSettings({
-                                    conciseExplanations: next
-                                });
-                            },
-                            "aria-label": "Short AI explanations"
-                        })
-                    }) ]
-                }), e.jsxs("div", {
-                    className: "flex items-center justify-between gap-4 pt-3",
-                    style: {
-                        borderTop: "1px solid var(--border-color)"
-                    },
-                    children: [ e.jsxs("div", {
-                        children: [ e.jsx("div", {
-                            className: "text-[var(--text-primary)] font-medium",
+                        className: "min-w-0",
+                        children: [ e.jsx("label", {
+                            htmlFor: "ai-setting-online-sources",
+                            className: "block text-[var(--text-primary)] font-medium cursor-pointer",
                             children: "Online sources (NCBI)"
-                        }), e.jsx("div", {
-                            className: "text-[var(--text-secondary)] text-sm",
-                            children: onlineSources ? "On" : "Off"
                         }), e.jsx("p", {
                             className: "text-[11px] leading-relaxed mt-0.5",
                             style: {
@@ -907,6 +838,7 @@ function AiSettingsPanel() {
                     }), e.jsx("div", {
                         className: "shrink-0 ml-4",
                         children: e.jsx(Ce, {
+                            id: "ai-setting-online-sources",
                             checked: onlineSources,
                             onCheckedChange: next => {
                                 setOnlineSources(next), Ae.saveSettings({
@@ -919,7 +851,108 @@ function AiSettingsPanel() {
                     }) ]
                 }) ]
             }) ]
-        }), e.jsx(ApiKeysDialog, {
+        }), e.jsxs("section", {
+            className: "space-y-3",
+            children: [ e.jsx("h4", {
+                className: "text-[11px] font-semibold uppercase tracking-wide",
+                style: {
+                    color: "var(--text-secondary)",
+                    margin: 0
+                },
+                children: "Explanations"
+            }), e.jsxs("div", {
+                className: "flex items-start justify-between gap-4",
+                children: [ e.jsxs("div", {
+                    className: "min-w-0",
+                    children: [ e.jsx("label", {
+                        htmlFor: "ai-setting-persist-explanations",
+                        className: "block text-[var(--text-primary)] font-medium cursor-pointer",
+                        children: "Save AI explanations"
+                    }), e.jsx("p", {
+                        className: "text-[11px] leading-relaxed mt-0.5",
+                        style: {
+                            color: "var(--text-secondary)"
+                        },
+                        children: "Stores AI explanations inside each question bank's folder, in a separate file. Chat is never saved. Off by default."
+                    }) ]
+                }), e.jsx("div", {
+                    className: "shrink-0 ml-4",
+                    children: e.jsx(Ce, {
+                        id: "ai-setting-persist-explanations",
+                        checked: persistExplanations,
+                        onCheckedChange: next => {
+                            setPersistExplanations(next), Ae.saveSettings({
+                                persistExplanations: next
+                            });
+                        },
+                        "aria-label": "Save AI explanations"
+                    })
+                }), e.jsxs("div", {
+                    className: "flex items-start justify-between gap-4 pt-3",
+                    style: {
+                        borderTop: "1px solid var(--border-color)"
+                    },
+                    children: [ e.jsxs("div", {
+                        className: "min-w-0",
+                        children: [ e.jsx("label", {
+                            htmlFor: "ai-setting-independent-review",
+                            className: "block text-[var(--text-primary)] font-medium cursor-pointer",
+                            children: "Independent review"
+                        }), e.jsx("p", {
+                            className: "text-[11px] leading-relaxed mt-0.5",
+                            style: {
+                                color: "var(--text-secondary)"
+                            },
+                            children: "The AI answers without seeing the marked answer, your answer, or the provided explanation. It relies on the question and the library you select. Applies to AI explanations and chat."
+                        }) ]
+                    }), e.jsx("div", {
+                        className: "shrink-0 ml-4",
+                        children: e.jsx(Ce, {
+                            id: "ai-setting-independent-review",
+                            checked: independentReview,
+                            onCheckedChange: next => {
+                                setIndependentReview(next), Ae.saveSettings({
+                                    independentReview: next
+                                });
+                            },
+                            "aria-label": "Independent review"
+                        })
+                    }) ]
+                }), e.jsxs("div", {
+                    className: "flex items-start justify-between gap-4 pt-3",
+                    style: {
+                        borderTop: "1px solid var(--border-color)"
+                    },
+                    children: [ e.jsxs("div", {
+                        className: "min-w-0",
+                        children: [ e.jsx("label", {
+                            htmlFor: "ai-setting-concise-explanations",
+                            className: "block text-[var(--text-primary)] font-medium cursor-pointer",
+                            children: "Short AI explanations"
+                        }), e.jsx("p", {
+                            className: "text-[11px] leading-relaxed mt-0.5",
+                            style: {
+                                color: "var(--text-secondary)"
+                            },
+                            children: "Aim for 120-180 words instead of 300-500, keeping the same structure, tone and teaching method. The educational objective and references stay."
+                        }) ]
+                    }), e.jsx("div", {
+                        className: "shrink-0 ml-4",
+                        children: e.jsx(Ce, {
+                            id: "ai-setting-concise-explanations",
+                            checked: conciseExplanations,
+                            onCheckedChange: next => {
+                                setConciseExplanations(next), Ae.saveSettings({
+                                    conciseExplanations: next
+                                });
+                            },
+                            "aria-label": "Short AI explanations"
+                        })
+                    }) ]
+                }) ]
+            }) ]
+        }) ]
+    }), e.jsx(ApiKeysDialog, {
             open: w,
             initialKeys: l,
             onSave: S,

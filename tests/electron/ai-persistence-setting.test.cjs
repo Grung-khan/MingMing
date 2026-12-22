@@ -26,11 +26,11 @@ test('AI settings exposes the persistence toggle through geminiClient', () => {
     ),
     'the persistence description is rendered'
   );
-  assert.match(SETTINGS_SRC, /persistExplanations \? "On" : "Off"/);
+  assert.match(SETTINGS_SRC, /checked: persistExplanations,/, 'the switch conveys the state');
 });
 
 test('the persistence switch stays usable while AI is disabled', () => {
-  const handler = SETTINGS_SRC.match(/onCheckedChange: next => \{[\s\S]*?\n                            \},/);
+  const handler = SETTINGS_SRC.match(/onCheckedChange: next => \{[\s\S]*?\n\s*\},/);
   assert.ok(handler, 'the persistence switch has its own handler');
   // The row must not be gated on the AI-enabled state (`a`).
   assert.doesNotMatch(handler[0], /enabled|disabled/);
