@@ -18,7 +18,13 @@ function load() {
     return loaded;
 }
 
-const EMPTY_QUERY = { localQuery: '', onlineQuery: '', terms: [] };
+const EMPTY_QUERY = {
+    localQuery: '',
+    onlineQuery: '',
+    terms: [],
+    localQueries: [],
+    emptyReason: 'no question text',
+};
 
 // ---- buildLibrarySuggestionQuery -------------------------------------------
 
@@ -39,8 +45,12 @@ test('topic, system, discipline and stem terms keep that priority order', async 
         'heart',
         'failure',
     ]);
-    assert.equal(result.localQuery, 'cardiology cardiovascular internal medicine heart failure');
-    assert.equal(result.onlineQuery, result.localQuery);
+    // The local query is the single highest-priority term; the online query
+    // stays the joined pre-answer phrase.
+    assert.equal(result.localQuery, 'cardiology');
+    assert.equal(result.onlineQuery, 'cardiology cardiovascular internal medicine heart failure');
+    assert.deepEqual(result.localQueries, result.terms);
+    assert.equal(result.emptyReason, '');
 });
 
 test('a repeated term keeps its first, higher-priority position', async () => {
@@ -67,10 +77,13 @@ test('filler is dropped from every field', async () => {
 
 test('a query made only of filler is empty', async () => {
     const { buildLibrarySuggestionQuery } = await load();
-    assert.deepEqual(buildLibrarySuggestionQuery({ questionText: 'The patient is a one' }), EMPTY_QUERY);
+    assert.deepEqual(buildLibrarySuggestionQuery({ questionText: 'The patient is a one' }), {
+        ...EMPTY_QUERY,
+        emptyReason: 'no terms',
+    });
 });
 
-test('the local query caps at six terms while the online query keeps up to eight', async () => {
+test('the local query is one term while the term pool caps at six and the online query at eight', async () => {
     const { buildLibrarySuggestionQuery } = await load();
     const result = buildLibrarySuggestionQuery({
         topic: 'alpha bravo charlie delta echo foxtrot',
@@ -78,9 +91,25 @@ test('the local query caps at six terms while the online query keeps up to eight
     });
 
     assert.deepEqual(result.terms, ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot']);
-    assert.equal(result.localQuery.split(' ').length, 6);
-    assert.equal(result.localQuery, 'alpha bravo charlie delta echo foxtrot');
+    assert.equal(result.localQuery, 'alpha');
+    assert.equal(result.localQuery.split(' ').length, 1);
+    assert.equal(result.localQueries.length, 6);
     assert.equal(result.onlineQuery, 'alpha bravo charlie delta echo foxtrot golf hotel');
+});
+
+test('the local query never carries a space, so every Rust search strategy accepts it', async () => {
+    const { buildLibrarySuggestionQuery } = await load();
+    const result = buildLibrarySuggestionQuery({
+        topic: 'heart failure',
+        system: 'cardiovascular disorders',
+        questionText: 'reduced ejection fraction',
+    });
+
+    // FTS strategies AND whitespace tokens and the LIKE strategy treats the
+    // string as one substring - a joined query would return nothing in both.
+    assert.equal(result.localQuery, 'heart');
+    assert.ok(!result.localQuery.includes(' '));
+    assert.deepEqual(result.localQueries, ['heart', 'failure', 'cardiovascular', 'disorders', 'reduced', 'ejection']);
 });
 
 test('the online query is derived terms only: never the full stem, never answers', async () => {
@@ -114,7 +143,7 @@ test('before submit the answer, explanation and attending tip are never included
     });
 
     assert.deepEqual(before.terms, ['sarcoidosis', 'granuloma']);
-    assert.equal(before.localQuery, 'sarcoidosis granuloma');
+    assert.equal(before.localQuery, 'sarcoidosis');
     assert.equal(before.onlineQuery, 'sarcoidosis granuloma');
 });
 
@@ -131,7 +160,8 @@ test('after submit the correct answer and explanation may join the local query o
     const after = buildLibrarySuggestionQuery({ ...base, submitted: true });
 
     assert.deepEqual(after.terms, ['sarcoidosis', 'granuloma', 'lymphoma', 'caseating', 'necrosis']);
-    assert.equal(after.localQuery, 'sarcoidosis granuloma lymphoma caseating necrosis');
+    assert.equal(after.localQuery, 'sarcoidosis');
+    assert.deepEqual(after.localQueries, after.terms);
     assert.equal(after.onlineQuery, 'sarcoidosis granuloma');
     assert.ok(!after.localQuery.includes('tuberculosis'));
     assert.ok(!after.localQuery.includes('infection'));
@@ -149,12 +179,21 @@ test('only a strict boolean submit unlocks post-answer fields', async () => {
     assert.deepEqual(truthy.terms, ['sarcoidosis', 'granuloma']);
 });
 
-test('joined queries are capped at 300 (local) and 160 (online) characters', async () => {
+test('the local term is capped at 300 chars and the online query at 160', async () => {
     const { buildLibrarySuggestionQuery } = await load();
     const capped = buildLibrarySuggestionQuery({ topic: 'x'.repeat(400) });
 
     assert.equal(capped.localQuery.length, 300);
     assert.equal(capped.onlineQuery.length, 160);
+});
+
+test('emptyReason names why there is no local query', async () => {
+    const { buildLibrarySuggestionQuery } = await load();
+
+    assert.equal(buildLibrarySuggestionQuery().emptyReason, 'no question text');
+    assert.equal(buildLibrarySuggestionQuery({ topic: '', questionText: '   ' }).emptyReason, 'no question text');
+    assert.equal(buildLibrarySuggestionQuery({ questionText: 'The patient is a one' }).emptyReason, 'no terms');
+    assert.equal(buildLibrarySuggestionQuery({ topic: 'sepsis' }).emptyReason, '');
 });
 
 test('bad query input returns the empty default and never throws', async () => {
@@ -305,6 +344,25 @@ test('a stale library key rejects every id', async () => {
     assert.equal(guard.isAllowed('1', 'library-a'), true);
     assert.equal(guard.isAllowed('1', 'library-b'), false);
     assert.equal(guard.isAllowed('1', 'library-a'), true);
+});
+
+test('an empty library key allows nothing, even when the current key is empty too', async () => {
+    const { createAllowedDocIdGuard } = await load();
+
+    for (const empty of ['', '   ', null, undefined]) {
+        const guard = createAllowedDocIdGuard([{ docId: '1' }], empty);
+        assert.equal(guard.isAllowed('1', empty), false, `guard key ${JSON.stringify(empty)}`);
+        assert.equal(guard.isAllowed('1', 'library-a'), false, `guard key ${JSON.stringify(empty)}`);
+    }
+
+    // A valid guard still refuses an empty current key.
+    const guard = createAllowedDocIdGuard([{ docId: '1' }], 'library-a');
+    assert.equal(guard.isAllowed('1', ''), false);
+    assert.equal(guard.isAllowed('1', '   '), false);
+    // A numeric library id is a valid key.
+    const numeric = createAllowedDocIdGuard([{ docId: '1' }], 42);
+    assert.equal(numeric.isAllowed('1', 42), true);
+    assert.equal(numeric.isAllowed('1', '42'), true);
 });
 
 test('the guard accepts the shaped result object or a plain list', async () => {
