@@ -178,7 +178,7 @@ Ten library tools are allowlisted.
 | `search_figures` | `{doc_id, query, limit?}` | `{docId,title,figures:[{figureId,src,alt,caption,heading,score,matchedTerms}]}` |
 | `read_figure` | `{doc_id, figure_id}` | `{docId,title,figureId,src,alt,caption,heading,isDataUrl}`; metadata only, never image bytes. |
 
-Limits: 3 tool rounds per request, 6 calls, 30 000 retrieved characters total, 20 000 per article (`LIBRARY_TOOL_LIMITS`). The explanation path passes tighter library overrides (4 calls, 20 000 total, 12 000 per article). Every returned text is charged against the budget; a read that would exceed it is truncated, never returned whole.
+Limits: 3 tool rounds per request, 10 calls, 40 000 retrieved characters total, 20 000 per article (`LIBRARY_TOOL_LIMITS`). The explanation path passes tighter library overrides (8 calls, 30 000 total, 16 000 per article). One search hit is capped at a 600-character snippet. Every returned text is charged against the budget; a read that would exceed it is truncated, never returned whole.
 
 Citations are accepted only for doc ids actually retrieved in that conversation. Unknown ids are dropped. Source chips open the real article.
 
@@ -226,7 +226,7 @@ Seven online tools are allowlisted.
 | `search_pmc_passage` | `{pmcid, query, limit?}` (limit 1-5) | Matching passages with passage ids. |
 | `read_pmc_passage` | `{pmcid, passage_id, context?}` (context 0 or 1) | `{passageId,heading,text,before,after}`. |
 
-Limits (`ONLINE_TOOL_LIMITS`): 8 network calls per conversation (a PubMed search costs two), 10 tool calls, 20 000 retrieved characters total, 15 000 per article or abstract. A PMID/PMCID can be read only after a search in the same conversation returned it; the passage tools reach only an article already read with `read_pmc_article`. The prompt asks the model to read the PubMed abstract before the PMC full text. Article indexes are cached per online session (two PMCIDs); JATS is normalized to at most 200 000 characters. Every returned abstract, article and passage body is wrapped as `<untrusted_source>`.
+Limits (`ONLINE_TOOL_LIMITS`): 12 network calls per conversation (a PubMed search costs two), 10 tool calls, 40 000 retrieved characters total, 20 000 per article or abstract. A PMID/PMCID can be read only after a search in the same conversation returned it; the passage tools reach only an article already read with `read_pmc_article`. The prompt asks the model to read the PubMed abstract before the PMC full text. Article indexes are cached per online session (two PMCIDs); JATS is normalized to at most 200 000 characters. Every returned abstract, article and passage body is wrapped as `<untrusted_source>`.
 
 ### Routing and provenance
 
@@ -353,7 +353,7 @@ Internal and read-only in the UI: question-bank and reader mode snippets, the wr
 
 Source evidence rules are fixed text in the guardrails and in the explanation GROUNDING block: when source tools are available, use them before answering a medical question; local library and online sources are weighted equally; cite only tool-supplied sources (`Docs #id`, `[pmid:id]`, `[pmcid:id]`); aim for 2-4 citations, with at least one from each available source that has relevant material; a library phrase is quoted verbatim before it is explained. If a tool is unavailable or returns nothing, the answer says so once and labels anything from general knowledge.
 
-Explanation tool routing: the AI explanation composes the same confined sessions into one `ai-tool-router` per request - the local library session when the selected library is usable, and the shared online NCBI session when the switch is on. When either source exists, the transport is asked to force one tool call on the first round (`forceFirstToolCall` → function-calling mode `ANY` on round 0 only); later rounds run in `AUTO`. Local chips and figure cards come from the library session, online chips from the online session. The explanation passes tighter library limits than the chat defaults: 4 calls, 20 000 retrieved characters total, 12 000 per article.
+Explanation tool routing: the AI explanation composes the same confined sessions into one `ai-tool-router` per request - the local library session when the selected library is usable, and the shared online NCBI session when the switch is on. When either source exists, the transport is asked to force one tool call on the first round (`forceFirstToolCall` → function-calling mode `ANY` on round 0 only); later rounds run in `AUTO`. Local chips and figure cards come from the library session, online chips from the online session. The explanation passes tighter library limits than the chat defaults: 8 calls, 30 000 retrieved characters total, 16 000 per article.
 
 Templates use `{{variable}}` placeholders. Unknown variables are rejected. Reset restores the code default. The prompt hash participates in the explanation cache key.
 
