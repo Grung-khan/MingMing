@@ -137,6 +137,8 @@ import { isAiLibraryAvailable, libraryOptionsFromResources, resolveSavedLibrary 
 import { buildLibraryGroundingHint, wrapLibraryToolData, buildCitationChips, describeToolEvent } from "./ai-library-grounding.js";
 import { createLibraryToolSession, buildLibraryToolDeclarations } from "./ai-library-tools.js";
 import { annotateLibraryQuotes } from "./ai-quote-highlight.js";
+import { quoteSourceIds, mergeIndexedSources, buildConsultedLines } from "./ai-answer-sources.js";
+import { checkAnswerEvidence } from "./ai-evidence-policy.js";
 import { RenderAIMessageMarkdown } from "./ai-markdown.js";
 import { AiStatusLine, AiDiagnostics, AiFigureStrip } from "./ai-chat-ui.js";
 import { buildQbankDiagnosticGroups } from "./ai-diagnostics.js";
@@ -2184,12 +2186,16 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                 }).valid,
                 ...onlineCitationChips(result.text, retrievedDocs.filter(doc => doc?.source === "online"))
             ];
-            // Quote verification reads the indexes this session already built:
-            // no extra library call, and only docs it actually retrieved.
-            const quote = librarySession ? buildLibraryQuoteAnnotation(result.text ?? "", librarySession.getIndexedSources([
-                ...citations.map(citation => citation.docId),
-                ...librarySession.getRetrievedDocs().map(doc => doc.docId)
-            ])) : null;
+            // Quote verification reads the indexes both sessions already
+            // built: no extra call, and only docs they actually retrieved
+            // (plus cited ids they never recorded). Online text is matched
+            // exactly like library text.
+            const { quote, citationDocIds } = buildExplanationQuote(result.text ?? "", {
+                librarySession: librarySession,
+                onlineSession: onlineAtSend,
+                retrievedDocs: retrievedDocs,
+                citations: citations
+            });
             // Counts only, never the quote text: this is what tells a reader
             // whether an unmarked answer had no sources, no quotes, or quotes
             // that did not verify.
@@ -2198,6 +2204,15 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                 matched: quote?.matched || 0,
                 unverified: quote?.unverified || 0
             }, "AI");
+            // Diagnostics only: the evidence report never changes the answer
+            // and never starts a repair round.
+            const evidenceReport = checkAnswerEvidence({
+                text: result.text ?? "",
+                citations: citationDocIds,
+                retrieved: retrievedDocs,
+                quote: quote,
+                toolsAvailable: !!router
+            });
             const seedId = `ai-explanation:${questionContext.questionId}:${hash}`;
             // The final activity summary stays on the card until the next
             // send/reset/scope change: counts only, in the success tone.
@@ -2240,7 +2255,9 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
                 questionId: questionContext.questionId,
                 chars: (result.text || "").length,
                 toolRounds: result.toolRounds || 0,
-                citations: citations.length
+                citations: citations.length,
+                evidence: evidenceReport.status,
+                evidenceReasons: evidenceReport.reasons.length
             }, "AI");
             const createdAt = Date.now();
             const entry = {
@@ -2898,6 +2915,23 @@ function buildLibraryQuoteAnnotation(markdown, sources) {
         lines.push(`Unverified quote: "${truncateQuoteLine(entry.quote)}"`);
     }
     return { markdown: text, marks, lines, marked: marks.length, sources: sourceList.length, matched, unverified };
+}
+
+// The quote model for one explanation. Sources come from both confined
+// sessions, so online PubMed/PMC text verifies exactly like library text. When
+// the answer cited nothing and verified no quote line, the documents it read
+// are listed instead: an answer that consulted sources never ends with no
+// reference at all. `citationDocIds` is the explicit citation list for the
+// evidence check.
+function buildExplanationQuote(markdown, { librarySession, onlineSession, retrievedDocs, citations }) {
+    const citationList = Array.isArray(citations) ? citations : [];
+    const citationDocIds = citationList.map(citation => citation?.docId).filter(Boolean);
+    const sessions = [ librarySession, onlineSession ];
+    const quote = sessions.some(Boolean) ? buildLibraryQuoteAnnotation(markdown, mergeIndexedSources(sessions, quoteSourceIds(retrievedDocs, citationDocIds))) : null;
+    if (quote && 0 === citationList.length && 0 === quote.lines.length) {
+        quote.lines.push(...buildConsultedLines(retrievedDocs));
+    }
+    return { quote: quote, citationDocIds: citationDocIds };
 }
 
 // Render-time annotation for a chat message, when the caller can hand in a

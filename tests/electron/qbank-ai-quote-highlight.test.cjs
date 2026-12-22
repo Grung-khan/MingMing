@@ -93,12 +93,19 @@ test('the mark color is the walkthrough highlight, not a new palette', () => {
 
 test('sources are the cited/retrieved doc ids read from the session index', () => {
     const qbank = readQbank();
-    const hook = between(qbank, 'const quote = librarySession ?', 'const seedId');
+    const hook = between(qbank, 'const { quote, citationDocIds } = buildExplanationQuote(', 'const seedId');
 
     assert.ok(qbank.includes('import { annotateLibraryQuotes } from "./ai-quote-highlight.js";'));
-    assert.match(hook, /librarySession \? buildLibraryQuoteAnnotation\(result\.text \?\? "", librarySession\.getIndexedSources\(\[/);
-    assert.match(hook, /\.\.\.citations\.map\(citation => citation\.docId\),/);
-    assert.match(hook, /\.\.\.librarySession\.getRetrievedDocs\(\)\.map\(doc => doc\.docId\)/);
+    assert.ok(qbank.includes('import { quoteSourceIds, mergeIndexedSources, buildConsultedLines } from "./ai-answer-sources.js";'));
+    // Both confined sessions feed the quote index: online text verifies too.
+    assert.match(hook, /librarySession: librarySession,/);
+    assert.match(hook, /onlineSession: onlineAtSend,/);
+    assert.match(hook, /retrievedDocs: retrievedDocs,/);
+    assert.match(hook, /citations: citations/);
+    // Ids are the retrieved docs first plus every cited id, deduped by the helper.
+    assert.match(qbank, /const citationDocIds = citationList\.map\(citation => citation\?\.docId\)\.filter\(Boolean\);/);
+    assert.match(qbank, /mergeIndexedSources\(sessions, quoteSourceIds\(retrievedDocs, citationDocIds\)\)/);
+    assert.ok(!hook.includes('librarySession.getIndexedSources'), 'the library-only index call is gone');
     // The annotation goes through the owned helper, not a hand-rolled matcher.
     assert.match(annotationBody(), /annotateLibraryQuotes\(text, sourceList\)/);
 });
