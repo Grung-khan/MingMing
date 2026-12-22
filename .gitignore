@@ -160,6 +160,7 @@ public/assets/*-[A-Z0-9]*.js
 !public/assets/ai-library-suggest.js
 !public/assets/ai-missed-flashcards.js
 !public/assets/ai-answer-sources.js
+!public/assets/ai-study-recommend.js
 .vendor-build/
 
 # Personal/machine-specific config
