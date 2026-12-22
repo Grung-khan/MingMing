@@ -138,6 +138,47 @@ function backgroundStops(value) {
     }).filter(stop => stop.rgb);
 }
 
+// ---- color-mix resolution -------------------------------------------------
+// The digest tints are color-mix() values over transparent or over a surface,
+// so a pair is judged the way the browser paints it: resolve the mix with
+// premultiplied alpha, then composite a translucent result over what is
+// actually behind it.
+function parseMix(value) {
+    const m = value.match(/^color-mix\(\s*in srgb\s*,\s*([\s\S]+?)\s+([\d.]+)%\s*,\s*([\s\S]+?)\s*\)$/);
+    return m ? { a: m[1].trim(), weight: parseFloat(m[2]) / 100, b: m[3].trim() } : null;
+}
+
+function resolveColor(vars, value, depth = 0) {
+    if (value == null || depth > 12) return null;
+    const v = String(value).trim();
+    if (/^transparent$/i.test(v)) return { rgb: [ 0, 0, 0 ], alpha: 0 };
+    const mix = parseMix(v);
+    if (mix) {
+        const a = resolveColor(vars, mix.a, depth + 1);
+        const b = resolveColor(vars, mix.b, depth + 1);
+        if (!a || !b) return null;
+        const wa = mix.weight, wb = 1 - mix.weight;
+        const alpha = a.alpha * wa + b.alpha * wb;
+        if (alpha === 0) return { rgb: [ 0, 0, 0 ], alpha: 0 };
+        const rgb = a.rgb.map((channel, i) => Math.round((channel * a.alpha * wa + b.rgb[i] * b.alpha * wb) / alpha));
+        return { rgb, alpha };
+    }
+    const ref = parseVar(v);
+    if (ref) {
+        const inner = resolve(vars, ref.name);
+        if (inner != null) return resolveColor(vars, inner, depth + 1);
+        return ref.fallback ? resolveColor(vars, ref.fallback, depth + 1) : null;
+    }
+    const rgb = parseColor(v);
+    return rgb ? { rgb, alpha: 1 } : null;
+}
+
+// Paint a translucent colour over an opaque background.
+function over(fg, bg) {
+    if (!fg) return null;
+    return fg.alpha >= 1 ? fg.rgb : blend(fg.rgb, bg, fg.alpha);
+}
+
 // ---- the AI surface token scope -------------------------------------------
 const expBlock = css.match(/\.mm-explanation-tabs\s*\{([\s\S]*?)\n\s*\}/);
 assert.ok(expBlock, 'mm-ui-legacy.css must define .mm-explanation-tabs');
@@ -145,6 +186,30 @@ const expTokens = collectVars(`.mm-explanation-tabs {${expBlock[1]}\n}`, '\\.mm-
 
 function aiVars(id, overrides = {}) {
     return { ...themeVars(id), ...expTokens, ...overrides };
+}
+
+// ---- the AI digest card token scope ---------------------------------------
+// The digest aliases the app palette as --mm-digest-*; chips and row rails
+// override only their own tint/marker variables. Reading the declarations from
+// the CSS keeps the matrix honest when a value changes.
+const digestTokens = collectVars(css, '\\.mm-digest-card', {});
+assert.ok(digestTokens['--mm-digest-surface'], 'mm-ui-legacy.css must define the .mm-digest-card token block');
+
+const DIGEST_CHIP_VARIANTS = [ 'missed', 'partial', 'done', 'failed' ];
+const digestChipTokens = Object.fromEntries(DIGEST_CHIP_VARIANTS.map(variant =>
+    [ variant, collectVars(css, `\\.mm-digest-chip--${variant}`, {}) ]));
+
+const DIGEST_ROW_TONES = [ 'clue', 'trap', 'rule' ];
+const digestRowTokens = Object.fromEntries(DIGEST_ROW_TONES.map(tone =>
+    [ tone, collectVars(css, `\\.mm-digest-row--${tone}`, {}) ]));
+
+function digestVars(id) {
+    return { ...themeVars(id), ...digestTokens };
+}
+
+// What an item actually sits on: the group tint painted over the card surface.
+function digestItemBg(vars) {
+    return over(resolveColor(vars, vars['--mm-digest-group-bg']), color(vars, '--mm-digest-surface'));
 }
 
 // Every accent-backed AI control: [background token, foreground token].
@@ -302,4 +367,60 @@ test('the reader settings controls pair the accent with the theme ink', () => {
     const literalWhite = [ ...block.matchAll(/color:\s*"?(?:white|#fff|#ffffff)"?/gi) ].map(m => m[0]);
     assert.deepEqual(literalWhite, [], 'no literal white foreground in the reader settings');
     assert.doesNotMatch(block, /text-white/, 'no Tailwind white text in the reader settings');
+});
+
+// ---- AI digest card -------------------------------------------------------
+test('the AI digest primary action pairs the accent with the theme ink', () => {
+    for (const id of themeIds) {
+        const vars = digestVars(id);
+        const ratio = contrast(color(vars, '--mm-digest-accent'), color(vars, '--mm-digest-accent-ink'));
+        assert.ok(ratio >= 4.5, `${id}: digest primary is ${ratio.toFixed(2)}:1`);
+    }
+});
+
+test('the AI digest group title and body stay readable on the card surfaces', () => {
+    const failures = [];
+    for (const id of themeIds) {
+        const vars = digestVars(id);
+        const surface = color(vars, '--mm-digest-surface');
+        const itemBg = digestItemBg(vars);
+        for (const [ label, token ] of [ [ 'group title', '--mm-digest-fg' ], [ 'group body', '--mm-digest-muted' ] ]) {
+            for (const [ where, bg ] of [ [ 'card', surface ], [ 'group', itemBg ] ]) {
+                const ratio = contrast(color(vars, token), bg);
+                if (ratio < 4.5) failures.push(`${id} ${label} on ${where}: ${ratio.toFixed(2)}:1`);
+            }
+        }
+    }
+    assert.deepEqual(failures, [], `AI digest text contrast failures:\n${failures.join('\n')}`);
+});
+
+test('every AI digest chip keeps a 4.5:1 label on its tinted background', () => {
+    const failures = [];
+    for (const id of themeIds) {
+        const vars = digestVars(id);
+        const itemBg = digestItemBg(vars);
+        for (const variant of DIGEST_CHIP_VARIANTS) {
+            const chipVars = { ...vars, ...digestChipTokens[variant] };
+            const fg = over(resolveColor(chipVars, 'var(--mm-digest-chip-fg)'), itemBg);
+            const bg = over(resolveColor(chipVars, 'var(--mm-digest-chip-bg)'), itemBg);
+            const ratio = contrast(fg, bg);
+            if (ratio < 4.5) failures.push(`${id} chip --${variant}: ${ratio.toFixed(2)}:1`);
+        }
+    }
+    assert.deepEqual(failures, [], `AI digest chip contrast failures:\n${failures.join('\n')}`);
+});
+
+test('the AI digest clue/trap/rule rails keep a 4.5:1 marker in every theme', () => {
+    const failures = [];
+    for (const id of themeIds) {
+        const vars = digestVars(id);
+        const itemBg = digestItemBg(vars);
+        for (const tone of DIGEST_ROW_TONES) {
+            const railVars = { ...vars, ...digestRowTokens[tone] };
+            const rail = over(resolveColor(railVars, 'var(--mm-digest-rail)'), itemBg);
+            const ratio = contrast(rail, itemBg);
+            if (ratio < 4.5) failures.push(`${id} row --${tone}: ${ratio.toFixed(2)}:1`);
+        }
+    }
+    assert.deepEqual(failures, [], `AI digest rail contrast failures:\n${failures.join('\n')}`);
 });
