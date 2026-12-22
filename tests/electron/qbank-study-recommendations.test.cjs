@@ -51,7 +51,7 @@ test('library resolution prefers the per-bank AI library, then the reference lib
     const src = readQbankSource();
     const resolver = sliceBetween(
         src,
-        'async function resolveStudyRecommendationLibrary(',
+        'async function openBankAiLibrary(',
         'async function buildStudyRecommendations('
     );
 
