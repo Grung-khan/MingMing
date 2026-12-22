@@ -742,7 +742,7 @@ function AiSettingsPanel() {
                         }) ]
                     }) ]
                 }) ]
-            }), e.jsxs("section", {
+            }) ] }), e.jsxs("section", {
                 className: "space-y-3",
                 children: [ e.jsx("h4", {
                     className: "text-[11px] font-semibold uppercase tracking-wide",
@@ -854,7 +854,7 @@ function AiSettingsPanel() {
         }) ]
     }), e.jsx(SettingsCard, {
         title: "AI explanations",
-        description: "How the AI writes, stores and reviews its explanations.",
+        description: "How the AI reviews and writes its explanations.",
         icon: e.jsx(c, {
             size: 16
         }),
@@ -862,39 +862,6 @@ function AiSettingsPanel() {
             className: "space-y-3 max-w-lg",
             children: [ e.jsxs("div", {
                 className: "flex items-center justify-between gap-4",
-                children: [ e.jsxs("div", {
-                    children: [ e.jsx("label", {
-                        htmlFor: "ai-setting-persist-explanations",
-                        className: "block text-[var(--text-primary)] font-medium cursor-pointer",
-                        children: "Save AI explanations"
-                    }), e.jsx("div", {
-                        className: "text-[var(--text-secondary)] text-sm",
-                        children: persistExplanations ? "On" : "Off"
-                    }), e.jsx("p", {
-                        className: "text-[11px] leading-relaxed mt-0.5",
-                        style: {
-                            color: "var(--text-secondary)"
-                        },
-                        children: "Stores AI explanations inside each question bank's folder, in a separate file. Chat is never saved. Off by default."
-                    }) ]
-                }), e.jsx("div", {
-                    className: "shrink-0 ml-4",
-                    children: e.jsx(Ce, {
-                        id: "ai-setting-persist-explanations",
-                        checked: persistExplanations,
-                        onCheckedChange: next => {
-                            setPersistExplanations(next), Ae.saveSettings({
-                                persistExplanations: next
-                            });
-                        },
-                        "aria-label": "Save AI explanations"
-                    })
-                }) ]
-            }), e.jsxs("div", {
-                className: "flex items-center justify-between gap-4 pt-3",
-                style: {
-                    borderTop: "1px solid var(--border-color)"
-                },
                 children: [ e.jsxs("div", {
                     children: [ e.jsx("label", {
                         htmlFor: "ai-setting-independent-review",
@@ -956,6 +923,46 @@ function AiSettingsPanel() {
                         "aria-label": "Short AI explanations"
                     })
                 }) ]
+            }) ]
+        })
+    }), e.jsx(SettingsCard, {
+        title: "Saved AI output",
+        description: "What the AI keeps after you leave a question.",
+        icon: e.jsx(c, {
+            size: 16
+        }),
+        children: e.jsxs("div", {
+            className: "space-y-3 max-w-lg",
+            children: [ e.jsxs("div", {
+                className: "flex items-center justify-between gap-4",
+                children: [ e.jsxs("div", {
+                    children: [ e.jsx("label", {
+                        htmlFor: "ai-setting-persist-explanations",
+                        className: "block text-[var(--text-primary)] font-medium cursor-pointer",
+                        children: "Save AI explanations"
+                    }), e.jsx("div", {
+                        className: "text-[var(--text-secondary)] text-sm",
+                        children: persistExplanations ? "On" : "Off"
+                    }), e.jsx("p", {
+                        className: "text-[11px] leading-relaxed mt-0.5",
+                        style: {
+                            color: "var(--text-secondary)"
+                        },
+                        children: "Stores AI explanations inside each question bank's folder, in a separate file. Chat is never saved. Off by default."
+                    }) ]
+                }), e.jsx("div", {
+                    className: "shrink-0 ml-4",
+                    children: e.jsx(Ce, {
+                        id: "ai-setting-persist-explanations",
+                        checked: persistExplanations,
+                        onCheckedChange: next => {
+                            setPersistExplanations(next), Ae.saveSettings({
+                                persistExplanations: next
+                            });
+                        },
+                        "aria-label": "Save AI explanations"
+                    })
+                }) ]
             }), e.jsxs("div", {
                 className: "flex items-center justify-between gap-4 pt-3",
                 style: {
@@ -994,8 +1001,7 @@ function AiSettingsPanel() {
             initialKeys: l,
             onSave: S,
             onClose: () => N(!1)
-        }) ]
-    }), e.jsx(AiPrivacyCard, {}), e.jsx(PromptEditorCard, { id: PROMPT_IDS.CHAT_SYSTEM }), e.jsx(PromptEditorCard, { id: PROMPT_IDS.EXPLANATION_STYLE }), e.jsx("div", {
+        }), e.jsx(AiPrivacyCard, {}), e.jsx(PromptEditorCard, { id: PROMPT_IDS.CHAT_SYSTEM }), e.jsx(PromptEditorCard, { id: PROMPT_IDS.EXPLANATION_STYLE }), e.jsx("div", {
         className: "max-w-lg rounded-lg border p-3 text-xs leading-relaxed",
         style: {
             borderColor: "var(--border-color)",
