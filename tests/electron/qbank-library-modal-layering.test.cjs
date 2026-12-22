@@ -34,12 +34,32 @@ test('the in-session library modal renders above the session top bar', () => {
   assert.doesNotMatch(modal, /z-\[70\]|z-\[71\]/, 'the old 70/71 pair must be gone');
 });
 
-test('the in-session library modal is portaled to document.body', () => {
+test('the in-session library modal is portaled into the session root', () => {
   const modal = articleReaderModal();
 
-  assert.match(modal, /return w\.createPortal\(s\.jsxs\(s\.Fragment, \{/,
+  // The session itself is portaled into a fixed wrapper at z-index 9999.
+  // A modal portaled to document.body (z 100/101) would open *behind* it,
+  // so the session root is the target and body is only the fallback.
+  assert.match(modal, /document\.querySelector\("\[data-mm-session-root\]"\) \|\| document\.body/,
+    'the session root is preferred over document.body');
+  assert.match(modal, /return portalTarget \? w\.createPortal\(s\.jsxs\(s\.Fragment, \{/,
     'the modal should portal out of the session subtree');
-  assert.match(modal, /\}\), document\.body\);/, 'the portal target should be document.body');
+  assert.match(modal, /\}\), portalTarget\) : null;/);
+});
+
+test('every session screen is portaled into a marked 9999 root', () => {
+  const qbank = read('public/assets/qbank.js');
+
+  assert.equal(
+    (qbank.match(/"data-mm-session-root": ""/g) || []).length,
+    3,
+    'preview, USMLE and normal session roots are all marked'
+  );
+  assert.equal(
+    (qbank.match(/"data-mm-session-root": "",\s*style: \{\s*backgroundColor: [^\n]+,\s*zIndex: 9999,/g) || []).length,
+    3,
+    'each marker sits on the fixed 9999 wrapper that hosts the session screen'
+  );
 });
 
 test('the session bar safety net stays at 90 and documents the modal layer', () => {

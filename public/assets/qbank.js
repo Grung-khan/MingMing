@@ -12394,6 +12394,11 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
         handleOpenSearchResult(docId);
     }, [ suggestionGuard, suggestionLibraryKey, handleOpenSearchResult ]), windowBgColor = isDark ? "#1a1a2e" : "#ffffff", windowBorderColor = isDark ? "#2a2a4a" : "#d1d5db", headerBgColor = isDark ? "#16213e" : "#f0f4f8", contentFgColor = isDark ? "#e2e8f0" : "#1e293b", mutedFgColor = isDark ? "#94a3b8" : "#64748b", hoverBgColor = isDark ? "#2a2a4a" : "#e2e8f0", sidebarBgColor = isDark ? "#111827" : "#f8fafc", accentColor = "#3b82f6", activeEntryHighlightColor = isDark ? "#1e3a5f" : "#dbeafe";
     if (!isOpen) return null;
+    // The session screens are themselves portaled into a fixed wrapper at
+    // z-index 9999 (see the session roots below). A modal portaled to
+    // document.body would sit *under* that wrapper and open invisibly, so
+    // mount inside the session root whenever one is present.
+    const portalTarget = "undefined" != typeof document ? document.querySelector("[data-mm-session-root]") || document.body : null;
     const isPhoneViewport = viewportWidth < 640, effectiveWindowRect = isMaximized ? {
         x: 0,
         y: 0,
@@ -12402,9 +12407,9 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
     } : windowRect;
     // The session chrome is a <header> that mm-ui-legacy.css pins to
     // z-index 90; Z_LAYER.sidebar (100) is the next named layer above it.
-    // Portaled to <body> so the modal also escapes any ancestor stacking
-    // context (the app shell isolates <main> for the themed backgrounds).
-    return w.createPortal(s.jsxs(s.Fragment, {
+    // Portaled out of the session subtree (but not out of the session root)
+    // so the modal also escapes any ancestor stacking context.
+    return portalTarget ? w.createPortal(s.jsxs(s.Fragment, {
         children: [ s.jsx("div", {
             className: "fixed inset-0 bg-black/20",
             style: {
@@ -12868,7 +12873,7 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
                 children: `\n          .library-article-content img {\n            max-width: 100%;\n            height: auto;\n            display: block;\n            margin: 0.75rem auto;\n            border-radius: 4px;\n          }\n          .library-article-content table {\n            width: max-content;\n            min-width: 100%;\n            border-collapse: collapse;\n            margin: 0.75rem 0;\n            font-size: 13px;\n            display: block;\n            overflow-x: auto;\n            overflow-y: hidden;\n            -webkit-overflow-scrolling: touch;\n            table-layout: auto;\n            max-width: 100%;\n          }\n          .library-article-content th,\n          .library-article-content td {\n            border: 1px solid ${windowBorderColor};\n            padding: 6px 8px;\n            text-align: left;\n          }\n          .library-article-content h1,\n          .library-article-content h2,\n          .library-article-content h3 {\n            margin-top: 1rem;\n            margin-bottom: 0.5rem;\n            font-weight: 600;\n          }\n          .article-content-area .library-article-content h1,\n          .article-content-area .library-article-content h2,\n          .article-content-area .library-article-content h3,\n          .article-content-area .library-article-content h4,\n          .article-content-area .library-article-content .article-body-header,\n          .article-content-area .library-article-content .article-body-subheader,\n          .article-content-area .library-article-content .h1,\n          .article-content-area .library-article-content .h2 {\n            color: var(--reader-accent-primary) !important;\n            font-family: var(--font-serif);\n          }\n          .library-article-content {\n            user-select: text;\n            -webkit-user-select: text;\n          }\n          .library-article-content ul,\n          .library-article-content ol {\n            padding-left: 1.5rem;\n            margin: 0.5rem 0;\n          }\n          .library-article-content a {\n            color: ${accentColor};\n            text-decoration: none;\n          }\n          .library-article-content a:hover {\n            text-decoration: none;\n          }\n          .library-article-content mark[data-highlight] {\n            cursor: pointer;\n            transition: opacity 0.15s;\n          }\n          .library-article-content mark[data-highlight]:hover {\n            opacity: 0.7;\n          }\n        `
             }) ]
         }) ]
-    }), document.body);
+    }), portalTarget) : null;
 }
 
 function LargestRemainderPercents(e, t, s) {
@@ -23093,6 +23098,7 @@ const SESSION_STATUS_LABELS = [ "Correct", "Incorrect", "Marked for Review", "No
     if (isQuestionDetailOpen && selectedDetailQuestion) {
         const t = appearanceForBank(platform, dbPath), a = Pk.AMBOSS === t ? AmbossSessionScreen : Pk.NBME === t ? UWorldSessionScreen : MingmingSessionScreen, o = s.jsx("div", {
             className: "fixed inset-0",
+            "data-mm-session-root": "",
             style: {
                 backgroundColor: "hsl(0, 0%, 100%)",
                 zIndex: 9999,
@@ -24098,6 +24104,7 @@ const QBank = ({token: token, onBack: onBack, onNavigateToArticleMode: onNavigat
         if ("usmle" === screenState.mode) {
             const e = s.jsx("div", {
                 className: "fixed inset-0",
+                "data-mm-session-root": "",
                 style: {
                     backgroundColor: "var(--bg-primary)",
                     zIndex: 9999,
@@ -24124,6 +24131,7 @@ const QBank = ({token: token, onBack: onBack, onNavigateToArticleMode: onNavigat
         }
         const e = activeAppearance || appearanceForBank(screenState.platform, screenState.dbPath), t = Pk.AMBOSS === e ? AmbossSessionScreen : Pk.NBME === e ? UWorldSessionScreen : MingmingSessionScreen, i = s.jsx("div", {
             className: "fixed inset-0",
+            "data-mm-session-root": "",
             style: {
                 backgroundColor: "var(--bg-primary)",
                 zIndex: 9999,
