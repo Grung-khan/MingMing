@@ -27,6 +27,7 @@ function loadFunction(name) {
 
 const SIDEBAR = between(ADAPTER, 'function LibraryNavigationSidebar', '\n\nSeparator.displayName');
 const ARTICLE_PANE = between(ADAPTER, 'function ArticleReaderPane', 'function ReaderTopBar');
+const TOP_BAR = between(ADAPTER, 'function ReaderTopBar', 'function ReaderSettingsModal');
 
 // ---- doc-id detection ----------------------------------------------------
 
@@ -61,14 +62,18 @@ test('the header doc id is shown only for a real id, never a placeholder', () =>
     }
 });
 
-test('the article header renders a compact Doc # label beside the title', () => {
-    assert.match(ARTICLE_PANE, /const headerDocId = readableDocId\(article && article\.id\);/);
-    assert.match(ARTICLE_PANE, /headerDocId \? n\.jsx\("span", \{/);
-    assert.match(ARTICLE_PANE, /children: `Doc #\$\{headerDocId\}`/);
-    assert.match(ARTICLE_PANE, /title: "Document id"/);
+test('the reader top bar renders a compact Doc # label, not the article title row', () => {
+    // The doc id left the title row: the article header shows only the title.
+    assert.doesNotMatch(ARTICLE_PANE, /Doc #/);
+    assert.doesNotMatch(ARTICLE_PANE, /headerDocId/);
+    // It now lives in the sticky top bar, fed by the same pure helper.
+    assert.match(TOP_BAR, /docId: docId = ""/);
+    assert.match(TOP_BAR, /docId && n\.jsx\("span", \{/);
+    assert.match(TOP_BAR, /children: `Doc #\$\{docId\}`/);
+    assert.match(TOP_BAR, /title: "Document id"/);
+    assert.match(ADAPTER, /docId: readableDocId\(article && article\.id\)/);
     // Muted theme tokens, not a hard-coded colour.
-    assert.match(ARTICLE_PANE, /color: "var\(--reader-text-secondary\)"/);
-    assert.doesNotMatch(ARTICLE_PANE, /Doc #\$\{article\.id\}/);
+    assert.match(TOP_BAR, /color: "var\(--reader-text-secondary\)"/);
 });
 
 // ---- doc-id search -------------------------------------------------------
