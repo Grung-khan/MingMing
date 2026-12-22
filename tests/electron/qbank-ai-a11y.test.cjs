@@ -31,7 +31,7 @@ test('explanation tabs use roving tabindex and arrow-key navigation', () => {
   assert.match(tabs, /node && node\.focus\(\)/, 'selection moves focus to the new tab');
   assert.match(
     readCss(),
-    /\.mm-explanation-tab:focus-visible \{[\s\S]*?outline: 2px solid var\(--mm-exp-accent\)/
+    /\.mm-explanation-tab:focus-visible \{[\s\S]*?outline: 2px solid var\(--mm-exp-fg\)/
   );
 });
 

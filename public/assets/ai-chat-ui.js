@@ -213,7 +213,7 @@ function AiFigureCard({ figure, onOpenFigure }) {
                     target: "_blank",
                     rel: "noopener noreferrer",
                     className: "mt-0.5 block text-[11px] leading-snug break-words underline",
-                    style: { color: "var(--mm-exp-accent)" },
+                    style: { color: "var(--content-link, var(--mm-exp-accent))" },
                     title: src,
                     children: caption || src
                 })
@@ -273,11 +273,15 @@ export function AiFigureStrip({ figures, onOpenFigure }) {
 
 // The tone palette is tokens only. `data-tone` is the contract the CSS keys
 // on; this map exists so a legacy caller that reads the inline colour still
-// gets the same token instead of a hardcoded hex.
+// gets the same token instead of a hardcoded hex. Success and error are the
+// theme's semantic hues pulled toward the surface foreground: the raw hue is
+// unreadable on a page palette that does not belong to the same theme family
+// (a bright --correct on a light page colour), while the mix keeps the hue and
+// the contrast.
 const STATUS_TONES = {
     neutral: "var(--mm-exp-muted)",
-    success: "var(--accent-success, #22c55e)",
-    error: "var(--incorrect)"
+    success: "var(--mm-exp-tone-success, var(--mm-exp-fg))",
+    error: "var(--mm-exp-tone-error, var(--mm-exp-fg))"
 };
 
 function statusTone(activity) {
@@ -636,7 +640,10 @@ function userMessageBubble(message, index, rowRef) {
                     className: "px-3 py-2 rounded-2xl rounded-br-md text-[13px] leading-relaxed whitespace-pre-wrap break-words",
                     style: {
                         background: "var(--mm-exp-accent)",
-                        color: "var(--primary-foreground, #fff)"
+                        // The accent fill's own ink, never --primary-foreground:
+                        // a page colour re-points that to the page background,
+                        // which can land on the same near-white as a light accent.
+                        color: "var(--mm-exp-accent-ink, var(--mm-accent-ink, #fff))"
                     },
                     children: message?.content
                 }),
@@ -845,7 +852,7 @@ export function AiMessageList({ messages, isLoading, error, onRetry, onOpenCitat
                 className: "mm-ai-error rounded-xl border px-3 py-2 text-xs",
                 role: "alert",
                 style: {
-                    color: "var(--incorrect)",
+                    color: "var(--mm-exp-tone-error, var(--incorrect))",
                     background: "color-mix(in srgb, var(--incorrect) 10%, transparent)",
                     borderColor: "color-mix(in srgb, var(--incorrect) 35%, transparent)"
                 },
@@ -882,11 +889,13 @@ export function AiComposer({ value, onChange, onSend, onStop, isLoading, disable
     const send = () => {
         if (canSend && typeof onSend === "function") onSend();
     };
-    // outline-none hides the focus ring; this restores a token-based one.
+    // outline-none hides the focus ring; this restores a token-based one. The
+    // ring is the pane foreground: the accent is only 2.7:1 on the light
+    // surface, and a focus indicator needs its own 3:1.
     const handleFocus = event => {
         const element = event?.target;
         if (!element || !element.style) return;
-        element.style.outline = "2px solid var(--mm-exp-accent, var(--accent-primary))";
+        element.style.outline = "2px solid var(--mm-exp-fg, currentColor)";
         element.style.outlineOffset = "-1px";
     };
     const handleBlur = event => {
@@ -975,7 +984,7 @@ export function AiComposer({ value, onChange, onSend, onStop, isLoading, disable
                                         width: "32px",
                                         height: "32px",
                                         background: "var(--mm-exp-accent)",
-                                        color: "var(--mm-exp-accent-ink, var(--primary-foreground, #fff))",
+                                        color: "var(--mm-exp-accent-ink, var(--mm-accent-ink, #fff))",
                                         cursor: typeof onStop === "function" ? "pointer" : "default",
                                         opacity: typeof onStop === "function" ? 1 : 0.5
                                     },
@@ -1001,7 +1010,7 @@ export function AiComposer({ value, onChange, onSend, onStop, isLoading, disable
                                         width: "32px",
                                         height: "32px",
                                         background: canSend ? "var(--mm-exp-accent)" : "var(--mm-exp-surface)",
-                                        color: canSend ? "var(--mm-exp-accent-ink, var(--primary-foreground, #fff))" : "var(--mm-exp-muted)",
+                                        color: canSend ? "var(--mm-exp-accent-ink, var(--mm-accent-ink, #fff))" : "var(--mm-exp-muted)",
                                         cursor: canSend ? "pointer" : "default"
                                     },
                                     title: "Send message",

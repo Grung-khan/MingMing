@@ -63,7 +63,7 @@ test('the composer keeps the content pad and clips sideways overflow', () => {
   assert.match(composer, /background: transparent;/);
   assert.match(rule(css, '.mm-ai-composer-row'), /min-width: 0;/);
   assert.match(rule(css, '.mm-ai-composer-field'), /transition: border-color/);
-  assert.match(rule(css, '.mm-ai-composer-field:focus-within'), /border-color: var\(--mm-exp-accent\);/);
+  assert.match(rule(css, '.mm-ai-composer-field:focus-within'), /border-color: var\(--mm-exp-fg\);/);
 
   const start = src.indexOf('"mm-ai-composer flex');
   assert.ok(start >= 0, 'composer mount exists');

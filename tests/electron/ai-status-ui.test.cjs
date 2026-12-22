@@ -131,8 +131,8 @@ test('tone is carried by data-tone with the documented tokens', () => {
     const { AiStatusLine } = loadChatUi();
     const cases = [
         [ 'neutral', { label: 'a', tone: 'neutral' }, 'var(--mm-exp-muted)' ],
-        [ 'success', { label: 'b', tone: 'success' }, 'var(--accent-success, #22c55e)' ],
-        [ 'error', { label: 'c', tone: 'error' }, 'var(--incorrect)' ],
+        [ 'success', { label: 'b', tone: 'success' }, 'var(--mm-exp-tone-success, var(--mm-exp-fg))' ],
+        [ 'error', { label: 'c', tone: 'error' }, 'var(--mm-exp-tone-error, var(--mm-exp-fg))' ],
     ];
     for (const [ tone, activity, colour ] of cases) {
         const tree = AiStatusLine({ activity });
@@ -163,7 +163,7 @@ test('ToolActivityLine stays as a backward-compatible export', () => {
     const region = first(legacy, node => node.props?.role === 'status');
     assert.ok(region, 'the legacy name still renders the status region');
     assert.match(textOf(region), /Searching library/);
-    assert.equal(region.props.style.color, 'var(--incorrect)');
+    assert.equal(region.props.style.color, 'var(--mm-exp-tone-error, var(--mm-exp-fg))');
 
     assert.equal(ToolActivityLine({ activity: null }), null, 'nothing renders when idle');
 });
@@ -313,8 +313,8 @@ test('the panel is anchored to the actions bar and becomes a bottom sheet on mob
 test('status tones are CSS rules on data-tone, not inline literals', () => {
     const css = fs.readFileSync(CSS, 'utf8');
     assert.match(css, /\.mm-ai-status-line\[data-tone='neutral'\] \{\s*color:\s*var\(--mm-exp-muted\)/);
-    assert.match(css, /\.mm-ai-status-line\[data-tone='success'\] \{\s*color:\s*var\(--accent-success, #22c55e\)/);
-    assert.match(css, /\.mm-ai-status-line\[data-tone='error'\] \{\s*color:\s*var\(--incorrect\)/);
+    assert.match(css, /\.mm-ai-status-line\[data-tone='success'\] \{\s*color:\s*var\(--mm-exp-tone-success, var\(--mm-exp-fg\)\)/);
+    assert.match(css, /\.mm-ai-status-line\[data-tone='error'\] \{\s*color:\s*var\(--mm-exp-tone-error, var\(--mm-exp-fg\)\)/);
     const clampRule = css.slice(css.indexOf('.mm-ai-status-label {'), css.indexOf('}', css.indexOf('.mm-ai-status-label {')));
     assert.match(clampRule, /-webkit-line-clamp:\s*2/);
     assert.doesNotMatch(clampRule, /white-space:\s*nowrap/);

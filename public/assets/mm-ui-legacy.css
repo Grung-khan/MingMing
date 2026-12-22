@@ -5053,8 +5053,16 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
      the page background on the document root while a session is mounted, which
      would leave accent-backed buttons (sent message, Generate, Send) with the
      page background as text. --mm-accent-ink is theme-owned and never
-     re-pointed, so it stays paired with --accent-primary. */
+     re-pointed, so it stays paired with --accent-primary. The accent fill's
+     ink is always this token; --primary-foreground is never read bare. */
   --mm-exp-accent-ink: var(--mm-accent-ink, #FFFFFF);
+  /* Emphasis and status inks. The raw hues are theme-owned but a page colour
+     can pair them with a background from another family, so each is pulled
+     toward the surface foreground. The ratios are covered by
+     tests/electron/theme-contrast.test.cjs. */
+  --mm-exp-bold: color-mix(in srgb, var(--content-bold, #a6530d) 50%, var(--mm-exp-fg));
+  --mm-exp-tone-success: color-mix(in srgb, var(--correct, #16a34a) 40%, var(--mm-exp-fg));
+  --mm-exp-tone-error: color-mix(in srgb, var(--incorrect, #cf222e) 55%, var(--mm-exp-fg));
   /* The DB explanation sets these inline: the same family, size and line
      height keeps AI prose visually identical to the official text. The size
      is inherited from the pane container so a Preferences font-size change
@@ -5110,7 +5118,7 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   color: var(--mm-exp-fg);
 }
 .mm-explanation-tab:focus-visible {
-  outline: 2px solid var(--mm-exp-accent);
+  outline: 2px solid var(--mm-exp-fg);
   outline-offset: 2px;
   border-radius: 4px;
 }
@@ -5139,7 +5147,7 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   padding-block: 8px;
 }
 .mm-ai-tab-action:hover:not(:disabled),
-.mm-ai-library-power:hover:not(:disabled) {
+.mm-ai-library-power:not([data-library-active='true']):hover:not(:disabled) {
   background: color-mix(in srgb, var(--mm-exp-fg) 10%, transparent);
 }
 .mm-ai-composer-input {
@@ -5194,8 +5202,12 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   background: var(--nav-bg, var(--bg-secondary));
   color: var(--text-primary);
 }
+/* The active library toggle is a filled accent control, not accent text: the
+   accent alone is 2.7:1 on the light surface, but the pair with its ink is
+   covered by the contrast matrix. */
 .mm-ai-library-power[data-library-active='true'] {
-  color: var(--mm-exp-accent);
+  color: var(--mm-exp-accent-ink);
+  background: var(--mm-exp-accent);
 }
 .mm-ai-library-power[data-library-active='false'] {
   color: var(--mm-exp-muted);
@@ -5207,8 +5219,8 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .mm-ai-composer-field:focus-within {
-  border-color: var(--mm-exp-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mm-exp-accent) 18%, transparent);
+  border-color: var(--mm-exp-fg);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mm-exp-fg) 18%, transparent);
 }
 .mm-ai-composer-action {
   border: 0;
@@ -5311,7 +5323,9 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 .mm-ai-markdown strong,
 .mm-ai-markdown b {
   font-weight: 600;
-  color: var(--content-bold, inherit);
+  /* The raw content orange is 3.1:1 on the dark theme surfaces: keep the hue
+     pulled toward the prose foreground. */
+  color: var(--mm-exp-bold);
 }
 .mm-ai-markdown em {
   font-style: italic;
@@ -5471,10 +5485,18 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   --mm-exp-muted: var(--reader-text-secondary, var(--text-secondary));
   --mm-exp-border: var(--reader-border-color, var(--border-color));
   --mm-exp-surface: var(--reader-bg-secondary, var(--bg-secondary));
-  --mm-exp-accent: var(--reader-accent-primary, var(--accent-primary));
+  /* The accent stays the app accent. A page colour re-points
+     --reader-accent-primary to its link colour but cannot re-point the
+     theme-owned ink, so following the page accent would pair a page blue with
+     an app white (or a near-white with a near-white). --accent-primary and
+     --mm-accent-ink are the one guaranteed pair. */
+  --mm-exp-accent: var(--accent-primary);
   /* Same pinned accent foreground as the qbank AI tab: a page colour may
      re-point --primary-foreground while a session is mounted. */
   --mm-exp-accent-ink: var(--mm-accent-ink, #FFFFFF);
+  --mm-exp-bold: color-mix(in srgb, var(--content-bold, #a6530d) 50%, var(--mm-exp-fg));
+  --mm-exp-tone-success: color-mix(in srgb, var(--correct, #16a34a) 40%, var(--mm-exp-fg));
+  --mm-exp-tone-error: color-mix(in srgb, var(--incorrect, #cf222e) 55%, var(--mm-exp-fg));
   flex-shrink: 0;
   overflow: hidden;
 }
@@ -5512,6 +5534,13 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 }
 .mm-reader-ai-fullscreen .mm-reader-ai-header {
   min-height: 48px;
+}
+/* The setup card's action is inline-styled by the pane with
+   --primary-foreground, which a page colour can re-point. The accent fill is
+   this scope's accent, so its ink is this scope's accent ink. */
+.mm-reader-ai-setup button {
+  color: var(--mm-exp-accent-ink) !important;
+  background: var(--mm-exp-accent);
 }
 
 /* Pinned selection chip. It is portaled into the AI pane because the pane has
@@ -5588,10 +5617,10 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   color: var(--mm-exp-muted);
 }
 .mm-ai-status-line[data-tone='success'] {
-  color: var(--accent-success, #22c55e);
+  color: var(--mm-exp-tone-success, var(--mm-exp-fg));
 }
 .mm-ai-status-line[data-tone='error'] {
-  color: var(--incorrect);
+  color: var(--mm-exp-tone-error, var(--mm-exp-fg));
 }
 .mm-ai-status-line--compact {
   padding-block: 0;
@@ -5633,7 +5662,7 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   background: color-mix(in srgb, var(--mm-exp-fg) 10%, transparent);
 }
 .mm-ai-diagnostics-summary:focus-visible {
-  outline: 2px solid var(--mm-exp-accent);
+  outline: 2px solid var(--mm-exp-fg);
   outline-offset: 2px;
 }
 .mm-ai-diagnostics-icon {
@@ -5654,7 +5683,7 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   height: 6px;
   border-radius: 999px;
   flex-shrink: 0;
-  background: var(--incorrect);
+  background: var(--mm-exp-tone-error, var(--incorrect));
 }
 /* The panel hangs off the actions bar: .mm-explanation-tab-actions is the
    positioned ancestor, so the details itself stays static and the panel is
