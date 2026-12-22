@@ -5709,3 +5709,415 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
     max-height: min(60vh, 420px);
   }
 }
+
+/* === AI digest card ========================================================
+   The wrong-answer digest on the results screen: one summary card with
+   collapsible system groups, per-question items, tone rails and status chips.
+   All colour comes from app tokens, aliased once as --mm-digest-* so every
+   child reads the same names and a theme change moves the whole card.
+   Layout contract: the card NEVER scrolls sideways. Every flex/grid child is
+   min-width:0, prose wraps anywhere, and no content track has a fixed width
+   (the 16px rail slot is the only fixed column). Only an inner table or pre
+   wrapper may keep its own horizontal scroller.
+   Markup contract: rows carry .mm-digest-row--clue/--trap/--rule, chips carry
+   .mm-digest-chip--missed/--partial/--done/--failed. */
+.mm-digest-card {
+  --mm-digest-surface: var(--bg-secondary);
+  --mm-digest-fg: var(--text-primary);
+  --mm-digest-muted: var(--text-secondary);
+  --mm-digest-border: var(--border-color);
+  --mm-digest-accent: var(--accent-primary);
+  --mm-digest-accent-ink: var(--mm-accent-ink, #FFFFFF);
+  --mm-digest-group-bg: color-mix(in srgb, var(--mm-digest-fg) 3%, var(--mm-digest-surface));
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 16px;
+  border: 1px solid var(--mm-digest-border);
+  border-radius: 12px;
+  background: var(--mm-digest-surface);
+  color: var(--mm-digest-fg);
+  overflow-x: clip;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 768px) {
+  .mm-digest-card {
+    padding: 24px;
+  }
+}
+/* One rule for every flex/grid child: nothing may force its container wider
+   than the card. */
+.mm-digest-head > *,
+.mm-digest-actions > *,
+.mm-digest-progress > *,
+.mm-digest-group-head > *,
+.mm-digest-group-actions > *,
+.mm-digest-group-body > *,
+.mm-digest-item > *,
+.mm-digest-item-head > *,
+.mm-digest-row > *,
+.mm-digest-footer > * {
+  min-width: 0;
+}
+.mm-digest-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+.mm-digest-title {
+  flex: 1 1 220px;
+  margin: 0;
+  min-width: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.mm-digest-sub {
+  margin: 2px 0 0;
+  min-width: 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--mm-digest-muted);
+  overflow-wrap: anywhere;
+}
+.mm-digest-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-width: 0;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: var(--mm-digest-muted);
+}
+.mm-digest-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-left: auto;
+}
+/* The one filled control: the theme accent with the theme-owned ink. */
+.mm-digest-primary {
+  min-height: 34px;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--mm-digest-accent);
+  color: var(--mm-digest-accent-ink);
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.mm-digest-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.mm-digest-primary:disabled {
+  opacity: 0.5;
+}
+/* Under 480px the primary action owns the row; the rest wrap beneath it. */
+@media (max-width: 479px) {
+  .mm-digest-actions {
+    width: 100%;
+  }
+  .mm-digest-actions .mm-digest-primary {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+}
+.mm-digest-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.mm-digest-progress-track {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mm-digest-fg) 12%, transparent);
+  overflow: hidden;
+}
+.mm-digest-progress-fill {
+  display: block;
+  width: var(--mm-digest-progress, 0%);
+  max-width: 100%;
+  min-width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--mm-digest-accent);
+  transition: width 0.25s ease;
+}
+.mm-digest-progress-label {
+  min-width: 0;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: var(--mm-digest-muted);
+  overflow-wrap: anywhere;
+}
+/* Group shell is a details element; its summary is the group head. */
+.mm-digest-group {
+  min-width: 0;
+  border: 1px solid var(--mm-digest-border);
+  border-radius: 10px;
+  background: var(--mm-digest-group-bg);
+}
+.mm-digest-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  cursor: pointer;
+  list-style: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.mm-digest-group-head::-webkit-details-marker {
+  display: none;
+}
+.mm-digest-group-head::marker {
+  content: '';
+}
+.mm-digest-group-head:hover {
+  background: color-mix(in srgb, var(--mm-digest-fg) 5%, transparent);
+}
+.mm-digest-group-head:focus-visible {
+  outline: 2px solid var(--mm-digest-accent);
+  outline-offset: -2px;
+}
+.mm-digest-group-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.mm-digest-group-count {
+  flex: 0 0 auto;
+  min-width: 0;
+  font-size: 0.72rem;
+  color: var(--mm-digest-muted);
+}
+.mm-digest-group-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.mm-digest-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 0 12px 12px;
+  border-top: 1px solid var(--mm-digest-border);
+}
+.mm-digest-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.mm-digest-item + .mm-digest-item {
+  padding-top: 10px;
+  border-top: 1px dashed color-mix(in srgb, var(--mm-digest-border) 70%, transparent);
+}
+.mm-digest-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.mm-digest-topic {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+/* Status chips. Text is the status hue pulled toward the foreground; the
+   background is the same hue at a low, blended tint. */
+.mm-digest-chip {
+  --mm-digest-chip-fg: var(--mm-digest-fg);
+  --mm-digest-chip-bg: color-mix(in srgb, var(--mm-digest-muted) 12%, transparent);
+  --mm-digest-chip-border: color-mix(in srgb, var(--mm-digest-muted) 30%, transparent);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 1px 8px;
+  border: 1px solid var(--mm-digest-chip-border);
+  border-radius: 999px;
+  background: var(--mm-digest-chip-bg);
+  color: var(--mm-digest-chip-fg);
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.mm-digest-chip--missed {
+  --mm-digest-chip-fg: color-mix(in srgb, var(--incorrect, #cf222e) 55%, var(--mm-digest-fg));
+  --mm-digest-chip-bg: color-mix(in srgb, var(--incorrect, #cf222e) 15%, transparent);
+  --mm-digest-chip-border: color-mix(in srgb, var(--incorrect, #cf222e) 40%, transparent);
+}
+.mm-digest-chip--partial {
+  --mm-digest-chip-fg: color-mix(in srgb, var(--accent-warning, #f59e0b) 50%, var(--mm-digest-fg));
+  --mm-digest-chip-bg: color-mix(in srgb, var(--accent-warning, #f59e0b) 16%, transparent);
+  --mm-digest-chip-border: color-mix(in srgb, var(--accent-warning, #f59e0b) 42%, transparent);
+}
+.mm-digest-chip--done {
+  --mm-digest-chip-fg: color-mix(in srgb, var(--correct, #1f883d) 55%, var(--mm-digest-fg));
+  --mm-digest-chip-bg: color-mix(in srgb, var(--correct, #1f883d) 15%, transparent);
+  --mm-digest-chip-border: color-mix(in srgb, var(--correct, #1f883d) 40%, transparent);
+}
+.mm-digest-chip--failed {
+  --mm-digest-chip-fg: color-mix(in srgb, var(--incorrect, #cf222e) 70%, var(--mm-digest-fg));
+  --mm-digest-chip-bg: color-mix(in srgb, var(--incorrect, #cf222e) 22%, transparent);
+  --mm-digest-chip-border: color-mix(in srgb, var(--incorrect, #cf222e) 55%, transparent);
+}
+/* Rows: 16px icon slot (a 2px rail is the only coloured part) + content. */
+.mm-digest-row {
+  --mm-digest-rail: var(--mm-digest-muted);
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: 8px;
+  row-gap: 1px;
+  min-width: 0;
+  padding-block: 2px;
+}
+.mm-digest-row::before {
+  content: '';
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  width: 2px;
+  min-width: 0;
+  min-height: 100%;
+  border-radius: 999px;
+  background: var(--mm-digest-rail);
+}
+.mm-digest-row-label {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--mm-digest-muted);
+  overflow-wrap: anywhere;
+}
+.mm-digest-row-body {
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--mm-digest-fg);
+  overflow-wrap: anywhere;
+}
+/* Rail tones: the accent is pulled toward the foreground so the 2px marker
+   keeps 4.5:1 in every theme, light or dark. */
+.mm-digest-row--clue {
+  --mm-digest-rail: color-mix(in srgb, var(--accent-info, #3b82f6) 55%, var(--mm-digest-fg));
+}
+.mm-digest-row--trap {
+  --mm-digest-rail: color-mix(in srgb, var(--accent-warning, #f59e0b) 55%, var(--mm-digest-fg));
+}
+.mm-digest-row--rule {
+  --mm-digest-rail: color-mix(in srgb, var(--accent-success, #22c55e) 55%, var(--mm-digest-fg));
+}
+/* Raw markdown fallback: wraps by default; a nested table or pre keeps its
+   own scroller because those are the only shapes that cannot wrap. */
+.mm-digest-raw {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--mm-digest-border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--mm-digest-fg) 4%, transparent);
+  color: var(--mm-digest-fg);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.mm-digest-raw pre,
+.mm-digest-raw table {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.mm-digest-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: var(--mm-digest-muted);
+}
+/* Run states: running tints the progress bar with the info tone and shows the
+   skeleton; partial and error recolour the card edge. */
+.mm-digest-card.is-running .mm-digest-progress-fill {
+  background: var(--accent-info, #3b82f6);
+}
+.mm-digest-card.is-partial {
+  border-color: color-mix(in srgb, var(--accent-warning, #f59e0b) 45%, var(--mm-digest-border));
+}
+.mm-digest-card.is-partial .mm-digest-progress-fill {
+  background: var(--accent-warning, #f59e0b);
+}
+.mm-digest-card.is-error {
+  border-color: color-mix(in srgb, var(--incorrect, #cf222e) 50%, var(--mm-digest-border));
+}
+.mm-digest-card.is-error .mm-digest-progress-fill {
+  background: var(--incorrect, #cf222e);
+}
+.mm-digest-skeleton {
+  min-width: 0;
+  height: 0.8em;
+  border-radius: 4px;
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--mm-digest-fg) 8%, transparent) 0%,
+    color-mix(in srgb, var(--mm-digest-fg) 16%, transparent) 50%,
+    color-mix(in srgb, var(--mm-digest-fg) 8%, transparent) 100%);
+  background-size: 200% 100%;
+  animation: mm-digest-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes mm-digest-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+/* Decorative motion only: with reduced motion the skeleton is a flat block. */
+@media (prefers-reduced-motion: reduce) {
+  .mm-digest-skeleton {
+    animation: none;
+    background: color-mix(in srgb, var(--mm-digest-fg) 10%, transparent);
+  }
+  .mm-digest-progress-fill {
+    transition: none;
+  }
+}
