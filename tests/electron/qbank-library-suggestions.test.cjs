@@ -11,6 +11,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const { pathToFileURL } = require('url');
 
 const readQbank = () =>
   fs.readFileSync(path.join(process.cwd(), 'public', 'assets', 'qbank.js'), 'utf8');
@@ -98,10 +99,12 @@ test('hits are shaped and rendered in the Suggested section', () => {
   const effect = suggestionEffect(modal);
   const render = suggestionRender(modal);
 
-  assert.match(effect, /await ft\.search\(libraryDbId, suggestionQuery\.localQuery, 10\)/);
+  assert.match(effect, /for \(const query of localQueries\)/);
+  assert.match(effect, /await ft\.search\(libraryDbId, query, 10\)/);
+  assert.match(effect, /mergeSuggestionHits\(results\)/);
   assert.match(effect, /sources: \[ "search" \]/);
   assert.match(effect, /matchedTerms: suggestionQuery\.terms\.filter\(term => haystack\.includes\(String\(term\)\.toLowerCase\(\)\)\)/);
-  assert.match(effect, /const shaped = shapeLibraryCandidates\(\{ local: local \}, \{ limit: 6 \}\)/);
+  assert.match(effect, /const shaped = shapeLibraryCandidates\(\{ local: local \}, \{ limit: LIBRARY_SUGGESTION_LIMIT \}\)/);
 
   assert.match(render, /children: "Suggested for this question"/);
   assert.match(render, /onClick: \(\) => handleOpenSuggestion\(item\)/);
@@ -136,9 +139,15 @@ test('an empty or failed search is quiet and never blocks TOC browsing', () => {
   const effect = suggestionEffect(modal);
   const render = suggestionRender(modal);
 
-  assert.match(effect, /status: shaped\.items\.length > 0 \? "ready" : "empty"/);
-  assert.match(effect, /status: "error"/);
-  assert.match(render, /children: "No related articles found"/);
+  assert.match(effect, /suggestionStateFor\(\{/);
+  assert.match(effect, /libraryKey: libraryKey/);
+  assert.match(effect, /hitCount: merged\.length/);
+  assert.match(effect, /error: error instanceof Error \? error\.message : String\(error\)/);
+  assert.match(effect, /at\.info\("Library suggestion search", \{/);
+  assert.match(effect, /hitCount: rows\.length/);
+  assert.match(effect, /if \(mergeSuggestionHits\(results\)\.length >= LIBRARY_SUGGESTION_LIMIT\) break;/);
+  assert.match(render, /suggestionState\.message/);
+  assert.match(render, /suggestionState\.detail/);
   assert.match(modal, /tocEntries\.map/, 'the normal TOC still renders');
   assert.doesNotMatch(modal, /if \([^)]*suggestionState[^)]*\) return/);
 });
@@ -155,4 +164,149 @@ test('the suggestion section stays inside the modal above the session chrome', (
     'suggestions render inside the portaled modal'
   );
   assert.doesNotMatch(render, /zIndex|createPortal/, 'the section adds no layer of its own');
+});
+
+// ---- pure suggestion helpers ----------------------------------------------
+
+const helper = (src, start, end, name) => {
+  const source = sliceBetween(src, start, end);
+  return new Function(`${source}; return ${name};`)();
+};
+
+test('library source priority: citation, then AI map, then reference mapping', () => {
+  const chooseSuggestionLibrary = helper(
+    readQbank(),
+    'function chooseSuggestionLibrary(',
+    'function mergeSuggestionHits(',
+    'chooseSuggestionLibrary'
+  );
+
+  // A citation is the exact library its doc id belongs to, so it is an
+  // override; among the fallbacks the AI map wins over the reference map.
+  assert.deepEqual(chooseSuggestionLibrary({ citationKey: 'c', aiKey: 'a', referenceKey: 'r' }), {
+    libraryKey: 'c',
+    source: 'citation',
+  });
+  assert.deepEqual(chooseSuggestionLibrary({ aiKey: 'a', referenceKey: 'r' }), {
+    libraryKey: 'a',
+    source: 'ai-map',
+  });
+  assert.deepEqual(chooseSuggestionLibrary({ referenceKey: 'r' }), { libraryKey: 'r', source: 'reference' });
+  assert.deepEqual(chooseSuggestionLibrary({}), { libraryKey: '', source: '' });
+  assert.deepEqual(chooseSuggestionLibrary(), { libraryKey: '', source: '' });
+  assert.deepEqual(chooseSuggestionLibrary({ citationKey: 7, aiKey: '  ', referenceKey: null }), {
+    libraryKey: '7',
+    source: 'citation',
+  });
+});
+
+test('the library window resolves the AI map before the reference mapping', () => {
+  const modal = modalSource(readQbank());
+
+  const ai = modal.indexOf('await openBankAiLibrary(progressKey)');
+  const reference = modal.indexOf('await resolveReferenceLibrary(bankPath)');
+  assert.notEqual(ai, -1, 'the AI map is consulted');
+  assert.notEqual(reference, -1, 'the reference mapping is the fallback');
+  assert.ok(ai < reference, 'the AI map comes first');
+  assert.match(modal, /at\.info\("Suggestion library resolved", \{/);
+  assert.match(modal, /source: choice\.source \|\| "none"/);
+  assert.doesNotMatch(modal, /resolveDbId|bankDbId/, 'the bank itself is never a library candidate');
+});
+
+test('the in-session library windows receive the bank progress key', () => {
+  const src = readQbank();
+
+  assert.equal(
+    (src.match(/progressKey: progressKey,\n            suggestionContext:/g) || []).length,
+    2,
+    'both suggestion windows pass the key the AI map is stored under'
+  );
+});
+
+test('multi-query hits are merged and deduped by doc id', () => {
+  const mergeSuggestionHits = helper(
+    readQbank(),
+    'function mergeSuggestionHits(',
+    'function suggestionStateFor(',
+    'mergeSuggestionHits'
+  );
+
+  const merged = mergeSuggestionHits([
+    [
+      { id: 10, title: 'Ten', snippet: 'first' },
+      { id: 11, title: 'Eleven' },
+      { id: null, title: 'No id' },
+    ],
+    [{ docId: '10', title: 'Ten again' }, { id: 12, title: 'Twelve' }],
+    'bad',
+    null,
+  ]);
+
+  assert.deepEqual(
+    merged.map((row) => [row.docId, row.title]),
+    [
+      ['10', 'Ten'],
+      ['11', 'Eleven'],
+      ['12', 'Twelve'],
+    ]
+  );
+  assert.equal(merged[0].snippet, 'first', 'the first query keeps the row');
+  assert.deepEqual(mergeSuggestionHits(null), []);
+  assert.deepEqual(mergeSuggestionHits([[{ title: 'no id' }]]), []);
+});
+
+test('every suggestion outcome has its own message', () => {
+  const suggestionStateFor = helper(
+    readQbank(),
+    'function suggestionStateFor(',
+    'function ArticleReaderModal(',
+    'suggestionStateFor'
+  );
+
+  const noLibrary = suggestionStateFor({ localQueries: ['heart'] });
+  assert.equal(noLibrary.status, 'no-library');
+  assert.equal(noLibrary.message, 'Choose a library to see related articles');
+  assert.match(noLibrary.detail, /Preferences/, 'the hint says where to choose one');
+
+  const noQuery = suggestionStateFor({ libraryKey: 'lib', localQueries: [], emptyReason: 'no terms' });
+  assert.equal(noQuery.status, 'no-query');
+  assert.equal(noQuery.message, 'Not enough question text to search');
+
+  const error = suggestionStateFor({ libraryKey: 'lib', localQueries: ['heart'], error: 'boom' });
+  assert.equal(error.status, 'error');
+  assert.equal(error.message, 'Could not search the library');
+  assert.equal(error.detail, 'boom');
+
+  const loading = suggestionStateFor({ libraryKey: 'lib', localQueries: ['heart'], loading: true });
+  assert.equal(loading.status, 'loading');
+
+  const empty = suggestionStateFor({ libraryKey: 'lib', localQueries: ['heart'], hitCount: 0 });
+  assert.equal(empty.status, 'empty');
+  assert.equal(empty.message, 'No related articles found');
+
+  const ready = suggestionStateFor({ libraryKey: 'lib', localQueries: ['heart'], hitCount: 3 });
+  assert.equal(ready.status, 'ready');
+  assert.equal(ready.message, '');
+
+  // The generic empty line never stands in for another cause.
+  for (const state of [noLibrary, noQuery, error, loading]) {
+    assert.notEqual(state.message, 'No related articles found');
+  }
+  assert.equal(
+    suggestionStateFor({ libraryKey: 'lib', localQueries: ['heart'], error: 'x', loading: true }).status,
+    'error',
+    'an error wins over loading'
+  );
+});
+
+test('the doc-id guard refuses an id outside the result set or a changed library', async () => {
+  const { createAllowedDocIdGuard } = await import(
+    pathToFileURL(path.join(process.cwd(), 'public', 'assets', 'ai-library-suggest.js')).href
+  );
+  const guard = createAllowedDocIdGuard([{ docId: '10' }, { docId: '11' }], 'lib-a');
+
+  assert.equal(guard.isAllowed('10', 'lib-a'), true);
+  assert.equal(guard.isAllowed('12', 'lib-a'), false, 'an id outside the merged list is refused');
+  assert.equal(guard.isAllowed('10', 'lib-b'), false, 'a hit from another library is refused');
+  assert.equal(guard.isAllowed('10', ''), false, 'no current library key allows nothing');
 });

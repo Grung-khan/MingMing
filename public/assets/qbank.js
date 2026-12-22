@@ -7948,7 +7948,8 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                 onClose: () => setCitationTarget(null),
                 initialDocId: citationTarget?.docId,
                 libraryConfig: citationTarget?.config,
-                bankPath: dbPath
+                bankPath: dbPath,
+                progressKey: progressKey
             }), s.jsx(Hr, {
                 sessionTitle: sessionTitle,
                 sessionId: sessionId,
@@ -9241,7 +9242,8 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
             onClose: () => setCitationTarget(null),
             initialDocId: citationTarget?.docId,
             libraryConfig: citationTarget?.config,
-            bankPath: dbPath
+            bankPath: dbPath,
+            progressKey: progressKey
         }), s.jsx(Ps, {
             isOpen: isEndBlockModalOpen,
             title: "End Block?",
@@ -11458,39 +11460,50 @@ const STUDY_RECOMMENDATION_LIMIT = 10;
 const STUDY_RECOMMENDATION_CANDIDATE_LIMIT = 10;
 const STUDY_RECOMMENDATION_HITS_PER_QUERY = 5;
 
+// Open the bank's saved AI library (`MM_qbank_ai_map` via getBankLibraryKey)
+// when it is installed. Returns null when no key is saved or the saved library
+// is gone from the catalog; never throws. Shared by study recommendations and
+// the in-session Library window so both resolve the same library the AI tab
+// shows.
+async function openBankAiLibrary(progressKey) {
+    const savedKey = getBankLibraryKey(progressKey);
+    if (!savedKey) return null;
+    try {
+        const catalog = await rt.getCatalog() || [], options = libraryOptionsFromResources(catalog), { option } = resolveSavedLibrary(options, savedKey);
+        if (!option) {
+            at.info("Bank AI library is not installed", {
+                libraryKey: savedKey
+            }, "LibraryResolution");
+            return null;
+        }
+        const libraryKey = String(option.key), libraryDbId = await ft.registerLocalDatabase(libraryKey);
+        if (!libraryDbId) return null;
+        let config = ft.getConfig(libraryKey);
+        if (!config && option.resource) {
+            ft.registerDatabase(buildReferenceLibraryConfig(option.resource, libraryKey)), config = ft.getConfig(libraryKey);
+        }
+        return {
+            libraryKey: libraryKey,
+            libraryName: option.name || libraryKey,
+            libraryDbId: libraryDbId,
+            libraryConfig: config || null,
+            source: "ai-map"
+        };
+    } catch (error) {
+        at.warn("Could not open the bank AI library", {
+            libraryKey: savedKey,
+            error: error instanceof Error ? error.message : String(error)
+        }, "LibraryResolution");
+        return null;
+    }
+}
+
 // The library a recommendation may open: the bank's own AI library choice
 // first, then the reference library mapping. The question bank itself is never
 // a candidate - a recommendation is a library article.
 async function resolveStudyRecommendationLibrary(progressKey, bankPath) {
-    const savedKey = getBankLibraryKey(progressKey);
-    if (savedKey) {
-        try {
-            const catalog = await rt.getCatalog() || [], options = libraryOptionsFromResources(catalog), { option } = resolveSavedLibrary(options, savedKey);
-            if (option) {
-                const libraryKey = String(option.key), libraryDbId = await ft.registerLocalDatabase(libraryKey);
-                if (libraryDbId) {
-                    let config = ft.getConfig(libraryKey);
-                    if (!config && option.resource) {
-                        ft.registerDatabase(buildReferenceLibraryConfig(option.resource, libraryKey)), config = ft.getConfig(libraryKey);
-                    }
-                    return {
-                        libraryKey: libraryKey,
-                        libraryName: option.name || libraryKey,
-                        libraryDbId: libraryDbId,
-                        libraryConfig: config || null,
-                        source: "ai-map"
-                    };
-                }
-            } else at.info("Bank AI library is not installed; using the reference library", {
-                libraryKey: savedKey
-            }, "StudyRecommendations");
-        } catch (error) {
-            at.warn("Could not open the bank AI library", {
-                libraryKey: savedKey,
-                error: error instanceof Error ? error.message : String(error)
-            }, "StudyRecommendations");
-        }
-    }
+    const aiLibrary = await openBankAiLibrary(progressKey);
+    if (aiLibrary) return aiLibrary;
     try {
         const resolved = await resolveReferenceLibrary(bankPath);
         if (!resolved.library) return null;
@@ -11654,7 +11667,96 @@ function librarySuggestionContext(question, submitted, answerOptions) {
     return context;
 }
 
-function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTitle: initialArticleTitle, initialDocId: initialDocId, libraryConfig: libraryConfig, bankPath: bankPath, suggestionContext: suggestionContext}) {
+// ---- Library suggestion state ----
+const LIBRARY_SUGGESTION_LIMIT = 6;
+
+// Which library the suggestion search uses. A citation carries the exact
+// library its doc id belongs to, so it wins; otherwise the per-bank AI library
+// (`MM_qbank_ai_map`) wins over the bank's reference library mapping. The
+// bank's own database is never a candidate - a suggested item is a library
+// article.
+function chooseSuggestionLibrary({citationKey: citationKey, aiKey: aiKey, referenceKey: referenceKey} = {}) {
+    const clean = value => typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
+    const citation = clean(citationKey);
+    if (citation) return {
+        libraryKey: citation,
+        source: "citation"
+    };
+    const ai = clean(aiKey);
+    if (ai) return {
+        libraryKey: ai,
+        source: "ai-map"
+    };
+    const reference = clean(referenceKey);
+    if (reference) return {
+        libraryKey: reference,
+        source: "reference"
+    };
+    return {
+        libraryKey: "",
+        source: ""
+    };
+}
+
+// Merge per-query library hits into one list, one row per doc id. The first
+// query wins a duplicate id, and a row without an id is dropped: the doc-id
+// guard can never allow it, so it would render as a suggestion that cannot
+// open.
+function mergeSuggestionHits(results) {
+    const merged = [], seen = new Set();
+    for (const rows of Array.isArray(results) ? results : []) {
+        for (const row of Array.isArray(rows) ? rows : []) {
+            if (!row || "object" != typeof row) continue;
+            const raw = row.id ?? row.docId;
+            const docId = null == raw ? "" : String(raw).trim();
+            if (!docId || seen.has(docId)) continue;
+            seen.add(docId), merged.push({
+                docId: docId,
+                title: row.title,
+                snippet: row.snippet
+            });
+        }
+    }
+    return merged;
+}
+
+// The suggestion section's state. Every cause gets its own message; the
+// generic empty line only ever means "the search ran and matched nothing".
+function suggestionStateFor({libraryKey: libraryKey, localQueries: localQueries, emptyReason: emptyReason, hitCount: hitCount, error: error, loading: loading} = {}) {
+    const queries = Array.isArray(localQueries) ? localQueries.filter(query => "string" == typeof query && query.trim()) : [];
+    if (!libraryKey) return {
+        status: "no-library",
+        message: "Choose a library to see related articles",
+        detail: "AI tab library selector, or Settings → Preferences → Reference library"
+    };
+    if (!queries.length) return {
+        status: "no-query",
+        message: "Not enough question text to search",
+        detail: ""
+    };
+    if (error) return {
+        status: "error",
+        message: "Could not search the library",
+        detail: String(error)
+    };
+    if (loading) return {
+        status: "loading",
+        message: "Finding related articles…",
+        detail: ""
+    };
+    if (!(Number(hitCount) > 0)) return {
+        status: "empty",
+        message: "No related articles found",
+        detail: ""
+    };
+    return {
+        status: "ready",
+        message: "",
+        detail: ""
+    };
+}
+
+function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTitle: initialArticleTitle, initialDocId: initialDocId, libraryConfig: libraryConfig, bankPath: bankPath, suggestionContext: suggestionContext, progressKey: progressKey}) {
     const {isDark: isDark} = pt(), [libraryDbId, setLibraryDbId] = i.useState(null), [tocEntries, setTocEntries] = i.useState([]), [currentArticle, setCurrentArticle] = i.useState(null), [isLoading, setIsLoading] = i.useState(!1), [progressMessage, setProgressMessage] = i.useState(null), libraryResourceIdRef = i.useRef(null), [tocBreadcrumbPath, setTocBreadcrumbPath] = i.useState([]), [librarySearchQuery, setLibrarySearchQuery] = i.useState(""), [librarySearchResults, setLibrarySearchResults] = i.useState([]), [isSearchingLibrary, setIsSearchingLibrary] = i.useState(!1), [isSearchBarOpen, setIsSearchBarOpen] = i.useState(!1), [isImageViewerOpen, setIsImageViewerOpen] = i.useState(!1), [clickedImage, setClickedImage] = i.useState(null), [isSelectionToolbarVisible, setIsSelectionToolbarVisible] = i.useState(!1), [selectionPopoverPosition, setSelectionPopoverPosition] = i.useState({
         x: 0,
         y: 0
@@ -11670,7 +11772,9 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
     // search runs through the same confined library session as the TOC, and
     // the guard snapshots what the shaped list may open.
     const suggestionKey = i.useMemo(() => JSON.stringify(suggestionContext || null), [ suggestionContext ]), suggestionQuery = i.useMemo(() => buildLibrarySuggestionQuery(suggestionContext || {}), [ suggestionKey ]), [suggestionState, setSuggestionState] = i.useState({
-        status: "idle",
+        status: "",
+        message: "",
+        detail: "",
         items: [],
         groups: []
     }), suggestionLibraryKey = libraryDbId ? String(libraryDbId) : null, suggestionGuard = i.useMemo(() => createAllowedDocIdGuard(suggestionState.items, suggestionLibraryKey), [ suggestionState.items, suggestionLibraryKey ]);
@@ -11726,35 +11830,61 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
                 await ft.initialize();
                 // A citation carries the exact library it was grounded in: use it
                 // as-is and never re-resolve the bank's linked library.
-                if (libraryConfig) {
-                    const libraryId = String(libraryConfig.id);
+                const citationKey = libraryConfig ? String(libraryConfig.id) : "";
+                // The per-bank AI library is the same one the AI tab shows; it is
+                // used only when it is installed. Never the bank's own database.
+                const aiLibrary = citationKey ? null : await openBankAiLibrary(progressKey);
+                if (cancelled) return;
+                const resolved = citationKey || aiLibrary ? null : await resolveReferenceLibrary(bankPath);
+                if (cancelled) return;
+                const choice = chooseSuggestionLibrary({
+                    citationKey: citationKey,
+                    aiKey: aiLibrary?.libraryKey || "",
+                    referenceKey: resolved?.library ? String(resolved.library.id) : ""
+                });
+                at.info("Suggestion library resolved", {
+                    source: choice.source || "none",
+                    libraryKey: choice.libraryKey
+                }, "ArticleReaderModal");
+                if (!choice.libraryKey) {
+                    return void setLibraryState({
+                        status: resolved?.identity?.key ? "unmapped" : "missing",
+                        publisher: resolved?.identity?.label || ""
+                    });
+                }
+                if ("citation" === choice.source) {
                     let config = null;
                     try {
-                        config = ft.getConfig(libraryId);
+                        config = ft.getConfig(choice.libraryKey);
                     } catch (_) {
                         config = null;
                     }
                     if (!config) ft.registerDatabase(libraryConfig);
                     if (cancelled) return;
-                    libraryResourceIdRef.current = libraryId;
+                    libraryResourceIdRef.current = choice.libraryKey;
                     return void (setLibraryState({
                         status: "ready",
                         publisher: "",
-                        libraryName: libraryConfig.name || libraryId,
-                        source: "ai"
-                    }), setLibraryDbId(libraryId));
+                        libraryName: libraryConfig.name || choice.libraryKey,
+                        source: "citation"
+                    }), setLibraryDbId(choice.libraryKey));
                 }
-                // The library is the one the user linked to this bank's publisher
-                // (Preferences → Reference library). No "first registered library".
-                const resolved = await resolveReferenceLibrary(bankPath);
-                if (cancelled) return;
-                if (!resolved.library) {
-                    return void setLibraryState({
-                        status: resolved.identity.key ? "unmapped" : "missing",
-                        publisher: resolved.identity.label || ""
-                    });
+                if ("ai-map" === choice.source) {
+                    try {
+                        const manifest = await st.getResourceManifest(String(choice.libraryKey));
+                        libraryResourceIdRef.current = manifest?.resourceId || String(choice.libraryKey);
+                    } catch (_) {
+                        libraryResourceIdRef.current = String(choice.libraryKey);
+                    }
+                    if (cancelled) return;
+                    return void (setLibraryState({
+                        status: "ready",
+                        publisher: "",
+                        libraryName: aiLibrary.libraryName,
+                        source: "ai-map"
+                    }), setLibraryDbId(aiLibrary.libraryDbId));
                 }
-                const resource = resolved.libraryResource, libraryId = String(resolved.library.id);
+                const resource = resolved.libraryResource, libraryId = choice.libraryKey;
                 let config = null;
                 try {
                     config = ft.getConfig(libraryId);
@@ -11783,7 +11913,7 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
                     status: "ready",
                     publisher: resolved.identity.label || "",
                     libraryName: resolved.library.name,
-                    source: resolved.source
+                    source: "reference"
                 }), setLibraryDbId(libraryId);
             } catch (error) {
                 at.error("Failed to resolve the reference library", {
@@ -11796,7 +11926,7 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
         return () => {
             cancelled = !0;
         };
-    }, [ isOpen, bankPath, libraryConfig ]), i.useEffect(() => {
+    }, [ isOpen, bankPath, libraryConfig, progressKey ]), i.useEffect(() => {
         libraryDbId && (async () => {
             setIsLoading(!0), setProgressMessage("Loading library database…");
             try {
@@ -11812,11 +11942,19 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
         })();
     }, [ libraryDbId ]);
     // Suggestions are best-effort: a failed or empty search shows a quiet line
-    // and the normal TOC browsing below stays fully usable.
+    // and the normal TOC browsing below stays fully usable. The Rust search
+    // ANDs the words of one query (or treats it as one LIKE phrase), so each
+    // derived term is searched as its own query and the hits are merged.
     i.useEffect(() => {
-        if (!isOpen || !libraryDbId || !suggestionQuery.localQuery) {
+        if (!isOpen) return;
+        const localQueries = Array.isArray(suggestionQuery.localQueries) ? suggestionQuery.localQueries : [], libraryKey = suggestionLibraryKey;
+        if (!libraryDbId || !localQueries.length) {
             setSuggestionState({
-                status: "idle",
+                ...suggestionStateFor({
+                    libraryKey: libraryKey,
+                    localQueries: localQueries,
+                    emptyReason: suggestionQuery.emptyReason
+                }),
                 items: [],
                 groups: []
             });
@@ -11824,36 +11962,60 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
         }
         let cancelled = !1;
         setSuggestionState({
-            status: "loading",
+            ...suggestionStateFor({
+                libraryKey: libraryKey,
+                localQueries: localQueries,
+                loading: true
+            }),
             items: [],
             groups: []
         });
         (async () => {
+            const results = [];
             try {
-                const hits = await ft.search(libraryDbId, suggestionQuery.localQuery, 10);
+                for (const query of localQueries) {
+                    if (cancelled) return;
+                    const hits = await ft.search(libraryDbId, query, 10), rows = Array.isArray(hits) ? hits : [];
+                    results.push(rows);
+                    at.info("Library suggestion search", {
+                        query: query,
+                        hitCount: rows.length,
+                        libraryKey: libraryKey
+                    }, "ArticleReaderModal");
+                    if (mergeSuggestionHits(results).length >= LIBRARY_SUGGESTION_LIMIT) break;
+                }
                 if (cancelled) return;
-                const local = (Array.isArray(hits) ? hits : []).map(hit => {
-                    const title = String(hit?.title || ""), haystack = `${title} ${String(hit?.snippet || "")}`.toLowerCase();
+                const merged = mergeSuggestionHits(results), local = merged.map(hit => {
+                    const title = String(hit.title || ""), haystack = `${title} ${String(hit.snippet || "")}`.toLowerCase();
                     return {
-                        docId: hit?.id ?? hit?.docId,
+                        docId: hit.docId,
                         title: title,
                         kind: "search",
                         sources: [ "search" ],
                         matchedTerms: suggestionQuery.terms.filter(term => haystack.includes(String(term).toLowerCase()))
                     };
                 });
-                const shaped = shapeLibraryCandidates({ local: local }, { limit: 6 });
+                const shaped = shapeLibraryCandidates({ local: local }, { limit: LIBRARY_SUGGESTION_LIMIT });
                 setSuggestionState({
-                    status: shaped.items.length > 0 ? "ready" : "empty",
+                    ...suggestionStateFor({
+                        libraryKey: libraryKey,
+                        localQueries: localQueries,
+                        hitCount: merged.length
+                    }),
                     items: shaped.items,
                     groups: shaped.groups
                 });
             } catch (error) {
                 if (cancelled) return;
                 at.warn("Library suggestions failed", {
-                    error: error
+                    error: error,
+                    libraryKey: libraryKey
                 }, "ArticleReaderModal"), setSuggestionState({
-                    status: "error",
+                    ...suggestionStateFor({
+                        libraryKey: libraryKey,
+                        localQueries: localQueries,
+                        error: error instanceof Error ? error.message : String(error)
+                    }),
                     items: [],
                     groups: []
                 });
@@ -12593,7 +12755,7 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
                         children: e.text
                     }, t))
                 }) ]
-            }), suggestionQuery.localQuery && s.jsxs("div", {
+            }), (suggestionQuery.localQueries.length > 0 || "no terms" === suggestionQuery.emptyReason) && s.jsxs("div", {
                 className: "library-suggestions px-3 py-2 shrink-0",
                 style: {
                     borderBottom: `1px solid ${windowBorderColor}`,
@@ -12636,18 +12798,15 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
                             }) ]
                         }) ]
                     }, `${item.source}-${item.docId || item.pmid || index}`))
-                }) : "idle" === suggestionState.status || "loading" === suggestionState.status ? s.jsx("p", {
+                }) : s.jsxs("p", {
                     className: "text-xs",
                     style: {
                         color: mutedFgColor
                     },
-                    children: "Finding related articles…"
-                }) : s.jsx("p", {
-                    className: "text-xs",
-                    style: {
-                        color: mutedFgColor
-                    },
-                    children: "No related articles found"
+                    children: [ suggestionState.message || "Finding related articles…", suggestionState.detail && s.jsxs("span", {
+                        className: "block opacity-70 mt-0.5",
+                        children: [ suggestionState.detail ]
+                    }) ]
                 }) ]
             }), s.jsxs("div", {
                 className: "flex flex-1 overflow-hidden relative",
@@ -16161,7 +16320,8 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                 initialArticleTitle: libraryArticleTitle,
                 initialDocId: citationTarget?.docId,
                 libraryConfig: citationTarget?.config,
-                bankPath: dbPath
+                bankPath: dbPath,
+                progressKey: progressKey
             }) ]
         });
     }
@@ -16866,6 +17026,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             initialDocId: citationTarget?.docId,
             libraryConfig: citationTarget?.config,
             bankPath: dbPath,
+            progressKey: progressKey,
             suggestionContext: librarySuggestionContext(currentQuestion, isAnswered || submittedInExam[currentQuestionIndex], currentAnswerOptions)
         }) ]
     });
@@ -21821,7 +21982,8 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                 initialArticleTitle: libraryArticleTitle,
                 initialDocId: citationTarget?.docId,
                 libraryConfig: citationTarget?.config,
-                bankPath: dbPath
+                bankPath: dbPath,
+                progressKey: progressKey
             }) ]
         });
     }
@@ -22608,6 +22770,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             initialDocId: citationTarget?.docId,
             libraryConfig: citationTarget?.config,
             bankPath: dbPath,
+            progressKey: progressKey,
             suggestionContext: librarySuggestionContext(currentQuestion, isAnswered || submittedInExam[currentQuestionIndex], currentAnswerOptions)
         }) ]
     });

@@ -14,28 +14,32 @@ function countOccurrences(src, snippet) {
   return src.split(snippet).length - 1;
 }
 
-test('ArticleReaderModal accepts initialDocId and libraryConfig', () => {
+test('ArticleReaderModal accepts initialDocId, libraryConfig and progressKey', () => {
   const src = readQbankSource();
 
   assert.match(
     src,
-    /function ArticleReaderModal\(\{isOpen: isOpen, onClose: onClose, initialArticleTitle: initialArticleTitle, initialDocId: initialDocId, libraryConfig: libraryConfig, bankPath: bankPath, suggestionContext: suggestionContext\}\)/
+    /function ArticleReaderModal\(\{isOpen: isOpen, onClose: onClose, initialArticleTitle: initialArticleTitle, initialDocId: initialDocId, libraryConfig: libraryConfig, bankPath: bankPath, suggestionContext: suggestionContext, progressKey: progressKey\}\)/
   );
 });
 
 test('a supplied libraryConfig is used directly and skips the linked-library lookup', () => {
   const src = readQbankSource();
-  const branchStart = src.indexOf('if (libraryConfig) {');
-  assert.notEqual(branchStart, -1, 'expected a libraryConfig branch in the resolution effect');
-  const branchEnd = src.indexOf('const resolved = await resolveReferenceLibrary(bankPath);', branchStart);
-  assert.notEqual(branchEnd, -1, 'expected the linked-library lookup after the branch');
+  const branchStart = src.indexOf('if ("citation" === choice.source) {');
+  assert.notEqual(branchStart, -1, 'expected a citation branch in the resolution effect');
+  const branchEnd = src.indexOf('if ("ai-map" === choice.source) {', branchStart);
+  assert.notEqual(branchEnd, -1, 'expected the AI-map branch after the citation branch');
   const branch = src.slice(branchStart, branchEnd);
 
-  assert.match(branch, /ft\.getConfig\(libraryId\)/, 'should check whether the library is already registered');
+  assert.match(branch, /ft\.getConfig\(choice\.libraryKey\)/, 'should check whether the library is already registered');
   assert.match(branch, /ft\.registerDatabase\(libraryConfig\)/, 'should register the supplied config when needed');
-  assert.match(branch, /setLibraryDbId\(libraryId\)/, 'should set the db id to the supplied config id');
-  assert.match(branch, /libraryName: libraryConfig\.name \|\| libraryId/, 'should report the library name');
-  assert.match(branch, /return void/, 'should return before resolveReferenceLibrary runs');
+  assert.match(branch, /setLibraryDbId\(choice\.libraryKey\)/, 'should set the db id to the supplied config id');
+  assert.match(branch, /libraryName: libraryConfig\.name \|\| choice\.libraryKey/, 'should report the library name');
+  assert.match(branch, /return void/, 'should return before the AI map or the linked library is read');
+
+  // A citation wins over both fallbacks: neither is even queried when one is supplied.
+  assert.match(src, /const aiLibrary = citationKey \? null : await openBankAiLibrary\(progressKey\)/);
+  assert.match(src, /const resolved = citationKey \|\| aiLibrary \? null : await resolveReferenceLibrary\(bankPath\)/);
 });
 
 test('initialDocId opens the exact document by id, never by title search', () => {
