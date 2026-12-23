@@ -1,9 +1,15 @@
 // qbank-navigator-autoscroll.test.cjs - the question-number grid follows the
 // current question instead of staying where it was.
 //
-// qbank.js imports the real vendor facade at load time, so the effect is
-// extracted from source and run against fake grid/button nodes: source anchors
-// prove the wiring, the extracted effect proves the rules.
+// qbank.js imports the real vendor facade at load time, so the effect and its
+// scroll helpers are extracted from source and run against fake DOM nodes:
+// source anchors prove the wiring, the extracted effect proves which element
+// actually receives the scroll.
+//
+// The layout matters: on wide screens the 60px number column is the scroll
+// box, but on phones the column lives inside the drawer's own scroll wrapper
+// and never overflows itself. The effect must scroll whichever ancestor
+// really scrolls, never the page, never steal focus.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -26,118 +32,210 @@ const navigator = (src) =>
 const followEffect = (src) =>
   sliceBetween(src, '// Keep the current question visible', '}, [ currentQuestion ]);');
 
-// ---- extract the effect --------------------------------------------------
+// ---- extract the effect + its helpers -------------------------------------
 
-function loadFollow() {
-  const effect = followEffect(readQbank());
-  const body = effect.match(/i\.useEffect\(\(\) => \{([\s\S]*)\n    $/);
-  assert.ok(body, 'the follow effect is present');
-  // eslint-disable-next-line no-new-func
-  return new Function('gridRef', 'currentButtonRef', body[1]);
+function extractHelpers(src) {
+  const names = [ 'nearestScrollableAncestor', 'nearestBlockScrollDelta', 'scrollBehaviorForReducedMotion' ];
+  const chunks = names.map((name) => {
+    const match = src.match(new RegExp(`^function ${name}\\([\\s\\S]*?^\\}$`, 'm'));
+    assert.ok(match, `qbank.js must declare ${name}`);
+    return match[0];
+  });
+  return new Function(`${chunks.join('\n')}\nreturn { ${names.join(', ')} };`)();
 }
 
-// ---- fake grid -----------------------------------------------------------
+function loadFollow() {
+  const src = readQbank();
+  const effect = followEffect(src);
+  const body = effect.match(/i\.useEffect\(\(\) => \{([\s\S]*)\n    $/);
+  assert.ok(body, 'the follow effect is present');
+  const { nearestScrollableAncestor, nearestBlockScrollDelta, scrollBehaviorForReducedMotion } = extractHelpers(src);
+  // eslint-disable-next-line no-new-func
+  const follow = new Function(
+    'nearestScrollableAncestor', 'nearestBlockScrollDelta', 'scrollBehaviorForReducedMotion',
+    `return (currentButtonRef) => {${body[1]}\n};`,
+  )(nearestScrollableAncestor, nearestBlockScrollDelta, scrollBehaviorForReducedMotion);
+  return (button) => follow({ current: button });
+}
 
-function makeGrid({ clientHeight = 400, clientWidth = 60, scrollTop = 0, withScrollBy = true } = {}) {
-  const grid = {
+// ---- fake DOM ------------------------------------------------------------
+
+const fakeDoc = {};
+fakeDoc.body = { tag: 'body', ownerDocument: fakeDoc };
+
+function makeNode({ overflowY = 'visible', clientHeight = 0, scrollHeight = 0, parent = null, scrollBy = true } = {}) {
+  const node = {
+    overflowY,
     clientHeight,
-    clientWidth,
-    scrollTop,
+    clientWidth: 60,
+    scrollHeight,
+    scrollTop: 0,
     scrollByCalls: [],
+    parentElement: parent,
+    ownerDocument: fakeDoc,
     getBoundingClientRect() {
       return { top: 0, left: 0, bottom: this.clientHeight, right: this.clientWidth };
     },
   };
-  if (withScrollBy) {
-    grid.scrollBy = function scrollBy(options) {
+  if (scrollBy) {
+    node.scrollBy = function scrollBy(options) {
       this.scrollByCalls.push(options);
       this.scrollTop += options.top;
     };
   }
-  return grid;
+  return node;
 }
 
-function makeButton({ top = 0, bottom = 32 } = {}) {
-  return { getBoundingClientRect: () => ({ top, bottom }) };
+function makeButton({ top = 0, bottom = 32, parent = null } = {}) {
+  return { parentElement: parent, getBoundingClientRect: () => ({ top, bottom }) };
 }
 
-function run({ grid = makeGrid(), button = makeButton(), reducedMotion = false } = {}) {
-  const previous = globalThis.matchMedia;
+function run({ button, reducedMotion = false, withComputedStyle = true } = {}) {
+  const previousMatchMedia = globalThis.matchMedia;
+  const previousComputedStyle = globalThis.getComputedStyle;
   globalThis.matchMedia = () => ({ matches: reducedMotion });
+  if (withComputedStyle) globalThis.getComputedStyle = (node) => ({ overflowY: node.overflowY });
   try {
-    const follow = loadFollow();
-    follow({ current: grid }, { current: button });
-    return grid;
+    loadFollow()(button);
   } finally {
-    if (previous === undefined) delete globalThis.matchMedia;
-    else globalThis.matchMedia = previous;
+    if (previousMatchMedia === undefined) delete globalThis.matchMedia;
+    else globalThis.matchMedia = previousMatchMedia;
+    if (previousComputedStyle === undefined) delete globalThis.getComputedStyle;
+    else globalThis.getComputedStyle = previousComputedStyle;
   }
 }
 
 // ---- behaviour -----------------------------------------------------------
 
-test('a current question below the viewport scrolls the grid down to it', () => {
-  const grid = run({ button: makeButton({ top: 380, bottom: 412 }) });
+test('the overflowing number column is the element that scrolls', () => {
+  const grid = makeNode({ overflowY: 'auto', clientHeight: 400, scrollHeight: 900 });
+  const button = makeButton({ top: 380, bottom: 412, parent: grid });
+
+  run({ button });
 
   assert.deepEqual(grid.scrollByCalls, [ { top: 12, behavior: 'smooth' } ]);
   assert.equal(grid.scrollTop, 12);
 });
 
-test('a current question above the viewport scrolls the grid up to it', () => {
-  const grid = run({ button: makeButton({ top: -40, bottom: -8 }) });
+test('a non-overflowing column hands the scroll to the drawer wrapper that really overflows', () => {
+  // Phone drawer: the grid is content-sized inside .h-full.overflow-y-auto.
+  const wrapper = makeNode({ overflowY: 'auto', clientHeight: 720, scrollHeight: 1280 });
+  const grid = makeNode({ overflowY: 'auto', clientHeight: 1280, scrollHeight: 1280, parent: wrapper });
+  const button = makeButton({ top: 900, bottom: 932, parent: grid });
 
-  assert.deepEqual(grid.scrollByCalls, [ { top: -40, behavior: 'smooth' } ]);
+  run({ button });
+
+  assert.equal(grid.scrollByCalls.length, 0, 'the non-scrolling grid must not be the target');
+  assert.deepEqual(wrapper.scrollByCalls, [ { top: 212, behavior: 'smooth' } ]);
 });
 
-test('a current question already in view leaves the grid alone', () => {
-  const grid = run({ button: makeButton({ top: 100, bottom: 132 }) });
+test('the nearest scrolling ancestor wins over an outer one', () => {
+  const outer = makeNode({ overflowY: 'auto', clientHeight: 300, scrollHeight: 900 });
+  const grid = makeNode({ overflowY: 'auto', clientHeight: 400, scrollHeight: 900, parent: outer });
+  const button = makeButton({ top: 380, bottom: 412, parent: grid });
+
+  run({ button });
+
+  assert.deepEqual(grid.scrollByCalls, [ { top: 12, behavior: 'smooth' } ]);
+  assert.equal(outer.scrollByCalls.length, 0);
+});
+
+test('the page body is never a scroll target', () => {
+  const body = fakeDoc.body;
+  body.overflowY = 'auto';
+  body.clientHeight = 700;
+  body.scrollHeight = 5000;
+  body.scrollByCalls = [];
+  body.scrollBy = function scrollBy(options) { this.scrollByCalls.push(options); };
+  const grid = makeNode({ overflowY: 'hidden', clientHeight: 1280, scrollHeight: 1280, parent: body });
+  const button = makeButton({ top: 900, bottom: 932, parent: grid });
+
+  run({ button });
+
+  assert.equal(body.scrollByCalls.length, 0);
+  delete body.overflowY;
+  delete body.scrollBy;
+  delete body.scrollByCalls;
+});
+
+test('a current question already in view leaves the container alone', () => {
+  const grid = makeNode({ overflowY: 'auto', clientHeight: 400, scrollHeight: 900 });
+  const button = makeButton({ top: 100, bottom: 132, parent: grid });
+
+  run({ button });
 
   assert.equal(grid.scrollByCalls.length, 0);
   assert.equal(grid.scrollTop, 0);
 });
 
 test('reduced motion makes the scroll instant', () => {
-  const grid = run({ button: makeButton({ top: 380, bottom: 412 }), reducedMotion: true });
+  const grid = makeNode({ overflowY: 'auto', clientHeight: 400, scrollHeight: 900 });
+  const button = makeButton({ top: 380, bottom: 412, parent: grid });
+
+  run({ button, reducedMotion: true });
 
   assert.deepEqual(grid.scrollByCalls, [ { top: 12, behavior: 'auto' } ]);
 });
 
-test('a collapsed grid (no layout) is left alone', () => {
-  const zeroHeight = run({ grid: makeGrid({ clientHeight: 0 }), button: makeButton({ top: 380, bottom: 412 }) });
-  const zeroWidth = run({ grid: makeGrid({ clientWidth: 0 }), button: makeButton({ top: 380, bottom: 412 }) });
+test('a collapsed container (no layout) is left alone', () => {
+  const zeroHeight = makeNode({ overflowY: 'auto', clientHeight: 0, scrollHeight: 900 });
+  const zeroWidth = makeNode({ overflowY: 'auto', clientHeight: 400, scrollHeight: 900 });
+  zeroWidth.clientWidth = 0;
+
+  run({ button: makeButton({ top: 380, bottom: 412, parent: zeroHeight }) });
+  run({ button: makeButton({ top: 380, bottom: 412, parent: zeroWidth }) });
 
   assert.equal(zeroHeight.scrollByCalls.length, 0);
-  assert.equal(zeroHeight.scrollTop, 0);
   assert.equal(zeroWidth.scrollByCalls.length, 0);
 });
 
-test('no grid or no current button is a no-op', () => {
-  const follow = loadFollow();
-  const grid = makeGrid();
+test('no current button or nothing scrollable is a no-op', () => {
+  const grid = makeNode({ overflowY: 'visible', clientHeight: 400, scrollHeight: 900 });
 
-  follow({ current: null }, { current: makeButton({ top: 380, bottom: 412 }) });
-  follow({ current: grid }, { current: null });
+  run({ button: null });
+  run({ button: makeButton({ top: 380, bottom: 412, parent: grid }) });
 
   assert.equal(grid.scrollByCalls.length, 0);
 });
 
-test('without scrollBy the grid scrollTop is moved directly', () => {
-  const grid = run({ grid: makeGrid({ withScrollBy: false }), button: makeButton({ top: 380, bottom: 412 }) });
+test('without scrollBy the container scrollTop is moved directly', () => {
+  const grid = makeNode({ overflowY: 'auto', clientHeight: 400, scrollHeight: 900, scrollBy: false });
+  const button = makeButton({ top: 380, bottom: 412, parent: grid });
+
+  run({ button });
 
   assert.equal(grid.scrollTop, 12);
 });
 
 // ---- source anchors ------------------------------------------------------
 
-test('source: grid/current-button refs are wired and the effect follows currentQuestion', () => {
+test('source: the follow effect discovers the scroller from the current button', () => {
   const src = readQbank();
-  const ui = navigator(src);
   const effect = followEffect(src);
 
-  assert.match(ui, /ref: gridRef/);
-  assert.match(ui, /ref: isCurrent \? currentButtonRef : null/);
-  assert.match(ui, /\}, \[ currentQuestion \]\);/);
-  assert.match(effect, /prefers-reduced-motion: reduce/);
-  assert.match(effect, /clientHeight === 0 \|\| grid\.clientWidth === 0/);
+  assert.match(effect, /nearestScrollableAncestor\(button\)/);
+  assert.match(effect, /nearestBlockScrollDelta\(scroller\.getBoundingClientRect\(\), button\.getBoundingClientRect\(\), scroller\.clientHeight\)/);
+  assert.match(effect, /scrollBehaviorForReducedMotion\(/);
+  assert.match(navigator(src), /\}, \[ currentQuestion \]\);/);
   assert.doesNotMatch(effect, /\.focus\(/, 'scrolling must never steal focus');
+  assert.doesNotMatch(effect, /scrollIntoView|window\.scroll|document\.documentElement/, 'the page must never scroll');
+});
+
+test('source: the number column carries the overflow and its rows do not shrink', () => {
+  const ui = navigator(readQbank());
+
+  // The 60px column is the wide-screen scroll box...
+  assert.match(ui, /className: "w-\[60px\] flex flex-col border-r shrink-0 nbme-sidebar-scroll overflow-y-auto"/);
+  // ...and the rows keep their 32px height instead of shrinking to fit, which
+  // is what left the column with almost no overflow to follow.
+  assert.match(ui, /h-\[32px\] shrink-0 text-sm/);
+  assert.match(ui, /ref: isCurrent \? currentButtonRef : null/);
+});
+
+test('source: the phone drawer wrapper is the ancestor that overflows', () => {
+  const src = readQbank();
+  const drawer = sliceBetween(src, 'className: "fixed left-0 top-0 bottom-0 z-50 md:hidden w-[60px]', '}), s.jsx(Rt, {');
+
+  assert.match(drawer, /className: "h-full overflow-y-auto"/);
+  assert.match(drawer, /s\.jsx\(QuestionNavigatorGrid, \{/);
 });
