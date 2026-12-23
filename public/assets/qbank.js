@@ -112,7 +112,7 @@ import { bankIdentity as bankIdentity, listReaderLibraries as listReaderLibrarie
 import { readAppearanceMap as readAppearanceMap, resolveAppearanceChoice as resolveAppearanceChoice, DEFAULT_APPEARANCE as DEFAULT_APPEARANCE } from "./qbank-appearance-map.js";
 
 import { getQbankSessionMaxQuestions as getQbankSessionMaxQuestions, readTopicFilterEnabled as readTopicFilterEnabled } from "./qbank-session-prefs.js";
-import { answerIndexForKey as mmAnswerIndexForKey, onOpenSettings as mmOnOpenSettings, getGoToBuffer as mmGetGoToBuffer, setGoToBuffer as mmSetGoToBuffer } from "./app-shortcuts.js";
+import { answerIndexForKey as mmAnswerIndexForKey, onOpenSettings as mmOnOpenSettings, onAppBack as mmOnAppBack, getGoToBuffer as mmGetGoToBuffer, setGoToBuffer as mmSetGoToBuffer } from "./app-shortcuts.js";
 
 import { MINGMING_PAGE_THEMES, MINGMING_PAGE_THEME_LABELS, MINGMING_PAGE_THEME_SWATCHES, getPageThemeCssVars, buildPageThemeOptions, normalizePageTheme, readPageTheme, writePageTheme } from "./page-themes.js";
 
@@ -7814,6 +7814,16 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
             }));
         }
     };
+    // Shared by the review bar's "Back to Results" button and the desktop
+    // Alt+← shortcut, so both leave review the same way.
+    const exitReviewMode = () => {
+        setIsReviewMode(!1), setReviewQueue([]), setReviewPosition(0), setShowResults(!0);
+    };
+    i.useEffect(() => mmOnAppBack(() => {
+        if (isReviewMode) { exitReviewMode(); return !0; }
+        if (onHome) { onHome(); return !0; }
+        return !1;
+    }), [ isReviewMode, onHome ]);
     if (!currentQuestion || isResuming) return s.jsx(yt, {
         text: isResuming ? "Resuming Session" : "Loading Question",
         fullScreen: !0
@@ -8011,9 +8021,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                     },
                     children: "Next"
                 }), s.jsx("button", {
-                    onClick: () => {
-                        setIsReviewMode(!1), setReviewQueue([]), setReviewPosition(0), setShowResults(!0);
-                    },
+                    onClick: exitReviewMode,
                     className: "px-3 py-1 rounded text-sm ml-2",
                     style: {
                         backgroundColor: "rgba(255,255,255,0.3)"
@@ -16272,6 +16280,14 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         const e = parseMediaList(currentQuestion?.other_medias);
         return e.images.length > 0 || e.video.length > 0;
     })() || currentQuestion?.question_text?.includes("<img"));
+    // Desktop Alt+← mirrors the chrome Back button: in review it returns to
+    // the results first (same exitReviewMode the status bar calls), otherwise
+    // it leaves the session through onHome.
+    i.useEffect(() => mmOnAppBack(() => {
+        if (isReviewMode) { exitReviewMode(); return !0; }
+        if (onHome) { onHome(); return !0; }
+        return !1;
+    }), [ isReviewMode, onHome ]);
     if (isLoadingQuestions || isResuming) return s.jsx(yt, {
         text: isResuming ? "Resuming Session" : "Loading Questions",
         fullScreen: !0
@@ -21946,6 +21962,16 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             }));
         }
     };
+    // Shared by the status bar's "Back to Results" callback and the desktop
+    // Alt+← shortcut, so both leave review the same way.
+    const exitReviewMode = () => {
+        setIsReviewMode(!1), setReviewQueue([]), setReviewPosition(0), setShowResults(!0);
+    };
+    i.useEffect(() => mmOnAppBack(() => {
+        if (isReviewMode) { exitReviewMode(); return !0; }
+        if (onHome) { onHome(); return !0; }
+        return !1;
+    }), [ isReviewMode, onHome ]);
     if (isLoadingQuestions || isResuming) return s.jsx(yt, {
         text: isResuming ? "Resuming Session" : "Loading Questions",
         fullScreen: !0
@@ -22145,9 +22171,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                     }
                 } : goToNextQuestion,
                 isReviewMode: isReviewMode,
-                onBackToResults: () => {
-                    setIsReviewMode(!1), setReviewQueue([]), setReviewPosition(0), setShowResults(!0);
-                },
+                onBackToResults: exitReviewMode,
                 onShowImages: async () => {
                     const e = await (async () => {
                         if (!currentQuestion) return [];
