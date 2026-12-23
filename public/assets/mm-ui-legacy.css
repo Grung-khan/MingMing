@@ -2589,8 +2589,10 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
 .mm-update-card {
   width: 100%;
   max-width: 560px;
-  max-height: 80vh;
-  overflow: auto;
+  max-height: min(80vh, 720px);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
   padding: 20px;
   border: 1px solid var(--border-color);
   border-radius: 12px;
@@ -2603,6 +2605,7 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
   align-items: center;
   gap: 12px;
   margin-bottom: 12px;
+  flex-shrink: 0;
 }
 .mm-update-icon {
   display: flex;
@@ -2626,8 +2629,10 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
   color: var(--text-secondary);
 }
 .mm-update-notes {
-  max-height: 320px;
-  overflow: auto;
+  max-height: none;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
   margin-bottom: 16px;
   padding: 14px;
   border: 1px solid var(--border-color);
@@ -2636,14 +2641,62 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
   color: var(--text-secondary);
   font-size: 13px;
   line-height: 1.55;
-  white-space: pre-wrap;
+  white-space: normal;
   overflow-wrap: anywhere;
+}
+/* Markdown rendered inside the update notes: compact release-note typography. */
+.mm-update-notes .mm-update-md-p { margin: 0 0 8px; }
+.mm-update-notes .mm-update-md-heading {
+  margin: 12px 0 6px;
+  color: var(--text-primary);
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.mm-update-notes .mm-update-md-heading:first-child { margin-top: 0; }
+.mm-update-notes .mm-update-md-list { margin: 0 0 8px; padding-left: 20px; }
+.mm-update-notes .mm-update-md-list li { margin: 2px 0; }
+.mm-update-notes .mm-update-md-code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text-primary) 10%, var(--bg-primary));
+  color: var(--text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+.mm-update-notes .mm-update-md-pre {
+  margin: 0 0 8px;
+  padding: 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text-primary) 8%, var(--bg-primary));
+  overflow-x: auto;
+}
+.mm-update-notes .mm-update-md-pre .mm-update-md-code {
+  padding: 0;
+  background: none;
+}
+.mm-update-notes .mm-update-md-link {
+  color: var(--accent-primary);
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+.mm-update-notes .mm-update-md-quote {
+  margin: 0 0 8px;
+  padding-left: 10px;
+  border-left: 3px solid var(--border-color);
+  color: var(--text-secondary);
+}
+.mm-update-notes .mm-update-md-hr {
+  margin: 10px 0;
+  border: 0;
+  border-top: 1px solid var(--border-color);
 }
 .mm-update-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
+  flex-shrink: 0;
 }
 .mm-update-btn {
   padding: 9px 16px;

@@ -47,6 +47,28 @@ The retired `mm_update_last_check` key is no longer read.
   see-through.
 - Opaque surfaces in every theme; `z-index: 1000000` so the prompt sits above
   app dialogs.
+- **The changelog is rendered as markdown**, not plain text. The release body
+  is untrusted input, so `renderUpdateNotesMarkdown` (in
+  `update-checker.js`) escapes every text run before adding any markup, and
+  only `http(s)` link targets become anchors. Supported: headings, bold,
+  italic, inline code, fenced code, ordered/unordered lists, links,
+  blockquote and `hr`. Raw HTML, `javascript:` links and `data:` links can
+  never reach the DOM.
+- **Vertical sizing:** the card is capped at `min(80vh, 720px)` (constant
+  `UPDATE_MODAL_MAX_HEIGHT`) and laid out as a column; the changelog body
+  (`.mm-update-notes`) is the only scrolling region, so the title and the
+  action buttons stay visible. Width is unchanged (`max-width: 560px`).
+  `applyUpdateModalLayout` applies this contract, guarded by
+  `tests/electron/update-checker.test.cjs`.
+- The layout contract is applied from JS because the surface CSS lives in
+  `mm-ui-legacy.css`. Its `.mm-update-card` / `.mm-update-notes` rules should
+  be aligned when that file is next touched: `.mm-update-card` currently has
+  `max-height: 80vh; overflow: auto` (should be `max-height: min(80vh, 720px)`,
+  `overflow: hidden`, `display: flex`, `flex-direction: column`), and
+  `.mm-update-notes` has `max-height: 320px; white-space: pre-wrap` (should be
+  `max-height: none`, `flex: 1 1 auto`, `min-height: 0`, `overflow-y: auto`,
+  `white-space: normal`). Markdown elements carry `.mm-update-md-*` classes
+  for future typography rules.
 - Guarded by `tests/electron/update-checker.test.cjs`.
 
 ## Testing with a temporary release
