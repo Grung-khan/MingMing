@@ -14521,9 +14521,10 @@ function NbmeExplanationPanel({explanation: explanation, isHtml: isHtml = !0, se
     });
 }
 
-function QuestionStemAndChoices({questionText: questionText, choices: choices, selectedAnswer: selectedAnswer, onSelectAnswer: onSelectAnswer, onSubmit: onSubmit, submitted: submitted, correctAnswer: correctAnswer, percentCorrect: percentCorrect, timeSpent: timeSpent, fontSize: fontSize, isExamMode: isExamMode, isExamSubmitted: isExamSubmitted, instantSelection: instantSelection = !1, eliminatedAnswers: eliminatedAnswers, onToggleElimination: onToggleElimination, explanation: explanation, showInlineExplanation: showInlineExplanation, audioFiles: audioFiles = [], resourceId: resourceId, questionTextRef: questionTextRef, aiOverview: aiOverview, discipline: discipline, system: system, topic: topic, bankId: bankId, questionId: questionId, aiContent: aiContent, activeTab: activeTab, onTabChange: onTabChange, aiActions: aiActions, showQuestionStats: showQuestionStats = !0, panePercent: panePercent, versionYear: versionYear}) {
+function QuestionStemAndChoices({questionText: questionText, choices: choices, selectedAnswer: selectedAnswer, onSelectAnswer: onSelectAnswer, onSubmit: onSubmit, submitted: submitted, correctAnswer: correctAnswer, percentCorrect: percentCorrect, timeSpent: timeSpent, fontSize: fontSize, isExamMode: isExamMode, isExamSubmitted: isExamSubmitted, instantSelection: instantSelection = !1, scrollContainerRef: scrollContainerRef, answerReportRef: answerReportRef, eliminatedAnswers: eliminatedAnswers, onToggleElimination: onToggleElimination, explanation: explanation, showInlineExplanation: showInlineExplanation, audioFiles: audioFiles = [], resourceId: resourceId, questionTextRef: questionTextRef, aiOverview: aiOverview, discipline: discipline, system: system, topic: topic, bankId: bankId, questionId: questionId, aiContent: aiContent, activeTab: activeTab, onTabChange: onTabChange, aiActions: aiActions, showQuestionStats: showQuestionStats = !0, panePercent: panePercent, versionYear: versionYear}) {
     const showAnswerFeedback = submitted && !isExamMode, isCorrectAnswerSelected = showAnswerFeedback && selectedAnswer === correctAnswer, isAnswerLocked = submitted || isExamSubmitted;
     return s.jsx("div", {
+        ref: scrollContainerRef,
         className: "flex-1 overflow-auto p-4 sm:p-6 lg:p-8 min-w-0",
         style: {
             backgroundColor: "var(--nbme-bg)",
@@ -14699,6 +14700,7 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                     }, e.key);
                 })
             }), isAnswerLocked ? showAnswerFeedback ? s.jsx("div", {
+                ref: answerReportRef,
                 className: "border rounded-sm p-4 max-w-[500px]",
                 style: {
                     borderColor: "var(--nbme-border)"
@@ -14925,6 +14927,25 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
         })
     });
     var legacyUnusedVarM;
+}
+
+// Smallest scroll that reveals the whole target inside its container. A
+// target taller than the viewport aligns to its top (block start), so the
+// header is the part that stays visible. 0 = already fully visible.
+function nearestBlockScrollDelta(containerRect, targetRect, viewportHeight) {
+    if (!containerRect || !targetRect) return 0;
+    const height = Number.isFinite(Number(viewportHeight)) ? Number(viewportHeight) : Number(containerRect.height) || 0;
+    const above = targetRect.top - containerRect.top, below = targetRect.bottom - containerRect.top - height;
+    if (targetRect.bottom - targetRect.top >= height) return above;
+    if (above < 0) return above;
+    if (below > 0) return below;
+    return 0;
+}
+
+// Motion preference for programmatic scrolling: instant when the user asked
+// for reduced motion, smooth otherwise.
+function scrollBehaviorForReducedMotion(reduced) {
+    return reduced ? "auto" : "smooth";
 }
 
 function QuestionNavigatorGrid({totalQuestions: totalQuestions, currentQuestion: currentQuestion, onSelectQuestion: onSelectQuestion, flaggedQuestions: flaggedQuestions, strikethroughQuestions: strikethroughQuestions, answeredQuestions: answeredQuestions, submittedQuestions: submittedQuestions, correctQuestions: correctQuestions, showResults: showResults, isExamMode: isExamMode}) {
@@ -15212,7 +15233,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
     bankId && platform && ut.registerBankPlatform(bankId.toString(), platform);
     const isNarrow = isMobile && !isTablet;
     pt();
-    const {user: user} = et(), userId = user?.id || "anonymous", questionContentRef = i.useRef(null), rootRef = i.useRef(null), createdObjectUrlsRef = i.useRef([]), questionLoadGuardRef = i.useRef(!1), elapsedTimeRef = i.useRef(0), questionStartRef = i.useRef(Date.now()), prevQuestionIndexRef = i.useRef(null), activeSessionIdRef = i.useRef(null), currentQuestionIndexRef = i.useRef(0), showResultsRef = i.useRef(!1), questionOrderRef = i.useRef(null), requestedOrderRef = i.useRef([]), resumeOrderRef = i.useRef(null), sessionStartedRef = i.useRef(!1), transientStateRef = i.useRef(readTransientCache(sessionId)), transientRestoredRef = i.useRef(!1), uiSettingsRef = i.useRef({
+    const {user: user} = et(), userId = user?.id || "anonymous", questionContentRef = i.useRef(null), questionPaneScrollRef = i.useRef(null), answerReportRef = i.useRef(null), answerScrollHandledRef = i.useRef(new Set), answerScrollSuppressRef = i.useRef(!1), rootRef = i.useRef(null), createdObjectUrlsRef = i.useRef([]), questionLoadGuardRef = i.useRef(!1), elapsedTimeRef = i.useRef(0), questionStartRef = i.useRef(Date.now()), prevQuestionIndexRef = i.useRef(null), activeSessionIdRef = i.useRef(null), currentQuestionIndexRef = i.useRef(0), showResultsRef = i.useRef(!1), questionOrderRef = i.useRef(null), requestedOrderRef = i.useRef([]), resumeOrderRef = i.useRef(null), sessionStartedRef = i.useRef(!1), transientStateRef = i.useRef(readTransientCache(sessionId)), transientRestoredRef = i.useRef(!1), uiSettingsRef = i.useRef({
         fontSize: 15,
         colorTheme: "app",
         defaultHighlighter: "#fff59d",
@@ -15945,6 +15966,8 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     for (const [ index, key ] of Object.entries(restored)) void 0 === r[index] && (r[index] = key);
                 }
                 f = usmleConfig ? i >= 0 ? Math.min(i + 1, questions.length - 1) : 0 : null != g && g > 0 ? Math.min(g, questions.length - 1) : i >= 0 ? Math.min(i + 1, questions.length - 1) : 0;
+                // Restored (answered) rows are not an answer transition: no report scroll on resume.
+                Object.keys(a).length > 0 && (answerScrollSuppressRef.current = !0),
                 setSelectedAnswerByIndex(r), setAnsweredByIndex(a), setMarkedQuestionIndexes(n), setTimeSpentByIndex(o), setCurrentQuestionIndex(f), setActiveSessionId(resumeSessionId), setFinalTotalTime(h);
                 // Rebuild the whole per-question result list (all blocks, not just this
                 // one) so a resumed exam still has a score report and block review:
@@ -16187,6 +16210,26 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             if (sr) { sr.scrollTop = 0; sr.querySelectorAll(".overflow-y-auto,.overflow-auto").forEach(e => { e.scrollTop = 0; }); }
         }
     }, [ currentQuestionIndex, answeredByIndex ]), i.useEffect(() => {
+        // After a question is answered, bring the report under the choices
+        // (correct/incorrect, time) into view inside the question pane's own
+        // scroller - nearest-block, never the window, never a focus move. The
+        // same container serves the one-column layout, so both are covered.
+        // Review navigation is not an answer transition.
+        if (!isAnswered || isReviewMode) return;
+        const key = `${currentQuestionIndex}:${currentQuestion?.id ?? ""}`;
+        if (answerScrollSuppressRef.current) return answerScrollSuppressRef.current = !1, void answerScrollHandledRef.current.add(key);
+        if (answerScrollHandledRef.current.has(key)) return;
+        const container = questionPaneScrollRef.current, report = answerReportRef.current;
+        if (!container || !report) return;
+        answerScrollHandledRef.current.add(key);
+        const delta = nearestBlockScrollDelta(container.getBoundingClientRect(), report.getBoundingClientRect(), container.clientHeight);
+        if (0 === delta) return;
+        const behavior = scrollBehaviorForReducedMotion("function" == typeof globalThis?.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches);
+        "function" == typeof container.scrollBy ? container.scrollBy({
+            top: delta,
+            behavior: behavior
+        }) : container.scrollTop += delta;
+    }, [ isAnswered, currentQuestionIndex, currentQuestion?.id, isReviewMode ]), i.useEffect(() => {
         if (currentQuestion?.other_medias) {
             const e = parseMediaList(currentQuestion.other_medias);
             setQuestionAudioFiles(e.audio), setExplanationAudioFiles(e.audio);
@@ -16953,6 +16996,8 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     questionId: currentQuestion.question_id,
                     showQuestionStats: uiSettings.showQuestionStats,
                     panePercent: nbmeSplitPaneVisible ? 100 - nbmeSplitPanePercent : void 0,
+                    scrollContainerRef: questionPaneScrollRef,
+                    answerReportRef: answerReportRef,
                     aiContent: aiTabEnabled ? s.jsx(AiTabContent, {
                         ...aiTabProps,
                         mode: "inline"
