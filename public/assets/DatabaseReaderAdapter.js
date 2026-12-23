@@ -67,7 +67,8 @@ import { Switch as wt } from "./switch.js";
 
 import { MINGMING_PAGE_THEMES, getPageThemeCssVars, buildPageThemeOptions, normalizePageTheme, readPageTheme, writePageTheme } from "./page-themes.js";
 
-import { onOpenSettings as onOpenSettings, dispatchOpenSettings as dispatchOpenSettings, onAppBack as onAppBack } from "./app-shortcuts.js";
+import { onOpenSettings as onOpenSettings, dispatchOpenSettings as dispatchOpenSettings, onAppBack as onAppBack, isTypingTarget as isAppShortcutTypingTarget, isDesktopShortcutPlatform as isAppShortcutDesktop, highlightDeletionAtSelection } from "./app-shortcuts.js";
+import { readKeyboardCaretEnabled } from "./keyboard-caret.js";
 import { expandRangeToWord, readHighlightFullWords, readHighlightToolbarLayout, HIGHLIGHT_TOOLBAR_LAYOUT, recordHighlightColor, readHighlightToolbarColors, HIGHLIGHT_COLORS } from "./highlight-word.js";
 
 function useDebouncedValue(e, t = 300) {
@@ -6392,7 +6393,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         const isAndroid = "android" === (de?.getPlatform ? de.getPlatform() : "") || (!!window.__TAURI__ && /android/i.test(navigator.userAgent));
         let cleanup, handled = !1, unmounted = !1;
         // Single back path for the Android hardware key, the popstate guard and
-        // the desktop Alt+← shortcut: AI overlay first, then settings, then
+        // the desktop Backspace shortcut: AI overlay first, then settings, then
         // history back / onBack, and the sidebar on mobile.
         const onBackPress = ({canGoBack: e} = {}) => {
             if (handled) return !1;
@@ -6412,9 +6413,32 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
             setSidebarOpen(!1);
             return !0;
         };
+        // Backspace/Delete that removes a highlight does only that: the
+        // keyboard cursor owns the key, so the back shortcut stands down and
+        // no older (shell) handler runs either.
+        const highlightDeletionWins = event => highlightDeletionAtSelection({
+            ...(event && event.detail ? event.detail : {}),
+            selection: typeof window !== "undefined" ? window.getSelection() : null,
+            root: contentContainerRef.current,
+            keyboardCaretEnabled: readKeyboardCaretEnabled()
+        });
         // Desktop shortcut. The registry already gates it to desktop, so no
         // second platform check here; on mobile the event is never dispatched.
-        const offAppBack = onAppBack(() => onBackPress({canGoBack: history.length > 1}));
+        const onAppBackKey = event => highlightDeletionWins(event) ? !0 : onBackPress({canGoBack: history.length > 1});
+        const offAppBack = onAppBack(onAppBackKey);
+        // Q is a second desktop back key here. The reader binds nothing else to
+        // it (the quiz binds Q to leaving the session), and typing wins.
+        const onBackKey = event => {
+            if (event.defaultPrevented || event.repeat) return;
+            if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            if ("q" !== event.key && "Q" !== event.key) return;
+            if (!isAppShortcutDesktop() || isAppShortcutTypingTarget(event.target)) return;
+            if (onBackPress({canGoBack: history.length > 1})) {
+                event.preventDefault();
+                event.stopImmediatePropagation?.();
+            }
+        };
+        window.addEventListener("keydown", onBackKey);
         if (isAndroid) (async () => {
             if (me?.addListener) {
                 try {
@@ -6433,7 +6457,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                 unmounted ? o() : cleanup = o;
             }
         })();
-        return () => { unmounted = !0; cleanup?.(); offAppBack(); };
+        return () => { unmounted = !0; cleanup?.(); offAppBack(); window.removeEventListener("keydown", onBackKey); };
     }, [ canGoBackInHistory, onBack, onHistoryBack ]);
     const selectArticle = e => {
         isMobile && setSidebarOpen(!1), setTimeout(() => {

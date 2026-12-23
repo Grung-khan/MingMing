@@ -37,8 +37,13 @@ export const KEYBOARD_CURSOR_SHORTCUTS = [
 // The section is declared here and filtered out on mobile by
 // visibleShortcutSections(), so the reference and the installed listener
 // agree on the same platform gate.
+//
+// Alt+← is deliberately NOT a back key: the quiz session already uses it for
+// the previous question. Backspace is the shared back key, and the reader also
+// accepts Q (it binds nothing else to Q; the quiz uses Q to leave the session).
 export const NAVIGATION_SHORTCUTS = [
-    [ "Alt + ←", "Go back (desktop builds)" ]
+    [ "Backspace", "Go back (desktop builds)" ],
+    [ "Q", "Go back in the reader (desktop builds)" ]
 ];
 
 export const SHORTCUT_SECTIONS = [
@@ -88,9 +93,9 @@ function runBackHandlers(event) {
     }
 }
 
-export function dispatchAppBack() {
+export function dispatchAppBack(detail) {
     if (typeof window === "undefined") return !1;
-    const event = new CustomEvent(APP_BACK_EVENT, { cancelable: !0 });
+    const event = new CustomEvent(APP_BACK_EVENT, { cancelable: !0, detail });
     window.dispatchEvent(event);
     return event.defaultPrevented;
 }
@@ -128,6 +133,21 @@ export function isTypingTarget(target) {
         return [ "text", "search", "email", "password", "url", "tel", "number" ].includes(type);
     }
     return !1;
+}
+
+// Backspace/Delete on a highlight removes it (the keyboard cursor owns that
+// key). That deletion outranks going back, so a back shortcut must stand down
+// whenever it applies. Shared by the reader guard and its tests.
+export const HIGHLIGHT_MARK_SELECTOR = "mark[data-highlight], .highlighted-text";
+
+export function highlightDeletionAtSelection({ key, shiftKey = !1, selection, root, keyboardCaretEnabled = !0 } = {}) {
+    if (!keyboardCaretEnabled || shiftKey) return !1;
+    if ("Backspace" !== key && "Delete" !== key) return !1;
+    if (!selection || !selection.rangeCount || !selection.isCollapsed) return !1;
+    const node = selection.focusNode;
+    const el = node && (node.nodeType === 1 ? node : node.parentElement);
+    const mark = el && "function" == typeof el.closest ? el.closest(HIGHLIGHT_MARK_SELECTOR) : null;
+    return !!mark && (!root || root.contains(mark));
 }
 
 // A–L (letters) or 1–9 (digits) map to answer positions 0…11.
@@ -205,21 +225,23 @@ export function setGoToBuffer(value) {
 
 // One global S listener dispatches the event above. Surfaces do not need their
 // own S handler; they only listen for the event and open their own settings.
-// The same listener owns the desktop Alt+← back key.
+// The same listener owns the desktop Backspace back key. Alt+← stays with the
+// quiz session's previous-question shortcut and is never a back key here.
 if (typeof window !== "undefined" && !window.__mmAppShortcutsInstalled) {
     window.__mmAppShortcutsInstalled = !0;
     window.addEventListener("keydown", event => {
         if (event.defaultPrevented || event.repeat) return;
-        if ("ArrowLeft" === event.key && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
-            if (!isDesktopShortcutPlatform() || isTypingTarget(event.target)) return;
-            if (dispatchAppBack()) {
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
+        if (isTypingTarget(event.target)) return;
+        if ("Backspace" === event.key) {
+            if (!isDesktopShortcutPlatform()) return;
+            // The detail lets the reader guard give highlight deletion priority.
+            if (dispatchAppBack({ key: event.key, shiftKey: !!event.shiftKey })) {
                 event.preventDefault();
                 event.stopImmediatePropagation?.();
             }
             return;
         }
-        if (event.altKey || event.ctrlKey || event.metaKey) return;
-        if (isTypingTarget(event.target)) return;
         if (event.key === "s" || event.key === "S") dispatchOpenSettings();
     });
 }
