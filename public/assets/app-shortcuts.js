@@ -69,7 +69,24 @@ export function visibleShortcutSections(desktop = isDesktopShortcutPlatform()) {
 // Desktop back shortcut. Surfaces subscribe with onAppBack(); the handler
 // returns true when it navigated back, which marks the key event as handled so
 // the session's plain-arrow navigation does not also run.
+//
+// Subscribers form a stack: the app shell is always at the bottom, and a
+// session/reader that mounts later sits on top. A back press is offered to the
+// newest surface first and stops at the first handler that returns true, so
+// exactly one action runs. An already-handled event skips the rest.
 export const APP_BACK_EVENT = "mm:app-back";
+
+const backHandlers = [];
+
+function runBackHandlers(event) {
+    for (let i = backHandlers.length - 1; i >= 0; i--) {
+        if (event.defaultPrevented) return;
+        if (backHandlers[i](event) === !0) {
+            event.preventDefault();
+            return;
+        }
+    }
+}
 
 export function dispatchAppBack() {
     if (typeof window === "undefined") return !1;
@@ -80,11 +97,17 @@ export function dispatchAppBack() {
 
 export function onAppBack(handler) {
     if (typeof window === "undefined" || typeof handler !== "function") return () => {};
-    const listener = event => {
-        if (handler(event) === !0) event.preventDefault();
+    // One entry per subscription (same function twice = two entries), so the
+    // returned unsubscribe removes exactly its own registration.
+    const entry = event => handler(event);
+    if (backHandlers.length === 0) window.addEventListener(APP_BACK_EVENT, runBackHandlers);
+    backHandlers.push(entry);
+    return () => {
+        const index = backHandlers.indexOf(entry);
+        if (index < 0) return;
+        backHandlers.splice(index, 1);
+        if (backHandlers.length === 0) window.removeEventListener(APP_BACK_EVENT, runBackHandlers);
     };
-    window.addEventListener(APP_BACK_EVENT, listener);
-    return () => window.removeEventListener(APP_BACK_EVENT, listener);
 }
 
 // Ignore shortcuts while typing in a field or an editable content region.

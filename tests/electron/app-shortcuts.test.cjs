@@ -134,6 +134,83 @@ test("Alt+Left with another modifier does not go back", async () => {
     assert.equal(calls, 0);
 });
 
+test("back handlers form a stack: the newest surface wins over the shell", async () => {
+    installFakeWindow();
+    const mod = await load();
+    const calls = [];
+    const offShell = mod.onAppBack(() => {
+        calls.push("shell");
+        return false;
+    });
+    const offSession = mod.onAppBack(() => {
+        calls.push("session");
+        return true;
+    });
+
+    const inSession = keydown({ key: "ArrowLeft", altKey: true });
+    globalThis.window.dispatchEvent(inSession);
+    assert.deepEqual(calls, [ "session" ], "the mounted session handles it; the shell does not also navigate");
+    assert.equal(inSession.defaultPrevented, true, "one handler marks the key handled");
+
+    offSession();
+    calls.length = 0;
+    const atRoot = keydown({ key: "ArrowLeft", altKey: true });
+    globalThis.window.dispatchEvent(atRoot);
+    assert.deepEqual(calls, [ "shell" ], "unsubscribed session is skipped; the shell is next");
+    assert.equal(atRoot.defaultPrevented, false, "the shell reports unhandled at the root");
+    offShell();
+});
+
+test("only one back action runs when several surfaces would handle it", async () => {
+    installFakeWindow();
+    const mod = await load();
+    let older = 0;
+    let newer = 0;
+    mod.onAppBack(() => {
+        older++;
+        return true;
+    });
+    mod.onAppBack(() => {
+        newer++;
+        return true;
+    });
+    globalThis.window.dispatchEvent(keydown({ key: "ArrowLeft", altKey: true }));
+    assert.equal(newer, 1, "the newest surface handled it");
+    assert.equal(older, 0, "the older surface never also ran");
+});
+
+test("a handler that prevents the event itself blocks older handlers", async () => {
+    installFakeWindow();
+    const mod = await load();
+    let older = 0;
+    mod.onAppBack(() => {
+        older++;
+        return true;
+    });
+    mod.onAppBack(event => {
+        event.preventDefault();
+        return false;
+    });
+    const event = new globalThis.CustomEvent(mod.APP_BACK_EVENT, { cancelable: true });
+    globalThis.window.dispatchEvent(event);
+    assert.equal(event.defaultPrevented, true);
+    assert.equal(older, 0, "an already-handled event skips the rest of the stack");
+});
+
+test("the app shell subscribes Alt+Left back through its history hook", () => {
+    const ui = fs.readFileSync(path.join(ASSETS, "ui-components.js"), "utf8");
+    assert.match(ui, /import \{ onAppBack \} from "\.\/app-shortcuts\.js"/, "the shell imports the shared registry");
+    assert.match(ui, /s\.useEffect\(\(\) => onAppBack\(h\), \[ h \]\)/, "the shell registers a back handler and returns the unsubscribe cleanup");
+    // The handler is the history helper: go back only when there is history,
+    // and report unhandled at the root so a newer surface could still run.
+    const start = ui.indexOf("h = s.useCallback(() => {");
+    assert.ok(start >= 0, "handleBackNavigation found");
+    const body = ui.slice(start, ui.indexOf("}, [ n, o, a ]);", start));
+    assert.ok(body.indexOf("if (n())") >= 0, "it checks canGoBack before navigating");
+    assert.ok(body.indexOf("a(), !0") >= 0, "it calls goBack and reports handled");
+    assert.ok(body.indexOf("return !1") >= 0, "it reports unhandled at the root");
+});
+
 test("settings renders every shortcut section inline instead of in a dialog", () => {
     const settings = fs.readFileSync(SETTINGS, "utf8");
     assert.match(settings, /import \{ visibleShortcutSections \} from "\.\/app-shortcuts\.js"/);
