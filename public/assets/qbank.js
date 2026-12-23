@@ -10347,6 +10347,18 @@ function examBreakAfterBlock(breakRemaining, blockRemaining) {
     return Math.max(0, (Number.isFinite(pool) ? pool : 0) + (Number.isFinite(block) ? block : 0));
 }
 
+// The exam state written when the student resumes: the next block starts
+// with its FULL time budget and the phase flips back to "block". Everything
+// else (break pool, selections, stats, ranges) is carried over untouched.
+function examResumeState(state, nextBlock, blockSeconds) {
+    return {
+        ...state,
+        currentBlock: nextBlock,
+        blockTimeRemaining: blockSeconds,
+        phase: "block"
+    };
+}
+
 // Per-block selections are stored by question id (stable across resumes and
 // block re-slicing) and rebuilt into the screen's per-index map on demand.
 function examSelectionsById(blockQuestions, selectedByIndex) {
@@ -16541,16 +16553,14 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
     }, openEndBlockModal = () => setIsEndBlockModalOpen(!0), resumeNextBlock = () => {
         if (!usmleConfig || 0 === examRanges.length) return;
         const e = Math.min(currentBlock + 1, examRanges.length - 1), range = examRanges[e] || { start: 0, end: allQuestionsRef.current.length, size: allQuestionsRef.current.length }, seconds = examBlockSeconds(range.size);
-        examBlockFinishingRef.current = !1, blockExpiryHandledRef.current = !1, setCurrentBlock(e), setBlockTimeRemaining(seconds), setExamPhase("block"), setCurrentQuestionIndex(0), setSelectedAnswerByIndex({}), setAnsweredByIndex({}), setSubmittedInExam({}), setMarkedQuestionIndexes(new Set), 
+        // A fresh block: full clock, no pending expiry, and no End Block dialog
+        // left over from the block that just finished (its confirm would end
+        // this block immediately).
+        examBlockFinishingRef.current = !1, blockExpiryHandledRef.current = !1, setIsEndBlockModalOpen(!1), setCurrentBlock(e), setBlockTimeRemaining(seconds), setExamPhase("block"), setCurrentQuestionIndex(0), setSelectedAnswerByIndex({}), setAnsweredByIndex({}), setSubmittedInExam({}), setMarkedQuestionIndexes(new Set), 
         setTimeSpentByIndex({}), setEliminatedAnswers({}), setMediaViewedIndexes(new Set);
         const r = allQuestionsRef.current.slice(range.start, range.end), a = {};
         for (const n of r) a[n.id] = allAnswersRef.current[n.id];
-        setQuestions(r), setAnswersByQuestionId(a), setLoadedQuestionCount(r.length), activeSessionId && It.saveUSMLEExamState(activeSessionId, {
-            ...examStateRef.current,
-            currentBlock: e,
-            blockTimeRemaining: seconds,
-            phase: "block"
-        });
+        setQuestions(r), setAnswersByQuestionId(a), setLoadedQuestionCount(r.length), activeSessionId && It.saveUSMLEExamState(activeSessionId, examResumeState(examStateRef.current, e, seconds));
     }, openFlashcardCreator = i.useCallback(() => {
         setIsFlashcardCreatorOpen(!0);
     }, []), handleOpenNotebook = i.useCallback(() => {
@@ -17181,8 +17191,9 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             confirmText: "End Block",
             cancelText: "Cancel",
             onConfirm: async () => {
-                if (usmlePattern && usmleConfig) return void finishExamBlock();
-                setIsEndBlockModalOpen(!1), bankId && !previewMode && questions.forEach((t, s) => {
+                setIsEndBlockModalOpen(!1);
+                if (usmleConfig) return void finishExamBlock();
+                bankId && !previewMode && questions.forEach((t, s) => {
                     if (void 0 === selectedAnswerByIndex[s]) {
                         const r = t.discipline || t.system, a = t.system || void 0;
                         ut.recordAnswer(progressKey, t.question_id, "", t.correct_answer, timeSpentByIndex[s] || 0, r, !0, !1, a), 
