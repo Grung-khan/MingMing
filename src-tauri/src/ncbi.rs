@@ -113,7 +113,9 @@ struct CacheEntry {
 /// App-wide NCBI transport state: one HTTP client, one rate gate, one RAM
 /// cache. Registered with `.manage(NcbiState::new())`.
 pub struct NcbiState {
-    client: reqwest::Client,
+    /// `None` when the HTTP client could not be built; every request then
+    /// answers `ncbi_offline` instead of panicking.
+    client: Option<reqwest::Client>,
     /// Serialises outbound requests so consecutive calls stay 350 ms apart.
     gate: AsyncMutex<Instant>,
     /// RAM only, keyed by the normalized request. Never written to disk.
@@ -372,6 +374,35 @@ impl Default for NcbiState {
     }
 }
 
+/// The Mozilla root bundle, as full X.509 certificates reqwest can verify
+/// against.
+fn root_certificates() -> Vec<reqwest::Certificate> {
+    webpki_root_certs::TLS_SERVER_ROOT_CERTS
+        .iter()
+        .filter_map(|cert| reqwest::Certificate::from_der(cert.as_ref()).ok())
+        .collect()
+}
+
+/// Build the one HTTP client. Verification uses only the bundled Mozilla
+/// roots (`tls_certs_only`), never the platform verifier: on Android that
+/// verifier needs a Kotlin component and `rustls_platform_verifier::android::
+/// init_with_env`, and panics when it is uninitialized. A failure here is not
+/// fatal; the state answers `ncbi_offline` instead.
+fn build_client() -> Option<reqwest::Client> {
+    reqwest::Client::builder()
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(REQUEST_TIMEOUT)
+        // Host confinement: a redirect must never reach another host.
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent(format!(
+            "MingMing/{} (+{REPO_URL})",
+            env!("CARGO_PKG_VERSION")
+        ))
+        .tls_certs_only(root_certificates())
+        .build()
+        .ok()
+}
+
 impl NcbiState {
     pub fn new() -> Self {
         // rustls needs one process-wide crypto provider. Tauri's own rustls
@@ -381,17 +412,7 @@ impl NcbiState {
         // it is still the provider this app's TLS stack uses.
         #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
-        let client = reqwest::Client::builder()
-            .connect_timeout(CONNECT_TIMEOUT)
-            .timeout(REQUEST_TIMEOUT)
-            // Host confinement: a redirect must never reach another host.
-            .redirect(reqwest::redirect::Policy::none())
-            .user_agent(format!(
-                "MingMing/{} (+{REPO_URL})",
-                env!("CARGO_PKG_VERSION")
-            ))
-            .build()
-            .expect("NCBI HTTP client");
+        let client = build_client();
         let start = Instant::now()
             .checked_sub(RATE_SPACING)
             .unwrap_or_else(Instant::now);
@@ -452,9 +473,11 @@ impl NcbiState {
     }
 
     async fn http_get(&self, url: Url) -> Result<Wire, String> {
+        // No client (its build failed) means no request can ever leave; this is
+        // a coded error, not a panic. The rate gate is not consumed.
+        let client = self.client.as_ref().ok_or_else(|| ERR_OFFLINE.to_string())?;
         self.wait_for_gate().await;
-        let mut response = self
-            .client
+        let mut response = client
             .get(url)
             .send()
             .await
@@ -880,6 +903,21 @@ mod tests {
         }
         assert!(state.cache_get(&key).is_none());
         assert!(state.cache.lock().unwrap().peek(&key).is_none());
+    }
+
+    #[test]
+    fn the_client_is_built_from_the_bundled_mozilla_roots() {
+        let state = NcbiState::new();
+        assert!(state.client.is_some(), "client builds from the bundled roots");
+        assert!(
+            webpki_root_certs::TLS_SERVER_ROOT_CERTS.len() > 100,
+            "the Mozilla bundle is populated"
+        );
+        assert_eq!(
+            root_certificates().len(),
+            webpki_root_certs::TLS_SERVER_ROOT_CERTS.len(),
+            "every bundled root converts to a reqwest certificate"
+        );
     }
 
     #[test]
