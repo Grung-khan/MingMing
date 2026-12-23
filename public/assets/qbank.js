@@ -112,7 +112,7 @@ import { bankIdentity as bankIdentity, listReaderLibraries as listReaderLibrarie
 import { readAppearanceMap as readAppearanceMap, resolveAppearanceChoice as resolveAppearanceChoice, DEFAULT_APPEARANCE as DEFAULT_APPEARANCE } from "./qbank-appearance-map.js";
 
 import { getQbankSessionMaxQuestions as getQbankSessionMaxQuestions, readTopicFilterEnabled as readTopicFilterEnabled } from "./qbank-session-prefs.js";
-import { answerIndexForKey as mmAnswerIndexForKey, onOpenSettings as mmOnOpenSettings, onAppBack as mmOnAppBack, getGoToBuffer as mmGetGoToBuffer, setGoToBuffer as mmSetGoToBuffer } from "./app-shortcuts.js";
+import { answerIndexForKey as mmAnswerIndexForKey, onOpenSettings as mmOnOpenSettings, onAppBack as mmOnAppBack, getGoToBuffer as mmGetGoToBuffer, setGoToBuffer as mmSetGoToBuffer, isDesktopShortcutPlatform as mmIsDesktopShortcutPlatform } from "./app-shortcuts.js";
 
 import { MINGMING_PAGE_THEMES, MINGMING_PAGE_THEME_LABELS, MINGMING_PAGE_THEME_SWATCHES, getPageThemeCssVars, buildPageThemeOptions, normalizePageTheme, readPageTheme, writePageTheme } from "./page-themes.js";
 
@@ -7551,6 +7551,15 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         const t = timeSpentByIndex[e] ?? timeSpentSnapshotRef.current[e] ?? 0;
         return t > 0 ? t : e === currentQuestionIndex ? questionTimeRef.current : 0;
     }, [ currentQuestionIndex, timeSpentByIndex ]), goToNextQuestion = i.useCallback(() => {
+        // Review mode walks the review queue, never the adjacent bank index:
+        // the queue can skip questions (incorrect-only review).
+        if (isReviewMode) {
+            if (reviewPosition < reviewQueue.length - 1) {
+                const e = reviewPosition + 1;
+                setReviewPosition(e), setCurrentQuestionIndex(reviewQueue[e]), answeredFlagRef.current = !0;
+            }
+            return;
+        }
         if (currentQuestionIndex < questions.length - 1) {
             saveQuestionSeconds();
             const e = currentQuestionIndex + 1;
@@ -7558,7 +7567,14 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
             const t = timeSpentSnapshotRef.current[e] || 0;
             questionTimeRef.current = t, setQuestionSeconds(t), answeredFlagRef.current = !!selectedAnswerByIndex[e], setRevealedExplanationIds(new Set), setShowAttendingTip(!1), setShowKeyInfo(!1);
         }
-    }, [ currentQuestionIndex, questions.length, saveQuestionSeconds, selectedAnswerByIndex ]), goToPrevQuestion = i.useCallback(() => {
+    }, [ currentQuestionIndex, questions.length, saveQuestionSeconds, selectedAnswerByIndex, isReviewMode, reviewPosition, reviewQueue ]), goToPrevQuestion = i.useCallback(() => {
+        if (isReviewMode) {
+            if (reviewPosition > 0) {
+                const e = reviewPosition - 1;
+                setReviewPosition(e), setCurrentQuestionIndex(reviewQueue[e]), answeredFlagRef.current = !0;
+            }
+            return;
+        }
         if (currentQuestionIndex > 0) {
             saveQuestionSeconds();
             const e = currentQuestionIndex - 1;
@@ -7566,7 +7582,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
             const t = timeSpentSnapshotRef.current[e] || 0;
             questionTimeRef.current = t, answeredFlagRef.current = !!selectedAnswerByIndex[e], setQuestionSeconds(t), setRevealedExplanationIds(new Set), setShowAttendingTip(!1), setShowKeyInfo(!1);
         }
-    }, [ currentQuestionIndex, saveQuestionSeconds, selectedAnswerByIndex ]);
+    }, [ currentQuestionIndex, saveQuestionSeconds, selectedAnswerByIndex, isReviewMode, reviewPosition, reviewQueue ]);
     i.useEffect(() => mmOnOpenSettings(() => setIsSettingsOpen(v => !v)), []);
     i.useEffect(() => {
         const e = e => {
@@ -7586,7 +7602,10 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
             const s = e.key.toUpperCase(), r = answersByQuestionId[questions[currentQuestionIndex]?.id] || [];
             if ("G" === s) return e.preventDefault(), void mmSetGoToBuffer("");
             if ("P" === s) return e.preventDefault(), void setIsTimerPaused(v => !v);
-            if ("Q" === s) return e.preventDefault(), void onHome?.();
+            if ("Q" === s) return e.preventDefault(), void (isReviewMode ? exitReviewMode() : onHome?.());
+            // Backspace is the desktop back key: results when reviewing, home
+            // otherwise. Never while the "G then number" buffer is typing.
+            if ("Backspace" === e.key && !e.altKey && !e.ctrlKey && !e.metaKey && null === mmGetGoToBuffer() && mmIsDesktopShortcutPlatform()) return e.preventDefault(), void (isReviewMode ? exitReviewMode() : onHome?.());
             if (!answeredByIndex[currentQuestionIndex] && r.length > 0) {
                 const t = mmAnswerIndexForKey(e.key);
                 if (t >= 0 && t < r.length) return e.preventDefault(), void handleAnswerSelection(r[t].id);
@@ -7815,11 +7834,13 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         }
     };
     // Shared by the review bar's "Back to Results" button and the desktop
-    // Alt+← shortcut, so both leave review the same way.
+    // Backspace / Q back shortcuts, so all leave review the same way.
     const exitReviewMode = () => {
         setIsReviewMode(!1), setReviewQueue([]), setReviewPosition(0), setShowResults(!0);
     };
     i.useEffect(() => mmOnAppBack(() => {
+        // The "G then number" buffer owns the keys, Backspace included.
+        if (null !== mmGetGoToBuffer()) return !0;
         if (isReviewMode) { exitReviewMode(); return !0; }
         if (onHome) { onHome(); return !0; }
         return !1;
@@ -16315,7 +16336,14 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
 
               case "q":
               case "Q":
-                e.preventDefault(), onHome?.();
+                e.preventDefault(), isReviewMode ? exitReviewMode() : onHome?.();
+                break;
+
+              case "Backspace":
+                // Desktop back key; the "G then number" buffer owns its keys.
+                if (null === mmGetGoToBuffer() && !e.altKey && !e.ctrlKey && !e.metaKey && mmIsDesktopShortcutPlatform()) {
+                    e.preventDefault(), isReviewMode ? exitReviewMode() : onHome?.();
+                }
                 break;
 
               case "ArrowLeft":
@@ -16646,10 +16674,12 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         const e = parseMediaList(currentQuestion?.other_medias);
         return e.images.length > 0 || e.video.length > 0;
     })() || currentQuestion?.question_text?.includes("<img"));
-    // Desktop Alt+← mirrors the chrome Back button: in review it returns to
+    // Desktop Backspace and Q mirror the chrome Back button: in review it returns to
     // the results first (same exitReviewMode the status bar calls), otherwise
     // it leaves the session through onHome.
     i.useEffect(() => mmOnAppBack(() => {
+        // The "G then number" buffer owns the keys, Backspace included.
+        if (null !== mmGetGoToBuffer()) return !0;
         if (isReviewMode) { exitReviewMode(); return !0; }
         if (onHome) { onHome(); return !0; }
         return !1;
@@ -22008,10 +22038,25 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             })), goToNextQuestion());
         }
     }, goToNextQuestion = i.useCallback(() => {
+        // Review mode walks the review queue, never the adjacent bank index.
+        if (isReviewMode) {
+            if (reviewPosition < reviewQueue.length - 1) {
+                const e = reviewPosition + 1;
+                setReviewPosition(e), setCurrentQuestionIndex(reviewQueue[e]);
+            }
+            return;
+        }
         currentQuestionIndex < questions.length - 1 && setCurrentQuestionIndex(e => e + 1);
-    }, [ currentQuestionIndex, questions.length ]), goToPrevQuestion = i.useCallback(() => {
+    }, [ currentQuestionIndex, questions.length, isReviewMode, reviewPosition, reviewQueue ]), goToPrevQuestion = i.useCallback(() => {
+        if (isReviewMode) {
+            if (reviewPosition > 0) {
+                const e = reviewPosition - 1;
+                setReviewPosition(e), setCurrentQuestionIndex(reviewQueue[e]);
+            }
+            return;
+        }
         currentQuestionIndex > 0 && setCurrentQuestionIndex(e => e - 1);
-    }, [ currentQuestionIndex ]), handleToggleMark = () => {
+    }, [ currentQuestionIndex, isReviewMode, reviewPosition, reviewQueue ]), handleToggleMark = () => {
         const t = questions[currentQuestionIndex];
         t && bankId && ut.toggleMark(progressKey, t.question_id), setMarkedQuestionIndexes(e => {
             const s = new Set(e), r = !s.has(currentQuestionIndex);
@@ -22086,7 +22131,14 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
 
               case "q":
               case "Q":
-                e.preventDefault(), onHome?.();
+                e.preventDefault(), isReviewMode ? exitReviewMode() : onHome?.();
+                break;
+
+              case "Backspace":
+                // Desktop back key; the "G then number" buffer owns its keys.
+                if (null === mmGetGoToBuffer() && !e.altKey && !e.ctrlKey && !e.metaKey && mmIsDesktopShortcutPlatform()) {
+                    e.preventDefault(), isReviewMode ? exitReviewMode() : onHome?.();
+                }
                 break;
 
               case "ArrowLeft":
@@ -22270,11 +22322,13 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         }
     };
     // Shared by the status bar's "Back to Results" callback and the desktop
-    // Alt+← shortcut, so both leave review the same way.
+    // Backspace / Q back shortcuts, so all leave review the same way.
     const exitReviewMode = () => {
         setIsReviewMode(!1), setReviewQueue([]), setReviewPosition(0), setShowResults(!0);
     };
     i.useEffect(() => mmOnAppBack(() => {
+        // The "G then number" buffer owns the keys, Backspace included.
+        if (null !== mmGetGoToBuffer()) return !0;
         if (isReviewMode) { exitReviewMode(); return !0; }
         if (onHome) { onHome(); return !0; }
         return !1;
