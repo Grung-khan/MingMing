@@ -14751,7 +14751,28 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
 }
 
 function QuestionNavigatorGrid({totalQuestions: totalQuestions, currentQuestion: currentQuestion, onSelectQuestion: onSelectQuestion, flaggedQuestions: flaggedQuestions, strikethroughQuestions: strikethroughQuestions, answeredQuestions: answeredQuestions, submittedQuestions: submittedQuestions, correctQuestions: correctQuestions, showResults: showResults, isExamMode: isExamMode}) {
+    const gridRef = i.useRef(null), currentButtonRef = i.useRef(null);
+    // Keep the current question visible in the number grid. The grid is its
+    // own scroll box, so only its scrollTop moves (nearest block) and the page
+    // and answer area stay put. Focus is never touched: the button is never focused.
+    i.useEffect(() => {
+        const grid = gridRef.current, button = currentButtonRef.current;
+        if (!grid || !button) return;
+        // The drawer keeps the grid mounted while collapsed. With no layout
+        // there is nothing to scroll, and scrolling it would jump the grid the
+        // moment it is shown again.
+        if (grid.clientHeight === 0 || grid.clientWidth === 0) return;
+        const behavior = "function" == typeof globalThis?.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", gridRect = grid.getBoundingClientRect(), buttonRect = button.getBoundingClientRect(), above = buttonRect.top - gridRect.top, below = buttonRect.bottom - gridRect.top - grid.clientHeight;
+        let delta = 0;
+        above < 0 ? delta = above : below > 0 && (delta = below);
+        if (0 === delta) return;
+        "function" == typeof grid.scrollBy ? grid.scrollBy({
+            top: delta,
+            behavior: behavior
+        }) : grid.scrollTop += delta;
+    }, [ currentQuestion ]);
     return s.jsx("div", {
+        ref: gridRef,
         className: "w-[60px] flex flex-col border-r shrink-0 nbme-sidebar-scroll overflow-y-auto",
         style: {
             backgroundColor: "var(--nbme-sidebar-bg)",
@@ -14766,6 +14787,7 @@ function QuestionNavigatorGrid({totalQuestions: totalQuestions, currentQuestion:
             activeFgColor = "var(--nbme-correct)") : (activeBgColor = "var(--nbme-incorrect-bg)", activeFgColor = "var(--nbme-incorrect)") : isFlagged ? (activeBgColor = "rgba(234, 179, 8, 0.15)", 
             activeFgColor = "#ca8a04") : isAnswered ? (activeBgColor = "var(--nbme-selected-bg)", activeFgColor = "var(--nbme-sidebar-fg)") : (activeBgColor = "transparent", 
             activeFgColor = "var(--nbme-sidebar-fg)"), s.jsxs("button", {
+                ref: isCurrent ? currentButtonRef : null,
                 onClick: () => onSelectQuestion(m),
                 className: "relative flex items-center justify-center h-[32px] text-sm font-medium border-b transition-colors",
                 style: {
