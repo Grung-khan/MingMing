@@ -14948,29 +14948,42 @@ function scrollBehaviorForReducedMotion(reduced) {
     return reduced ? "auto" : "smooth";
 }
 
+// Nearest ancestor that actually scrolls vertically. The question-number grid
+// is the scroller on wide screens, but on phones it sits inside the drawer's
+// own scroll wrapper and never overflows itself, so the scroller is discovered
+// from the current button instead of assumed. The walk stops at <body>: the
+// page is never the target.
+function nearestScrollableAncestor(element) {
+    for (let node = element?.parentElement; node && node !== node.ownerDocument?.body; node = node.parentElement) {
+        const overflowY = getComputedStyle(node).overflowY;
+        if (("auto" === overflowY || "scroll" === overflowY || "overlay" === overflowY) && node.scrollHeight > node.clientHeight) return node;
+    }
+    return null;
+}
+
 function QuestionNavigatorGrid({totalQuestions: totalQuestions, currentQuestion: currentQuestion, onSelectQuestion: onSelectQuestion, flaggedQuestions: flaggedQuestions, strikethroughQuestions: strikethroughQuestions, answeredQuestions: answeredQuestions, submittedQuestions: submittedQuestions, correctQuestions: correctQuestions, showResults: showResults, isExamMode: isExamMode}) {
-    const gridRef = i.useRef(null), currentButtonRef = i.useRef(null);
-    // Keep the current question visible in the number grid. The grid is its
-    // own scroll box, so only its scrollTop moves (nearest block) and the page
-    // and answer area stay put. Focus is never touched: the button is never focused.
+    const currentButtonRef = i.useRef(null);
+    // Keep the current question visible in the navigator. The scroller is read
+    // from the button: the number column on wide screens, the drawer wrapper on
+    // phones. Only that element scrolls (nearest block), so the page and the
+    // answer area stay put. Focus is never touched: the button is never focused.
     i.useEffect(() => {
-        const grid = gridRef.current, button = currentButtonRef.current;
-        if (!grid || !button) return;
+        const button = currentButtonRef.current;
+        if (!button) return;
+        const scroller = nearestScrollableAncestor(button);
         // The drawer keeps the grid mounted while collapsed. With no layout
         // there is nothing to scroll, and scrolling it would jump the grid the
         // moment it is shown again.
-        if (grid.clientHeight === 0 || grid.clientWidth === 0) return;
-        const behavior = "function" == typeof globalThis?.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", gridRect = grid.getBoundingClientRect(), buttonRect = button.getBoundingClientRect(), above = buttonRect.top - gridRect.top, below = buttonRect.bottom - gridRect.top - grid.clientHeight;
-        let delta = 0;
-        above < 0 ? delta = above : below > 0 && (delta = below);
+        if (!scroller || 0 === scroller.clientHeight || 0 === scroller.clientWidth) return;
+        const delta = nearestBlockScrollDelta(scroller.getBoundingClientRect(), button.getBoundingClientRect(), scroller.clientHeight);
         if (0 === delta) return;
-        "function" == typeof grid.scrollBy ? grid.scrollBy({
+        const behavior = scrollBehaviorForReducedMotion("function" == typeof globalThis?.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches);
+        "function" == typeof scroller.scrollBy ? scroller.scrollBy({
             top: delta,
             behavior: behavior
-        }) : grid.scrollTop += delta;
+        }) : scroller.scrollTop += delta;
     }, [ currentQuestion ]);
     return s.jsx("div", {
-        ref: gridRef,
         className: "w-[60px] flex flex-col border-r shrink-0 nbme-sidebar-scroll overflow-y-auto",
         style: {
             backgroundColor: "var(--nbme-sidebar-bg)",
@@ -14987,7 +15000,7 @@ function QuestionNavigatorGrid({totalQuestions: totalQuestions, currentQuestion:
             activeFgColor = "var(--nbme-sidebar-fg)"), s.jsxs("button", {
                 ref: isCurrent ? currentButtonRef : null,
                 onClick: () => onSelectQuestion(m),
-                className: "relative flex items-center justify-center h-[32px] text-sm font-medium border-b transition-colors",
+                className: "relative flex items-center justify-center h-[32px] shrink-0 text-sm font-medium border-b transition-colors",
                 style: {
                     backgroundColor: activeBgColor,
                     color: activeFgColor,
