@@ -28,9 +28,10 @@ sequence auto-clears after 3 seconds.
 
 | Key | Action |
 |---|---|
-| `Alt + ←` | Go back: closes the topmost surface or returns to the previous screen |
+| `Backspace` | Go back: closes the topmost surface or returns to the previous screen |
+| `Q` | Go back in the reader (in a quiz session it leaves the session, or exits review) |
 
-The back shortcut is handled by the deepest mounted surface first (a session or reader outranks the app shell; the shell falls back to its own screen history). It is hidden and inert on mobile, where the system back button does the same job. Typing targets are never intercepted.
+The back shortcut is handled by the deepest mounted surface first (a session or reader outranks the app shell; the shell falls back to its own screen history). It is hidden and inert on mobile, where the system back button does the same job. Typing targets are never intercepted, and `Backspace` removing an armed highlight in the reader takes priority over going back. `Alt + ←` stays "previous question" in quiz sessions.
 
 ## Readers
 
@@ -48,9 +49,7 @@ See `docs/KEYBOARD_CURSOR.md`. Its shortcuts are part of the same registry
 
 - Shortcuts never fire while typing in `input` / `textarea` / `select` /
   contenteditable (`isTypingTarget`).
-- `Alt`-modified keys are left to the question-bank navigation handler, except
-  `Alt + ←`, which back surfaces claim first (the plain-arrow handler still
-  handles `Alt + ←` as "previous question" when nothing navigates back).
+- `Alt`-modified keys are left to the question-bank navigation handler (`Alt + ←` is previous question). Back is `Backspace` (and `Q` in the reader).
 - In the USMLE simulation the block timer cannot be paused, so `P` does nothing there.
 - Settings modals suppress quiz shortcuts while open (except `S`, which
   closes them).
