@@ -37,7 +37,7 @@ import { getQbankSessionMaxQuestions, setQbankSessionMaxQuestions, DEFAULT_QBANK
 import { readHighlightFullWords, writeHighlightFullWords, readHighlightToolbarLayout, writeHighlightToolbarLayout, HIGHLIGHT_TOOLBAR_LAYOUT, HIGHLIGHT_COLORS, readHighlightToolbarColors, writeHighlightToolbarColors, MAX_TOOLBAR_HIGHLIGHT_COLORS, isHexColor } from "./highlight-word.js";
 
 import { readKeyboardCaretEnabled, writeKeyboardCaretEnabled, readSelectToHighlight, writeSelectToHighlight, readMulticolorCaret, writeMulticolorCaret } from "./keyboard-caret.js";
-import { SHORTCUT_SECTIONS as ALL_SHORTCUT_SECTIONS } from "./app-shortcuts.js";
+import { visibleShortcutSections } from "./app-shortcuts.js";
 
 import { Switch as Ce } from "./switch.js";
 import { TabPageHeader, TabSearchBar, BackButton } from "./shared-components.js";
@@ -2270,56 +2270,6 @@ const HighlightSettingsCard = () => {
 
 // Keyboard cursor is a global reading preference: it follows the user between
 // the article reader and every question bank, like "Highlight full words".
-const ShortcutsDialog = ({open, onClose, sections = ALL_SHORTCUT_SECTIONS, title = "Keyboard shortcuts"}) => {
-    const ref = r.useRef(null), cardRef = r.useRef(null);
-    useDialogA11y(open, onClose, cardRef);
-    if (!open) return null;
-    return h.createPortal(e.jsx("div", {
-        ref: ref,
-        className: "mm-shortcuts-overlay",
-        onClick: ev => { ev.target === ref.current && onClose(); },
-        children: e.jsxs("div", {
-            ref: cardRef,
-            tabIndex: -1,
-            className: "mm-shortcuts-card",
-            children: [ e.jsxs("div", {
-                className: "flex items-center justify-between px-5 py-4",
-                style: { borderBottom: "1px solid var(--border-color)" },
-                children: [ e.jsx("h3", {
-                    className: "text-sm font-bold text-[var(--text-primary)]",
-                    children: title
-                }), e.jsx("button", {
-                    onClick: onClose,
-                    className: "p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)]",
-                    "aria-label": "Close shortcuts",
-                    children: e.jsx(o, { size: 18 })
-                }) ]
-            }), e.jsx("div", {
-                className: "px-5 py-4 space-y-4",
-                children: sections.map(section => e.jsxs("div", {
-                    children: [ e.jsx("div", {
-                        className: "text-[10px] font-bold uppercase tracking-wide text-[var(--text-secondary)] mb-2",
-                        children: section.title
-                    }), e.jsx("div", {
-                        className: "space-y-2",
-                        children: section.items.map(([key, action]) => e.jsxs("div", {
-                            className: "flex items-center gap-3 text-xs",
-                            children: [ e.jsx("span", {
-                                className: "font-mono shrink-0 px-2 py-1 rounded-md",
-                                style: { backgroundColor: "var(--bg-tertiary)", color: "var(--text-primary)", minWidth: "124px", textAlign: "center" },
-                                children: key
-                            }), e.jsx("span", {
-                                className: "text-[var(--text-secondary)]",
-                                children: action
-                            }) ]
-                        }, key))
-                    }) ]
-                }, section.title))
-            }) ]
-        })
-    }), document.body);
-};
-
 const KeyboardCursorSettingsCard = () => {
     const [on, setOn] = r.useState(readKeyboardCaretEnabled);
     const [autoHighlight, setAutoHighlight] = r.useState(readSelectToHighlight);
@@ -2362,9 +2312,10 @@ const KeyboardCursorSettingsCard = () => {
 };
 
 // App-wide shortcut reference. Shortcuts are not reading- or cursor-only, so
-// this lives in its own section at the end of Settings.
+// this lives in its own section at the end of Settings. The list renders
+// inline: it is short enough to scan, and a modal only added a click.
 const AppShortcutsCard = () => {
-    const [open, setOpen] = r.useState(!1);
+    const sections = visibleShortcutSections();
     return e.jsxs(SettingsCard, {
         title: "Keyboard shortcuts",
         description: "Shortcuts work everywhere: quiz sessions, readers, navigation and the keyboard cursor.",
@@ -2380,18 +2331,29 @@ const AppShortcutsCard = () => {
                 children: [ e.jsx("rect", { x: 2, y: 6, width: 20, height: 12, rx: 2 }), e.jsx("path", { d: "M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8" }) ]
             })
         }),
-        children: [ e.jsxs("div", {
-            className: "flex flex-col sm:flex-row sm:items-center justify-between gap-3",
-            children: [ e.jsx("span", {
-                className: "text-xs text-[var(--text-secondary)]",
-                children: "Quiz, reader, keyboard-cursor and navigation keys"
-            }), e.jsx("button", {
-                type: "button",
-                onClick: () => setOpen(!0),
-                className: "mm-btn shrink-0 self-start sm:self-auto",
-                children: "View all shortcuts"
-            }) ]
-        }), e.jsx(ShortcutsDialog, { open: open, onClose: () => setOpen(!1) }) ]
+        children: e.jsx("div", {
+            className: "space-y-5",
+            children: sections.map(section => e.jsxs("section", {
+                "aria-label": section.title,
+                children: [ e.jsx("h4", {
+                    className: "text-[10px] font-bold uppercase tracking-wide text-[var(--text-secondary)] mb-2",
+                    children: section.title
+                }), e.jsx("div", {
+                    className: "space-y-1.5",
+                    children: section.items.map(([key, action]) => e.jsxs("div", {
+                        className: "flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-3 text-xs",
+                        children: [ e.jsx("span", {
+                            className: "font-mono shrink-0 self-start px-2 py-0.5 rounded-md",
+                            style: { backgroundColor: "var(--bg-tertiary)", color: "var(--text-primary)" },
+                            children: key
+                        }), e.jsx("span", {
+                            className: "text-[var(--text-secondary)]",
+                            children: action
+                        }) ]
+                    }, `${section.title}-${key}`))
+                }) ]
+            }, section.title))
+        })
     });
 };
 

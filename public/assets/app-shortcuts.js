@@ -33,11 +33,59 @@ export const KEYBOARD_CURSOR_SHORTCUTS = [
     [ "Alt + ←/→", "Previous / next question" ]
 ];
 
+// Desktop-only: a physical keyboard back key is meaningless on a phone.
+// The section is declared here and filtered out on mobile by
+// visibleShortcutSections(), so the reference and the installed listener
+// agree on the same platform gate.
+export const NAVIGATION_SHORTCUTS = [
+    [ "Alt + ←", "Go back (desktop builds)" ]
+];
+
 export const SHORTCUT_SECTIONS = [
     { title: "Quiz session", items: QUIZ_SHORTCUTS },
     { title: "Reader & Lexi", items: READER_SHORTCUTS },
-    { title: "Keyboard cursor", items: KEYBOARD_CURSOR_SHORTCUTS }
+    { title: "Keyboard cursor", items: KEYBOARD_CURSOR_SHORTCUTS },
+    { title: "Navigation", items: NAVIGATION_SHORTCUTS, desktopOnly: !0 }
 ];
+
+// Mobile runtimes: Android/iOS WebViews and iPadOS "desktop" user agents.
+// `nav` is injectable so the gate is testable without a browser.
+export function isMobileRuntime(nav = typeof navigator !== "undefined" ? navigator : null) {
+    if (!nav) return !1;
+    const ua = String(nav.userAgent || "");
+    if (/Android|iPhone|iPad|iPod|Windows Phone|Mobile/i.test(ua)) return !0;
+    // iPadOS 13+ reports a Mac desktop UA; the touch points give it away.
+    return "MacIntel" === nav.platform && Number(nav.maxTouchPoints) > 1;
+}
+
+export function isDesktopShortcutPlatform(nav) {
+    return !isMobileRuntime(nav);
+}
+
+export function visibleShortcutSections(desktop = isDesktopShortcutPlatform()) {
+    return SHORTCUT_SECTIONS.filter(section => desktop || !section.desktopOnly);
+}
+
+// Desktop back shortcut. Surfaces subscribe with onAppBack(); the handler
+// returns true when it navigated back, which marks the key event as handled so
+// the session's plain-arrow navigation does not also run.
+export const APP_BACK_EVENT = "mm:app-back";
+
+export function dispatchAppBack() {
+    if (typeof window === "undefined") return !1;
+    const event = new CustomEvent(APP_BACK_EVENT, { cancelable: !0 });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+}
+
+export function onAppBack(handler) {
+    if (typeof window === "undefined" || typeof handler !== "function") return () => {};
+    const listener = event => {
+        if (handler(event) === !0) event.preventDefault();
+    };
+    window.addEventListener(APP_BACK_EVENT, listener);
+    return () => window.removeEventListener(APP_BACK_EVENT, listener);
+}
 
 // Ignore shortcuts while typing in a field or an editable content region.
 // Canonical definition: keyboard-caret.js imports this one. On a real Element
@@ -134,10 +182,20 @@ export function setGoToBuffer(value) {
 
 // One global S listener dispatches the event above. Surfaces do not need their
 // own S handler; they only listen for the event and open their own settings.
+// The same listener owns the desktop Alt+← back key.
 if (typeof window !== "undefined" && !window.__mmAppShortcutsInstalled) {
     window.__mmAppShortcutsInstalled = !0;
     window.addEventListener("keydown", event => {
-        if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
+        if (event.defaultPrevented || event.repeat) return;
+        if ("ArrowLeft" === event.key && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+            if (!isDesktopShortcutPlatform() || isTypingTarget(event.target)) return;
+            if (dispatchAppBack()) {
+                event.preventDefault();
+                event.stopImmediatePropagation?.();
+            }
+            return;
+        }
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
         if (isTypingTarget(event.target)) return;
         if (event.key === "s" || event.key === "S") dispatchOpenSettings();
     });

@@ -113,7 +113,7 @@ test('the pinned selection clears on article change, pane close, removal and sen
     assert.match(send, /return result;/);
 
     // Every path that closes the pane goes through the same close helper.
-    assert.match(ADAPTER, /if \(aiChatOpenRef\.current\) \{ closeAiChat\(\); return; \}/);
+    assert.match(ADAPTER, /if \(aiChatOpenRef\.current\) \{ closeAiChat\(\); return !0; \}/);
     assert.match(ADAPTER, /if \(!readerSettings\.aiChatbot\) closeAiChat\(\);/);
 });
 

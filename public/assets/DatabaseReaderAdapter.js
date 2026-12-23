@@ -67,7 +67,7 @@ import { Switch as wt } from "./switch.js";
 
 import { MINGMING_PAGE_THEMES, getPageThemeCssVars, buildPageThemeOptions, normalizePageTheme, readPageTheme, writePageTheme } from "./page-themes.js";
 
-import { onOpenSettings as onOpenSettings, dispatchOpenSettings as dispatchOpenSettings } from "./app-shortcuts.js";
+import { onOpenSettings as onOpenSettings, dispatchOpenSettings as dispatchOpenSettings, onAppBack as onAppBack } from "./app-shortcuts.js";
 import { expandRangeToWord, readHighlightFullWords, readHighlightToolbarLayout, HIGHLIGHT_TOOLBAR_LAYOUT, recordHighlightColor, readHighlightToolbarColors, HIGHLIGHT_COLORS } from "./highlight-word.js";
 
 function useDebouncedValue(e, t = 300) {
@@ -6390,26 +6390,32 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         aiChatOpenRef.current = aiChatOpen;
     }, [ aiChatOpen ]), r.useEffect(() => {
         const isAndroid = "android" === (de?.getPlatform ? de.getPlatform() : "") || (!!window.__TAURI__ && /android/i.test(navigator.userAgent));
-        if (!isAndroid) return;
         let cleanup, handled = !1, unmounted = !1;
+        // Single back path for the Android hardware key, the popstate guard and
+        // the desktop Alt+← shortcut: AI overlay first, then settings, then
+        // history back / onBack, and the sidebar on mobile.
         const onBackPress = ({canGoBack: e} = {}) => {
-            if (handled) return;
+            if (handled) return !1;
 
             // The AI overlay is the topmost surface: back closes it first.
-            if (aiChatOpenRef.current) { closeAiChat(); return; }
-            if (settingsOpenRef.current) { setReaderSettingsOpen(!1); return; }
+            if (aiChatOpenRef.current) { closeAiChat(); return !0; }
+            if (settingsOpenRef.current) { setReaderSettingsOpen(!1); return !0; }
             if (!sidebarOpenRef.current || !isMobileRef.current) {
                 if (canGoBackInHistory && onHistoryBack) {
                     handled = !0;
                     Promise.resolve(onHistoryBack()).finally(() => { handled = !1; });
-                    return;
+                    return !0;
                 }
-                if (!e && onBack) onBack();
-                return;
+                if (!e && onBack) { onBack(); return !0; }
+                return !1;
             }
             setSidebarOpen(!1);
+            return !0;
         };
-        (async () => {
+        // Desktop shortcut. The registry already gates it to desktop, so no
+        // second platform check here; on mobile the event is never dispatched.
+        const offAppBack = onAppBack(() => onBackPress({canGoBack: history.length > 1}));
+        if (isAndroid) (async () => {
             if (me?.addListener) {
                 try {
                     const n = await me.addListener("backButton", onBackPress), o = () => { n.remove(); };
@@ -6427,7 +6433,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                 unmounted ? o() : cleanup = o;
             }
         })();
-        return () => { unmounted = !0; cleanup?.(); };
+        return () => { unmounted = !0; cleanup?.(); offAppBack(); };
     }, [ canGoBackInHistory, onBack, onHistoryBack ]);
     const selectArticle = e => {
         isMobile && setSidebarOpen(!1), setTimeout(() => {
