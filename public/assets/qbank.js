@@ -165,7 +165,7 @@ import "./switch.js";
 
 import "./ImageCacheService.js";
 import { userDataRepository as UdRepo } from "./user-data-repository.js";
-import { buildLinkedSetIndex, expandQuestionIdUnits, expandSessionPool, orderLinkedQuestionSets, extendSlicePastSet, partitionBlocksBySets, parseQuestionItemIndex } from "./question-sets.js";
+import { buildLinkedSetIndex, expandQuestionIdUnits, expandSessionPool, orderLinkedQuestionSets, extendSlicePastSet, partitionBlocksBySets, parseQuestionItemIndex, buildExamBlockSizes, examBlockSeconds, examBlockRanges } from "./question-sets.js";
 import { batchIds, hasScorableAnswers, normalizeFilterPreset, orderRowsByIds, orderingMissingKey, parseQidList, progressBankKey, resolveStoredAnswer, validQidList } from "./qbank-session-core.js";
 
 // ---- Progress key: one bank, one key ----
@@ -10288,7 +10288,7 @@ const USMLE_EXAM_CONFIGS = {
         questionsPerBlock: 20,
         totalQuestions: 280,
         blockTimeMinutes: 30,
-        totalBreakMinutes: 45,
+        totalBreakMinutes: 60,
         tutorialMinutes: 15
     },
     "step2-ck": {
@@ -10298,11 +10298,108 @@ const USMLE_EXAM_CONFIGS = {
         questionsPerBlock: 20,
         totalQuestions: 318,
         blockTimeMinutes: 30,
-        totalBreakMinutes: 45,
+        totalBreakMinutes: 60,
         tutorialMinutes: 15
     }
 };
 const MIN_USMLE_QUESTIONS = 50;
+// The break pool is the same for every simulation: 60 minutes, charged only
+// while the student is on break.
+const USMLE_BREAK_SECONDS = 60 * 60;
+
+// Old even split: the block layout legacy sessions were sliced with. Kept as
+// the fallback for a resume that has no saved shape yet.
+function legacyExamBlockSizes(config) {
+    const total = Math.max(0, Number(config?.totalQuestions) || 0);
+    if (total <= 0) return [];
+    const blocks = Math.max(1, Number(config?.blocks) || 1);
+    const base = Math.floor(total / blocks);
+    const extra = total - base * blocks;
+    return Array.from({ length: blocks }, (_, index) => index < extra ? base + 1 : base);
+}
+
+// A saved exam shape is trusted only when its ranges still tile the loaded
+// question list exactly (start at 0, contiguous, end at the total). Anything
+// else - a legacy session, a changed question order - is rejected so the
+// caller can fall back to a recomputed plan.
+function examSavedShape(saved, total) {
+    const ranges = Array.isArray(saved?.blockRanges) ? saved.blockRanges : [];
+    const count = Math.max(0, Number(total) || 0);
+    if (0 === ranges.length || count <= 0) return null;
+    const normalized = [];
+    let cursor = 0;
+    for (const range of ranges) {
+        const start = Number(range?.start);
+        const end = Number(range?.end);
+        if (!Number.isFinite(start) || !Number.isFinite(end) || start !== cursor || end <= start) return null;
+        normalized.push({ start: start, end: end, size: end - start });
+        cursor = end;
+    }
+    if (cursor !== count) return null;
+    return { sizes: normalized.map(range => range.size), ranges: normalized };
+}
+
+// Unused block time moves into the break pool, and overtime is charged
+// against it too; the pool never goes negative.
+function examBreakAfterBlock(breakRemaining, blockRemaining) {
+    const pool = Number(breakRemaining);
+    const block = Number(blockRemaining);
+    return Math.max(0, (Number.isFinite(pool) ? pool : 0) + (Number.isFinite(block) ? block : 0));
+}
+
+// Per-block selections are stored by question id (stable across resumes and
+// block re-slicing) and rebuilt into the screen's per-index map on demand.
+function examSelectionsById(blockQuestions, selectedByIndex) {
+    const out = {};
+    if (!Array.isArray(blockQuestions)) return out;
+    blockQuestions.forEach((question, index) => {
+        const key = selectedByIndex ? selectedByIndex[index] : undefined;
+        if (key !== undefined && key !== null && "" !== key) out[String(question.id)] = key;
+    });
+    return out;
+}
+
+function examSelectionsToIndex(blockQuestions, selectionsById) {
+    const out = {};
+    if (!Array.isArray(blockQuestions) || !selectionsById || "object" != typeof selectionsById) return out;
+    blockQuestions.forEach((question, index) => {
+        const key = selectionsById[String(question.id)];
+        if (key !== undefined && key !== null && "" !== key) out[index] = key;
+    });
+    return out;
+}
+
+function examBlockStats(results) {
+    const list = Array.isArray(results) ? results : [];
+    return {
+        correct: list.filter(result => !0 === result?.isCorrect).length,
+        incorrect: list.filter(result => !1 === result?.isCorrect).length,
+        omitted: list.filter(result => null === result?.isCorrect || void 0 === result?.isCorrect).length
+    };
+}
+
+// The categories the exam actually consumed, straight from the stored
+// system/discipline strings: no blueprint folding, no zero rows, and a
+// missing value is its own "Unspecified" bucket.
+function examRawCategoryStats(questions, pick) {
+    const buckets = new Map;
+    const read = "function" == typeof pick ? pick : () => void 0;
+    for (const question of Array.isArray(questions) ? questions : []) {
+        const raw = read(question);
+        const text = raw === undefined || raw === null ? "" : String(raw).trim();
+        const label = text || "Unspecified";
+        const bucket = buckets.get(label) || { label: label, total: 0, correct: 0 };
+        bucket.total += 1;
+        !0 === question?.isCorrect && (bucket.correct += 1);
+        buckets.set(label, bucket);
+    }
+    return Array.from(buckets.values()).map(bucket => ({
+        label: bucket.label,
+        total: bucket.total,
+        correct: bucket.correct,
+        percentage: bucket.total > 0 ? Math.round(bucket.correct / bucket.total * 100) : 0
+    })).filter(bucket => bucket.total > 0).sort((a, b) => b.total - a.total || a.label.localeCompare(b.label));
+}
 const NON_USMLE_SYSTEM_PERCENTAGES = [ {
     key: "reproductive-endocrine",
     label: "Reproductive & Endocrine Systems",
@@ -13137,8 +13234,25 @@ function AnalyticsSectionCard({title: e, items: t}) {
 }
 
 // ---- USMLE Exam Results ----
-function Na({sessionTitle: sessionTitle, examPattern: examPattern, questions: questions, onHome: onHome, totalQuestions: totalQuestions}) {
-    const examConfig = USMLE_EXAM_CONFIGS[examPattern], correctCount = questions.filter(e => !0 === e.isCorrect).length, gradedQuestionCount = totalQuestions ?? questions.length, percentCorrect = gradedQuestionCount > 0 ? Math.round(correctCount / gradedQuestionCount * 100) : 0, isPassing = percentCorrect >= 60, examLabel = 2 === examConfig.step ? "Step 2 CK" : "Step 1", systemStats = aggregateByCategory(questions, e => 2 === examConfig.step ? classifySystemStep2(e.system) : classifySystemStep1(e.system)), disciplineStats = aggregateByCategory(questions, e => 2 === examConfig.step ? classifyDiscipline(e.discipline ?? e.subject) : classifySubject(e.discipline ?? e.subject)), systemPercents = LargestRemainderPercents(2 === examConfig.step ? USMLE_SYSTEM_PERCENTAGES : NON_USMLE_SYSTEM_PERCENTAGES, systemStats, gradedQuestionCount), disciplinePercents = LargestRemainderPercents(2 === examConfig.step ? USMLE_DISCIPLINE_PERCENTAGES : NON_USMLE_DISCIPLINE_PERCENTAGES, disciplineStats, gradedQuestionCount);
+function Na({sessionTitle: sessionTitle, examPattern: examPattern, questions: questions, onHome: onHome, totalQuestions: totalQuestions, blockStats: blockStats, onReviewBlock: onReviewBlock}) {
+    const examConfig = USMLE_EXAM_CONFIGS[examPattern] || USMLE_EXAM_CONFIGS["post-may-2026"], correctCount = questions.filter(e => !0 === e.isCorrect).length, 
+    // Every exam question has a result row (selected, wrong or omitted), and a
+    // linked set can push the real count past the nominal total - the real
+    // count is the honest denominator.
+    gradedQuestionCount = questions.length > 0 ? questions.length : totalQuestions ?? 0, percentCorrect = gradedQuestionCount > 0 ? Math.round(correctCount / gradedQuestionCount * 100) : 0, isPassing = percentCorrect >= 60, examLabel = 2 === examConfig.step ? "Step 2 CK" : "Step 1";
+    // The summary uses what the exam ACTUALLY consumed, straight from each
+    // question's own system/discipline: a category nobody saw is not a row,
+    // and a missing value gets its own bucket instead of a default section.
+    const systemStats = examRawCategoryStats(questions, e => e.system), disciplineStats = examRawCategoryStats(questions, e => e.discipline ?? e.subject);
+    // Optional blueprint comparison: the classic classification against the
+    // official target table, shown only for categories that were mapped.
+    const blueprintSystems = 2 === examConfig.step ? USMLE_SYSTEM_PERCENTAGES : NON_USMLE_SYSTEM_PERCENTAGES, blueprintStats = aggregateByCategory(questions, e => 2 === examConfig.step ? classifySystemStep2(e.system) : classifySystemStep1(e.system)), blueprintItems = LargestRemainderPercents(blueprintSystems, blueprintStats, gradedQuestionCount).filter(e => e.total > 0).map(e => {
+        const t = blueprintSystems.find(t => t.label === e.label);
+        return {
+            ...e,
+            label: t?.targetPct ? `${e.label} (target ${t.targetPct}%)` : e.label
+        };
+    });
     return s.jsxs("div", {
         className: "min-h-screen",
         style: {
@@ -13216,10 +13330,60 @@ function Na({sessionTitle: sessionTitle, examPattern: examPattern, questions: qu
                 }) ]
             }), s.jsx(AnalyticsSectionCard, {
                 title: "System Breakdown",
-                items: systemPercents
+                items: systemStats
             }), s.jsx(AnalyticsSectionCard, {
                 title: "Discipline Breakdown",
-                items: disciplinePercents
+                items: disciplineStats
+            }), blueprintItems.length > 0 && s.jsx(AnalyticsSectionCard, {
+                title: "Blueprint Comparison (Systems)",
+                items: blueprintItems
+            }), Array.isArray(blockStats) && blockStats.length > 0 && s.jsxs("section", {
+                className: "rounded-2xl border p-5 sm:p-6",
+                style: {
+                    backgroundColor: "var(--bg-secondary)",
+                    borderColor: "var(--border-color)"
+                },
+                children: [ s.jsx("h2", {
+                    className: "text-xs font-bold uppercase tracking-[0.2em] sm:text-sm",
+                    style: {
+                        color: "var(--text-secondary)"
+                    },
+                    children: "Block Review"
+                }), s.jsx("div", {
+                    className: "mt-4 space-y-3",
+                    children: blockStats.map((e, index) => s.jsxs("div", {
+                        className: "flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3",
+                        style: {
+                            borderColor: "var(--border-color)",
+                            backgroundColor: "var(--bg-primary)"
+                        },
+                        children: [ s.jsxs("div", {
+                            className: "min-w-0",
+                            children: [ s.jsxs("div", {
+                                className: "text-sm font-semibold",
+                                style: {
+                                    color: "var(--text-primary)"
+                                },
+                                children: [ "Block ", index + 1 ]
+                            }), s.jsxs("div", {
+                                className: "text-xs",
+                                style: {
+                                    color: "var(--text-secondary)"
+                                },
+                                children: [ e.correct, " correct · ", e.incorrect, " incorrect · ", e.omitted, " omitted" ]
+                            }) ]
+                        }), onReviewBlock && s.jsx("button", {
+                            onClick: () => onReviewBlock(index),
+                            className: "rounded-lg px-3 py-1.5 text-xs font-semibold",
+                            style: {
+                                backgroundColor: "var(--bg-tertiary)",
+                                color: "var(--text-primary)",
+                                border: "1px solid var(--border-color)"
+                            },
+                            children: "Review"
+                        }) ]
+                    }, index))
+                }) ]
             }) ]
         }) ]
     });
@@ -14357,7 +14521,7 @@ function NbmeExplanationPanel({explanation: explanation, isHtml: isHtml = !0, se
     });
 }
 
-function QuestionStemAndChoices({questionText: questionText, choices: choices, selectedAnswer: selectedAnswer, onSelectAnswer: onSelectAnswer, onSubmit: onSubmit, submitted: submitted, correctAnswer: correctAnswer, percentCorrect: percentCorrect, timeSpent: timeSpent, fontSize: fontSize, isExamMode: isExamMode, isExamSubmitted: isExamSubmitted, eliminatedAnswers: eliminatedAnswers, onToggleElimination: onToggleElimination, explanation: explanation, showInlineExplanation: showInlineExplanation, audioFiles: audioFiles = [], resourceId: resourceId, questionTextRef: questionTextRef, aiOverview: aiOverview, discipline: discipline, system: system, topic: topic, bankId: bankId, questionId: questionId, aiContent: aiContent, activeTab: activeTab, onTabChange: onTabChange, aiActions: aiActions, showQuestionStats: showQuestionStats = !0, panePercent: panePercent, versionYear: versionYear}) {
+function QuestionStemAndChoices({questionText: questionText, choices: choices, selectedAnswer: selectedAnswer, onSelectAnswer: onSelectAnswer, onSubmit: onSubmit, submitted: submitted, correctAnswer: correctAnswer, percentCorrect: percentCorrect, timeSpent: timeSpent, fontSize: fontSize, isExamMode: isExamMode, isExamSubmitted: isExamSubmitted, instantSelection: instantSelection = !1, eliminatedAnswers: eliminatedAnswers, onToggleElimination: onToggleElimination, explanation: explanation, showInlineExplanation: showInlineExplanation, audioFiles: audioFiles = [], resourceId: resourceId, questionTextRef: questionTextRef, aiOverview: aiOverview, discipline: discipline, system: system, topic: topic, bankId: bankId, questionId: questionId, aiContent: aiContent, activeTab: activeTab, onTabChange: onTabChange, aiActions: aiActions, showQuestionStats: showQuestionStats = !0, panePercent: panePercent, versionYear: versionYear}) {
     const showAnswerFeedback = submitted && !isExamMode, isCorrectAnswerSelected = showAnswerFeedback && selectedAnswer === correctAnswer, isAnswerLocked = submitted || isExamSubmitted;
     return s.jsx("div", {
         className: "flex-1 overflow-auto p-4 sm:p-6 lg:p-8 min-w-0",
@@ -14473,7 +14637,12 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                             type: "radio",
                             name: "nbme-answer",
                             checked: t,
-                            onChange: () => !isAnswerLocked && onSelectAnswer(e.key),
+                            // An instant-selection exam records the click itself (it may
+                            // clear the answer by picking it again); a radio never fires
+                            // change for the already-checked option, so the click is the
+                            // event and change stays inert.
+                            onChange: instantSelection ? () => {} : () => !isAnswerLocked && onSelectAnswer(e.key),
+                            onClick: instantSelection && !isAnswerLocked ? () => onSelectAnswer(e.key) : void 0,
                             disabled: isAnswerLocked,
                             className: "w-5 h-5 shrink-0",
                             style: {
@@ -14607,7 +14776,7 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                         }) ]
                     }) ]
                 })
-            }) : null : s.jsx("div", {
+            }) : null : instantSelection ? null : s.jsx("div", {
                 className: "block",
                 children: s.jsx("button", {
                     onClick: onSubmit,
@@ -15065,12 +15234,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                 return t?.path === dbPath;
             });
         }
-    }, [ dbPath ]), [currentQuestionIndex, setCurrentQuestionIndex] = i.useState(0), [questions, setQuestions] = i.useState([]), [answersByQuestionId, setAnswersByQuestionId] = i.useState({}), [selectedAnswerByIndex, setSelectedAnswerByIndex] = i.useState({}), [answeredByIndex, setAnsweredByIndex] = i.useState({}), [submittedInExam, setSubmittedInExam] = i.useState({}), [markedQuestionIndexes, setMarkedQuestionIndexes] = i.useState(new Set), [isLoadingQuestions, setIsLoadingQuestions] = i.useState(!0), [showResults, setShowResults] = i.useState(!1), [finalTotalTime, setFinalTotalTime] = i.useState(0), [scoringResult, setScoringResult] = i.useState(void 0), [isResuming, setIsResuming] = i.useState(!!resumeSessionId || !!readTransientCache(sessionId)), [activeSessionId, setActiveSessionId] = i.useState(null), [isReviewMode, setIsReviewMode] = i.useState(!1), [reviewQueue, setReviewQueue] = i.useState([]), [reviewPosition, setReviewPosition] = i.useState(0), [loadedQuestionCount, setLoadedQuestionCount] = i.useState(0), [isLoadingMore, setIsLoadingMore] = i.useState(!1), [elapsedTime, setElapsedTime] = i.useState(0), [isTimerPaused, setIsTimerPaused] = i.useState(!1), [timeSpentByIndex, setTimeSpentByIndex] = i.useState({}), usmleBlockSizes = usmleConfig ? function(e) {
-        const t = Math.floor(e.totalQuestions / e.blocks), s = e.totalQuestions - t * e.blocks;
-        return Array.from({
-            length: e.blocks
-        }, (e, r) => r < s ? t + 1 : t);
-    }(usmleConfig) : null, totalBlocks = usmleConfig?.blocks ?? 0, [currentBlock, setCurrentBlock] = i.useState(0), [blockTimeRemaining, setBlockTimeRemaining] = i.useState(usmleConfig ? 60 * usmleConfig.blockTimeMinutes : 0), [breakTimeRemaining, setBreakTimeRemaining] = i.useState(usmleConfig ? 60 * usmleConfig.totalBreakMinutes : 0), [examPhase, setExamPhase] = i.useState("block"), [blockAnswers, setBlockAnswers] = i.useState([]), allQuestionsRef = i.useRef([]), allAnswersRef = i.useRef({}), usmleResultsRef = i.useRef([]), [isEndBlockModalOpen, setIsEndBlockModalOpen] = i.useState(!1), [isMediaViewerOpen, setIsMediaViewerOpen] = i.useState(!1), [clickedMedia, setClickedMedia] = i.useState(null), [isMediaGalleryOpen, setIsMediaGalleryOpen] = i.useState(!1), [mediaGalleryItems, setMediaGalleryItems] = i.useState([]), [mediaGalleryIndex, setMediaGalleryIndex] = i.useState(0), [mediaViewedIndexes, setMediaViewedIndexes] = i.useState(new Set), [questionAudioFiles, setQuestionAudioFiles] = i.useState([]), [explanationAudioFiles, setExplanationAudioFiles] = i.useState([]), [referencesByQuestionId, setReferencesByQuestionId] = i.useState({}), [referencesReadyKey, setReferencesReadyKey] = i.useState(""), [referencesError, setReferencesError] = i.useState(null), [isLibraryArticleOpen, setIsLibraryArticleOpen] = i.useState(!1), [libraryArticleTitle, setLibraryArticleTitle] = i.useState(), [studyRecommendations, setStudyRecommendations] = i.useState([]), [studyRecommendationInfo, setStudyRecommendationInfo] = i.useState({ message: "", libraryName: "", topics: [] }), [studyRecommendationLibraryConfig, setStudyRecommendationLibraryConfig] = i.useState(null), aiStudyPicks = useAiStudyPicks({ recommendations: studyRecommendations, topics: studyRecommendationInfo.topics, libraryName: studyRecommendationInfo.libraryName }), [eliminatedAnswers, setEliminatedAnswers] = i.useState({}), [isFlashcardCreatorOpen, setIsFlashcardCreatorOpen] = i.useState(!1), [isFlashcardCreatorMinimized, setIsFlashcardCreatorMinimized] = i.useState(!1), {openNotebook: openNotebook} = _t(), [pendingFlashcard, setPendingFlashcard] = i.useState({
+    }, [ dbPath ]), [currentQuestionIndex, setCurrentQuestionIndex] = i.useState(0), [questions, setQuestions] = i.useState([]), [answersByQuestionId, setAnswersByQuestionId] = i.useState({}), [selectedAnswerByIndex, setSelectedAnswerByIndex] = i.useState({}), [answeredByIndex, setAnsweredByIndex] = i.useState({}), [submittedInExam, setSubmittedInExam] = i.useState({}), [markedQuestionIndexes, setMarkedQuestionIndexes] = i.useState(new Set), [isLoadingQuestions, setIsLoadingQuestions] = i.useState(!0), [showResults, setShowResults] = i.useState(!1), [finalTotalTime, setFinalTotalTime] = i.useState(0), [scoringResult, setScoringResult] = i.useState(void 0), [isResuming, setIsResuming] = i.useState(!!resumeSessionId || !!readTransientCache(sessionId)), [activeSessionId, setActiveSessionId] = i.useState(null), [isReviewMode, setIsReviewMode] = i.useState(!1), [reviewQueue, setReviewQueue] = i.useState([]), [reviewPosition, setReviewPosition] = i.useState(0), [loadedQuestionCount, setLoadedQuestionCount] = i.useState(0), [isLoadingMore, setIsLoadingMore] = i.useState(!1), [elapsedTime, setElapsedTime] = i.useState(0), [isTimerPaused, setIsTimerPaused] = i.useState(!1), [timeSpentByIndex, setTimeSpentByIndex] = i.useState({}), [examRanges, setExamRanges] = i.useState([]), examRangesRef = i.useRef([]), totalBlocks = usmleConfig ? examRanges.length : 0, [currentBlock, setCurrentBlock] = i.useState(0), [blockTimeRemaining, setBlockTimeRemaining] = i.useState(0), [breakTimeRemaining, setBreakTimeRemaining] = i.useState(usmleConfig ? USMLE_BREAK_SECONDS : 0), [examPhase, setExamPhase] = i.useState("block"), [blockAnswers, setBlockAnswers] = i.useState([]), [blockSelections, setBlockSelections] = i.useState([]), [reviewBlockIndex, setReviewBlockIndex] = i.useState(null), allQuestionsRef = i.useRef([]), allAnswersRef = i.useRef({}), usmleResultsRef = i.useRef([]), [isEndBlockModalOpen, setIsEndBlockModalOpen] = i.useState(!1), [isMediaViewerOpen, setIsMediaViewerOpen] = i.useState(!1), [clickedMedia, setClickedMedia] = i.useState(null), [isMediaGalleryOpen, setIsMediaGalleryOpen] = i.useState(!1), [mediaGalleryItems, setMediaGalleryItems] = i.useState([]), [mediaGalleryIndex, setMediaGalleryIndex] = i.useState(0), [mediaViewedIndexes, setMediaViewedIndexes] = i.useState(new Set), [questionAudioFiles, setQuestionAudioFiles] = i.useState([]), [explanationAudioFiles, setExplanationAudioFiles] = i.useState([]), [referencesByQuestionId, setReferencesByQuestionId] = i.useState({}), [referencesReadyKey, setReferencesReadyKey] = i.useState(""), [referencesError, setReferencesError] = i.useState(null), [isLibraryArticleOpen, setIsLibraryArticleOpen] = i.useState(!1), [libraryArticleTitle, setLibraryArticleTitle] = i.useState(), [studyRecommendations, setStudyRecommendations] = i.useState([]), [studyRecommendationInfo, setStudyRecommendationInfo] = i.useState({ message: "", libraryName: "", topics: [] }), [studyRecommendationLibraryConfig, setStudyRecommendationLibraryConfig] = i.useState(null), aiStudyPicks = useAiStudyPicks({ recommendations: studyRecommendations, topics: studyRecommendationInfo.topics, libraryName: studyRecommendationInfo.libraryName }), [eliminatedAnswers, setEliminatedAnswers] = i.useState({}), [isFlashcardCreatorOpen, setIsFlashcardCreatorOpen] = i.useState(!1), [isFlashcardCreatorMinimized, setIsFlashcardCreatorMinimized] = i.useState(!1), {openNotebook: openNotebook} = _t(), [pendingFlashcard, setPendingFlashcard] = i.useState({
         active: !1,
         side: "front"
     }), [uiPreferences, setUiPreferences] = i.useState(() => {
@@ -15507,7 +15671,9 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                         }))
                     }), setIsLoadingQuestions(!1), void setIsLoadingMore(!1);
                     let l = null;
-                    const c = totalQuestions - t, u = usmleConfig && 0 === t && !s ? totalQuestions : Math.min(blockQuestionLimit, c), x = resumeSessionId ? s ? resumeOrderRef.current : resumeOrderRef.current = await It.loadSessionQuestionOrderAsync(resumeSessionId) : null, h = !!(x && x.length > 0);
+                    // USMLE needs the whole ordered pool on the first load (the block plan slices it),
+                    // so a resume fetches every session question instead of one block-sized page.
+                    const c = totalQuestions - t, u = usmleConfig && !s ? totalQuestions : Math.min(blockQuestionLimit, c), x = resumeSessionId ? s ? resumeOrderRef.current : resumeOrderRef.current = await It.loadSessionQuestionOrderAsync(resumeSessionId) : null, h = !!(x && x.length > 0);
                     if (!h && filters.questionIds && filters.questionIds.length > 0) ; else if (filters.markedOnly && bankId) {
                         const t = readMergedProgressQuestions(progressAliasKeys({
                             progressKey: progressKey,
@@ -15616,7 +15782,8 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     // whole set can push the list one item past the nominal
                     // total — never split across blocks.
                     let T;
-                    if (usmleConfig && usmleBlockSizes && 0 === t && !s) {
+                    // Distribution only plans a NEW exam; a resumed session already has its order.
+                    if (usmleConfig && 0 === t && !s && !resumeSessionId) {
                         const dist = orderLinkedQuestionSets4Session(distributeQuestionsBySystem(w, totalQuestions, 2 === usmleConfig.step ? USMLE_SYSTEM_PERCENTAGES : NON_USMLE_SYSTEM_PERCENTAGES, 2 === usmleConfig.step ? classifySystemStep2 : void 0));
                         T = dist.slice(0, extendSlicePastSet(dist, totalQuestions, qbankSetKey));
                     } else T = requestedBatch ? w : w.slice(0, u);
@@ -15645,20 +15812,31 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                             }
                             for (const r of T) e.includes(r.id) || t.push(r);
                         } else t = T;
-                        if (usmleConfig && usmleBlockSizes) {
+                        if (usmleConfig) {
                             allQuestionsRef.current = t, allAnswersRef.current = E;
-                            const e = It.loadUSMLEExamState(resumeSessionId), s = e?.currentBlock ?? 0, blocks = partitionBlocksBySets(t, usmleBlockSizes, qbankSetKey), range = blocks[s] || blocks[blocks.length - 1] || [ 0, t.length ], n = t.slice(range[0], range[1]), o = {};
+                            // A saved shape wins when it still tiles this list; a legacy
+                            // session keeps the even split it was sliced with.
+                            const e = It.loadUSMLEExamState(resumeSessionId), savedShape = examSavedShape(e, t.length), legacySizes = legacyExamBlockSizes(usmleConfig), plan = savedShape || (legacySizes.length > 0 ? {
+                                sizes: legacySizes,
+                                ranges: partitionBlocksBySets(t, legacySizes, qbankSetKey).map(([ start, end ]) => ({ start: start, end: end, size: end - start }))
+                            } : examBlockRanges(t, usmleConfig.questionsPerBlock, qbankSetKey)), savedBlock = e?.currentBlock ?? 0, 
+                            // A legacy break state stored the NEXT block index; the break screen counts completed blocks.
+                            s = Math.max(0, Math.min(e?.phase === "break" && !savedShape && savedBlock > 0 ? savedBlock - 1 : savedBlock, plan.ranges.length - 1)), range = plan.ranges[s] || { start: 0, end: t.length, size: t.length }, n = t.slice(range.start, range.end), o = {};
                             for (const t of n) o[t.id] = E[t.id];
-                            setQuestions(n), setAnswersByQuestionId(o), e && (setCurrentBlock(s), void 0 !== e.blockTimeRemaining && setBlockTimeRemaining(e.blockTimeRemaining), 
-                            void 0 !== e.breakTimeRemaining && setBreakTimeRemaining(e.breakTimeRemaining), e.phase && setExamPhase(e.phase), 
-                            e.blockAnswers && setBlockAnswers(e.blockAnswers));
+                            examRangesRef.current = plan.ranges, setExamRanges(plan.ranges), setQuestions(n), setAnswersByQuestionId(o), setCurrentBlock(s), 
+                            setBlockTimeRemaining(e && void 0 !== e.blockTimeRemaining ? e.blockTimeRemaining : examBlockSeconds(range.size)), 
+                            setBreakTimeRemaining(e && void 0 !== e.breakTimeRemaining ? e.breakTimeRemaining : USMLE_BREAK_SECONDS), 
+                            e?.phase && setExamPhase(e.phase), e?.blockAnswers && setBlockAnswers(e.blockAnswers), 
+                            e?.blockSelections && setBlockSelections(e.blockSelections);
                         } else setQuestions(t), setAnswersByQuestionId(E);
                     } else {
                         const e = orderLinkedQuestionSets4Session(T);
-                        if (usmleConfig && usmleBlockSizes && 0 === t) {
+                        if (usmleConfig && 0 === t) {
                             allQuestionsRef.current = e, allAnswersRef.current = E;
-                            const blocks = partitionBlocksBySets(e, usmleBlockSizes, qbankSetKey), first = blocks[0] || [ 0, e.length ], b0 = e.slice(first[0], first[1]);
-                            setQuestions(b0);
+                            const plan = examBlockRanges(e, usmleConfig.questionsPerBlock, qbankSetKey), first = plan.ranges[0] || { start: 0, end: e.length, size: e.length }, b0 = e.slice(first.start, first.end);
+                            examRangesRef.current = plan.ranges, setExamRanges(plan.ranges), setBlockTimeRemaining(examBlockSeconds(first.size)), 
+                            setBreakTimeRemaining(USMLE_BREAK_SECONDS), setExamPhase("block"), setCurrentBlock(0), setBlockAnswers([]), 
+                            setBlockSelections([]), setQuestions(b0);
                             const s = {};
                             for (const r of b0) s[r.id] = E[r.id];
                             setAnswersByQuestionId(s), questionOrderRef.current = e.map(e => e.id);
@@ -15760,39 +15938,41 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                 setElapsedTime(h), elapsedTimeRef.current = h;
                 const g = t.current_question;
                 let f;
-                if (f = usmleConfig && usmleBlockSizes ? i >= 0 ? Math.min(i + 1, questions.length - 1) : 0 : null != g && g > 0 ? Math.min(g, questions.length - 1) : i >= 0 ? Math.min(i + 1, questions.length - 1) : 0, 
-                setSelectedAnswerByIndex(r), setAnsweredByIndex(a), setMarkedQuestionIndexes(n), setTimeSpentByIndex(o), setCurrentQuestionIndex(f), setActiveSessionId(resumeSessionId), setFinalTotalTime(h), usmleConfig && t.completed_at) {
-                    const e = allQuestionsRef.current.length > 0 ? allQuestionsRef.current : questions;
-                    if (e.length > 0) {
-                        const t = new Map;
-                        for (const e2 of s) t.set(String(e2.question_id), e2);
-                        if (usmleResultsRef.current = e.map((q, s) => {
-                            const r = t.get(String(q.question_id)) ?? t.get(String(q.id)), a = r ? r.is_omitted ? null : !0 === r.is_correct : null;
-                            return {
-                                questionNumber: s + 1,
-                                questionId: q.question_id,
-                                subject: q.discipline,
-                                system: q.system,
-                                topic: q.topic,
-                                isCorrect: a,
-                                timeSpent: r?.time_spent || 0
-                            };
-                        }), usmleBlockSizes) {
-                            // Block stats follow the SAME ranges the blocks were
-                            // sliced with — a set can push a block one past its
-                            // nominal size, so nominal offsets would drift and
-                            // the last questions would vanish from the stats.
-                            const e2 = [], ranges = partitionBlocksBySets(e, usmleBlockSizes, qbankSetKey);
-                            for (const [ s0, s1 ] of ranges) {
-                                const r = usmleResultsRef.current.slice(s0, s1);
-                                e2.push({
-                                    correct: r.filter(e => !0 === e.isCorrect).length,
-                                    incorrect: r.filter(e => !1 === e.isCorrect).length,
-                                    omitted: r.filter(e => null === e.isCorrect).length
-                                });
-                            }
-                            setBlockAnswers(e2);
+                if (usmleConfig) {
+                    // The current block's selections are not in the session rows until the
+                    // block ends; they come back from the saved exam shape.
+                    const saved = It.loadUSMLEExamState(resumeSessionId), restored = examSelectionsToIndex(questions, saved?.blockSelections?.[saved?.currentBlock ?? 0]);
+                    for (const [ index, key ] of Object.entries(restored)) void 0 === r[index] && (r[index] = key);
+                }
+                f = usmleConfig ? i >= 0 ? Math.min(i + 1, questions.length - 1) : 0 : null != g && g > 0 ? Math.min(g, questions.length - 1) : i >= 0 ? Math.min(i + 1, questions.length - 1) : 0;
+                setSelectedAnswerByIndex(r), setAnsweredByIndex(a), setMarkedQuestionIndexes(n), setTimeSpentByIndex(o), setCurrentQuestionIndex(f), setActiveSessionId(resumeSessionId), setFinalTotalTime(h);
+                // Rebuild the whole per-question result list (all blocks, not just this
+                // one) so a resumed exam still has a score report and block review:
+                // session rows for finished blocks, the saved per-block selections for
+                // the block in progress, omitted otherwise.
+                if (usmleConfig) {
+                    const fullList = allQuestionsRef.current.length > 0 ? allQuestionsRef.current : questions;
+                    if (fullList.length > 0) {
+                        const answerMap = new Map;
+                        for (const answerRow of s) answerMap.set(String(answerRow.question_id), answerRow);
+                        const saved = It.loadUSMLEExamState(resumeSessionId), savedSelections = {};
+                        for (const selectionMap of Array.isArray(saved?.blockSelections) ? saved.blockSelections : []) {
+                            for (const [ questionId, key ] of Object.entries(selectionMap || {})) savedSelections[String(questionId)] = key;
                         }
+                        usmleResultsRef.current = fullList.map((question, index) => {
+                            const row = answerMap.get(String(question.question_id)) ?? answerMap.get(String(question.id)), stored = row ? (row.is_omitted ? null : void 0 !== row.is_correct ? !0 === row.is_correct : void 0) : void 0, selectedKey = row?.selected_answer_key || savedSelections[String(question.id)];
+                            return {
+                                questionNumber: index + 1,
+                                questionId: question.question_id,
+                                subject: question.discipline,
+                                system: question.system,
+                                topic: question.topic,
+                                isCorrect: void 0 !== stored ? stored : selectedKey ? selectedKey === question.correct_answer : null,
+                                timeSpent: row?.time_spent || 0
+                            };
+                        });
+                        const ranges = examRangesRef.current;
+                        ranges.length > 0 && setBlockAnswers(ranges.map(range => examBlockStats(usmleResultsRef.current.slice(range.start, range.end))));
                     }
                 }
                 setIsResuming(!1), t.completed_at ? (setShowResults(!0), it.success("Session loaded for review")) : it.success(`Session resumed! Continuing from question ${f + 1}`);
@@ -15946,39 +16126,53 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
     }, [ isTimerPaused, showResults, isReviewMode, isResuming, usmleConfig, examPhase ]);
     // The block clock keeps running past zero (overtime) and the expiry modal
     // opens once: cancelling it must not reopen it on the next tick.
-    const blockExpiryHandledRef = i.useRef(!1);
+    const blockExpiryHandledRef = i.useRef(!1), examBlockFinishingRef = i.useRef(!1);
     i.useEffect(() => {
-        if (!usmleConfig || "block" !== examPhase || isTimerPaused || showResults) return;
+        // 0 ranges = the plan is not loaded yet; a 0 clock is not an expiry.
+        if (!usmleConfig || 0 === examRanges.length || "block" !== examPhase || isTimerPaused || showResults) return;
         if (blockTimeRemaining > 0) blockExpiryHandledRef.current = !1;
         const e = setInterval(() => {
             setBlockTimeRemaining(t => t - 1);
         }, 1e3);
         return () => clearInterval(e);
-    }, [ usmleConfig, examPhase, isTimerPaused, showResults ]), i.useEffect(() => {
-        if (!usmleConfig || "block" !== examPhase || isTimerPaused || showResults || blockTimeRemaining > 0 || blockExpiryHandledRef.current) return;
+    }, [ usmleConfig, examPhase, isTimerPaused, showResults, examRanges.length ]), i.useEffect(() => {
+        if (!usmleConfig || 0 === examRanges.length || "block" !== examPhase || isTimerPaused || showResults || blockTimeRemaining > 0 || blockExpiryHandledRef.current) return;
         blockExpiryHandledRef.current = !0, openEndBlockModal();
-    }, [ usmleConfig, examPhase, isTimerPaused, showResults, blockTimeRemaining <= 0 ]), i.useEffect(() => {
+    }, [ usmleConfig, examPhase, isTimerPaused, showResults, blockTimeRemaining <= 0, examRanges.length ]), i.useEffect(() => {
         if (!usmleConfig || "break" !== examPhase) return;
         if (breakTimeRemaining <= 0) return;
         const e = setInterval(() => {
             setBreakTimeRemaining(e => Math.max(0, e - 1));
         }, 1e3);
         return () => clearInterval(e);
-    }, [ usmleConfig, examPhase, breakTimeRemaining ]), i.useEffect(() => {
-        if (!usmleConfig || !activeSessionId || showResults) return;
-        const e = () => {
-            It.saveUSMLEExamState(activeSessionId, {
-                currentBlock: currentBlock,
-                blockTimeRemaining: Math.max(0, blockTimeRemaining),
-                breakTimeRemaining: breakTimeRemaining,
-                phase: examPhase,
-                blockAnswers: blockAnswers
-            });
-        }, t = setInterval(e, 1e4);
-        return () => {
-            clearInterval(t), e();
-        };
-    }, [ usmleConfig, activeSessionId, currentBlock, examPhase, blockAnswers, showResults, blockTimeRemaining, breakTimeRemaining ]), i.useEffect(() => {
+    }, [ usmleConfig, examPhase, breakTimeRemaining ]);
+    // Latest exam snapshot for the periodic persistence write. A ref (not the
+    // effect closure) so the 10 s save never writes a stale block or timer. The
+    // shape is persisted too: pattern, ranges, per-block selections, phase.
+    const examStateRef = i.useRef(null);
+    examStateRef.current = usmleConfig ? {
+        examPattern: usmlePattern,
+        blockSizes: examRanges.map(range => range.size),
+        blockRanges: examRanges.map(range => ({ start: range.start, end: range.end })),
+        blockSelections: blockSelections,
+        currentBlock: currentBlock,
+        blockTimeRemaining: blockTimeRemaining,
+        breakTimeRemaining: breakTimeRemaining,
+        phase: examPhase,
+        blockAnswers: blockAnswers
+    } : null;
+    i.useEffect(() => {
+        if (!usmleConfig || !activeSessionId || showResults || 0 === examRanges.length) return;
+        const t = setInterval(() => {
+            examStateRef.current && It.saveUSMLEExamState(activeSessionId, examStateRef.current);
+        }, 1e4);
+        return () => clearInterval(t);
+    }, [ usmleConfig, activeSessionId, showResults, examRanges.length ]), i.useEffect(() => () => {
+        // Leaving mid-exam (Home) keeps the last 10 s from being lost: the ref
+        // holds the newest snapshot, so the unmount write is never stale.
+        if (!usmleConfig || !activeSessionIdRef.current || showResultsRef.current) return;
+        examStateRef.current && It.saveUSMLEExamState(activeSessionIdRef.current, examStateRef.current);
+    }, []), i.useEffect(() => {
         const indexChanged = prevQuestionIndexRef.current !== currentQuestionIndex;
         if (null !== prevQuestionIndexRef.current && indexChanged && !answeredByIndex[prevQuestionIndexRef.current]) {
             const e = Math.floor((Date.now() - questionStartRef.current) / 1e3);
@@ -15997,7 +16191,19 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             const e = parseMediaList(currentQuestion.other_medias);
             setQuestionAudioFiles(e.audio), setExplanationAudioFiles(e.audio);
         } else setQuestionAudioFiles([]), setExplanationAudioFiles([]);
-    }, [ currentQuestion ]), i.useEffect(() => mmOnOpenSettings(() => setIsSettingsOpen(v => !v)), []), i.useEffect(() => {
+    }, [ currentQuestion ]), i.useEffect(() => mmOnOpenSettings(() => setIsSettingsOpen(v => !v)), []);
+    // USMLE: a selection is recorded as it is clicked - the same option again
+    // clears it - and nothing auto-advances. Block end is what locks it.
+    const selectUsmleAnswer = key => {
+        const next = { ...selectedAnswerByIndex };
+        if (next[currentQuestionIndex] === key) delete next[currentQuestionIndex];
+        else next[currentQuestionIndex] = key;
+        setSelectedAnswerByIndex(next);
+        const nextBlocks = [ ...blockSelections ];
+        nextBlocks[currentBlock] = examSelectionsById(questions, next);
+        setBlockSelections(nextBlocks);
+    };
+    i.useEffect(() => {
         const e = e => {
             if (e.target instanceof HTMLTextAreaElement) return;
             if (e.target instanceof HTMLInputElement) {
@@ -16019,10 +16225,13 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                 if ("Escape" === e.key) return e.preventDefault(), void mmSetGoToBuffer(null);
             }
             const n = mmAnswerIndexForKey(e.key);
-            if (n >= 0 && n < currentAnswerOptions.length && !isAnswered && !submittedInExam[currentQuestionIndex]) return e.preventDefault(), void setSelectedAnswerByIndex(t => ({
-                ...t,
-                [currentQuestionIndex]: currentAnswerOptions[n].answer_key
-            }));
+            if (n >= 0 && n < currentAnswerOptions.length && !isAnswered && !submittedInExam[currentQuestionIndex]) {
+                if (e.preventDefault(), usmleConfig) return void selectUsmleAnswer(currentAnswerOptions[n].answer_key);
+                return void setSelectedAnswerByIndex(t => ({
+                    ...t,
+                    [currentQuestionIndex]: currentAnswerOptions[n].answer_key
+                }));
+            }
             switch (e.key) {
               case "g":
               case "G":
@@ -16031,6 +16240,8 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
 
               case "p":
               case "P":
+                // The USMLE block clock cannot be paused.
+                if (usmleConfig) break;
                 e.preventDefault(), setIsTimerPaused(v => !v);
                 break;
 
@@ -16048,6 +16259,8 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                 break;
 
               case "Enter":
+                // USMLE has no Submit: the selection is already recorded.
+                if (usmleConfig) break;
                 e.preventDefault(), selectedAnswer && !isAnswered && handleSubmitAnswer();
                 break;
 
@@ -16057,7 +16270,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             }
         };
         return window.addEventListener("keydown", e), () => window.removeEventListener("keydown", e);
-    }, [ currentQuestionIndex, questions.length, selectedAnswer, isAnswered, markedQuestionIndexes, isFlashcardCreatorOpen, isReviewMode, reviewPosition, reviewQueue, currentAnswerOptions, submittedInExam, setIsTimerPaused, isSettingsOpen, showResults ]), i.useEffect(() => {
+    }, [ currentQuestionIndex, questions.length, selectedAnswer, isAnswered, markedQuestionIndexes, isFlashcardCreatorOpen, isReviewMode, reviewPosition, reviewQueue, currentAnswerOptions, submittedInExam, setIsTimerPaused, isSettingsOpen, showResults, usmleConfig, selectedAnswerByIndex, blockSelections, currentBlock, questions ]), i.useEffect(() => {
         !activeSessionId || showResults || previewMode || It.updateCurrentQuestion(activeSessionId, currentQuestionIndex, elapsedTimeRef.current).catch(() => {});
     }, [ currentQuestionIndex, activeSessionId ]), i.useEffect(() => {
         if (!activeSessionId || showResults || previewMode || isTimerPaused) return;
@@ -16139,6 +16352,8 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         it.dismiss();
     }, []);
     const handleSubmitAnswer = () => {
+        // USMLE records each block once, at block end - never per question.
+        if (usmleConfig) return;
         if (!selectedAnswer) return;
         const t = Math.floor((Date.now() - questionStartRef.current) / 1e3);
         if (setTimeSpentByIndex(e => ({
@@ -16181,19 +16396,104 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             return t.has(currentQuestionIndex) ? t.delete(currentQuestionIndex) : t.add(currentQuestionIndex), activeSessionId && currentQuestion && It.toggleMark(activeSessionId, currentQuestion.question_id, s).catch(() => {}), 
             t;
         });
+    }, finishExamBlock = async () => {
+        if (!usmleConfig || 0 === examRanges.length || examBlockFinishingRef.current) return;
+        examBlockFinishingRef.current = !0;
+        const range = examRanges[currentBlock] || { start: 0, end: questions.length, size: questions.length };
+        // The block is final now: keep its selections for the end-of-exam review.
+        const finalSelections = examSelectionsById(questions, selectedAnswerByIndex), nextBlockSelections = [ ...blockSelections ];
+        nextBlockSelections[currentBlock] = finalSelections, setBlockSelections(nextBlockSelections);
+        // Record EVERY question exactly once - selected or omitted - to progress
+        // and to the session. A legacy resumed block may already have rows, which
+        // answeredByIndex marks, so those are not recorded a second time.
+        if (bankId && !previewMode) questions.forEach((question, index) => {
+            if (answeredByIndex[index]) return;
+            const selected = selectedAnswerByIndex[index], omitted = !selected, subjectName = question.discipline || question.system, systemName = question.system || void 0;
+            ut.recordAnswer(progressKey, question.question_id, selected || "", question.correct_answer, timeSpentByIndex[index] || 0, subjectName, omitted, !1, systemName), 
+            activeSessionId && It.recordAnswer(activeSessionId, question.question_id, selected || "", question.correct_answer, timeSpentByIndex[index] || 0, !1, !1, omitted, subjectName, systemName).catch(() => {});
+        }), ut.forceSave();
+        const results = questions.map((question, index) => {
+            const selected = selectedAnswerByIndex[index];
+            return {
+                questionNumber: range.start + index + 1,
+                questionId: question.question_id,
+                subject: question.discipline,
+                system: question.system,
+                topic: question.topic,
+                isCorrect: void 0 !== selected ? selected === question.correct_answer : null,
+                timeSpent: timeSpentByIndex[index] || 0
+            };
+        });
+        // Assign by global position, never append: a resumed exam already
+        // rebuilt the whole result list, so pushing would double this block.
+        results.forEach((result, index) => {
+            usmleResultsRef.current[range.start + index] = result;
+        }), usmleResultsRef.current.length = Math.max(usmleResultsRef.current.length, range.end);
+        const stats = examBlockStats(results), nextBlockAnswers = [ ...blockAnswers ];
+        nextBlockAnswers[currentBlock] = stats, setBlockAnswers(nextBlockAnswers);
+        if (currentBlock < examRanges.length - 1) {
+            const nextBreak = examBreakAfterBlock(breakTimeRemaining, blockTimeRemaining);
+            setBreakTimeRemaining(nextBreak), setExamPhase("break"), activeSessionId && It.saveUSMLEExamState(activeSessionId, {
+                ...examStateRef.current,
+                blockSelections: nextBlockSelections,
+                blockAnswers: nextBlockAnswers,
+                breakTimeRemaining: nextBreak,
+                phase: "break"
+            });
+            return;
+        }
+        const totalTime = elapsedTimeRef.current;
+        setFinalTotalTime(totalTime), bankId && ut.incrementTestCompleted(progressKey);
+        if (activeSessionId && !previewMode) try {
+            await It.completeSession(activeSessionId, totalTime);
+        } catch (error) {
+            at.error("Failed to complete session", {
+                sessionId: activeSessionId,
+                error: error
+            });
+        }
+        if (recordQbankSession && !previewMode) {
+            const correctTotal = nextBlockAnswers.reduce((sum, block) => sum + block.correct, 0), incorrectTotal = nextBlockAnswers.reduce((sum, block) => sum + block.incorrect, 0), omittedTotal = nextBlockAnswers.reduce((sum, block) => sum + block.omitted, 0), answeredTotal = correctTotal + incorrectTotal + omittedTotal;
+            if (hasScorableAnswers(correctTotal, incorrectTotal, omittedTotal)) try {
+                setScoringResult(await recordQbankSession(correctTotal, incorrectTotal, omittedTotal, answeredTotal, totalTime, bankId?.toString()));
+            } catch (error) {
+                at.error("Failed to record qbank session scoring", {
+                    error: error
+                });
+            }
+        }
+        activeSessionId && It.saveUSMLEExamState(activeSessionId, {
+            ...examStateRef.current,
+            blockSelections: nextBlockSelections,
+            blockAnswers: nextBlockAnswers,
+            phase: "completed"
+        }), setExamPhase("completed"), setShowResults(!0);
+    }, openBlockReview = blockIndex => {
+        if (!usmleConfig || isResuming) return;
+        const index = Number(blockIndex);
+        if (!Number.isInteger(index) || index < 0 || index >= examRanges.length) return;
+        const range = examRanges[index], slice = allQuestionsRef.current.slice(range.start, range.end), selections = examSelectionsToIndex(slice, blockSelections[index]), answers = {}, answered = {}, times = {};
+        slice.forEach((question, localIndex) => {
+            answers[question.id] = allAnswersRef.current[question.id], answered[localIndex] = !0;
+            const result = usmleResultsRef.current[range.start + localIndex];
+            result && void 0 !== result.timeSpent && (times[localIndex] = result.timeSpent);
+        });
+        setQuestions(slice), setAnswersByQuestionId(answers), setSelectedAnswerByIndex(selections), setAnsweredByIndex(answered), 
+        setSubmittedInExam({}), setTimeSpentByIndex(times), setMarkedQuestionIndexes(new Set), setEliminatedAnswers({}), 
+        setMediaViewedIndexes(new Set), setReviewQueue(slice.map((_, localIndex) => localIndex)), setReviewPosition(0), 
+        setCurrentQuestionIndex(0), setReviewBlockIndex(index), setIsReviewMode(!0), setShowResults(!1);
     }, openEndBlockModal = () => setIsEndBlockModalOpen(!0), resumeNextBlock = () => {
-        if (!usmleConfig || !usmleBlockSizes) return;
-        const e = currentBlock + 1;
-        blockExpiryHandledRef.current = !1, setCurrentBlock(e), setBlockTimeRemaining(60 * usmleConfig.blockTimeMinutes), setExamPhase("block"), setCurrentQuestionIndex(0), setSelectedAnswerByIndex({}), setAnsweredByIndex({}), setSubmittedInExam({}), setMarkedQuestionIndexes(new Set), 
+        if (!usmleConfig || 0 === examRanges.length) return;
+        const e = Math.min(currentBlock + 1, examRanges.length - 1), range = examRanges[e] || { start: 0, end: allQuestionsRef.current.length, size: allQuestionsRef.current.length }, seconds = examBlockSeconds(range.size);
+        examBlockFinishingRef.current = !1, blockExpiryHandledRef.current = !1, setCurrentBlock(e), setBlockTimeRemaining(seconds), setExamPhase("block"), setCurrentQuestionIndex(0), setSelectedAnswerByIndex({}), setAnsweredByIndex({}), setSubmittedInExam({}), setMarkedQuestionIndexes(new Set), 
         setTimeSpentByIndex({}), setEliminatedAnswers({}), setMediaViewedIndexes(new Set);
-        const t = (partitionBlocksBySets(allQuestionsRef.current, usmleBlockSizes, qbankSetKey)[e] || [ allQuestionsRef.current.length, allQuestionsRef.current.length ]), r = allQuestionsRef.current.slice(t[0], t[1]), a = {};
+        const r = allQuestionsRef.current.slice(range.start, range.end), a = {};
         for (const n of r) a[n.id] = allAnswersRef.current[n.id];
         setQuestions(r), setAnswersByQuestionId(a), setLoadedQuestionCount(r.length), activeSessionId && It.saveUSMLEExamState(activeSessionId, {
+            ...examStateRef.current,
             currentBlock: e,
-            blockTimeRemaining: 60 * usmleConfig.blockTimeMinutes,
-            breakTimeRemaining: breakTimeRemaining,
-            phase: "block",
-            blockAnswers: blockAnswers
+            blockTimeRemaining: seconds,
+            phase: "block"
         });
     }, openFlashcardCreator = i.useCallback(() => {
         setIsFlashcardCreatorOpen(!0);
@@ -16262,7 +16562,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             s = questions.map((e, t) => t), n = t;
         }
         if (s.length > 0) {
-            setReviewQueue(s), setReviewPosition(n), setCurrentQuestionIndex(s[n]), setIsReviewMode(!0), setShowResults(!1);
+            setReviewQueue(s), setReviewPosition(n), setCurrentQuestionIndex(s[n]), setReviewBlockIndex(null), setIsReviewMode(!0), setShowResults(!1);
             const e = {};
             s.forEach(t => {
                 e[t] = !0;
@@ -16272,7 +16572,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             }));
         }
     }, exitReviewMode = () => {
-        setIsReviewMode(!1), setReviewQueue([]), setReviewPosition(0), setShowResults(!0);
+        setIsReviewMode(!1), setReviewQueue([]), setReviewPosition(0), setReviewBlockIndex(null), setShowResults(!0);
     }, answeredQuestionIndexes = new Set(Object.keys(selectedAnswerByIndex).map(Number)), submittedQuestionIndexes = new Set([ ...Object.keys(answeredByIndex).filter(e => answeredByIndex[Number(e)]).map(Number), ...Object.keys(submittedInExam).filter(e => submittedInExam[Number(e)]).map(Number) ]), correctQuestionIndexes = new Set(questions.map((e, t) => ({
         i: t,
         correct: selectedAnswerByIndex[t] === e.correct_answer
@@ -16318,6 +16618,8 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             examPattern: usmlePattern,
             questions: a,
             totalQuestions: usmleConfig.totalQuestions,
+            blockStats: blockAnswers,
+            onReviewBlock: openBlockReview,
             onHome: () => onHome?.()
         }) : s.jsxs(s.Fragment, {
             children: [ s.jsx(Hr, {
@@ -16364,7 +16666,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         });
     }
     if (usmleConfig && "break" === examPhase) {
-        const e = currentBlock + 1, t = blockAnswers[blockAnswers.length - 1], r = Math.floor(breakTimeRemaining / 60), a = breakTimeRemaining % 60;
+        const e = currentBlock + 1, r = Math.floor(breakTimeRemaining / 60), a = breakTimeRemaining % 60;
         return s.jsx("div", {
             className: "nbme-quiz min-h-screen flex flex-col items-center justify-center p-6",
             style: {
@@ -16385,63 +16687,6 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                         color: "var(--nbme-muted-fg)"
                     },
                     children: [ "Block ", e, " of ", totalBlocks, " completed" ]
-                }), t && s.jsxs("div", {
-                    className: "grid grid-cols-3 gap-4 py-4",
-                    children: [ s.jsxs("div", {
-                        className: "rounded-lg p-3",
-                        style: {
-                            backgroundColor: "var(--nbme-muted)"
-                        },
-                        children: [ s.jsx("div", {
-                            className: "text-2xl font-bold",
-                            style: {
-                                color: "var(--nbme-correct)"
-                            },
-                            children: t.correct
-                        }), s.jsx("div", {
-                            className: "text-xs",
-                            style: {
-                                color: "var(--nbme-muted-fg)"
-                            },
-                            children: "Correct"
-                        }) ]
-                    }), s.jsxs("div", {
-                        className: "rounded-lg p-3",
-                        style: {
-                            backgroundColor: "var(--nbme-muted)"
-                        },
-                        children: [ s.jsx("div", {
-                            className: "text-2xl font-bold",
-                            style: {
-                                color: "var(--nbme-incorrect)"
-                            },
-                            children: t.incorrect
-                        }), s.jsx("div", {
-                            className: "text-xs",
-                            style: {
-                                color: "var(--nbme-muted-fg)"
-                            },
-                            children: "Incorrect"
-                        }) ]
-                    }), s.jsxs("div", {
-                        className: "rounded-lg p-3",
-                        style: {
-                            backgroundColor: "var(--nbme-muted)"
-                        },
-                        children: [ s.jsx("div", {
-                            className: "text-2xl font-bold",
-                            style: {
-                                color: "var(--nbme-primary)"
-                            },
-                            children: t.omitted
-                        }), s.jsx("div", {
-                            className: "text-xs",
-                            style: {
-                                color: "var(--nbme-muted-fg)"
-                            },
-                            children: "Omitted"
-                        }) ]
-                    }) ]
                 }), s.jsxs("div", {
                     className: "py-2",
                     children: [ s.jsx("p", {
@@ -16468,7 +16713,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     style: {
                         color: "var(--nbme-muted-fg)"
                     },
-                    children: "End Exam Early"
+                    children: "Home"
                 }) ]
             })
         });
@@ -16535,7 +16780,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             onLabValues: () => setIsLabValuesOpen(!0),
             hasImages: (isAnswered || !!submittedInExam[currentQuestionIndex]) && currentQuestionHasMedia,
             hasSeenImages: mediaViewedIndexes.has(currentQuestionIndex),
-            blockLabel: usmleConfig ? `Block ${currentBlock + 1} of ${totalBlocks}` : void 0,
+            blockLabel: usmleConfig ? `Block ${(isReviewMode && null !== reviewBlockIndex ? reviewBlockIndex : currentBlock) + 1} of ${totalBlocks}` : void 0,
             isReviewMode: isReviewMode,
             onBackToResults: exitReviewMode,
             onShowImages: async () => {
@@ -16600,6 +16845,48 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                 })();
                 e.length > 0 && (setMediaGalleryItems(e), setMediaGalleryIndex(0), setIsMediaGalleryOpen(!0), setMediaViewedIndexes(e => new Set([ ...e, currentQuestionIndex ])));
             }
+        }), isReviewMode && usmleConfig && null !== reviewBlockIndex && s.jsxs("div", {
+            className: "flex flex-wrap items-center justify-center gap-2 px-3 py-1.5 border-b text-xs sm:text-sm shrink-0",
+            style: {
+                backgroundColor: "var(--nbme-muted)",
+                color: "var(--nbme-fg)",
+                borderColor: "var(--nbme-border)"
+            },
+            children: [ s.jsx("button", {
+                onClick: () => openBlockReview(reviewBlockIndex - 1),
+                disabled: reviewBlockIndex <= 0,
+                className: "px-2 py-0.5 rounded disabled:opacity-40",
+                style: {
+                    backgroundColor: "var(--nbme-bg)"
+                },
+                children: "‹ Prev Block"
+            }), s.jsxs("label", {
+                className: "flex items-center gap-1",
+                children: [ "Block", s.jsx("select", {
+                    value: reviewBlockIndex,
+                    onChange: e => openBlockReview(Number(e.target.value)),
+                    className: "px-1 py-0.5 rounded",
+                    style: {
+                        backgroundColor: "var(--nbme-bg)",
+                        color: "var(--nbme-fg)"
+                    },
+                    children: examRanges.map((range, index) => s.jsx("option", {
+                        value: index,
+                        children: index + 1
+                    }, index))
+                }), "of ", examRanges.length ]
+            }), s.jsx("button", {
+                onClick: () => openBlockReview(reviewBlockIndex + 1),
+                disabled: reviewBlockIndex >= examRanges.length - 1,
+                className: "px-2 py-0.5 rounded disabled:opacity-40",
+                style: {
+                    backgroundColor: "var(--nbme-bg)"
+                },
+                children: "Next Block ›"
+            }), s.jsx("span", {
+                className: "opacity-60",
+                children: "Read-only review"
+            }) ]
         }), s.jsxs("div", {
             className: "flex flex-1 overflow-hidden",
             children: [ !isNarrow && s.jsx(QuestionNavigatorGrid, {
@@ -16626,7 +16913,9 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     choices: uiAnswerChoices,
                     selectedAnswer: selectedAnswer || null,
                     onSelectAnswer: e => {
-                        isAnswered || submittedInExam[currentQuestionIndex] || setSelectedAnswerByIndex(t => ({
+                        if (isAnswered || submittedInExam[currentQuestionIndex]) return;
+                        if (usmleConfig) return void selectUsmleAnswer(e);
+                        setSelectedAnswerByIndex(t => ({
                             ...t,
                             [currentQuestionIndex]: e
                         }));
@@ -16640,6 +16929,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     fontSize: uiPreferences.fontSize,
                     isExamMode: "exam" === mode && !isReviewMode,
                     isExamSubmitted: !!submittedInExam[currentQuestionIndex],
+                    instantSelection: !!usmleConfig && !isReviewMode,
                     eliminatedAnswers: eliminatedAnswers[currentQuestion.id],
                     onToggleElimination: e => {
                         return t = currentQuestion.id, s = e, void setEliminatedAnswers(e => {
@@ -16718,7 +17008,8 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             timeElapsed: usmleConfig ? blockTimeRemaining < 0 ? `+${es(-blockTimeRemaining)}` : es(blockTimeRemaining) : es(elapsedTime),
             isPaused: isTimerPaused,
             showTimer: uiPreferences.showTimer,
-            onPause: isReviewMode ? void 0 : () => setIsTimerPaused(!isTimerPaused),
+            // The USMLE block clock runs like the real exam: no pause.
+            onPause: isReviewMode || usmleConfig ? void 0 : () => setIsTimerPaused(!isTimerPaused),
             onEndBlock: previewMode || isReviewMode ? void 0 : openEndBlockModal,
             onHome: isReviewMode ? void 0 : () => onHome?.(),
             onNotebookClick: handleOpenNotebook,
@@ -16828,10 +17119,11 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         }), s.jsx(Ps, {
             isOpen: isEndBlockModalOpen,
             title: "End Block?",
-            message: "Are you sure you want to end this block? Your progress will be saved and you'll see your results.",
+            message: usmleConfig ? "End this block? Unused block time is added to your break, overtime is deducted from it, and this block's answers become final." : "Are you sure you want to end this block? Your progress will be saved and you'll see your results.",
             confirmText: "End Block",
             cancelText: "Cancel",
             onConfirm: async () => {
+                if (usmlePattern && usmleConfig) return void finishExamBlock();
                 setIsEndBlockModalOpen(!1), bankId && !previewMode && questions.forEach((t, s) => {
                     if (void 0 === selectedAnswerByIndex[s]) {
                         const r = t.discipline || t.system, a = t.system || void 0;
@@ -16839,61 +17131,6 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                         activeSessionId && It.recordAnswer(activeSessionId, t.question_id, "", t.correct_answer, timeSpentByIndex[s] || 0, !1, !1, !0, r, a).catch(() => {});
                     }
                 });
-                let t = 0, s = 0, r = 0;
-                if (questions.forEach((e, a) => {
-                    void 0 === selectedAnswerByIndex[a] ? r++ : selectedAnswerByIndex[a] === e.correct_answer ? t++ : s++;
-                }), usmleConfig) {
-                    ut.forceSave();
-                    const a = usmleResultsRef.current.length;
-                    questions.forEach((e, t) => {
-                        const s = void 0 !== selectedAnswerByIndex[t] ? selectedAnswerByIndex[t] === e.correct_answer : null;
-                        usmleResultsRef.current.push({
-                            questionNumber: a + t + 1,
-                            questionId: e.question_id,
-                            subject: e.discipline,
-                            system: e.system,
-                            topic: e.topic,
-                            isCorrect: s,
-                            timeSpent: timeSpentByIndex[t] || 0
-                        });
-                    });
-                    const o = [ ...blockAnswers, {
-                        correct: t,
-                        incorrect: s,
-                        omitted: r
-                    } ];
-                    if (setBlockAnswers(o), !(currentBlock >= totalBlocks - 1)) {
-                        const e = breakTimeRemaining + Math.max(0, blockTimeRemaining);
-                        return setBreakTimeRemaining(e), setExamPhase("break"), void (activeSessionId && It.saveUSMLEExamState(activeSessionId, {
-                            currentBlock: currentBlock + 1,
-                            blockTimeRemaining: 60 * usmleConfig.blockTimeMinutes,
-                            breakTimeRemaining: e,
-                            phase: "break",
-                            blockAnswers: o
-                        }));
-                    }
-                    const i = elapsedTimeRef.current;
-                    if (setFinalTotalTime(i), bankId && ut.incrementTestCompleted(progressKey), activeSessionId && !previewMode) try {
-                        await It.completeSession(activeSessionId, i);
-                    } catch (n) {
-                        at.error("Failed to complete session", {
-                            sessionId: activeSessionId,
-                            error: n
-                        });
-                    }
-                    if (recordQbankSession && !previewMode) {
-                        const t = o.reduce((e, t) => e + t.correct, 0), s = o.reduce((e, t) => e + t.incorrect, 0), r = o.reduce((e, t) => e + t.omitted, 0), a = t + s + r;
-                        if (hasScorableAnswers(t, s, r)) try {
-                            const n = await recordQbankSession(t, s, r, a, i, bankId?.toString());
-                            setScoringResult(n);
-                        } catch (n) {
-                            at.error("Failed to record qbank session scoring", {
-                                error: n
-                            });
-                        }
-                    }
-                    return setExamPhase("completed"), void setShowResults(!0);
-                }
                 const a = elapsedTimeRef.current;
                 if (setFinalTotalTime(a), bankId && !previewMode && questions.forEach((t, s) => {
                     if (void 0 === selectedAnswerByIndex[s]) {
@@ -19406,7 +19643,8 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                     }), "usmle" === sessionMode && s.jsxs("div", {
                         className: "mt-5 p-4 rounded-lg border border-blue-500/30 bg-blue-500/5",
                         children: (() => {
-                            const e0 = USMLE_EXAM_CONFIGS[usmlePattern], i0 = Math.max(MIN_USMLE_QUESTIONS, Math.min(e0.totalQuestions, matchedQuestionCount)), o0 = i0 < e0.totalQuestions ? { ...e0, totalQuestions: i0, blocks: Math.max(1, Math.ceil(i0 / e0.questionsPerBlock)) } : e0, x0 = o0.totalQuestions % o0.blocks !== 0, q0 = Math.floor(o0.totalQuestions / o0.blocks), d0 = x0 ? `${q0}-${q0 + 1}` : String(o0.questionsPerBlock);
+                            // 20 per block, remainder LAST; a linked set can stretch a block.
+                            const e0 = USMLE_EXAM_CONFIGS[usmlePattern], i0 = Math.max(MIN_USMLE_QUESTIONS, Math.min(e0.totalQuestions, matchedQuestionCount)), o0 = { ...e0, totalQuestions: i0, blocks: buildExamBlockSizes(i0, e0.questionsPerBlock).length }, d0 = String(e0.questionsPerBlock);
                             return [ s.jsxs("div", {
                                 className: "flex flex-wrap items-center gap-2 mb-3",
                                 children: [ s.jsx("span", {
@@ -19440,12 +19678,12 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                                         }) ]
                                     }), s.jsxs("div", {
                                         className: "text-center p-2 rounded bg-[var(--bg-secondary)]",
-                                        children: [ s.jsxs("div", {
+                                        children: [ s.jsx("div", {
                                             className: "text-lg font-bold text-blue-600",
-                                            children: [ o0.blockTimeMinutes, "m" ]
+                                            children: "90s"
                                         }), s.jsx("div", {
                                             className: "text-xs text-[var(--text-secondary)]",
-                                            children: "Per Block"
+                                            children: "Per Question"
                                         }) ]
                                     }), s.jsxs("div", {
                                         className: "text-center p-2 rounded bg-[var(--bg-secondary)]",
