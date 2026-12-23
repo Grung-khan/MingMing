@@ -202,6 +202,7 @@ The setting is never captured once. The question-bank tab re-reads it every 2 s 
 - Every call is `invoke("ncbi_request", { req: { op, ...data } })` for the one fixed command.
 - Identity parameters are fixed: `tool=mingming`, a project contact email, and the User-Agent `MingMing/<version> (+<repo URL>)`. v1 sends no API key.
 - The only caller-derived values are the search term or PMIDs/PMCIDs. Libraries, files, notes, chat history and the Gemini key are never sent.
+- TLS trust is the bundled Mozilla root set (`webpki-root-certs`) through `tls_certs_only`, never the platform verifier: on Android that verifier needs a Kotlin component and JNI initialization, and its absence aborted the app on the first handshake. The bundle refreshes only with a dependency update.
 
 ### Transport operations
 

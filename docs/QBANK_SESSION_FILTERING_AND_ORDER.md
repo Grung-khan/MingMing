@@ -75,6 +75,16 @@ Passes: `title`, `mode`, `appearanceMode`, `questionCount` (= the length of the 
 ### USMLE simulation
 Validates `expandedQuestionCount >= MIN_USMLE_QUESTIONS`. Passes exam-config-derived `questionCount` (`min(config.totalQuestions, expandedQuestionCount)`), `usmlePattern`, and the built ordered `questionIds`.
 
+Block layout (owner decisions, implemented in `examBlockRanges` / `buildExamBlockSizes` / `examBlockSeconds` in `question-sets.js`):
+- 20 questions per block, the remainder always in the LAST block; the real block count is the range count, never the nominal config count.
+- Ranges come from `partitionBlocksBySets`, so a linked question set is never split across blocks (a block runs over by the set's remaining members; the last block absorbs leftovers).
+- Each block gets 90 seconds per question of its actual size (1.5 min x block questions; the total is 1.5 min x total questions). The break pool is 60 minutes, charged only while on break; unused break stays. Time past a block's end is charged against the break pool (floored at 0).
+- No Submit in USMLE: a choice is recorded immediately, replaceable or clearable, with no auto-advance. Answers lock only when the block ends.
+- The break screen shows only the completed/remaining block count, the break clock, Resume and Home.
+- At the end, each block can be reviewed read-only from the results screen (Prev/Next block and a block picker).
+- The summary aggregates the real consumed systems/disciplines (zero rows dropped, missing labelled "Unspecified"); the blueprint comparison is an extra card.
+- Exam shape (pattern, block sizes/ranges, selections, block, timers, phase) is persisted; a resumed session restores it and legacy sessions fall back to the old equal-split formula.
+
 ## 5. How a session builds the final question sequence
 Session screens (e.g. MingMing-style around `qbank.js:10860+`, NBME-style variants) load via `unifiedDatabaseService.getQuestions` (`ft.getQuestions`) and persist order via `qbankSessionService`:
 

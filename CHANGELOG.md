@@ -4,6 +4,35 @@ All notable changes to MingMing will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Added
+
+- **USMLE simulation rework.** 20-question blocks with the remainder last and linked sets never split, 90 seconds per question of each block's actual size, a 60-minute break pool charged only while on break with overtime deducted, no Submit (choices stay editable until the block ends), a block-end lock, per-block read-only review navigable between blocks, a summary built from the real consumed subjects/systems, and full exam-shape persistence (also fixes a resumed Step 2 session falling back to Step 1).
+- **AI flashcards from missed questions.** Up to 20 cards generated one request at a time into the `AI - Missed questions` deck, tagged AI, Missed, system and session date; the run is verbose, single-progress, survives leaving the screen, and skips a failed card gracefully.
+- **Digest notes.** The wrong-answer digest card can be saved to the notebook, and Settings → AI can auto-save every finished digest once.
+- **Study recommendations from the per-bank library** with guarded doc-id matching and an opt-in AI picks ranking.
+- **Related-article suggestions** in the in-session library window.
+- **Reader AI quote marks** and consulted-reference lines.
+- **Desktop back shortcut** (`Alt + ←`), handled by the deepest surface first.
+
+### Changed
+
+- Keyboard shortcuts are listed inline in Settings instead of behind a dialog.
+- The update dialog renders changelogs as safe markdown and adapts to the viewport height.
+- The document id moved from the article title row into the reader top bar.
+- The AI settings are split into separate cards; explanation rows are back to the original style.
+- Contrast of the AI surfaces was rebuilt across all themes.
+- The question navigator follows the current question; the post-answer report scrolls into view.
+
+### Fixed
+
+- **Android crash when the AI used NCBI tools.** The client now verifies against bundled Mozilla roots instead of the uninitialized Android platform verifier.
+- The in-session library modal was rendered behind the session after the layering change.
+- Near-white AI message bubbles in dark themes.
+- The library suggestion search always came back empty (multi-term AND query, and it ignored the per-bank AI library).
+- The missed-card batch aborted when leaving the results screen.
+
 ## [0.15.3] - 2026-12-22
 
 ### Added
