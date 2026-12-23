@@ -8,6 +8,192 @@ import { toastApi } from "./toast.js";
 import { isNewer } from "./version-utils.js";
 import { fetchLatestRelease, pickAsset } from "./update-service.js";
 
+// ---- update-notes markdown (pure block: tested by update-checker.test.cjs) ----
+// A release body is untrusted markdown from GitHub. This renderer is
+// deliberately small and DOM-free:
+//   - every text run is escaped BEFORE any markup is added, so raw HTML in the
+//     release body can only ever show up as literal text;
+//   - generated tags are held in slots and restored last, so an emphasis or
+//     link pass can never rewrite the HTML this renderer itself emitted;
+//   - a link only becomes an anchor when its target starts with http(s) -
+//     javascript:, data: and relative targets stay plain text.
+// The modal's vertical sizing contract lives here too: the card never grows
+// past the viewport, the changelog body is the only scrolling region, and the
+// header/actions stay visible. The surface styling itself is in
+// mm-ui-legacy.css (`.mm-update-*`).
+
+const UPDATE_MODAL_MAX_HEIGHT = "min(80vh, 720px)";
+const MD_SLOT = "\u0000";
+
+function renderInlineMarkdown(raw) {
+    const slots = [];
+    const hold = function (html) {
+        slots.push(html);
+        return MD_SLOT + (slots.length - 1) + MD_SLOT;
+    };
+    // A literal NUL in the release body could forge a slot marker.
+    let text = escapeHtml(raw).replace(/\u0000/g, "");
+
+    // Inline code first: its content is literal and must not be emphasized.
+    text = text.replace(/`([^`]+)`/g, function (_match, content) {
+        return hold('<code class="mm-update-md-code">' + content + "</code>");
+    });
+
+    // Links: the escaped target must still start with http(s).
+    text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/gi, function (_match, label, href) {
+        return hold('<a class="mm-update-md-link" href="' + href + '" target="_blank" rel="noopener noreferrer">' + label + "</a>");
+    });
+
+    text = text.replace(/\*\*([^*]+)\*\*/g, function (_match, content) {
+        return hold("<strong>" + content + "</strong>");
+    });
+    text = text.replace(/__([^_]+)__/g, function (_match, content) {
+        return hold("<strong>" + content + "</strong>");
+    });
+    text = text.replace(/(^|[^*])\*([^*\s][^*]*?)\*/g, "$1<em>$2</em>");
+    text = text.replace(/(^|[^\w])_([^_\s][^_]*?)_(?!\w)/g, "$1<em>$2</em>");
+
+    // Restore held HTML until no slot marker is left. Slots can reference
+    // earlier slots (bold around code), never themselves, so this terminates.
+    const slotPattern = /\u0000(\d+)\u0000/g;
+    for (let pass = 0; pass <= slots.length && text.indexOf(MD_SLOT) !== -1; pass += 1) {
+        const next = text.replace(slotPattern, function (_match, index) {
+            const slot = slots[Number(index)];
+            return slot === undefined ? "" : slot;
+        });
+        if (next === text) break;
+        text = next;
+    }
+    return text;
+}
+
+function renderUpdateNotesMarkdown(markdown) {
+    // HTML comments carry no information for the user; drop them before the
+    // escape pass so they do not show up as literal text.
+    const source = String(markdown == null ? "" : markdown)
+        .replace(/\r\n?/g, "\n")
+        .replace(/<!--[\s\S]*?-->/g, "");
+    if (!source.trim()) return "";
+
+    const lines = source.split("\n");
+    const out = [];
+    let paragraph = [];
+    let index = 0;
+
+    const flushParagraph = function () {
+        if (!paragraph.length) return;
+        out.push('<p class="mm-update-md-p">' + paragraph.map(renderInlineMarkdown).join("<br>") + "</p>");
+        paragraph = [];
+    };
+
+    while (index < lines.length) {
+        const line = lines[index];
+
+        const fence = line.match(/^\s*(`{3,}|~{3,})\s*([\w+#.-]*)\s*$/);
+        if (fence) {
+            flushParagraph();
+            const marker = fence[1][0];
+            const language = fence[2].replace(/[^\w+#.-]/g, "");
+            const closing = new RegExp("^\\s*" + marker + "{3,}");
+            const codeLines = [];
+            index += 1;
+            while (index < lines.length && !closing.test(lines[index])) {
+                codeLines.push(lines[index]);
+                index += 1;
+            }
+            index += 1; // closing fence (or past the end for an unclosed one)
+            out.push(
+                '<pre class="mm-update-md-pre"><code' +
+                (language ? ' class="language-' + language + '"' : "") +
+                ">" + escapeHtml(codeLines.join("\n")) + "</code></pre>"
+            );
+            continue;
+        }
+
+        if (/^\s*$/.test(line)) {
+            flushParagraph();
+            index += 1;
+            continue;
+        }
+
+        const heading = line.match(/^\s*(#{1,6})\s+(.*?)\s*#*\s*$/);
+        if (heading) {
+            flushParagraph();
+            const level = heading[1].length;
+            out.push('<h' + level + ' class="mm-update-md-heading">' + renderInlineMarkdown(heading[2]) + "</h" + level + ">");
+            index += 1;
+            continue;
+        }
+
+        if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
+            flushParagraph();
+            out.push('<hr class="mm-update-md-hr">');
+            index += 1;
+            continue;
+        }
+
+        if (/^\s*>/.test(line)) {
+            flushParagraph();
+            const quote = [];
+            while (index < lines.length && /^\s*>/.test(lines[index])) {
+                quote.push(renderInlineMarkdown(lines[index].replace(/^\s*>\s?/, "")));
+                index += 1;
+            }
+            out.push('<blockquote class="mm-update-md-quote">' + quote.join("<br>") + "</blockquote>");
+            continue;
+        }
+
+        if (/^\s*[-*+]\s+/.test(line)) {
+            flushParagraph();
+            const items = [];
+            while (index < lines.length && /^\s*[-*+]\s+/.test(lines[index])) {
+                items.push(renderInlineMarkdown(lines[index].replace(/^\s*[-*+]\s+/, "")));
+                index += 1;
+            }
+            out.push('<ul class="mm-update-md-list">' + items.map(item => "<li>" + item + "</li>").join("") + "</ul>");
+            continue;
+        }
+
+        if (/^\s*\d+[.)]\s+/.test(line)) {
+            flushParagraph();
+            const items = [];
+            while (index < lines.length && /^\s*\d+[.)]\s+/.test(lines[index])) {
+                items.push(renderInlineMarkdown(lines[index].replace(/^\s*\d+[.)]\s+/, "")));
+                index += 1;
+            }
+            out.push('<ol class="mm-update-md-list">' + items.map(item => "<li>" + item + "</li>").join("") + "</ol>");
+            continue;
+        }
+
+        paragraph.push(line.trim());
+        index += 1;
+    }
+
+    flushParagraph();
+    return out.join("");
+}
+
+function applyUpdateModalLayout(card, notes) {
+    if (!card || !card.style || !notes || !notes.style) return;
+    // The card is the viewport-bounded column; only the notes scroll.
+    card.style.display = "flex";
+    card.style.flexDirection = "column";
+    card.style.maxHeight = UPDATE_MODAL_MAX_HEIGHT;
+    card.style.overflow = "hidden";
+    notes.style.flex = "1 1 auto";
+    notes.style.minHeight = "0";
+    notes.style.maxHeight = "none";
+    notes.style.overflowY = "auto";
+    // Markdown output is real HTML; pre-wrap would double the line spacing.
+    notes.style.whiteSpace = "normal";
+    // Header and actions keep their natural height when the card is short.
+    const head = typeof card.querySelector === "function" ? card.querySelector(".mm-update-head") : null;
+    const actions = typeof card.querySelector === "function" ? card.querySelector(".mm-update-actions") : null;
+    if (head && head.style) head.style.flexShrink = "0";
+    if (actions && actions.style) actions.style.flexShrink = "0";
+}
+// ---- end update-notes markdown ----
+
 (function () {
   "use strict";
 
@@ -43,7 +229,8 @@ import { fetchLatestRelease, pickAsset } from "./update-service.js";
     closeOverlay();
     // Styling lives in mm-ui-legacy.css: the theme safety net rewrites inline
     // theme-variable backgrounds to transparent, which made the card
-    // see-through. Class-based surfaces stay solid.
+    // see-through. Class-based surfaces stay solid. Layout-only inline styles
+    // (no colours) are applied below for the vertical sizing contract.
     const overlay = document.createElement("div");
     overlay.id = "mm-update-modal";
     overlay.className = "mm-update-overlay";
@@ -53,6 +240,9 @@ import { fetchLatestRelease, pickAsset } from "./update-service.js";
 
     const assetUrl = pickAsset(latest.assets);
     const downloadUrl = assetUrl || latest.htmlUrl;
+    const notesSource = latest.body && latest.body.trim()
+      ? latest.body
+      : "See the release page for details.";
 
     card.innerHTML = `
       <div class="mm-update-head">
@@ -64,7 +254,7 @@ import { fetchLatestRelease, pickAsset } from "./update-service.js";
           <p class="mm-update-sub">v${escapeHtml(latest.version)} — you're on v${escapeHtml(current)}</p>
         </div>
       </div>
-      <div class="mm-update-notes">${escapeHtml(latest.body || "See the release page for details.")}</div>
+      <div class="mm-update-notes mm-update-notes--md">${renderUpdateNotesMarkdown(notesSource)}</div>
       <div class="mm-update-actions">
         <button id="mm-update-later" class="mm-update-btn mm-update-btn--later">Ask later</button>
         <button id="mm-update-now" class="mm-update-btn mm-update-btn--now">Download now</button>
@@ -73,6 +263,8 @@ import { fetchLatestRelease, pickAsset } from "./update-service.js";
 
     overlay.appendChild(card);
     document.body.appendChild(overlay);
+
+    applyUpdateModalLayout(card, card.querySelector(".mm-update-notes"));
 
     document.getElementById("mm-update-now").onclick = async function () {
       try {
