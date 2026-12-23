@@ -185,3 +185,58 @@ export function partitionBlocksBySets(list, sizes, keyOf) {
     }
     return blocks;
 }
+
+// Nominal USMLE/exam block sizes for `total` questions: full blocks first,
+// the remainder LAST ([20, 20, …, r]). An exact multiple ends with a full
+// block; total <= perBlock is a single block; total 0/invalid is [].
+// `perBlock` invalid (NaN/0/negative) falls back to the default 20.
+export function buildExamBlockSizes(total, perBlock = 20) {
+    const count = Math.floor(Number(total));
+    if (!Number.isFinite(count) || count <= 0) return [];
+    let size = Math.floor(Number(perBlock));
+    if (!Number.isFinite(size) || size <= 0) size = 20;
+    if (count <= size) return [count];
+    const sizes = new Array(Math.floor(count / size)).fill(size);
+    const remainder = count % size;
+    if (remainder > 0) sizes.push(remainder);
+    return sizes;
+}
+
+// Time budget of one block: the 1.5-minute-per-question rule applied to the
+// block TOTAL (90 s × block size), not a per-question enforcement.
+// Invalid input is 0, never NaN/Infinity.
+export function examBlockSeconds(blockSize, secondsPerQuestion = 90) {
+    const size = Number(blockSize);
+    const per = Number(secondsPerQuestion);
+    if (!Number.isFinite(size) || size <= 0) return 0;
+    if (!Number.isFinite(per) || per <= 0) return 0;
+    return size * per;
+}
+
+// Default set key for examBlockRanges: the item's own `parentQId` when it is
+// an object (session question objects carry it). 0 = standalone.
+function examSetKey(item) {
+    if (item && typeof item === "object") {
+        const parent = Number(item.parentQId);
+        return Number.isFinite(parent) && parent > 0 ? parent : 0;
+    }
+    return 0;
+}
+
+// The exam plan: nominal `sizes` from buildExamBlockSizes plus the ACTUAL
+// `ranges` ({ start, end, size }, end exclusive) from partitionBlocksBySets,
+// so a linked set is never split across blocks. `keyOf` is optional and
+// defaults to the item's `parentQId`; pass the linked-set key when the items
+// are not session question objects. Ranges cover every question exactly once,
+// in order, and are never empty.
+export function examBlockRanges(questions, perBlock = 20, keyOf) {
+    const items = Array.isArray(questions) ? questions : [];
+    const sizes = buildExamBlockSizes(items.length, perBlock);
+    const key = typeof keyOf === "function" ? keyOf : examSetKey;
+    const ranges = partitionBlocksBySets(items, sizes, key).map(([start, end]) => ({
+        start,
+        end,
+        size: end - start,
+    }));
+    return { sizes, ranges };
+}
