@@ -81,7 +81,7 @@ test("a block is recorded and locked exactly once, at block end", () => {
     // One block end can never run twice.
     assert.match(block, /examBlockFinishingRef\.current/);
     // The old USMLE submit-path block is gone from the End Block modal.
-    const modal = region("onConfirm: async () => {\n                if (usmlePattern && usmleConfig)", "onCancel: () => setIsEndBlockModalOpen(!1)");
+    const modal = region("onConfirm: async () => {\n                setIsEndBlockModalOpen(!1);\n                if (usmleConfig)", "onCancel: () => setIsEndBlockModalOpen(!1)");
     assert.equal(modal.includes("usmleResultsRef.current.push"), false);
 });
 
