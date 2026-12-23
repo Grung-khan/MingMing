@@ -50,6 +50,7 @@ import { CARD_ROW_PREFIX } from "./flashcardProgressService.js";
 
 // ---- Platform imports ----
 import { isElectron as Kr, getElectronAPI as Yr, isValidUserId as Wr, getProgressScopeId } from "./platform.js";
+import { onAppBack } from "./app-shortcuts.js";
 
 // ---- Utility stubs (used throughout Ui component) ----
 const AppTopBar = ({setGameMode: e, onToggleSidebar: t, gameMode: n}) => a.jsxs("header", { className: "safe-header fixed top-0 left-0 right-0 bg-[var(--bg-primary)] border-b border-[var(--border-color)]", style: { zIndex: Z_LAYER.header, paddingTop: "env(safe-area-inset-top)" }, children: [ a.jsxs("div", { className: "flex items-center justify-between px-3 h-12", children: [ a.jsx("button", { onClick: t, className: "p-2 -ml-2 rounded-lg hover:bg-[var(--bg-tertiary)] transition-colors", "aria-label": "Menu", children: a.jsx("svg", { width: "22", height: "22", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", children: a.jsxs(a.Fragment, { children: [ a.jsx("line", { x1: "3", y1: "6", x2: "21", y2: "6" }), a.jsx("line", { x1: "3", y1: "12", x2: "21", y2: "12" }), a.jsx("line", { x1: "3", y1: "18", x2: "21", y2: "18" }) ] }) }) }), a.jsx("button", { onClick: () => e(NAV_MODES.Home), className: "flex items-center gap-0.5 cursor-pointer bg-transparent border-none p-0", "aria-label": "Home", children: a.jsxs("span", { className: "text-3xl font-black tracking-tighter", style: { color: "var(--text-primary)" }, children: [ a.jsx("span", { style: { color: "var(--accent-primary)" }, children: "Ming" }), "Ming" ] }) }), a.jsx("button", { onClick: () => e(n === NAV_MODES.Profile ? NAV_MODES.Home : NAV_MODES.Profile), className: "p-2 rounded-lg hover:bg-[var(--bg-tertiary)] transition-colors", "aria-label": n === NAV_MODES.Profile ? "Home" : "Settings", title: n === NAV_MODES.Profile ? "Home" : "Settings", children: n === NAV_MODES.Profile ? a.jsx(X, { size: 22 }) : a.jsx(SettingsIcon, { size: 22 }) }) ] }) ] });
@@ -1439,6 +1440,9 @@ function useIndexedDBMigration() {
             }
             return !1;
         }, [ n, o, a ]);
+        // Desktop Alt+← back: the shell sits at the bottom of the back stack.
+        // A mounted session/reader subscribes later and wins (onAppBack).
+        s.useEffect(() => onAppBack(h), [ h ]);
         return {
             ...e,
             gameMode: e.gameMode,
