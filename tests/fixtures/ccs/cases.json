@@ -1,0 +1,339 @@
+[
+  {
+    "id": "fx_alpha",
+    "rank": 1,
+    "sys": "Cardiology",
+    "loc": "ed",
+    "st": 420,
+    "pt": ["Avery Lane", 58, "F"],
+    "vig": "Synthetic vignette: a fabricated adult presents to the emergency department with placeholder chest discomfort for schema validation.",
+    "v": ["37.0", "104!", "148/92!", "22", "94%"],
+    "hx": "Synthetic history: invented symptom timeline and review of systems for placeholder testing only.",
+    "px": {
+      "gen": "Synthetic general appearance finding.",
+      "cv": "Synthetic cardiovascular examination finding.",
+      "chest": "Synthetic chest examination finding."
+    },
+    "r": {
+      "lab_cbc": "Synthetic complete blood count result.",
+      "lab_trop": [
+        { "x": "Synthetic early troponin variant.", "t": 0 },
+        { "x": "Synthetic later troponin variant.", "t": 30, "af": "lab_trop", "dt": 5 }
+      ],
+      "img_cxr": [
+        "Synthetic default radiograph read.",
+        { "x": "Synthetic repeat radiograph read.", "afterEvent": 0, "unlessEvent": 1, "un": "img_ct_chest" }
+      ],
+      "proc_ecg": [
+        { "x": "Synthetic ECG variant timed.", "t": 10 },
+        { "x": "Synthetic ECG variant after order.", "af": "proc_ecg" },
+        { "x": "Synthetic ECG variant delayed.", "dt": 5 },
+        { "x": "Synthetic ECG variant unless ordered.", "un": "med_asa" },
+        { "x": "Synthetic ECG variant with null legacy marker.", "un2": null },
+        { "x": "Synthetic ECG variant with string legacy marker.", "un2": "med_asa" },
+        { "x": "Synthetic ECG variant after event.", "afterEvent": 1 },
+        { "x": "Synthetic ECG variant when all complete.", "all": ["proc_ecg", "lab_cbc"] },
+        { "x": "Synthetic ECG variant when active.", "ifActive": "med_heparin" },
+        { "x": "Synthetic ECG variant after sequence.", "requiresSequence": { "first": "proc_ecg", "second": "lab_trop", "gap": 5 } },
+        { "x": "Synthetic ECG variant after reviewed sequence.", "requiresReviewedSequence": { "test": "lab_trop", "treatment": "med_asa", "afterEvent": 0 } },
+        { "x": "Synthetic ECG variant if not ordered.", "ifn": "med_nitro" },
+        { "x": "Synthetic ECG variant unless all complete.", "unlessAll": ["med_nitro"] },
+        { "x": "Synthetic ECG variant unless event.", "unlessEvent": 2 },
+        { "x": "Synthetic ECG variant unless repeated.", "unlessRepeat": { "id": "med_nitro", "count": 2, "gap": 5 } },
+        { "x": "Synthetic ECG variant on repeat.", "repeat": { "id": "med_nitro", "count": 2, "gap": 3, "afterEvent": 0 } },
+        { "x": "Synthetic ECG variant when started.", "startedBy": { "id": "med_heparin", "time": 0 } },
+        { "x": "Synthetic ECG variant unless started.", "unlessStartedBy": { "id": "med_heparin", "time": 10 } },
+        { "x": "Synthetic ECG variant before elapsed.", "beforeElapsed": { "id": "disp_home", "minutes": 45 } }
+      ],
+      "med_nitro": ["Synthetic medication response."],
+      "med_heparin": [
+        { "x": "Synthetic infusion response while active.", "ifActive": "med_heparin" }
+      ],
+      "disp_home": "Synthetic disposition response.",
+      "consult_cardio": "Synthetic consult note."
+    },
+    "k": [
+      ["proc_ecg", 5, 1, "Synthetic key action one."],
+      ["med_asa", 10, 2, "Synthetic key action two."],
+      ["med_nitro", 15, 1.5, "Synthetic key action three."]
+    ],
+    "pe": "gen cv chest",
+    "x": "counsel_smoking counsel_diet",
+    "ok": "proc_ecg lab_cbc img_cxr",
+    "bad": [
+      ["med_insulin", 6, "Synthetic penalty message for an unindicated order."],
+      ["img_ct_chest", 4, "Synthetic conditional penalty message.", { "un": "img_cxr" }],
+      ["counsel_diet", 2, "Synthetic conditional penalty with null legacy marker.", { "un2": null }]
+    ],
+    "ev": [
+      {
+        "at": 10,
+        "v": ["37.2", "98", "132/84", "20", "96%"],
+        "vx": "Synthetic extra vital note.",
+        "m": "Synthetic patient update at ten minutes.",
+        "crit": false,
+        "quiet": false
+      },
+      {
+        "af": "proc_ecg",
+        "dt": 5,
+        "v": ["37.2", "98", "132/84", "20"],
+        "m": "Synthetic update using a four-vital snapshot.",
+        "quiet": true
+      },
+      {
+        "all": ["lab_trop", "img_cxr"],
+        "dt": 0,
+        "m": "Synthetic all-group milestone update.",
+        "crit": true
+      },
+      {
+        "afterEvent": 0,
+        "dt": 5,
+        "m": "Synthetic follow-up update after event zero.",
+        "vx": "Synthetic repeat vital note."
+      },
+      {
+        "repeat": { "id": "med_nitro", "count": 2, "gap": 5, "afterEvent": 0 },
+        "dt": 0,
+        "m": "Synthetic repeat-rule trigger update."
+      },
+      {
+        "at": 120,
+        "un": "med_asa",
+        "m": "Synthetic stability milestone.",
+        "quiet": true
+      }
+    ],
+    "dest": ["ward", 60, 2, 5],
+    "unsafe": "home icu",
+    "end": 360,
+    "dx": "Synthetic placeholder diagnosis",
+    "dxk": "placeholder|schema|synthetic",
+    "tp": "Synthetic teaching point text for schema validation.",
+    "reassessment": {
+      "test": "lab_trop",
+      "system": "cv",
+      "reviewOptional": false
+    },
+    "responseEvent": 2,
+    "responseCore": ["proc_ecg", ["med_asa", "med_nitro"]],
+    "clinicalReview": {
+      "reasoning": "Synthetic reasoning text.",
+      "differential": "Synthetic differential text.",
+      "endpoint": "Synthetic endpoint text."
+    },
+    "hintSteps": [
+      "Synthetic hint one.",
+      "Synthetic hint two.",
+      "Synthetic hint three."
+    ],
+    "pxAfter": {
+      "cv": [
+        { "x": "Synthetic repeat examination finding.", "afterEvent": 0 },
+        { "x": "Synthetic alternate repeat examination finding.", "un": "med_nitro" }
+      ]
+    },
+    "seq": [
+      ["proc_ecg", "med_asa", "Synthetic sequence warning.", 3],
+      ["img_cxr", "img_ct_chest", "Synthetic sequence warning with gap.", 4, 10]
+    ],
+    "resultBefore": [
+      {
+        "test": "lab_trop",
+        "treatment": "med_nitro",
+        "message": "Synthetic result-before-treatment warning."
+      },
+      {
+        "test": "img_cxr",
+        "treatment": "med_heparin",
+        "message": "Synthetic conditional result-before-treatment warning.",
+        "penalty": 3,
+        "afterEvent": 0
+      }
+    ],
+    "serialTests": ["lab_trop", "img_cxr"],
+    "monitoringRules": [
+      {
+        "ids": "med_heparin",
+        "after": ["lab_cbc", "lab_bmp"],
+        "delay": 15,
+        "label": "Synthetic monitoring point.",
+        "w": 3
+      },
+      {
+        "ids": "med_nitro",
+        "after": ["proc_ecg"],
+        "delay": 5,
+        "label": "Synthetic monitoring point without weight."
+      }
+    ],
+    "repeatRules": [
+      {
+        "id": "med_nitro",
+        "count": 2,
+        "gap": 5,
+        "w": 4,
+        "label": "Synthetic repeat rule.",
+        "afterEvent": 0
+      },
+      {
+        "id": "med_asa",
+        "count": 2,
+        "gap": 10,
+        "label": "Synthetic repeat rule without weight."
+      }
+    ],
+    "repeatPenalties": [
+      {
+        "id": "med_nitro",
+        "count": 4,
+        "gap": 1,
+        "w": 4,
+        "label": "Synthetic repeat penalty.",
+        "afterEvent": 0
+      }
+    ],
+    "combinationRules": [
+      {
+        "groups": ["proc_ecg", "lab_trop"],
+        "minimum": 2,
+        "w": 4,
+        "label": "Synthetic combination rule."
+      },
+      {
+        "groups": ["med_asa"],
+        "minimum": 1,
+        "alternative": "med_nitro",
+        "label": "Synthetic combination rule with alternative."
+      }
+    ],
+    "expectedRoutes": {
+      "med_nitro": ["IV", "SL"],
+      "med_heparin": ["IV"]
+    },
+    "stopRules": [
+      { "id": "med_asa", "why": "Synthetic stop reason." }
+    ],
+    "stopOrderMap": {
+      "med_heparin": "med_nitro",
+      "med_nitro": "med_asa"
+    },
+    "initialMeds": [
+      { "id": "med_asa", "route": "PO", "administration": "once" },
+      { "id": "med_heparin", "route": "IV", "administration": "continuous" }
+    ],
+    "dischargeAfter": 5,
+    "pef": "Synthetic peak-flow result text.",
+    "vx": "Synthetic extra vital row.",
+    "focused": true,
+    "modelNote": "Synthetic author note.",
+    "expanded": false,
+    "clinicalSources": [
+      { "title": "Synthetic source one", "url": "https://example.invalid/source-one" }
+    ],
+    "clinicalReviewed": "2026-12-24",
+    "furtherReading": [
+      { "title": "Synthetic reading", "url": "https://example.invalid/reading" }
+    ],
+    "followupTeaching": "Synthetic follow-up teaching.",
+    "responseTeaching": "Synthetic response teaching.",
+    "caseCoverage": {
+      "history": true,
+      "examination": true,
+      "results": true,
+      "management": true,
+      "trajectory": true,
+      "clinicalReview": true,
+      "hints": true
+    },
+    "contentVersion": "1.0-synthetic",
+    "auditVersion": "synthetic-audit-1"
+  },
+  {
+    "id": "fx_beta",
+    "rank": 2,
+    "sys": "Pulmonology",
+    "loc": "office",
+    "st": 540,
+    "pt": ["Blake Morgan", 41, "M"],
+    "vig": "Synthetic vignette: a fabricated adult presents to an outpatient office with placeholder breathlessness.",
+    "v": ["36.8", "78", "118/74", "16", "98%"],
+    "hx": "Synthetic history: invented outpatient timeline for placeholder testing only.",
+    "px": {
+      "gen": "Synthetic well appearance.",
+      "chest": "Synthetic clear lung fields."
+    },
+    "r": {
+      "img_cxr": "Synthetic outpatient radiograph read.",
+      "lab_cbc": [
+        "Synthetic outpatient laboratory result.",
+        { "x": "Synthetic alternate laboratory result.", "t": 5 }
+      ]
+    },
+    "k": [
+      ["img_cxr|proc_ecg", 10, 1, "Synthetic key action."]
+    ],
+    "pe": "chest gen",
+    "x": "counsel_diet|counsel_smoking",
+    "ok": "img_cxr|proc_ecg",
+    "bad": [],
+    "ev": [],
+    "dest": null,
+    "unsafe": "",
+    "end": 240,
+    "dx": "Synthetic outpatient diagnosis",
+    "dxk": "outpatient|placeholder",
+    "tp": "Synthetic outpatient teaching point.",
+    "focused": true
+  },
+  {
+    "id": "fx_gamma",
+    "rank": 3,
+    "sys": "Pediatrics",
+    "loc": "office",
+    "st": 600,
+    "pt": ["Nova Reed", 0.25, "F"],
+    "ageDays": 91,
+    "vig": "Synthetic vignette: a fabricated infant presents to an outpatient office with placeholder feeding changes.",
+    "v": ["37.4", "132", "86/54", "34", "97%"],
+    "hx": "Synthetic history: invented infant timeline for placeholder testing only.",
+    "px": {
+      "gen": "Synthetic infant general appearance finding.",
+      "heent": "Synthetic infant head and neck examination finding."
+    },
+    "r": {
+      "pef": "Synthetic special peak-flow text.",
+      "lab_cbc": "Synthetic infant laboratory result.",
+      "lab_bmp": "Synthetic infant chemistry result."
+    },
+    "k": [
+      ["lab_bmp|lab_cbc", 15, 1, "Synthetic informed key action."]
+    ],
+    "pe": "gen heent",
+    "x": "counsel_diet",
+    "ok": "pef|lab_cbc",
+    "bad": [
+      ["med_insulin", 5, "Synthetic infant bad-order message."]
+    ],
+    "ev": [
+      { "at": 5, "m": "Synthetic infant update at five minutes.", "v": ["37.5", "136", "84/52", "36", "97%"] },
+      { "at": 30, "m": "Synthetic infant update at thirty minutes.", "quiet": true }
+    ],
+    "dest": ["home", 25, 1, 0],
+    "unsafe": "home",
+    "end": 180,
+    "dx": "Synthetic infant placeholder diagnosis",
+    "dxk": "infant|placeholder",
+    "tp": "Synthetic infant teaching point.",
+    "seq": [
+      ["lab_bmp|lab_cbc", "proc_ecg", "Synthetic five-element sequence warning.", 2, 5]
+    ],
+    "vx": "Synthetic infant extra vital note.",
+    "focused": false,
+    "caseCoverage": {
+      "history": true,
+      "examination": true
+    }
+  }
+]
