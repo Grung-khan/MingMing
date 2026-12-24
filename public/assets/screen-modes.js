@@ -16,7 +16,8 @@ const NAV_MODES = Object.freeze({
     Qbanks: 13,
     Flashcards: 14,
     Notebook: 16,
-    ResourceManagement: 17
+    ResourceManagement: 17,
+    CCS: 18
 });
 
 export { NAV_MODES };

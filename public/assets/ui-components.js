@@ -745,6 +745,14 @@ const BACKUP_CATEGORY_GROUPS = {
                 try { Hr.invalidate && Hr.invalidate(); Hr.cache && Hr.cache.clear(); } catch (_) {}
                 s.push("Question Bank Progress");
             }
+            if (d.ccsProgress && "object" == typeof d.ccsProgress && !Array.isArray(d.ccsProgress)) {
+                const prefixes = [ He.CCS_PROGRESS, He.CCS_ACTIVE, He.CCS_EXAM ];
+                for (const [k, v] of Object.entries(d.ccsProgress)) {
+                    if (!prefixes.some(prefix => k === prefix || k.startsWith(prefix + "_"))) continue;
+                    planImport(this.rescopeUserKey(k, uid), v);
+                }
+                s.push("CCS Progress");
+            }
             if (d.interruptedSessions && (planImport(this.STORAGE_KEYS.interruptedSessions, d.interruptedSessions), s.push("Interrupted Sessions")),
             d.filterPresets && (planImport(this.STORAGE_KEYS.filterPresets, d.filterPresets), s.push("Filter Presets")),
             d.qbankLibraryMap && (planImport(this.STORAGE_KEYS.qbankLibraryMap, d.qbankLibraryMap), s.push("Reference Library Links")),
@@ -915,6 +923,29 @@ const BACKUP_CATEGORY_GROUPS = {
         }
         return e;
     }
+    getCCSProgress() {
+        // CCS rows live in raw localStorage (see ccs-progress.js); collect
+        // every ccs_* progress/active/exam row for backup export.
+        const e = {}, prefixes = [ He.CCS_PROGRESS, He.CCS_ACTIVE, He.CCS_EXAM ];
+        try {
+            const store = typeof window !== "undefined" ? window.localStorage : null;
+            if (!store) return e;
+            for (let i = 0; i < store.length; i += 1) {
+                const key = store.key(i);
+                if (!key || !prefixes.some(prefix => key === prefix || key.startsWith(prefix + "_"))) continue;
+                const raw = store.getItem(key);
+                if (null == raw || "" === raw) continue;
+                try {
+                    e[key] = JSON.parse(raw);
+                } catch {
+                    e[key] = raw;
+                }
+            }
+        } catch (t) {
+            Xe.warn("Failed to export CCS progress", t, "DataExportService");
+        }
+        return e;
+    }
     getSoundSettings() {
         try {
             const e = at.getItem(this.STORAGE_KEYS.soundSettings) || at.getItem(this.STORAGE_KEYS.soundSettingsLegacy);
@@ -967,12 +998,17 @@ const BACKUP_CATEGORY_GROUPS = {
         try {
             const doc = JSON.parse(text);
             if (!doc || "object" != typeof doc || Array.isArray(doc)) return text;
-            const extras = this.getAiBackupExtras();
-            if (!Object.keys(extras).length) return text;
+            const extras = typeof this.getAiBackupExtras === "function" ? this.getAiBackupExtras() : {};
+            const ccsProgress = typeof this.getCCSProgress === "function" ? this.getCCSProgress() : null;
+            const hasCcs = !!ccsProgress && Object.keys(ccsProgress).length > 0;
+            if (!Object.keys(extras).length && !hasCcs) return text;
             // AI stores live beside the Rust groups, never inside them.
             const data = doc.data && "object" == typeof doc.data && !Array.isArray(doc.data) ? doc.data : (doc.data = {});
-            if (!("aiPrompts" in data)) data.aiPrompts = extras.aiPrompts;
-            if (!("qbankAiMap" in data)) data.qbankAiMap = extras.qbankAiMap;
+            if (extras.aiPrompts && !("aiPrompts" in data)) data.aiPrompts = extras.aiPrompts;
+            if (extras.qbankAiMap && !("qbankAiMap" in data)) data.qbankAiMap = extras.qbankAiMap;
+            // CCS rows are raw-localStorage data, so the Rust export cannot
+            // reach them; merge them beside the AI stores.
+            if (hasCcs && !("ccsProgress" in data)) data.ccsProgress = ccsProgress;
             return JSON.stringify(doc);
         } catch (err) {
             Xe.warn("Backup export: AI extras not added", err, "DataExportService");
@@ -986,13 +1022,40 @@ const BACKUP_CATEGORY_GROUPS = {
      * materialized as a renderer object tree.
      */
     restoreAiExtrasFromText(e) {
-        if ("string" != typeof e || !e.includes('"aiPrompts":') && !e.includes('"qbankAiMap":')) return;
+        if ("string" != typeof e || !e) return;
+        if (!e.includes('"aiPrompts":') && !e.includes('"qbankAiMap":') && !e.includes('"ccsProgress":')) return;
         try {
             const t = JSON.parse(e);
             this.restoreAiBackupExtras(t && t.data);
+            this.restoreCCSProgress(t && t.data && t.data.ccsProgress);
         } catch (t) {
             Xe.warn("Backup import: skipped unreadable AI extras", t, "DataExportService");
         }
+    }
+    /**
+     * Merge a backup's optional ccsProgress bag (raw-localStorage CCS rows).
+     * Missing bag is a no-op; old backups restore unchanged.
+     */
+    restoreCCSProgress(ccsProgress) {
+        if (!ccsProgress || "object" != typeof ccsProgress || Array.isArray(ccsProgress)) return !1;
+        const uid = at.getItem(He.USER_ID) || at.getItem(He.USER_ID_LEGACY) || "anonymous";
+        const prefixes = [ He.CCS_PROGRESS, He.CCS_ACTIVE, He.CCS_EXAM ];
+        const rescopeCcsKey = (key) => {
+            for (const prefix of prefixes) {
+                if (!key.startsWith(prefix + "_")) continue;
+                const rest = key.slice(prefix.length + 1); // <userId>_<bankId...>
+                const cut = rest.indexOf("_");
+                if (cut === -1) return `${prefix}_${uid}`;
+                return `${prefix}_${uid}${rest.slice(cut)}`;
+            }
+            return key;
+        };
+        let restored = 0;
+        for (const [key, value] of Object.entries(ccsProgress)) {
+            if (!prefixes.some(prefix => key === prefix || key.startsWith(prefix + "_"))) continue;
+            if (this.importOrMergeValue(rescopeCcsKey(key), value)) restored += 1;
+        }
+        return restored > 0;
     }
     getAllArticleHighlights() {
         return this.snapshotParsedRows("highlights", this.STORAGE_KEYS.articleHighlightPrefix, "article highlight");
@@ -1310,6 +1373,7 @@ function useIndexedDBMigration() {
             if (typeof window === "undefined") return NAV_MODES.Home;
             const path = window.location.pathname;
             if (path === "/qbanks" || path === "/qbanks/") return NAV_MODES.Qbanks;
+            if (path === "/ccs" || path === "/ccs/") return NAV_MODES.CCS;
             if (path === "/libraries" || path === "/libraries/") return NAV_MODES.ArticleReview;
             if (path === "/flashcards" || path === "/flashcards/") return NAV_MODES.Flashcards;
             if (path === "/notebook" || path === "/notebook/") return NAV_MODES.Notebook;
@@ -1383,7 +1447,13 @@ function useIndexedDBMigration() {
                 filterOptions: null,
                 sessionMode: "random",
                 returningFromSession: !1
-            }), r(NAV_MODES.Qbanks)) : e === NAV_MODES.Flashcards ? (t({
+            }), r(NAV_MODES.Qbanks)) : e === NAV_MODES.CCS ? (t({
+                gameMode: NAV_MODES.CCS,
+                setupMode: null,
+                filterOptions: null,
+                sessionMode: "random",
+                returningFromSession: !1
+            }), r(NAV_MODES.CCS)) : e === NAV_MODES.Flashcards ? (t({
                 gameMode: NAV_MODES.Flashcards,
                 setupMode: null,
                 filterOptions: null,
@@ -1859,7 +1929,7 @@ function useIndexedDBMigration() {
                 // (Existing debt: other MM_ preferences - filter presets, the
                 // qbank library/appearance maps, reader settings - are still
                 // wiped by a reset; they are out of scope here.)
-                const a = new Set([ He.MIGRATION_COMPLETE, He.FIRST_LAUNCH, He.RESET_EPOCH, He.AI_SETTINGS, He.AI_PROMPTS, He.QBANK_AI_MAP ]), n = [ "progress", "analytics", "insight", "notebook", "challenge", "bookmark", "download", "resource", "flashcard", "article", "clinical", "case", "offline_queue", "qbank", "question_bank", "highlight_", "session" ], o = "string" == typeof e ? e.toLowerCase() : null;
+                const a = new Set([ He.MIGRATION_COMPLETE, He.FIRST_LAUNCH, He.RESET_EPOCH, He.AI_SETTINGS, He.AI_PROMPTS, He.QBANK_AI_MAP ]), n = [ "progress", "analytics", "insight", "notebook", "challenge", "bookmark", "download", "resource", "flashcard", "article", "clinical", "case", "offline_queue", "qbank", "question_bank", "ccs_", "highlight_", "session" ], o = "string" == typeof e ? e.toLowerCase() : null;
                 // ROADMAP — Reset Progress: the wipe must be AWAITED and
                 // verified before the reload. clearGroupsForReset drops every
                 // pending repository write and wipes the SQLite groups in one
@@ -2528,7 +2598,7 @@ const AppSidebar = s.memo(({currentMode: e, setGameMode: t, isOpen: r, onClose: 
                 ] }),
                 a.jsx("nav", { className: "flex-1 px-4 py-3", children: a.jsxs("div", { className: "flex h-full flex-col space-y-1.5", children: [
                     a.jsxs("div", { className: "mm-nav-group", children: [
-                        [{mode: NAV_MODES.Home, label: "Home"}, {mode: NAV_MODES.ArticleReview, label: "Libraries"}, {mode: NAV_MODES.Qbanks, label: "Qbanks"}, {mode: NAV_MODES.Flashcards, label: "Flashcards"}, {mode: NAV_MODES.Notebook, label: "Notebook"}, {mode: NAV_MODES.ResourceManagement, label: "Resources"}, {mode: NAV_MODES.Profile, label: "Settings"}].map(({mode: r, label: s}) => a.jsx("button", { onClick: () => { t(r); n(); }, className: "mm-nav-item w-full px-4 py-3 rounded-xl text-[15px] font-medium text-left " + (e === r ? "mm-nav-item-active" : ""), style: { color: e === r ? "var(--accent-primary)" : "var(--text-secondary)" }, children: s }, r))
+                        [{mode: NAV_MODES.Home, label: "Home"}, {mode: NAV_MODES.ArticleReview, label: "Libraries"}, {mode: NAV_MODES.Qbanks, label: "Qbanks"}, {mode: NAV_MODES.CCS, label: "CCS"}, {mode: NAV_MODES.Flashcards, label: "Flashcards"}, {mode: NAV_MODES.Notebook, label: "Notebook"}, {mode: NAV_MODES.ResourceManagement, label: "Resources"}, {mode: NAV_MODES.Profile, label: "Settings"}].map(({mode: r, label: s}) => a.jsx("button", { onClick: () => { t(r); n(); }, className: "mm-nav-item w-full px-4 py-3 rounded-xl text-[15px] font-medium text-left " + (e === r ? "mm-nav-item-active" : ""), style: { color: e === r ? "var(--accent-primary)" : "var(--text-secondary)" }, children: s }, r))
                     ] })
                 ] }) }),
                 a.jsxs("div", { className: "mx-4 mb-2 mm-nav-group", children: [
@@ -2623,6 +2693,7 @@ const za = Ta(() => I(() => import("./qbank.js"), __vite__mapDeps([ 0, 17, 18, 1
 const Wa = Ta(() => I(() => import("./FlashcardModeWrapper.js"), __vite__mapDeps([ 0, 21, 22, 12, 19, 23, 24 ]), import.meta.url));
 const Nb = Ta(() => I(() => import("./notebook-screen.js"), __vite__mapDeps([ 31, 0 ]), import.meta.url));
 const Rb = Ta(() => I(() => import("./resource-manager-screen.js"), __vite__mapDeps([ 32, 0 ]), import.meta.url));
+const CcsScreen = Ta(() => I(() => import("./ccs-screen.js"), __vite__mapDeps([ 0 ]), import.meta.url));
 const Va = () => null;
 
 // ---- Ga (AppContentRouter) ----
@@ -2649,6 +2720,8 @@ const Ga = ({gameMode: e, setupMode: t, gameLogic: n, theme: o, onStartSetup: i,
                 return a.jsx(Da, { featureName: "Profile", children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Profile...", fullScreen: !0 }), children: a.jsx(qa, { gameLogic: n, onLogout: u, username: w?.username || "User", currentTheme: o, setTheme: h, setGameMode: m, initialTab: y, onBack: () => m(NAV_MODES.Home) }) }) });
               case NAV_MODES.Qbanks:
                 return a.jsx(Hs, { modeName: "QBanks", onReset: () => m(NAV_MODES.Home), children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Qbanks...", fullScreen: !0 }), children: a.jsx(za, { onBack: () => m(NAV_MODES.Home), onNavigateToArticleMode: () => m(NAV_MODES.ArticleReview), recordQbankSession: n.recordQbankSession, onChromeHiddenChange: chromeHiddenCb, initialResume: quickResume && "session" === quickResume.kind ? quickResume : null, onQuickResumeConsumed: consumeQuickResume }) }) });
+              case NAV_MODES.CCS:
+                return a.jsx(Hs, { modeName: "CCS", onReset: () => m(NAV_MODES.Home), children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading CCS...", fullScreen: !0 }), children: a.jsx(CcsScreen, { onBack: () => m(NAV_MODES.Home), onNavigateToResources: () => m(NAV_MODES.ResourceManagement), onChromeHiddenChange: chromeHiddenCb }) }) });
               case NAV_MODES.Flashcards:
                 return a.jsx(Da, { featureName: "Flashcards", children: a.jsx(s.Suspense, { fallback: a.jsx(Pa, { text: "Loading Flashcards...", fullScreen: !0 }), children: a.jsx(Wa, { onBack: () => m(NAV_MODES.Home), onViewStateChange: g, recordFlashcardSession: n.recordFlashcardSession }) }) });
               case NAV_MODES.Notebook:
