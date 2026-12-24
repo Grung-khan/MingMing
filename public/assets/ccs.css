@@ -127,3 +127,14 @@
 .ccs-footer-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;}
 @media (max-width:900px){.ccs-workspace{grid-template-columns:1fr;}.ccs-top-actions{grid-template-columns:repeat(2,minmax(0,1fr));}}
 @media (max-width:560px){.ccs-root{padding:12px;}.ccs-title{font-size:24px;}.ccs-top-actions{grid-template-columns:1fr;}.ccs-case-header-right{width:100%;justify-content:space-between;}.ccs-order-row{flex-direction:column;}.ccs-kv{grid-template-columns:1fr;}}
+/* resource cards / case list */
+.ccs-resource-card{text-align:left;width:100%;border:1px solid var(--border-color);background:var(--bg-secondary);border-radius:16px;padding:16px;cursor:pointer;display:flex;flex-direction:column;gap:10px;}
+.ccs-resource-card:hover{border-color:var(--accent-primary);background:var(--bg-tertiary);}
+.ccs-resource-card-top{display:flex;align-items:flex-start;gap:12px;}
+.ccs-resource-icon{width:42px;height:42px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:var(--bg-tertiary);color:var(--accent-primary);flex:0 0 auto;}
+.ccs-resource-main{flex:1;min-width:0;}
+.ccs-resource-name{font-size:17px;font-weight:700;color:var(--text-primary);line-height:1.25;}
+.ccs-resource-meta{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;}
+.ccs-resource-desc{font-size:13px;line-height:1.5;color:var(--text-secondary);}
+.ccs-resource-chevron{color:var(--text-secondary);margin-top:2px;}
+.ccs-filters-row{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin:8px 0 14px;}
