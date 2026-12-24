@@ -11,7 +11,7 @@
 // Used by: App router, initial navigation
 // ----------------------------------------------------------------
 
-import { aN as Layers, aO as ArrowRight, r as React, b as jsxRuntime, aR as ChevronRight, c1 as NotebookIcon, X as XIcon, aK as BrainIcon } from "./vendor.js";
+import { aN as Layers, aO as ArrowRight, r as React, b as jsxRuntime, aR as ChevronRight, c1 as NotebookIcon, X as XIcon, aK as BrainIcon, z as StethoscopeIcon } from "./vendor.js";
 
 import { NAV_MODES as PageType, offlineSession as useSettings } from "./index.js";
 
@@ -35,6 +35,15 @@ const homeCards = [ {
     description: "Solve question banks for professional medical exams.",
     detailDescription: "Practice with any question bank you import. Customize your study sessions and track your progress.",
     gradient: "from-amber-500/10 via-orange-500/10 to-amber-600/10",
+    iconColor: "text-[var(--accent-primary)]"
+}, {
+    id: PageType.CCS,
+    name: "CCS",
+    Icon: StethoscopeIcon,
+    iconSize: "w-5 h-5",
+    description: "Step 3 clinical case simulations",
+    detailDescription: "Manage a simulated patient: take history and examine, write free-text orders, review the chart, move locations, and get a full debrief.",
+    gradient: "from-teal-500/10 via-cyan-500/10 to-emerald-600/10",
     iconColor: "text-[var(--accent-primary)]"
 }, {
     id: PageType.Flashcards,

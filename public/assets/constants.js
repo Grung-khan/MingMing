@@ -80,7 +80,12 @@ const LS_KEYS = {
     ABOUT_SEEN_VERSION: "mm_about_seen_version",
     QUICK_RESUME_ARTICLE: "mm_quick_resume_article",
     QUICK_RESUME_DISMISSED: "mm_quick_resume_dismissed",
-    ABOUT_DOC: e => `mm_about_doc_${e}`
+    ABOUT_DOC: e => `mm_about_doc_${e}`,
+    // CCS case simulator progress (scoped rows like qbank progress). The
+    // stored strings must stay stable: backup/reset match these prefixes.
+    CCS_PROGRESS: "ccs_progress",
+    CCS_ACTIVE: "ccs_active",
+    CCS_EXAM: "ccs_exam"
 };
 
 // Stacking layers used by the shell and overlays. Every value is the
