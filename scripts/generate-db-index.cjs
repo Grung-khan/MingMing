@@ -107,7 +107,7 @@ function discoverResources() {
       resourceId: id,
       name,
       display_name: name,
-      category: type === 'qbank' ? 'question-banks' : type === 'library' ? 'libraries' : type === 'flashcard' ? 'flashcards' : type,
+      category: type === 'qbank' ? 'question-banks' : type === 'library' ? 'libraries' : type === 'flashcard' ? 'flashcards' : type === 'ccs' ? 'ccs-cases' : type,
       type,
       platform,
       adapter,

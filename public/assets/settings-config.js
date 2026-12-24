@@ -196,7 +196,9 @@ const databaseRegistry = (() => {
         if (manifestAdapter === "lexi-drugs") return ADAPTER_KEY.LEXI_DRUGS;
         if (manifestAdapter === "access-medicine") return ADAPTER_KEY.ACCESS_MEDICINE;
         if (manifestAdapter === "flashcard") return ADAPTER_KEY.QBANK; // deprecated mapping: no registry row
+        if (manifestAdapter === "ccs") return ADAPTER_KEY.CCS;
         if (manifestAdapter === "visualdx") return ADAPTER_KEY.ARTICLE;
+        if (config.type === "ccs") return ADAPTER_KEY.CCS;
         if (config.platform === PLATFORM.LEXI_DRUGS) return ADAPTER_KEY.LEXI_DRUGS;
         if (config.platform === PLATFORM.ACCESS_MEDICINE) return ADAPTER_KEY.ACCESS_MEDICINE;
         if (isLibraryType(config.type)) return ADAPTER_KEY.ARTICLE;
@@ -289,6 +291,8 @@ const databaseRegistry = (() => {
             // should open it as a question bank.
             adapters.set(ADAPTER_KEY.QBANK, new Pn());
             adapters.set(ADAPTER_KEY.UPTODATE, new Mn());
+            const { CCSAdapter } = await import("./ccs-adapter.js");
+            adapters.set(ADAPTER_KEY.CCS, new CCSAdapter());
             const { LexiDrugsDatabaseAdapter } = await import("./LexiDrugsDatabaseAdapter.js");
             adapters.set(ADAPTER_KEY.LEXI_DRUGS, new LexiDrugsDatabaseAdapter());
             engineInitialized = true;
@@ -375,6 +379,7 @@ const databaseRegistry = (() => {
                 qbank: DB_TYPE.QUESTION_BANK,
                 library: DB_TYPE.LIBRARY,
                 flashcard: DB_TYPE.FLASHCARD,
+                ccs: DB_TYPE.CCS,
             };
             const type = (manifest && MANIFEST_TYPE_TO_DB_TYPE[manifest.type]) || DB_TYPE.QUESTION_BANK;
             const PLATFORM_BY_ADAPTER = { "lexi-drugs":"lexi-drugs", "uptodate":"uptodate", "visualdx":"visualdx", "access-medicine":"access-medicine" };
@@ -406,10 +411,32 @@ const databaseRegistry = (() => {
                     search: { text: "text", content: "content", contentId: "contentId" }
                 }
             };
+            const CCS_SCHEMA = {
+                tables: { meta: "Meta", cases: "Cases", orders: "Orders" },
+                columns: {
+                    meta: { key: "key", value: "value" },
+                    cases: {
+                        id: "id", rank: "rank", system: "system", location: "location",
+                        start_minutes: "start_minutes", duration_minutes: "duration_minutes",
+                        patient_name: "patient_name", patient_age_years: "patient_age_years",
+                        patient_age_days: "patient_age_days", patient_sex: "patient_sex",
+                        diagnosis: "diagnosis", vignette: "vignette",
+                        search_text: "search_text", payload_json: "payload_json"
+                    },
+                    orders: {
+                        id: "id", category: "category", name: "name", aliases: "aliases",
+                        delay_minutes: "delay_minutes", is_iv: "is_iv",
+                        is_invasive: "is_invasive", default_result: "default_result",
+                        payload_json: "payload_json"
+                    }
+                }
+            };
             const declaredSchema = normalizeDeclaredSchema(manifest?.reader?.schema);
             let schema = { tables: {}, columns: {} };
             if (declaredSchema && declaredSchema.tables) {
                 schema = declaredSchema;
+            } else if (type === DB_TYPE.CCS) {
+                schema = CCS_SCHEMA;
             } else if (type === DB_TYPE.LIBRARY) {
                 // A library whose format keeps figures/tables in a separate
                 // `Graphics` table declares `external-graphics`; the table set
@@ -610,6 +637,36 @@ const databaseRegistry = (() => {
             await this.initialize();
             const { config, adapter } = resolveAdapter(dbId, "search");
             return await adapter.search(config, query, limit);
+        },
+
+        async getCCSCases(dbId, opts) {
+            await this.initialize();
+            const { config, adapter } = resolveAdapter(dbId, "getCCSCases");
+            return await adapter.getCCSCases(config, opts);
+        },
+
+        async getCCSCase(dbId, caseId) {
+            await this.initialize();
+            const { config, adapter } = resolveAdapter(dbId, "getCCSCase");
+            return await adapter.getCCSCase(config, caseId);
+        },
+
+        async getCCSOrders(dbId) {
+            await this.initialize();
+            const { config, adapter } = resolveAdapter(dbId, "getCCSOrders");
+            return await adapter.getCCSOrders(config);
+        },
+
+        async getCCSSystems(dbId) {
+            await this.initialize();
+            const { config, adapter } = resolveAdapter(dbId, "getCCSSystems");
+            return await adapter.getCCSSystems(config);
+        },
+
+        async searchCCS(dbId, query, limit) {
+            await this.initialize();
+            const { config, adapter } = resolveAdapter(dbId, "searchCCS");
+            return await adapter.searchCCS(config, query, limit);
         },
 
         async findTocEntryByDocPath(dbId, docPath) {
@@ -1830,7 +1887,7 @@ function normalizeResource(resource) {
         name: displayName,
         display_name: displayName,
         type: type,
-        category: type === "qbank" ? "question-banks" : type === "library" ? "libraries" : type === "flashcard" ? "flashcards" : "question-banks",
+        category: type === "qbank" ? "question-banks" : type === "library" ? "libraries" : type === "flashcard" ? "flashcards" : type === "ccs" ? "ccs-cases" : "question-banks",
         platform: platform,
         adapter: adapter,
         version: (manifest && manifest.version) || resource.version || "offline",
@@ -1866,6 +1923,7 @@ function normalizeResource(resource) {
         is_library: type === "library",
         is_qbank: type === "qbank",
         is_flashcard: type === "flashcard",
+        is_ccs: type === "ccs",
         progress: 100,
         state: "downloaded",
         subscription: { status: "active", tier: "premium", active: true },

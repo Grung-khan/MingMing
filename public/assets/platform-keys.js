@@ -51,6 +51,7 @@ export const DB_TYPE = {
     QUESTION_BANK: "question-bank",
     FLASHCARD: "flashcard",
     ARTICLE: "article",
+    CCS: "ccs",
 };
 
 /** session-services.js adapter registry keys (settings-config.js adapters Map). */
@@ -67,6 +68,8 @@ export const ADAPTER_KEY = {
     UPTODATE: "uptodate",
     /** Flashcards: FlashcardDatabaseAdapter, registry key added for manifest routing. */
     FLASHCARD: "flashcard",
+    /** CCS clinical case simulations: CCSAdapter, manifest type/adapter "ccs". */
+    CCS: "ccs",
 };
 
 /**
@@ -204,6 +207,7 @@ export function appearanceForManifest(config) {
 export const ADAPTER_FAMILY = {
     LIBRARY: "library",
     QUESTION_BANK: "question-bank",
+    CCS: "ccs",
 };
 
 /** Which contract a registry key belongs to. Lexi-Drugs is library content. */
@@ -218,7 +222,16 @@ const FAMILY_BY_KEY = {
     [ADAPTER_KEY.QBANK]: ADAPTER_FAMILY.QUESTION_BANK,
     [ADAPTER_KEY.UPTODATE]: ADAPTER_FAMILY.LIBRARY,
     [ADAPTER_KEY.FLASHCARD]: ADAPTER_FAMILY.QUESTION_BANK,
+    [ADAPTER_KEY.CCS]: ADAPTER_FAMILY.CCS,
 };
+
+/** Manifest `type` vocabulary (Rust `MANIFEST_TYPES` mirrors this). */
+export const MANIFEST_TYPES = [
+    "qbank",
+    "library",
+    "flashcard",
+    "ccs",
+];
 
 /** vocabularies the manifest `adapter` / `type` fields may use (Rust mirrors this). */
 export const MANIFEST_ADAPTER_KEYS = [
@@ -229,6 +242,7 @@ export const MANIFEST_ADAPTER_KEYS = [
     "visualdx",
     ADAPTER_KEY.FLASHCARD,
     ADAPTER_KEY.ACCESS_MEDICINE,
+    ADAPTER_KEY.CCS,
 ];
 
 export function familyForAdapterKey(key) {
@@ -240,7 +254,7 @@ export function familyForAdapterKey(key) {
  * fail fast with an accurate message; `null` means the adapter decides.
  */
 const FAMILY_BY_METHOD = {
-    getMetadata: [ADAPTER_FAMILY.LIBRARY, ADAPTER_FAMILY.QUESTION_BANK],
+    getMetadata: [ADAPTER_FAMILY.LIBRARY, ADAPTER_FAMILY.QUESTION_BANK, ADAPTER_FAMILY.CCS],
     // library-only
     getDocument: [ADAPTER_FAMILY.LIBRARY],
     getTOC: [ADAPTER_FAMILY.LIBRARY],
@@ -251,7 +265,7 @@ const FAMILY_BY_METHOD = {
     // (db_search over the shipped Search table); a question bank searches its
     // questions (db_search_questions - one row per question, because a bank
     // stores four Search rows per question).
-    search: [ADAPTER_FAMILY.LIBRARY, ADAPTER_FAMILY.QUESTION_BANK],
+    search: [ADAPTER_FAMILY.LIBRARY, ADAPTER_FAMILY.QUESTION_BANK, ADAPTER_FAMILY.CCS],
     getExternalGraphic: [ADAPTER_FAMILY.LIBRARY],
     findTocEntryByDocPath: [ADAPTER_FAMILY.LIBRARY],
     // question-bank-only
@@ -271,6 +285,12 @@ const FAMILY_BY_METHOD = {
     // Batched form of getAnswerChoices (optional on the adapter; the registry
     // falls back to the per-question read when it is missing).
     getAnswerChoicesBatch: [ADAPTER_FAMILY.QUESTION_BANK],
+    // ccs-only
+    getCCSCases: [ADAPTER_FAMILY.CCS],
+    getCCSCase: [ADAPTER_FAMILY.CCS],
+    getCCSOrders: [ADAPTER_FAMILY.CCS],
+    getCCSSystems: [ADAPTER_FAMILY.CCS],
+    searchCCS: [ADAPTER_FAMILY.CCS],
 };
 
 export function familiesForMethod(method) {
