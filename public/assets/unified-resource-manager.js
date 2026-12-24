@@ -273,17 +273,26 @@ function buildImportedResource(entry) {
     // v0.15: a validated manifest rides along verbatim from
     // import_database_zip_from_path / list_local_databases. It wins over the
     // legacy name-sniffed fields wherever it declares them.
-    // Manifest is authoritative. Without it, fallback to qbank adapter.
+    // Manifest is authoritative. Without it, preserve an explicit type when
+    // present (defensive for CCS and other imported resources) and only fall
+    // back to qbank when nothing is declared.
     const manifest = entry.manifest && typeof entry.manifest === "object" && !Array.isArray(entry.manifest) ? entry.manifest : null;
     const localFile = (manifest && manifest.primaryDb) || entry.localFile || files[0] || `${id}.db`;
-    const type = manifest && manifest.type ? String(manifest.type).toLowerCase() : "qbank";
+    const explicitType = String(entry.type || entry.category || "").toLowerCase();
+    const type = manifest && manifest.type
+        ? String(manifest.type).toLowerCase()
+        : (explicitType === "ccs" || explicitType === "ccs-cases") ? "ccs"
+        : (explicitType === "library" || explicitType === "libraries") ? "library"
+        : (explicitType === "flashcard" || explicitType === "flashcards") ? "flashcard"
+        : (explicitType === "qbank" || explicitType === "question-bank" || explicitType === "question-banks") ? "qbank"
+        : "qbank";
     // `adapter` routes; `platform` is optional display metadata. Folding the
     // adapter into `platform` is what killed every platform-keyed reader gate
     // (plan 2026-11-16 §2.1).
     const adapter = manifest ? (manifest.adapter || null) : null;
     // A declared resource never has its publisher guessed: `platform` is
     // optional display metadata, "other" is the honest default.
-    const platform = manifest ? (manifest.platform || "other") : legacyPlatformFromName(id, "qbank");
+    const platform = manifest ? (manifest.platform || "other") : (entry.platform || legacyPlatformFromName(id, type || "qbank"));
     const size = Number(entry.size_bytes || entry.size || manifest?.sizeBytes || 0) || 0;
     const localDir = entry.localDir || id;
     const displayName = (manifest && manifest.displayName) || entry.display_name || entry.name || titleFromId(id);

@@ -138,3 +138,9 @@
 .ccs-resource-desc{font-size:13px;line-height:1.5;color:var(--text-secondary);}
 .ccs-resource-chevron{color:var(--text-secondary);margin-top:2px;}
 .ccs-filters-row{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin:8px 0 14px;}
+
+/* loading / error affordances */
+.ccs-loading{padding:14px 2px;color:var(--text-secondary);font-size:13px;}
+.ccs-error-actions{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;}
+.ccs-resource-error{font-size:12px;line-height:1.45;color:#d35b5b;background:rgba(211,91,91,.08);border:1px solid rgba(211,91,91,.25);padding:8px 10px;border-radius:10px;}
+.ccs-pill-muted{opacity:.8;}

@@ -479,39 +479,65 @@ pub async fn list_local_databases() -> Result<Value, String> {
 
                         let dir_path = entry.path();
 
+                        // Manifest is authoritative when present. Read it before the
+                        // DB scan so a declared resource (e.g. CCS) is still
+                        // discovered even if file scanning misses the DB.
+                        let manifest = fs::read(dir_path.join(crate::resource_manifest::MANIFEST_FILE))
+                            .ok()
+                            .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok());
+
                         // Scan for db files recursively (max depth 4)
                         let mut db_files: Vec<String> = Vec::new();
                         scan_db_files(&dir_path, &dir_path, &mut db_files, 0, 4);
 
-                        // Skip dirs with no database files at all
-                        if db_files.is_empty() {
+                        // If the manifest declares a primaryDb, trust it even when
+                        // the scan did not return it (defensive for nested/odd
+                        // layouts). This also makes manifest-only folders
+                        // discoverable.
+                        if let Some(m) = &manifest {
+                            if let Some(pd) = m["primaryDb"].as_str() {
+                                let pd = pd.trim();
+                                if !pd.is_empty() && !db_files.iter().any(|f| f == pd) {
+                                    let pd_path = dir_path.join(pd);
+                                    if pd_path.is_file() || db_files.is_empty() {
+                                        db_files.push(pd.to_string());
+                                    }
+                                }
+                            }
+                        }
+
+                        // Skip dirs with no database files and no manifest.
+                        if db_files.is_empty() && manifest.is_none() {
                             continue;
                         }
 
-                        let primary = db_files
-                            .iter()
-                            .find(|f| {
-                                let lower = f.to_lowercase();
-                                (lower.ends_with(".db")
-                                    || lower.ends_with(".sqlite")
-                                    || lower.ends_with(".sqlite3"))
-                                    && !lower.contains("search")
-                                    && !lower.contains("fts")
-                                    && !lower.contains("index")
-                                    && !lower.contains("shm")
-                                    && !lower.contains("wal")
+                        let primary = manifest
+                            .as_ref()
+                            .and_then(|m| m["primaryDb"].as_str())
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string)
+                            .or_else(|| {
+                                db_files
+                                    .iter()
+                                    .find(|f| {
+                                        let lower = f.to_lowercase();
+                                        (lower.ends_with(".db")
+                                            || lower.ends_with(".sqlite")
+                                            || lower.ends_with(".sqlite3"))
+                                            && !lower.contains("search")
+                                            && !lower.contains("fts")
+                                            && !lower.contains("index")
+                                            && !lower.contains("shm")
+                                            && !lower.contains("wal")
+                                    })
+                                    .cloned()
                             })
-                            .cloned()
                             .or_else(|| db_files.first().cloned())
                             .unwrap_or_else(|| format!("{}.db", id));
 
                         let storage_path = format!("local-databases/{}/{}", id, primary);
                         let name = title_from_id(&id);
-
-                        // Manifest is authoritative. No manifest => qbank adapter fallback.
-                        let manifest = fs::read(dir_path.join(crate::resource_manifest::MANIFEST_FILE))
-                            .ok()
-                            .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok());
 
                         resources.push(json!({
                             "id": id,
@@ -542,24 +568,13 @@ pub async fn list_local_databases() -> Result<Value, String> {
                             last["manifest"] = m.clone();
                             // Manifest is authoritative for identity/routing.
                             if let Some(ty) = m["type"].as_str() {
+                                last["type"] = json!(ty);
                                 match ty {
-                                    "library" => {
-                                        last["type"] = json!("library");
-                                        last["category"] = json!("libraries");
-                                    }
-                                    "qbank" => {
-                                        last["type"] = json!("qbank");
-                                        last["category"] = json!("question-banks");
-                                    }
-                                    "flashcard" => {
-                                        last["type"] = json!("flashcard");
-                                        last["category"] = json!("flashcards");
-                                    }
-                                    "ccs" => {
-                                        last["type"] = json!("ccs");
-                                        last["category"] = json!("ccs-cases");
-                                    }
-                                    _ => {}
+                                    "library" => { last["category"] = json!("libraries"); }
+                                    "qbank" => { last["category"] = json!("question-banks"); }
+                                    "flashcard" => { last["category"] = json!("flashcards"); }
+                                    "ccs" => { last["category"] = json!("ccs-cases"); }
+                                    _ => { /* keep declared type; category falls back */ }
                                 }
                             }
                             // `adapter` and `platform` are DIFFERENT vocabularies
