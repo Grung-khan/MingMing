@@ -21,6 +21,7 @@ import { createCCSProgress } from "./ccs-progress.js";
 
 const jsx = jsxRuntime.jsx;
 const jsxs = jsxRuntime.jsxs;
+const LOG = "CCS";
 
 function ensureCcsStyles() {
     if (typeof document === "undefined") return;
@@ -48,8 +49,13 @@ function readLocalResources() {
             if (!id) continue;
             if (!byId.has(id)) byId.set(id, r);
         }
-        return Array.from(byId.values());
-    } catch (_) { return []; }
+        const out = Array.from(byId.values());
+        logger.info("CCS: read local resources", { storage: fromStorage.length, window: fromWindow.length, merged: out.length }, LOG);
+        return out;
+    } catch (err) {
+        logger.warn("CCS: failed to read local resources", { error: String(err?.message || err) }, LOG);
+        return [];
+    }
 }
 
 function isCCSResource(r) {
@@ -94,23 +100,68 @@ function normalizeCaseSummary(c) {
         durationMinutes: Number(c.duration_minutes || c.durationMinutes) || 0,
     };
 }
+
+function friendlyDbError(err, bankId) {
+    const msg = String(err?.message || err || "Unknown error");
+    if (/database not found/i.test(msg)) {
+        return `Database not found: ${bankId}. The resource is listed but its database is not registered/openable. Re-import the ZIP or restart the app; if it persists, the import did not register this CCS bank.`;
+    }
+    if (/not found/i.test(msg) && /database|db/i.test(msg)) {
+        return `${msg} (resource ${bankId}). Try re-importing the CCS ZIP.`;
+    }
+    return msg;
+}
+
 async function ensureRegistered(resource) {
-    const id = resource?.id || resource?.name || resource?.manifest?.resourceId;
-    if (!id) return null;
+    const resourceId = String(resource?.id || resource?.name || resource?.manifest?.resourceId || "").trim();
+    if (!resourceId) return { id: null, resourceId, error: "Missing resource id" };
+    const configId = resourceId.startsWith("local:") ? resourceId : `local:${resourceId}`;
     try {
-        const existing = typeof db.getDatabase === "function" ? db.getDatabase(String(id)) : null;
-        if (existing) return String(id);
-    } catch (_) {}
-    try {
-        if (typeof db.registerLocalDatabase === "function") {
-            await db.registerLocalDatabase(String(id));
-            return String(id);
+        const existing = typeof db.getDatabase === "function" ? db.getDatabase(configId) : null;
+        if (existing) {
+            logger.info("CCS: resource already registered", { resourceId, configId }, LOG);
+            return { id: configId, resourceId, already: true };
         }
     } catch (err) {
-        logger.warn("CCS: registerLocalDatabase failed", { id, error: String(err) }, "CCS");
+        logger.warn("CCS: getDatabase check failed", { resourceId, configId, error: String(err?.message || err) }, LOG);
     }
-    return String(id);
+    try {
+        if (typeof db.registerLocalDatabase === "function") {
+            logger.info("CCS: registering local database", { resourceId, configId }, LOG);
+            const registered = await db.registerLocalDatabase(resourceId);
+            const finalId = String(registered || configId);
+            logger.info("CCS: registered local database", { resourceId, configId: finalId }, LOG);
+            return { id: finalId, resourceId, registered: true };
+        }
+        logger.warn("CCS: registerLocalDatabase unavailable; continuing with id", { resourceId, configId }, LOG);
+        return { id: configId, resourceId, registered: false, warning: "registerLocalDatabase unavailable" };
+    } catch (err) {
+        const msg = String(err?.message || err);
+        logger.error("CCS: registerLocalDatabase failed", { resourceId, configId, error: msg }, LOG);
+        return { id: configId, resourceId, error: `Failed to register CCS database "${resourceId}": ${msg}` };
+    }
 }
+
+async function safeGetBankMeta(id) {
+    try {
+        if (typeof db.getCCSMetadata === "function") {
+            const meta = await db.getCCSMetadata(id);
+            logger.info("CCS: loaded metadata via getCCSMetadata", { id, caseCount: meta?.caseCount ?? meta?.cases ?? null }, LOG);
+            return meta;
+        }
+        if (typeof db.getMetadata === "function") {
+            logger.info("CCS: getCCSMetadata missing; falling back to getMetadata", { id }, LOG);
+            const meta = await db.getMetadata(id);
+            return meta;
+        }
+        logger.warn("CCS: no metadata method available", { id }, LOG);
+        return null;
+    } catch (err) {
+        logger.warn("CCS: metadata load failed", { id, error: String(err?.message || err) }, LOG);
+        return null;
+    }
+}
+
 function useDebounced(value, ms) {
     const [v, setV] = React.useState(value);
     React.useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
@@ -131,12 +182,14 @@ function ResourceCard({ bank, onOpen }) {
                     jsxs("div", { className: "ccs-resource-meta", children: [
                         jsx("span", { className: "ccs-pill", children: "CCS" }),
                         bank.systemCount != null ? jsx("span", { className: "ccs-pill", children: `${bank.systemCount} systems` }) : null,
-                        count != null ? jsx("span", { className: "ccs-pill", children: `${count} cases` }) : null
+                        count != null ? jsx("span", { className: "ccs-pill", children: `${count} cases` }) : null,
+                        bank.id !== bank.title ? jsx("span", { className: "ccs-pill ccs-pill-muted", children: bank.id }) : null
                     ] })
                 ] }),
                 jsx(ChevronRightIcon, { size: 18, className: "ccs-resource-chevron" })
             ] }),
-            jsx("div", { className: "ccs-resource-desc", children: bank.description || "Clinical case simulations. Open to choose a case." })
+            jsx("div", { className: "ccs-resource-desc", children: bank.description || "Clinical case simulations. Open to choose a case." }),
+            bank.error ? jsx("div", { className: "ccs-resource-error", children: String(bank.error) }) : null
         ]
     });
 }
@@ -155,82 +208,141 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
     const [systemFilter, setSystemFilter] = React.useState("");
     const [locFilter, setLocFilter] = React.useState("");
 
-    const [mode, setMode] = React.useState("exam"); // per request: choosing case begins exam
+    const [mode, setMode] = React.useState("exam"); // choosing a case starts exam by default
     const [duration, setDuration] = React.useState(0);
     const [selected, setSelected] = React.useState(null);
     const [starting, setStarting] = React.useState(false);
     const [activeResume, setActiveResume] = React.useState(null);
+    const [caseReloadNonce, setCaseReloadNonce] = React.useState(0);
 
     const selectedBank = React.useMemo(() => banks.find(b => b.id === selectedBankId) || null, [banks, selectedBankId]);
     const progress = React.useMemo(() => (selectedBankId ? createCCSProgress(selectedBankId) : null), [selectedBankId]);
+    const loadingBanksRef = React.useRef(false);
 
     const loadBanks = React.useCallback(async () => {
+        if (loadingBanksRef.current) {
+            logger.info("CCS: loadBanks skipped (already loading)", {}, LOG);
+            return;
+        }
+        loadingBanksRef.current = true;
         setLoadingBanks(true); setError("");
+        logger.info("CCS: loading banks", {}, LOG);
         try {
             const all = readLocalResources().filter(isCCSResource);
+            logger.info("CCS: CCS resources found", { count: all.length, ids: all.map(r => r?.id || r?.name || r?.manifest?.resourceId).filter(Boolean) }, LOG);
             const out = [];
             for (const r of all) {
-                const id = await ensureRegistered(r);
-                if (!id) continue;
+                const reg = await ensureRegistered(r);
+                const id = reg.id;
+                if (!id) {
+                    logger.warn("CCS: skipping resource without id", { resource: r?.name || r?.displayName || null }, LOG);
+                    continue;
+                }
                 let caseCount = null;
                 let systemCount = null;
                 let description = r?.manifest?.description || "";
-                try {
-                    const meta = await (db.getCCSMetadata ? db.getCCSMetadata(id) : db.getMetadata(id));
-                    caseCount = meta?.caseCount ?? meta?.cases ?? null;
-                    systemCount = Array.isArray(meta?.systems) ? meta.systems.length : (meta?.systemCount ?? null);
-                    if (!description && meta?.title) description = meta.title;
-                } catch (_) {}
+                let bankError = reg.error || "";
+                const meta = await safeGetBankMeta(id);
+                if (meta && typeof meta === "object") {
+                    caseCount = meta?.caseCount ?? meta?.cases ?? (typeof meta?.case_count === "number" ? meta.case_count : null);
+                    if (Array.isArray(meta?.systems)) systemCount = meta.systems.length;
+                    else if (typeof meta?.systemCount === "number") systemCount = meta.systemCount;
+                    if (!description && meta?.title) description = String(meta.title);
+                }
                 out.push({
                     id,
                     resource: r,
                     title: titleForResource(r),
                     caseCount,
                     systemCount,
-                    description
+                    description,
+                    error: bankError || null
                 });
             }
             out.sort((a,b) => a.title.localeCompare(b.title));
             setBanks(out);
+            logger.info("CCS: banks loaded", { count: out.length }, LOG);
+            if (all.length === 0) {
+                logger.info("CCS: no imported CCS resources detected", { hint: "catalog/window had no CCS entries" }, LOG);
+            }
         } catch (e) {
-            logger.error("CCS: failed to load banks", e, "CCS");
-            setError(String(e?.message || e || "Failed to load CCS resources"));
+            const msg = String(e?.message || e || "Failed to load CCS resources");
+            logger.error("CCS: failed to load banks", { error: msg }, LOG);
+            setError(msg);
             setBanks([]);
-        } finally { setLoadingBanks(false); }
+        } finally {
+            loadingBanksRef.current = false;
+            setLoadingBanks(false);
+        }
     }, []);
 
     React.useEffect(() => { loadBanks(); }, [loadBanks]);
+
     React.useEffect(() => {
-        const onReady = () => { loadBanks(); };
+        const onReady = () => {
+            logger.info("CCS: local-resources-ready received; refreshing banks", {}, LOG);
+            loadBanks();
+        };
         window.addEventListener("local-resources-ready", onReady);
-        return () => window.removeEventListener("local-resources-ready", onReady);
+        window.addEventListener("mingming:local-resources-ready", onReady);
+        return () => {
+            window.removeEventListener("local-resources-ready", onReady);
+            window.removeEventListener("mingming:local-resources-ready", onReady);
+        };
+    }, [loadBanks]);
+
+    React.useEffect(() => {
+        const onFocus = () => { loadBanks(); };
+        window.addEventListener("focus", onFocus);
+        return () => window.removeEventListener("focus", onFocus);
     }, [loadBanks]);
 
     const refreshResume = React.useCallback(() => {
         if (!progress) { setActiveResume(null); return; }
-        setActiveResume(progress.getActive());
-    }, [progress]);
+        try {
+            setActiveResume(progress.getActive());
+        } catch (err) {
+            logger.warn("CCS: failed to read active resume", { bankId: selectedBankId, error: String(err?.message || err) }, LOG);
+            setActiveResume(null);
+        }
+    }, [progress, selectedBankId]);
     React.useEffect(() => { refreshResume(); }, [refreshResume]);
 
     React.useEffect(() => {
-        if (!selectedBankId) { setCases([]); setSystems([]); return; }
+        if (!selectedBankId) { setCases([]); setSystems([]); setError(""); return; }
         let alive = true;
         (async () => {
             setLoadingCases(true); setError("");
+            logger.info("CCS: loading cases", { bankId: selectedBankId, attempt: caseReloadNonce }, LOG);
             try {
                 const [list, sys] = await Promise.all([
                     db.getCCSCases(selectedBankId, {}),
-                    db.getCCSSystems ? db.getCCSSystems(selectedBankId).catch(() => []) : Promise.resolve([])
+                    typeof db.getCCSSystems === "function"
+                        ? db.getCCSSystems(selectedBankId).catch((err) => {
+                            logger.warn("CCS: getCCSSystems failed; continuing without systems", { bankId: selectedBankId, error: String(err?.message || err) }, LOG);
+                            return [];
+                        })
+                        : (logger.warn("CCS: getCCSSystems missing; continuing without systems", { bankId: selectedBankId }, LOG), Promise.resolve([]))
                 ]);
                 if (!alive) return;
+                const normalized = asArray(list?.cases || list).map(normalizeCaseSummary).filter(Boolean);
                 setSystems(asArray(sys));
-                setCases(asArray(list?.cases || list).map(normalizeCaseSummary).filter(Boolean));
+                setCases(normalized);
+                logger.info("CCS: cases loaded", { bankId: selectedBankId, cases: normalized.length, systems: asArray(sys).length }, LOG);
+                if (normalized.length === 0) {
+                    logger.warn("CCS: selected resource returned no cases", { bankId: selectedBankId }, LOG);
+                }
             } catch (e) {
-                if (alive) { setError(String(e?.message || e || "Failed to load cases")); setCases([]); }
+                if (!alive) return;
+                const msg = friendlyDbError(e, selectedBankId);
+                logger.error("CCS: failed to load cases", { bankId: selectedBankId, error: String(e?.message || e), friendly: msg }, LOG);
+                setError(msg);
+                setCases([]);
+                setSystems([]);
             } finally { if (alive) setLoadingCases(false); }
         })();
         return () => { alive = false; };
-    }, [selectedBankId]);
+    }, [selectedBankId, caseReloadNonce]);
 
     const dq = useDebounced(caseQuery, 180);
     const filteredBanks = React.useMemo(() => {
@@ -252,11 +364,15 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
     const openCase = React.useCallback(async (summary, resumeSnapshot = null) => {
         if (!selectedBankId || !summary?.id) return;
         setStarting(true); setError("");
+        logger.info("CCS: opening case", { bankId: selectedBankId, caseId: summary.id, mode, duration, resume: !!resumeSnapshot }, LOG);
         try {
             const [full, ordersPayload] = await Promise.all([
                 db.getCCSCase(selectedBankId, summary.id),
                 db.getCCSOrders(selectedBankId)
             ]);
+            if (!full || typeof full !== "object") {
+                throw new Error(`Case not found: ${summary.id}`);
+            }
             const orders = ordersPayload?.orders || ordersPayload || {};
             const engine = createCCSEngine({ cases: [full], orders });
             setSelected({
@@ -267,28 +383,45 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                 learningMode: resumeSnapshot?.learningMode ?? mode
             });
             onChromeHiddenChange && onChromeHiddenChange(true);
+            logger.info("CCS: case opened", { bankId: selectedBankId, caseId: summary.id }, LOG);
         } catch (e) {
-            logger.error("CCS: failed to open case", e, "CCS");
-            toastApi.error(String(e?.message || e || "Could not open case"));
+            const msg = friendlyDbError(e, selectedBankId);
+            logger.error("CCS: failed to open case", { bankId: selectedBankId, caseId: summary?.id, error: String(e?.message || e), friendly: msg }, LOG);
+            setError(msg);
+            toastApi.error(msg);
         } finally { setStarting(false); }
     }, [selectedBankId, duration, mode, onChromeHiddenChange]);
 
     const closeCase = React.useCallback(() => {
+        logger.info("CCS: closing case workspace", { bankId: selectedBankId }, LOG);
         setSelected(null);
         onChromeHiddenChange && onChromeHiddenChange(false);
         refreshResume();
-    }, [onChromeHiddenChange, refreshResume]);
+    }, [onChromeHiddenChange, refreshResume, selectedBankId]);
 
     const handleFinish = React.useCallback(({ caseId, score, dxOk, review, learningMode: lm, hints }) => {
         if (progress && caseId) {
-            progress.recordAttempt({ caseId, score: score?.total ?? score, dxOk, review, mode: lm, learningMode: lm, hints: hints || 0, at: Date.now() });
-            progress.clearActive();
+            try {
+                progress.recordAttempt({ caseId, score: score?.total ?? score, dxOk, review, mode: lm, learningMode: lm, hints: hints || 0, at: Date.now() });
+                progress.clearActive();
+            } catch (err) {
+                logger.warn("CCS: failed to record attempt", { bankId: selectedBankId, caseId, error: String(err?.message || err) }, LOG);
+            }
         }
         refreshResume();
-    }, [progress, refreshResume]);
+    }, [progress, refreshResume, selectedBankId]);
 
-    const handleSaveActive = React.useCallback((snapshot) => { if (progress) progress.saveActive(snapshot); }, [progress]);
-    const handleClearActive = React.useCallback(() => { if (progress) progress.clearActive(); refreshResume(); }, [progress, refreshResume]);
+    const handleSaveActive = React.useCallback((snapshot) => {
+        if (!progress) return;
+        try { progress.saveActive(snapshot); }
+        catch (err) { logger.warn("CCS: failed to save active snapshot", { bankId: selectedBankId, error: String(err?.message || err) }, LOG); }
+    }, [progress, selectedBankId]);
+
+    const handleClearActive = React.useCallback(() => {
+        if (!progress) return;
+        try { progress.clearActive(); } catch (_) {}
+        refreshResume();
+    }, [progress, refreshResume]);
 
     // Running case
     if (selected?.caseObj && selected?.engine) {
@@ -322,7 +455,7 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                 icon: jsx(BrainIcon, { className: "mm-tab-header-icon" }),
                 title: selectedBank.title,
                 subtitle: "Choose a case to begin the simulation",
-                onBack: () => { setSelectedBankId(""); setCaseQuery(""); setSystemFilter(""); setLocFilter(""); setCases([]); },
+                onBack: () => { setSelectedBankId(""); setCaseQuery(""); setSystemFilter(""); setLocFilter(""); setCases([]); setSystems([]); setError(""); },
             }),
             jsxs("div", { className: "px-4 pb-6 md:px-6", children: [
                 jsx(TabSearchBar, { value: caseQuery, onChange: e => setCaseQuery(e.target.value), placeholder: "Search cases..." }),
@@ -376,8 +509,17 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                     ] })
                 }) : null,
 
-                error ? jsx("div", { className: "ccs-error", role: "alert", children: String(error) }) : null,
-                !loadingCases && filteredCases.length === 0 ? jsx("div", { className: "py-8", children: jsx(TabEmptyState, { icon: jsx(BrainIcon, { size: 28 }), title: cases.length === 0 ? "No cases found" : "No matching cases", message: cases.length === 0 ? "This CCS resource has no readable cases." : "Try a different search or filter." }) }) : null,
+                error ? jsxs("div", { className: "ccs-error", role: "alert", children: [
+                    jsx("div", { children: String(error) }),
+                    jsx("div", { className: "ccs-error-actions", children:
+                        jsx("button", { type: "button", className: "ccs-btn ccs-btn-ghost", onClick: () => { logger.info("CCS: retry cases requested", { bankId: selectedBankId }, LOG); loadBanks(); setCaseReloadNonce(n => n + 1); }, children: "Retry" })
+                    })
+                ] }) : null,
+
+                loadingCases ? jsx("div", { className: "ccs-loading", children: "Loading cases..." }) : null,
+
+                !loadingCases && !error && filteredCases.length === 0 ? jsx("div", { className: "py-8", children: jsx(TabEmptyState, { icon: jsx(BrainIcon, { size: 28 }), title: cases.length === 0 ? "No cases found" : "No matching cases", message: cases.length === 0 ? "This CCS resource has no readable cases. If the resource was just imported, try reopening it or re-importing the ZIP." : "Try a different search or filter." }) }) : null,
+
                 jsx("div", { className: "ccs-grid", children: filteredCases.map(c => {
                     const y = yieldBadge(c.rank);
                     const row = progress ? progress.getCase(c.id) : null;
@@ -401,7 +543,7 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                             jsx("div", { className: "ccs-case-vig", children: c.vignette || "No vignette." }),
                             jsxs("div", { className: "ccs-case-footer", children: [
                                 jsx("span", { className: "ccs-muted ccs-small", children: c.durationMinutes ? `${c.durationMinutes} min sim` : "Simulation" }),
-                                jsxs("span", { className: "ccs-open-link", children: [jsx(PlayIcon, { size: 13 }), " Start case"] })
+                                jsxs("span", { className: "ccs-open-link", children: [jsx(PlayIcon, { size: 13 }), mode === "exam" ? " Start exam" : " Start practice"] })
                             ] })
                         ]
                     }, c.id);
@@ -421,15 +563,28 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
         jsxs("div", { className: "px-4 pb-6 md:px-6", children: [
             jsx(TabSearchBar, { value: bankQuery, onChange: e => setBankQuery(e.target.value), placeholder: "Search CCS resources..." }),
             jsx(TabCountLine, { count: filteredBanks.length, singular: "resource", plural: "resources" }),
-            error ? jsx("div", { className: "ccs-error", role: "alert", children: String(error) }) : null,
+            error ? jsxs("div", { className: "ccs-error", role: "alert", children: [
+                jsx("div", { children: String(error) }),
+                jsx("div", { className: "ccs-error-actions", children:
+                    jsx("button", { type: "button", className: "ccs-btn ccs-btn-ghost", onClick: () => loadBanks(), children: "Retry" })
+                })
+            ] }) : null,
+            loadingBanks ? jsx("div", { className: "ccs-loading", children: "Loading CCS resources..." }) : null,
             !loadingBanks && filteredBanks.length === 0 ? jsx(TabEmptyState, {
                 icon: jsx(BrainIcon, { size: 28 }),
                 title: banks.length === 0 ? "No CCS cases imported" : "No matching resources",
                 message: banks.length === 0 ? "Import a CCS case ZIP from Resources. Each resource can contain many cases." : "Try a different search.",
-                action: banks.length === 0 ? jsx("button", { type: "button", className: "mm-btn-primary", onClick: onNavigateToResources, children: "Open Resources" }) : undefined
+                action: banks.length === 0 && typeof onNavigateToResources === "function" ? jsx("button", { type: "button", className: "mm-btn-primary", onClick: onNavigateToResources, children: "Open Resources" }) : undefined
             }) : null,
             jsx("div", { className: "grid gap-4 md:grid-cols-2 xl:grid-cols-3", children:
-                filteredBanks.map(bank => jsx(ResourceCard, { bank, onOpen: (b) => { setSelectedBankId(b.id); setCaseQuery(""); setSystemFilter(""); setLocFilter(""); } }, bank.id))
+                filteredBanks.map(bank => jsx(ResourceCard, { bank, onOpen: (b) => {
+                    logger.info("CCS: resource selected", { bankId: b.id, title: b.title }, LOG);
+                    setSelectedBankId(b.id);
+                    setCaseQuery("");
+                    setSystemFilter("");
+                    setLocFilter("");
+                    setError("");
+                } }, bank.id))
             })
         ] })
     ] });

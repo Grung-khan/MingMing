@@ -225,8 +225,21 @@ const databaseRegistry = (() => {
     // NOTE: the adapter always receives `config` as its first argument.
     // ------------------------------------------------------------------
     function resolveAdapter(dbId, requiredMethod) {
-        const config = databaseConfigs.get(dbId);
-        if (!config) throw new Error(`Database not found: ${dbId}`);
+        let resolvedDbId = dbId;
+        let config = databaseConfigs.get(resolvedDbId);
+        if (!config && typeof resolvedDbId === "string" && resolvedDbId && !resolvedDbId.startsWith("local:")) {
+            const prefixed = `local:${resolvedDbId}`;
+            config = databaseConfigs.get(prefixed);
+            if (config) {
+                Xe.warn("resolveAdapter: normalized missing local: prefix", { dbId: resolvedDbId, resolved: prefixed }, "databaseRegistry");
+                resolvedDbId = prefixed;
+            }
+        }
+        if (!config) {
+            const knownLocal = Array.from(databaseConfigs.keys()).filter(k => k.startsWith("local:")).slice(0, 12);
+            Xe.warn("Database config not found", { dbId: resolvedDbId, requested: dbId, knownLocalIds: knownLocal, total: databaseConfigs.size }, "databaseRegistry");
+            throw new Error(`Database not found: ${dbId}`);
+        }
         const key = adapterKeyFor(config);
         const adapter = adapters.get(key);
         if (!adapter) throw new Error(`No adapter registered for key "${key}" (platform=${config.platform}, type=${config.type})`);
@@ -236,7 +249,7 @@ const databaseRegistry = (() => {
             const detail = allowed
                 ? `${requiredMethod} is a ${allowed.join("/")}-family capability`
                 : `${requiredMethod} is not part of any adapter contract`;
-            throw new Error(`Adapter "${key}" (${family} family) does not implement ${requiredMethod} - ${detail}. Bank: ${config.name || dbId}`);
+            throw new Error(`Adapter "${key}" (${family} family) does not implement ${requiredMethod} - ${detail}. Bank: ${config.name || resolvedDbId}`);
         }
         return { config, adapter, key };
     }
@@ -300,6 +313,8 @@ const databaseRegistry = (() => {
 
         async registerLocalDatabase(name) {
             await this.initialize();
+            name = String(name || "").replace(/^local:/, "").trim();
+            if (!name) throw new Error("registerLocalDatabase: name is required");
             const id = `local:${name}`;
 
             // v0.15 (approved 2026-11-01): a shipped manifest.json decides the
@@ -465,6 +480,15 @@ const databaseRegistry = (() => {
             config.adapterKey = adapterKeyFor(config);
 
             databaseConfigs.set(config.id, config);
+            if (type === DB_TYPE.CCS) {
+                Xe.info("Registered CCS database config", {
+                    id: config.id,
+                    name,
+                    primaryDb: manifest?.primaryDb || `${name}.db`,
+                    adapterKey: config.adapterKey,
+                    poolId: registeredPoolId || null
+                }, "databaseRegistry");
+            }
             return config.id;
         },
 
@@ -637,6 +661,13 @@ const databaseRegistry = (() => {
             await this.initialize();
             const { config, adapter } = resolveAdapter(dbId, "search");
             return await adapter.search(config, query, limit);
+        },
+
+        async getCCSMetadata(dbId) {
+            await this.initialize();
+            const { config, adapter } = resolveAdapter(dbId, "getMetadata");
+            if (typeof adapter.getCCSMetadata === "function") return await adapter.getCCSMetadata(config);
+            return await adapter.getMetadata(config);
         },
 
         async getCCSCases(dbId, opts) {
