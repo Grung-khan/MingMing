@@ -12,7 +12,7 @@
 
 import { b as React } from "./vendor.js";
 
-const ConfirmationModal = ({isOpen, title, message, confirmText = "Confirm", cancelText = "Cancel", onConfirm, onCancel, type = "warning"}) => {
+const ConfirmationModal = ({isOpen, title, message, confirmText = "Confirm", cancelText = "Cancel", onConfirm, onCancel, type = "warning", className, confirmTextColor, cancelTextColor}) => {
     if (!isOpen) return null;
     const variantStyles = (() => {
         switch (type) {
@@ -39,7 +39,7 @@ const ConfirmationModal = ({isOpen, title, message, confirmText = "Confirm", can
         }
     })();
     return React.jsx("div", {
-        className: "fixed inset-0 flex items-center justify-center z-50 bg-black/60 backdrop-blur-sm p-4",
+        className: `${className || ""} fixed inset-0 flex items-center justify-center z-50 bg-black/60 backdrop-blur-sm p-4`,
         onClick: onCancel,
         children: React.jsx("div", {
             className: "bg-[var(--bg-secondary)] rounded-2xl shadow-lift max-w-md w-full border border-[var(--border-color)]/50 animate-modal-in",
@@ -62,11 +62,11 @@ const ConfirmationModal = ({isOpen, title, message, confirmText = "Confirm", can
                     className: "flex justify-end gap-3",
                     children: [ React.jsx("button", {
                         onClick: onCancel,
-                        className: "px-4 py-2.5 font-medium rounded-xl transition-all duration-200 bg-[var(--bg-tertiary)] text-[var(--text-primary)] border border-[var(--border-color)]/50 hover:bg-[var(--bg-primary)] hover:-translate-y-[1px]",
+                        className: `px-4 py-2.5 font-medium rounded-xl transition-all duration-200 bg-[var(--bg-tertiary)] ${cancelTextColor || "text-[var(--text-primary)]"} border border-[var(--border-color)]/50 hover:bg-[var(--bg-primary)] hover:-translate-y-[1px]`,
                         children: cancelText
                     }), React.jsx("button", {
                         onClick: onConfirm,
-                        className: `px-4 py-2.5 text-white font-medium rounded-xl transition-all duration-200 hover:-translate-y-[1px] hover:shadow-soft-lg active:translate-y-0 ${variantStyles.confirmBg}`,
+                        className: `px-4 py-2.5 ${confirmTextColor || "text-white"} font-medium rounded-xl transition-all duration-200 hover:-translate-y-[1px] hover:shadow-soft-lg active:translate-y-0 ${variantStyles.confirmBg}`,
                         children: confirmText
                     }) ]
                 }) ]

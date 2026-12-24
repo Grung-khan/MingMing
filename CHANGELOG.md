@@ -28,6 +28,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Fixed
 
 - **Android crash when the AI used NCBI tools.** The client now verifies against bundled Mozilla roots instead of the uninitialized Android platform verifier.
+
+---
+
+## v0.15.4
+
+### Added
+- USMLE score report header opacity fix (solid background, no longer transparent through)
+- Per-block average time display in score report (`Xs avg` when time spent available)
+- Blueprint comparison empty state when no categories are mapped
+- `ExamCountChip` component for color-coded correct/incorrect/omitted count display
+- `examBlockSummary` and `formatExamClock` helpers for block time tracking
+- End Block modal button contrast fix (confirmed/cancel text color enforced against theme)
+- `ConfirmationModal` enhanced with optional `className`, `confirmTextColor`, `cancelTextColor` props
+
+### Changed
+- Score report header uses `var(--bg-secondary)` directly instead of `var(--nav-bg, var(--bg-secondary))`
+- End Block modal confirm/cancel buttons use `text-[var(--text-primary)]` for guaranteed 4.5:1 contrast in all 8 themes
+- `ConfirmationModal` now accepts `className`, `confirmTextColor`, `cancelTextColor` props for surface-specific styling
+- `AnalyticsSectionCard` supports `mode="distribution"` and shows "No questions in this session" empty state
+- Block review rows now show average time per question column
+
+### Fixed
+- End Block dialog no longer stays mounted across Resume, preventing double-finalization of the next block
+- Report page block table now includes avg time per question column
+- Blueprint comparison shows informative message when no items are mapped
 - The in-session library modal was rendered behind the session after the layering change.
 - Near-white AI message bubbles in dark themes.
 - The library suggestion search always came back empty (multi-term AND query, and it ignored the per-bank AI library).

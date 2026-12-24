@@ -10411,6 +10411,24 @@ function examBlockStats(results) {
     };
 }
 
+// The score report needs the time a block consumed as well as its counts.
+// examBlockStats stays the pure count summary; this adds the elapsed seconds
+// the block's own result rows recorded (never an estimate).
+function examBlockSummary(results) {
+    const list = Array.isArray(results) ? results : [];
+    return {
+        ...examBlockStats(list),
+        timeSpent: list.reduce((sum, result) => sum + (Number(result?.timeSpent) || 0), 0)
+    };
+}
+
+// mm:ss for a block, h:mm:ss once a block crosses an hour. Negative or
+// non-numeric input reads as zero rather than "NaN:NaN".
+function formatExamClock(seconds) {
+    const total = Math.max(0, Math.round(Number(seconds) || 0)), hours = Math.floor(total / 3600), minutes = Math.floor(total % 3600 / 60), secs = total % 60, mm = String(minutes).padStart(2, "0"), ss = String(secs).padStart(2, "0");
+    return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
 // The categories the exam actually consumed, straight from the stored
 // system/discipline strings: no blueprint folding, no zero rows, and a
 // missing value is its own "Unspecified" bucket.
@@ -13207,7 +13225,8 @@ function LargestRemainderPercents(e, t, s) {
     }));
 }
 
-function AnalyticsSectionCard({title: e, items: t}) {
+function AnalyticsSectionCard({title: e, items: t, mode: r = "accuracy"}) {
+    const items = Array.isArray(t) ? t : [], isDistribution = "distribution" === r;
     return s.jsxs("section", {
         className: "rounded-2xl border p-5 sm:p-6",
         style: {
@@ -13220,59 +13239,101 @@ function AnalyticsSectionCard({title: e, items: t}) {
                 color: "var(--text-secondary)"
             },
             children: e
-        }), s.jsx("div", {
+        }), 0 === items.length ? s.jsx("p", {
+            className: "mt-4 text-sm",
+            style: {
+                color: "var(--text-tertiary)"
+            },
+            children: "No questions in this session."
+        }) : s.jsx("div", {
             className: "mt-4 space-y-4",
-            children: t.map(e => s.jsxs("div", {
-                className: "space-y-2",
-                children: [ s.jsxs("div", {
-                    className: "flex items-start justify-between gap-4",
+            children: items.map(item => {
+                const target = Number.isFinite(Number(item.targetPct)) ? Math.max(0, Math.min(100, Number(item.targetPct))) : null;
+                return s.jsxs("div", {
+                    className: "space-y-2",
                     children: [ s.jsxs("div", {
-                        className: "min-w-0",
-                        children: [ s.jsx("div", {
-                            className: "text-sm font-semibold leading-5 sm:text-base",
+                        className: "flex items-start justify-between gap-4",
+                        children: [ s.jsxs("div", {
+                            className: "min-w-0",
+                            children: [ s.jsx("div", {
+                                className: "text-sm font-semibold leading-5 sm:text-base",
+                                style: {
+                                    color: "var(--text-primary)"
+                                },
+                                children: item.label
+                            }), s.jsx("div", {
+                                className: "text-xs",
+                                style: {
+                                    color: "var(--text-tertiary)"
+                                },
+                                children: isDistribution ? `${item.total} questions` : `${item.correct} of ${item.total} correct`
+                            }) ]
+                        }), s.jsxs("div", {
+                            className: "shrink-0 text-right text-sm font-bold tabular-nums sm:text-base",
                             style: {
                                 color: "var(--text-primary)"
                             },
-                            children: e.label
-                        }), s.jsxs("div", {
-                            className: "text-xs",
-                            style: {
-                                color: "var(--text-tertiary)"
-                            },
-                            children: [ e.total, " questions" ]
+                            children: [ item.percentage, "%", isDistribution && s.jsx("div", {
+                                className: "text-[11px] font-medium",
+                                style: {
+                                    color: "var(--text-tertiary)"
+                                },
+                                children: null === target ? "of exam" : `of exam · target ${target}%`
+                            }) ]
                         }) ]
                     }), s.jsxs("div", {
-                        className: "shrink-0 text-sm font-bold tabular-nums sm:text-base",
+                        className: "relative h-3 overflow-hidden rounded-full",
                         style: {
-                            color: "var(--text-primary)"
+                            backgroundColor: "var(--bg-tertiary)"
                         },
-                        children: [ e.percentage, "%" ]
+                        children: [ s.jsx("div", {
+                            className: "h-full rounded-full transition-all duration-500",
+                            style: {
+                                width: `${Math.max(0, Math.min(item.percentage, 100))}%`,
+                                background: "linear-gradient(90deg, color-mix(in srgb, var(--accent-primary) 60%, transparent) 0%, var(--accent-primary) 100%)"
+                            }
+                        }), null !== target && s.jsx("div", {
+                            className: "absolute inset-y-0 w-0.5",
+                            style: {
+                                left: `${target}%`,
+                                backgroundColor: "var(--text-secondary)"
+                            },
+                            title: `Blueprint target ${target}%`
+                        }) ]
                     }) ]
-                }), s.jsx("div", {
-                    className: "h-3 overflow-hidden rounded-full",
-                    style: {
-                        backgroundColor: "var(--bg-tertiary)"
-                    },
-                    children: s.jsx("div", {
-                        className: "h-full rounded-full transition-all duration-500",
-                        style: {
-                            width: `${Math.max(0, Math.min(e.percentage, 100))}%`,
-                            background: e.percentage >= 60 ? "linear-gradient(90deg, #2563eb 0%, #1d4ed8 100%)" : "linear-gradient(90deg, #93c5fd 0%, #60a5fa 100%)"
-                        }
-                    })
-                }) ]
-            }, e.label))
+                }, item.label);
+            })
         }) ]
+    });
+}
+
+// One labelled count in the score hero. The label stays muted chrome; only
+// the number carries the tone (correct / incorrect / omitted).
+function ExamCountChip({label: e, value: t, color: r}) {
+    return s.jsxs("span", {
+        className: "inline-flex items-baseline gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold",
+        style: {
+            borderColor: "var(--border-color)",
+            backgroundColor: "var(--bg-tertiary)",
+            color: "var(--text-secondary)"
+        },
+        children: [ s.jsx("span", {
+            className: "tabular-nums",
+            style: {
+                color: r
+            },
+            children: t
+        }), e ]
     });
 }
 
 // ---- USMLE Exam Results ----
 function Na({sessionTitle: sessionTitle, examPattern: examPattern, questions: questions, onHome: onHome, totalQuestions: totalQuestions, blockStats: blockStats, onReviewBlock: onReviewBlock}) {
-    const examConfig = USMLE_EXAM_CONFIGS[examPattern] || USMLE_EXAM_CONFIGS["post-may-2026"], correctCount = questions.filter(e => !0 === e.isCorrect).length, 
+    const examConfig = USMLE_EXAM_CONFIGS[examPattern] || USMLE_EXAM_CONFIGS["post-may-2026"], questionList = Array.isArray(questions) ? questions : [], correctCount = questionList.filter(e => !0 === e.isCorrect).length, incorrectCount = questionList.filter(e => !1 === e.isCorrect).length, omittedCount = questionList.filter(e => null === e.isCorrect || void 0 === e.isCorrect).length, 
     // Every exam question has a result row (selected, wrong or omitted), and a
     // linked set can push the real count past the nominal total - the real
     // count is the honest denominator.
-    gradedQuestionCount = questions.length > 0 ? questions.length : totalQuestions ?? 0, percentCorrect = gradedQuestionCount > 0 ? Math.round(correctCount / gradedQuestionCount * 100) : 0, isPassing = percentCorrect >= 60, examLabel = 2 === examConfig.step ? "Step 2 CK" : "Step 1";
+    gradedQuestionCount = questionList.length > 0 ? questionList.length : totalQuestions ?? 0, percentCorrect = gradedQuestionCount > 0 ? Math.round(correctCount / gradedQuestionCount * 100) : 0, isPassing = percentCorrect >= 60, examLabel = 2 === examConfig.step ? "Step 2 CK" : "Step 1", hasResults = questionList.length > 0;
     // The summary uses what the exam ACTUALLY consumed, straight from each
     // question's own system/discipline: a category nobody saw is not a row,
     // and a missing value gets its own bucket instead of a default section.
@@ -13283,19 +13344,29 @@ function Na({sessionTitle: sessionTitle, examPattern: examPattern, questions: qu
         const t = blueprintSystems.find(t => t.label === e.label);
         return {
             ...e,
-            label: t?.targetPct ? `${e.label} (target ${t.targetPct}%)` : e.label
+            targetPct: t?.targetPct
         };
+    }), blockList = Array.isArray(blockStats) ? blockStats : [], blockTotals = blockList.reduce((totals, block) => ({
+        correct: totals.correct + (Number(block?.correct) || 0),
+        incorrect: totals.incorrect + (Number(block?.incorrect) || 0),
+        omitted: totals.omitted + (Number(block?.omitted) || 0),
+        timeSpent: totals.timeSpent + (Number(block?.timeSpent) || 0),
+        hasTime: totals.hasTime || Number.isFinite(Number(block?.timeSpent))
+    }), {
+        correct: 0,
+        incorrect: 0,
+        omitted: 0,
+        timeSpent: 0,
+        hasTime: false
     });
     return s.jsxs("div", {
         className: "min-h-screen",
-        style: {
-            backgroundColor: "var(--bg-primary)"
-        },
-        children: [ s.jsx("div", {
-            className: "sticky top-0 z-10 border-b px-4 py-3",
+        children: [ s.jsx("header", {
+            className: "mm-surface-header sticky top-0 z-20 border-b px-4 py-3",
             style: {
-                backgroundColor: "var(--bg-primary)",
-                borderColor: "var(--border-color)"
+                backgroundColor: "var(--bg-secondary)",
+                borderColor: "var(--border-color)",
+                boxShadow: "0 8px 24px -20px rgba(0, 0, 0, 0.6)"
             },
             children: s.jsxs("div", {
                 className: "mx-auto flex max-w-5xl items-center justify-between gap-4",
@@ -13312,13 +13383,14 @@ function Na({sessionTitle: sessionTitle, examPattern: examPattern, questions: qu
                         style: {
                             color: "var(--text-primary)"
                         },
+                        title: sessionTitle,
                         children: sessionTitle
                     }), s.jsx("div", {
                         className: "text-xs sm:text-sm",
                         style: {
                             color: "var(--text-secondary)"
                         },
-                        children: examLabel
+                        children: examConfig.label
                     }) ]
                 }), s.jsxs("button", {
                     onClick: onHome,
@@ -13335,19 +13407,60 @@ function Na({sessionTitle: sessionTitle, examPattern: examPattern, questions: qu
             })
         }), s.jsxs("div", {
             className: "mx-auto max-w-5xl space-y-6 px-4 py-6 sm:py-8",
-            children: [ s.jsxs("section", {
+            children: [ !hasResults ? s.jsxs("section", {
+                className: "rounded-3xl border px-6 py-10 text-center sm:px-8 sm:py-12",
+                style: {
+                    backgroundColor: "var(--bg-secondary)",
+                    borderColor: "var(--border-color)"
+                },
+                children: [ s.jsx("div", {
+                    className: "text-lg font-semibold",
+                    style: {
+                        color: "var(--text-primary)"
+                    },
+                    children: "No graded questions yet"
+                }), s.jsx("p", {
+                    className: "mx-auto mt-2 max-w-md text-sm",
+                    style: {
+                        color: "var(--text-secondary)"
+                    },
+                    children: "Finish a block and the score report fills in with your systems, disciplines and per-block results."
+                }), onHome && s.jsxs("button", {
+                    onClick: onHome,
+                    className: "mt-5 inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold",
+                    style: {
+                        backgroundColor: "var(--bg-tertiary)",
+                        color: "var(--text-primary)",
+                        border: "1px solid var(--border-color)"
+                    },
+                    children: [ s.jsx(E, {
+                        className: "h-4 w-4"
+                    }), "Back to Home" ]
+                }) ]
+            }) : s.jsxs("section", {
                 className: "rounded-3xl border px-6 py-8 text-center sm:px-8 sm:py-10",
                 style: {
                     backgroundColor: "var(--bg-secondary)",
-                    borderColor: isPassing ? "#2563eb" : "#60a5fa",
-                    boxShadow: isPassing ? "0 0 0 1px rgba(37, 99, 235, 0.08) inset" : "0 0 0 1px rgba(96, 165, 250, 0.08) inset"
+                    borderColor: isPassing ? "var(--correct, #1f883d)" : "var(--incorrect, #cf222e)"
                 },
-                children: [ s.jsx("div", {
-                    className: "text-xs font-bold uppercase tracking-[0.35em] sm:text-sm",
-                    style: {
-                        color: isPassing ? "#1d4ed8" : "#3b82f6"
-                    },
-                    children: isPassing ? "PASS" : "FAIL"
+                children: [ s.jsxs("div", {
+                    className: "flex flex-wrap items-center justify-center gap-2",
+                    children: [ s.jsx("span", {
+                        className: "rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-[0.3em]",
+                        style: {
+                            backgroundColor: isPassing ? "var(--correct, #1f883d)" : "var(--incorrect, #cf222e)",
+                            color: "#ffffff"
+                        },
+                        children: isPassing ? "PASS" : "FAIL"
+                    }), s.jsx("span", {
+                        className: "rounded-full border px-3 py-1 text-[11px] font-semibold",
+                        style: {
+                            borderColor: "var(--border-color)",
+                            backgroundColor: "var(--bg-tertiary)",
+                            color: "var(--text-secondary)"
+                        },
+                        children: examLabel
+                    }) ]
                 }), s.jsxs("div", {
                     className: "mt-4 text-5xl font-black tabular-nums sm:text-6xl",
                     style: {
@@ -13360,6 +13473,27 @@ function Na({sessionTitle: sessionTitle, examPattern: examPattern, questions: qu
                         color: "var(--text-secondary)"
                     },
                     children: [ correctCount, " correct out of ", gradedQuestionCount, " questions" ]
+                }), s.jsxs("div", {
+                    className: "mt-4 flex flex-wrap items-center justify-center gap-2",
+                    children: [ s.jsx(ExamCountChip, {
+                        label: "Correct",
+                        value: correctCount,
+                        color: "var(--correct, #1f883d)"
+                    }), s.jsx(ExamCountChip, {
+                        label: "Incorrect",
+                        value: incorrectCount,
+                        color: "var(--incorrect, #cf222e)"
+                    }), s.jsx(ExamCountChip, {
+                        label: "Omitted",
+                        value: omittedCount,
+                        color: "var(--text-secondary)"
+                    }) ]
+                }), s.jsxs("p", {
+                    className: "mt-4 text-xs",
+                    style: {
+                        color: "var(--text-tertiary)"
+                    },
+                    children: [ "Pass mark 60% · ", examConfig.label ]
                 }) ]
             }), s.jsx(AnalyticsSectionCard, {
                 title: "System Breakdown",
@@ -13370,6 +13504,12 @@ function Na({sessionTitle: sessionTitle, examPattern: examPattern, questions: qu
             }), blueprintItems.length > 0 && s.jsx(AnalyticsSectionCard, {
                 title: "Blueprint Comparison (Systems)",
                 items: blueprintItems
+            }), blueprintItems.length === 0 && s.jsx("p", {
+                className: "text-sm text-[var(--text-tertiary)] text-center py-4",
+                style: {
+                    color: "var(--text-tertiary)"
+                },
+                children: "No blueprint comparison available for this exam"
             }), Array.isArray(blockStats) && blockStats.length > 0 && s.jsxs("section", {
                 className: "rounded-2xl border p-5 sm:p-6",
                 style: {
@@ -13403,7 +13543,7 @@ function Na({sessionTitle: sessionTitle, examPattern: examPattern, questions: qu
                                 style: {
                                     color: "var(--text-secondary)"
                                 },
-                                children: [ e.correct, " correct · ", e.incorrect, " incorrect · ", e.omitted, " omitted" ]
+                                children: [ e.correct, " correct · ", e.incorrect, " incorrect · ", e.omitted, " omitted · ", e.timeSpent > 0 && (e.correct + e.incorrect + e.omitted) > 0 ? `${es(Math.round(e.timeSpent / (e.correct + e.incorrect + e.omitted)))}s avg` : "" ]
                             }) ]
                         }), onReviewBlock && s.jsx("button", {
                             onClick: () => onReviewBlock(index),
@@ -16041,7 +16181,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                             };
                         });
                         const ranges = examRangesRef.current;
-                        ranges.length > 0 && setBlockAnswers(ranges.map(range => examBlockStats(usmleResultsRef.current.slice(range.start, range.end))));
+                        ranges.length > 0 && setBlockAnswers(ranges.map(range => examBlockSummary(usmleResultsRef.current.slice(range.start, range.end))));
                     }
                 }
                 setIsResuming(!1), t.completed_at ? (setShowResults(!0), it.success("Session loaded for review")) : it.success(`Session resumed! Continuing from question ${f + 1}`);
@@ -16525,7 +16665,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         results.forEach((result, index) => {
             usmleResultsRef.current[range.start + index] = result;
         }), usmleResultsRef.current.length = Math.max(usmleResultsRef.current.length, range.end);
-        const stats = examBlockStats(results), nextBlockAnswers = [ ...blockAnswers ];
+        const stats = examBlockSummary(results), nextBlockAnswers = [ ...blockAnswers ];
         nextBlockAnswers[currentBlock] = stats, setBlockAnswers(nextBlockAnswers);
         if (currentBlock < examRanges.length - 1) {
             const nextBreak = examBreakAfterBlock(breakTimeRemaining, blockTimeRemaining);
@@ -17220,6 +17360,9 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             message: usmleConfig ? "End this block? Unused block time is added to your break, overtime is deducted from it, and this block's answers become final." : "Are you sure you want to end this block? Your progress will be saved and you'll see your results.",
             confirmText: "End Block",
             cancelText: "Cancel",
+            className: "end-block-modal",
+            confirmTextColor: "text-[var(--text-primary)]",
+            cancelTextColor: "text-[var(--text-primary)]",
             onConfirm: async () => {
                 setIsEndBlockModalOpen(!1);
                 if (usmleConfig) return void finishExamBlock();
