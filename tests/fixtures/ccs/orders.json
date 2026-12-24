@@ -1,0 +1,232 @@
+{
+  "lab_cbc": {
+    "id": "lab_cbc",
+    "c": "L",
+    "n": "Complete blood count",
+    "al": "cbc complete blood count",
+    "d": 15,
+    "iv": false,
+    "inv": false,
+    "def": "Synthetic complete blood count result."
+  },
+  "lab_bmp": {
+    "id": "lab_bmp",
+    "c": "L",
+    "n": "Basic metabolic panel",
+    "al": "bmp basic metabolic panel chemistry",
+    "d": 15,
+    "iv": false,
+    "inv": false,
+    "def": "Synthetic basic metabolic panel result."
+  },
+  "lab_trop": {
+    "id": "lab_trop",
+    "c": "L",
+    "n": "Troponin",
+    "al": "troponin cardiac marker",
+    "d": 20,
+    "iv": false,
+    "inv": false,
+    "def": "Synthetic troponin result.",
+    "equivalents": ["lab_trop_hs"]
+  },
+  "lab_trop_hs": {
+    "id": "lab_trop_hs",
+    "c": "L",
+    "n": "High-sensitivity troponin",
+    "al": "high sensitivity troponin hs",
+    "d": 20,
+    "iv": false,
+    "inv": false,
+    "def": "Synthetic high-sensitivity troponin result."
+  },
+  "img_cxr": {
+    "id": "img_cxr",
+    "c": "I",
+    "n": "Chest radiograph",
+    "al": "cxr chest x-ray chest radiograph",
+    "d": 15,
+    "iv": false,
+    "inv": false,
+    "def": "Synthetic chest radiograph result."
+  },
+  "img_ct_chest": {
+    "id": "img_ct_chest",
+    "c": "I",
+    "n": "Chest CT",
+    "al": "ct chest computed tomography",
+    "d": 25,
+    "iv": false,
+    "inv": false,
+    "def": "Synthetic chest CT result."
+  },
+  "proc_ecg": {
+    "id": "proc_ecg",
+    "c": "P",
+    "n": "Electrocardiogram",
+    "al": "ecg ekg electrocardiogram",
+    "d": 5,
+    "iv": false,
+    "inv": false,
+    "def": "Synthetic electrocardiogram result."
+  },
+  "proc_iv_line": {
+    "id": "proc_iv_line",
+    "c": "P",
+    "n": "Peripheral IV line",
+    "al": "iv line peripheral intravenous access",
+    "d": 5,
+    "iv": false,
+    "inv": true,
+    "def": "Synthetic IV access result."
+  },
+  "med_asa": {
+    "id": "med_asa",
+    "c": "M",
+    "n": "Aspirin",
+    "al": "asa acetylsalicylic acid aspirin",
+    "d": 5,
+    "iv": false,
+    "inv": false,
+    "def": "Synthetic aspirin result.",
+    "administration": {
+      "routes": ["PO"],
+      "defaultType": "once"
+    }
+  },
+  "med_nitro": {
+    "id": "med_nitro",
+    "c": "M",
+    "n": "Nitroglycerin",
+    "al": "nitro nitroglycerin",
+    "d": 0,
+    "iv": true,
+    "inv": false,
+    "def": "Synthetic nitroglycerin result.",
+    "administration": {
+      "routes": ["IV", "SL"],
+      "fluid": false,
+      "defaultType": "once"
+    }
+  },
+  "med_heparin": {
+    "id": "med_heparin",
+    "c": "M",
+    "n": "Heparin infusion",
+    "al": "heparin anticoagulant infusion",
+    "d": 0,
+    "iv": true,
+    "inv": false,
+    "def": "Synthetic heparin infusion result.",
+    "administration": {
+      "routes": ["IV"],
+      "fluid": true,
+      "defaultType": "continuous"
+    }
+  },
+  "med_insulin": {
+    "id": "med_insulin",
+    "c": "M",
+    "n": "Insulin infusion",
+    "al": "insulin infusion",
+    "d": 0,
+    "iv": true,
+    "inv": false,
+    "def": "Synthetic insulin infusion result.",
+    "administration": {
+      "routes": ["IV", "SQ"],
+      "fluid": true,
+      "defaultType": "continuous"
+    }
+  },
+  "consult_cardio": {
+    "id": "consult_cardio",
+    "c": "C",
+    "n": "Cardiology consult",
+    "al": "cardiology consult heart specialist",
+    "d": 30,
+    "iv": false,
+    "inv": false,
+    "def": "Synthetic cardiology consult note."
+  },
+  "consult_renal": {
+    "id": "consult_renal",
+    "c": "C",
+    "n": "Renal consult",
+    "al": "renal consult nephrology specialist",
+    "d": 30,
+    "iv": false,
+    "inv": false,
+    "def": "Synthetic renal consult note."
+  },
+  "nursing_telemetry": {
+    "id": "nursing_telemetry",
+    "c": "N",
+    "n": "Telemetry monitoring",
+    "al": "telemetry monitor cardiac nursing",
+    "d": 0,
+    "iv": false,
+    "inv": false,
+    "def": "Synthetic telemetry result."
+  },
+  "nursing_foley": {
+    "id": "nursing_foley",
+    "c": "N",
+    "n": "Urinary catheter",
+    "al": "foley catheter urinary nursing",
+    "d": 5,
+    "iv": false,
+    "inv": true,
+    "def": "Synthetic catheter result."
+  },
+  "counsel_smoking": {
+    "id": "counsel_smoking",
+    "c": "X",
+    "n": "Smoking cessation counseling",
+    "al": "smoking cessation tobacco counseling",
+    "d": 10,
+    "iv": false,
+    "inv": false,
+    "def": "Synthetic smoking counseling note."
+  },
+  "counsel_diet": {
+    "id": "counsel_diet",
+    "c": "X",
+    "n": "Diet counseling",
+    "al": "diet nutrition counseling",
+    "d": 10,
+    "iv": false,
+    "inv": false,
+    "def": "Synthetic diet counseling note."
+  },
+  "disp_admit": {
+    "id": "disp_admit",
+    "c": "F",
+    "n": "Admit to inpatient ward",
+    "al": "admit ward inpatient disposition",
+    "d": 5,
+    "iv": false,
+    "inv": false,
+    "def": "Synthetic ward admission result."
+  },
+  "disp_home": {
+    "id": "disp_home",
+    "c": "F",
+    "n": "Discharge home",
+    "al": "discharge home disposition",
+    "d": 5,
+    "iv": false,
+    "inv": false,
+    "def": "Synthetic home discharge result."
+  },
+  "disp_icu": {
+    "id": "disp_icu",
+    "c": "F",
+    "n": "Transfer to ICU",
+    "al": "icu intensive care transfer disposition",
+    "d": 10,
+    "iv": false,
+    "inv": false,
+    "def": "Synthetic ICU transfer result."
+  }
+}
