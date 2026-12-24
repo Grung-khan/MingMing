@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+---
+
+## [0.15.4] - 2026-12-24
+
 ### Added
 
 - **USMLE simulation rework.** 20-question blocks with the remainder last and linked sets never split, 90 seconds per question of each block's actual size, a 60-minute break pool charged only while on break with overtime deducted, no Submit (choices stay editable until the block ends), a block-end lock, per-block read-only review navigable between blocks, a summary built from the real consumed subjects/systems, and full exam-shape persistence (also fixes a resumed Step 2 session falling back to Step 1).
@@ -15,6 +19,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **Related-article suggestions** in the in-session library window.
 - **Reader AI quote marks** and consulted-reference lines.
 - **Desktop back shortcut** (`Alt + ←`), handled by the deepest surface first.
+- Per-block average time display in the score report (`Xs avg` when time spent is available).
+- Blueprint comparison empty state when no categories are mapped.
+- `ExamCountChip` component for color-coded correct/incorrect/omitted counts.
+- `examBlockSummary` and `formatExamClock` helpers for block time tracking.
+- `ConfirmationModal` optional `className`, `confirmTextColor` and `cancelTextColor` props.
 
 ### Changed
 
@@ -24,39 +33,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - The AI settings are split into separate cards; explanation rows are back to the original style.
 - Contrast of the AI surfaces was rebuilt across all themes.
 - The question navigator follows the current question; the post-answer report scrolls into view.
+- Score report header uses `var(--bg-secondary)` directly and has a solid background.
+- End Block modal confirm/cancel buttons enforce readable contrast across all 8 themes.
+- `AnalyticsSectionCard` supports `mode="distribution"` and shows the "No questions in this session" empty state.
+- Block review rows now show the average time per question column.
 
 ### Fixed
 
 - **Android crash when the AI used NCBI tools.** The client now verifies against bundled Mozilla roots instead of the uninitialized Android platform verifier.
-
----
-
-## v0.15.4
-
-### Added
-- USMLE score report header opacity fix (solid background, no longer transparent through)
-- Per-block average time display in score report (`Xs avg` when time spent available)
-- Blueprint comparison empty state when no categories are mapped
-- `ExamCountChip` component for color-coded correct/incorrect/omitted count display
-- `examBlockSummary` and `formatExamClock` helpers for block time tracking
-- End Block modal button contrast fix (confirmed/cancel text color enforced against theme)
-- `ConfirmationModal` enhanced with optional `className`, `confirmTextColor`, `cancelTextColor` props
-
-### Changed
-- Score report header uses `var(--bg-secondary)` directly instead of `var(--nav-bg, var(--bg-secondary))`
-- End Block modal confirm/cancel buttons use `text-[var(--text-primary)]` for guaranteed 4.5:1 contrast in all 8 themes
-- `ConfirmationModal` now accepts `className`, `confirmTextColor`, `cancelTextColor` props for surface-specific styling
-- `AnalyticsSectionCard` supports `mode="distribution"` and shows "No questions in this session" empty state
-- Block review rows now show average time per question column
-
-### Fixed
-- End Block dialog no longer stays mounted across Resume, preventing double-finalization of the next block
-- Report page block table now includes avg time per question column
-- Blueprint comparison shows informative message when no items are mapped
 - The in-session library modal was rendered behind the session after the layering change.
 - Near-white AI message bubbles in dark themes.
 - The library suggestion search always came back empty (multi-term AND query, and it ignored the per-bank AI library).
 - The missed-card batch aborted when leaving the results screen.
+- End Block dialog no longer stays mounted across Resume, preventing double-finalization of the next block.
+- Report page block table now includes the average time per question column.
+- Blueprint comparison shows an informative message when no items are mapped.
+
+### Downloads
+
+| Platform | File | Download |
+|---|---|---|
+| Android | `MingMing-0.15.4.apk` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.15.4/MingMing-0.15.4.apk) |
+| Windows | `MingMing_0.15.4_x64-setup.exe` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.15.4/MingMing_0.15.4_x64-setup.exe) |
+| Linux (deb) | `MingMing_0.15.4_amd64.deb` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.15.4/MingMing_0.15.4_amd64.deb) |
+| Linux (rpm) | `MingMing-0.15.4-1.x86_64.rpm` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.15.4/MingMing-0.15.4-1.x86_64.rpm) |
+| Linux arm64 (deb) | `MingMing_0.15.4_arm64.deb` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.15.4/MingMing_0.15.4_arm64.deb) |
+| Linux arm64 (rpm) | `MingMing-0.15.4-1.aarch64.rpm` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.15.4/MingMing-0.15.4-1.aarch64.rpm) |
 
 ## [0.15.3] - 2026-12-22
 
