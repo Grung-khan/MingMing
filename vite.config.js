@@ -85,7 +85,7 @@ function discoverResources() {
       const tags = (manifest && manifest.tags) || metadata.tags || [platform, type, 'local'].filter(Boolean);
       return {
         id, resourceId: id, name, display_name: name,
-        category: type === 'qbank' ? 'question-banks' : type === 'library' ? 'libraries' : type === 'flashcard' ? 'flashcards' : type,
+        category: type === 'qbank' ? 'question-banks' : type === 'library' ? 'libraries' : type === 'flashcard' ? 'flashcards' : type === 'ccs' ? 'ccs-cases' : type,
         type, platform, adapter, version: displayVersion,
         size: stat.size, size_bytes: stat.size,
         storage_path: `local-databases/${id}/${primary}`,

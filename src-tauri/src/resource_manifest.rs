@@ -18,8 +18,8 @@ use serde_json::{json, Value};
 
 /// Manifest vocabulary this build understands. New words require an adapter
 /// row + registry changes — see the plan §1 table.
-pub const MANIFEST_TYPES: [&str; 3] = ["qbank", "library", "flashcard"];
-pub const MANIFEST_ADAPTERS: [&str; 7] = [
+pub const MANIFEST_TYPES: [&str; 4] = ["qbank", "library", "flashcard", "ccs"];
+pub const MANIFEST_ADAPTERS: [&str; 8] = [
     "qbank",
     "article",
     "uptodate",
@@ -27,6 +27,7 @@ pub const MANIFEST_ADAPTERS: [&str; 7] = [
     "visualdx",
     "flashcard",
     "access-medicine",
+    "ccs",
 ];
 
 /// Fields that MUST be present (any value valid at this layer; vocabulary/
@@ -64,6 +65,7 @@ pub fn check_type_adapter_pairing(manifest: &Value) -> Result<(), String> {
     let ok = match (ty, ad) {
         ("qbank", "qbank") => true,
         ("flashcard", "flashcard") => true,
+        ("ccs", "ccs") => true,
         ("library", val) => matches!(
             val,
             "article" | "uptodate" | "lexi-drugs" | "visualdx" | "access-medicine"
@@ -680,6 +682,30 @@ mod tests {
     fn pairing_library_qbank_rejected() {
         let bad = base("a", "a.db").replace("\"type\":\"qbank\"", "\"type\":\"library\"");
         let e = validate_manifest(bad.as_bytes(), "a", &["a.db".into()]).unwrap_err();
+        assert!(e.contains("mismatch"), "{e}");
+    }
+
+    #[test]
+    fn ccs_manifest_accepted() {
+        let raw = r#"{"manifestVersion":1,"resourceId":"ccs-core","displayName":"CCS Case Bank","type":"ccs","publisher":"Local","adapter":"ccs","version":"1","packagedAt":"2026-12-24T00:00:00Z","sizeBytes":123456,"tags":["USMLE Step 3","CCS"],"primaryDb":"ccs.db","description":"Imported CCS case bank."}"#;
+        let m = validate_manifest(raw.as_bytes(), "ccs-core", &["ccs.db".into()]).unwrap();
+        assert_eq!(m["type"].as_str().unwrap(), "ccs");
+        assert_eq!(m["adapter"].as_str().unwrap(), "ccs");
+        assert_eq!(m["primaryDb"].as_str().unwrap(), "ccs.db");
+    }
+
+    #[test]
+    fn ccs_type_adapter_mismatches_rejected() {
+        // ccs type with a non-ccs adapter
+        let bad_adapter = base("a", "a.db")
+            .replace("\"type\":\"qbank\"", "\"type\":\"ccs\"");
+        let e = validate_manifest(bad_adapter.as_bytes(), "a", &["a.db".into()]).unwrap_err();
+        assert!(e.contains("mismatch"), "{e}");
+
+        // ccs adapter with a non-ccs type
+        let bad_type = base("a", "a.db")
+            .replace("\"adapter\":\"qbank\"", "\"adapter\":\"ccs\"");
+        let e = validate_manifest(bad_type.as_bytes(), "a", &["a.db".into()]).unwrap_err();
         assert!(e.contains("mismatch"), "{e}");
     }
 

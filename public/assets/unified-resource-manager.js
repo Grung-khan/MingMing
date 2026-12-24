@@ -250,6 +250,7 @@ function resourceType(resource) {
         // imported records may carry an explicit type; trust it only if it came
         // from a manifest-backed import (manifest field present) — handled above.
     }
+    if (explicit === "ccs" || explicit === "ccs-cases") return "ccs";
     if (explicit.includes("qbank") || explicit === "question-bank" || explicit === "question-banks") return "qbank";
     // No manifest: qbank fallback (libs/flashcards must ship manifests).
     return "qbank";
@@ -291,7 +292,7 @@ function buildImportedResource(entry) {
         resourceId: id,
         name: displayName,
         display_name: displayName,
-        category: type === "qbank" ? "question-banks" : type === "library" ? "libraries" : type === "flashcard" ? "flashcards" : "question-banks",
+        category: type === "qbank" ? "question-banks" : type === "library" ? "libraries" : type === "flashcard" ? "flashcards" : type === "ccs" ? "ccs-cases" : "question-banks",
         type: type,
         platform: platform,
         adapter: adapter,

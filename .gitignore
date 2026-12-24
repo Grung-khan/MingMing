@@ -108,6 +108,11 @@ public/assets/*-[A-Z0-9]*.js
 !public/assets/resource-manager-screen.js
 !public/assets/resource-progress.js
 !public/assets/quick-resume.js
+!public/assets/ccs-adapter.js
+!public/assets/ccs-engine.js
+!public/assets/ccs-progress.js
+!public/assets/ccs-screen.js
+!public/assets/ccs-case-view.js
 !public/assets/reader-capabilities.js
 !public/assets/db-invoke.js
 !public/assets/db-worker.js

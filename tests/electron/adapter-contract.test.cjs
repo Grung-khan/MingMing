@@ -173,7 +173,7 @@ test('registry reports cross-family misuse with family + bank, not a generic mes
   // getTOC is library-only, getQuestionIds is question-bank-only.
   assert.match(keys, /getTOC: \[ADAPTER_FAMILY\.LIBRARY\]/);
   assert.match(keys, /getQuestionIds: \[ADAPTER_FAMILY\.QUESTION_BANK\]/);
-  assert.match(keys, /getMetadata: \[ADAPTER_FAMILY\.LIBRARY, ADAPTER_FAMILY\.QUESTION_BANK\]/);
+  assert.match(keys, /getMetadata: \[ADAPTER_FAMILY\.LIBRARY, ADAPTER_FAMILY\.QUESTION_BANK, ADAPTER_FAMILY\.CCS\]/);
 
   const sc = fs.readFileSync(SRC_PATH.replace('session-services.js', 'settings-config.js'), 'utf8');
   assert.match(sc, /function resolveAdapter\(dbId, requiredMethod\)/,

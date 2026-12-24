@@ -555,6 +555,10 @@ pub async fn list_local_databases() -> Result<Value, String> {
                                         last["type"] = json!("flashcard");
                                         last["category"] = json!("flashcards");
                                     }
+                                    "ccs" => {
+                                        last["type"] = json!("ccs");
+                                        last["category"] = json!("ccs-cases");
+                                    }
                                     _ => {}
                                 }
                             }
@@ -880,6 +884,7 @@ fn finalize_import(
                 "qbank" => "question-banks",
                 "library" => "libraries",
                 "flashcard" => "flashcards",
+                "ccs" => "ccs-cases",
                 _ => "question-banks",
             }
             .to_string();

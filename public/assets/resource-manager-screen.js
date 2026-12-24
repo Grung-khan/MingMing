@@ -65,15 +65,21 @@ const isNotebook = resource => resourceId(resource).toLowerCase() === NOTEBOOK_I
 const resourceType = resource => String(resource?.manifest?.type || resource?.type || "").toLowerCase();
 const resourceAdapter = resource => String(resource?.manifest?.adapter || resource?.adapter || "").toLowerCase();
 const isLibrary = resource => ["library", "book", "libraries"].includes(resourceType(resource)) || ["article", "uptodate", "lexi-drugs", "visualdx", "access-medicine"].includes(resourceAdapter(resource));
+const isCCS = resource => resourceType(resource) === "ccs" || resourceAdapter(resource) === "ccs";
 
 const GROUPS = [
     { id: "libraries", label: "Libraries", icon: LibraryBookIcon, match: r => !isNotebook(r) && isLibrary(r) },
     { id: "banks", label: "Question Banks", icon: BrainIcon, match: r => !isNotebook(r) && resourceType(r) === "qbank" },
+    { id: "ccs", label: "CCS Cases", icon: BrainIcon, match: r => !isNotebook(r) && isCCS(r) },
     { id: "flashcards", label: "Flashcards", icon: LayersIcon, match: r => !isNotebook(r) && resourceType(r) === "flashcard" },
     { id: "notebook", label: "Notebook", icon: NotebookIcon, match: isNotebook }
 ];
 
-const groupFor = resource => (GROUPS.find(g => g.match(resource)) || GROUPS[0]).id;
+const groupFor = resource => {
+    const hit = GROUPS.find(g => g.match(resource));
+    if (hit) return hit.id;
+    return "libraries";
+};
 
 function ResourceRow({ resource, usage, onDetails, onDelete, integrity }) {
     const notebook = isNotebook(resource);
