@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- **CCS case banks (Step 3-style).** New `ccs` content type/adapter: import a single-file CCS SQLite bank (`manifest.json` + `ccs.db`) through normal Resources ZIP import, browse imported CCS resources/cases in the Clinical Case Simulations tab, run timed/untimed cases with order entry, chart/results, vitals, PE, location flow, and a debrief/summary view. Exam-run flow is supported from case metadata (`exam_case_ids`/`exam_minutes`) with persisted exam progress.
+
+### Docs
+
+- Added CCS case-bank schema reference: `docs/CCS_CASE_DATABASE.md`.
+
 ---
 
 ## [0.15.4] - 2026-12-24
