@@ -749,7 +749,11 @@ const BACKUP_CATEGORY_GROUPS = {
                 const prefixes = [ He.CCS_PROGRESS, He.CCS_ACTIVE, He.CCS_EXAM ];
                 for (const [k, v] of Object.entries(d.ccsProgress)) {
                     if (!prefixes.some(prefix => k === prefix || k.startsWith(prefix + "_"))) continue;
-                    planImport(this.rescopeUserKey(k, uid), v);
+                    // rescopeUserKey does not know the CCS families (its list
+                    // is parity-checked against backup.rs); ccs rows carry
+                    // <prefix>_<userId>_<bankId>, so rescopeCcsKey moves the
+                    // user segment exactly like restoreCCSProgress does.
+                    planImport(this.rescopeCcsKey(k, uid), v);
                 }
                 s.push("CCS Progress");
             }
@@ -1040,22 +1044,27 @@ const BACKUP_CATEGORY_GROUPS = {
         if (!ccsProgress || "object" != typeof ccsProgress || Array.isArray(ccsProgress)) return !1;
         const uid = at.getItem(He.USER_ID) || at.getItem(He.USER_ID_LEGACY) || "anonymous";
         const prefixes = [ He.CCS_PROGRESS, He.CCS_ACTIVE, He.CCS_EXAM ];
-        const rescopeCcsKey = (key) => {
-            for (const prefix of prefixes) {
-                if (!key.startsWith(prefix + "_")) continue;
-                const rest = key.slice(prefix.length + 1); // <userId>_<bankId...>
-                const cut = rest.indexOf("_");
-                if (cut === -1) return `${prefix}_${uid}`;
-                return `${prefix}_${uid}${rest.slice(cut)}`;
-            }
-            return key;
-        };
         let restored = 0;
         for (const [key, value] of Object.entries(ccsProgress)) {
             if (!prefixes.some(prefix => key === prefix || key.startsWith(prefix + "_"))) continue;
-            if (this.importOrMergeValue(rescopeCcsKey(key), value)) restored += 1;
+            if (this.importOrMergeValue(this.rescopeCcsKey(key, uid), value)) restored += 1;
         }
         return restored > 0;
+    }
+    /**
+     * CCS rows are scoped <prefix>_<userId>_<bankId>: replace the user
+     * segment, keep the bank id (and the case id after ROW_SEP).
+     */
+    rescopeCcsKey(key, uid) {
+        const prefixes = [ He.CCS_PROGRESS, He.CCS_ACTIVE, He.CCS_EXAM ];
+        for (const prefix of prefixes) {
+            if (!key.startsWith(prefix + "_")) continue;
+            const rest = key.slice(prefix.length + 1); // <userId>_<bankId...>
+            const cut = rest.indexOf("_");
+            if (cut === -1) return `${prefix}_${uid}`;
+            return `${prefix}_${uid}${rest.slice(cut)}`;
+        }
+        return key;
     }
     getAllArticleHighlights() {
         return this.snapshotParsedRows("highlights", this.STORAGE_KEYS.articleHighlightPrefix, "article highlight");
