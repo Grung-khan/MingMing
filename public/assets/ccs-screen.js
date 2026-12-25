@@ -224,7 +224,7 @@ function ResourceCard({ bank, onOpen }) {
         children: [
             jsxs("div", { className: "mm-tab-card-top", children: [
                 showIcon
-                    ? jsx("div", { className: "mm-tab-card-icon", children: jsx("img", { src: bank.iconUrl, alt: "", loading: "lazy", onError: () => setIconFailed(true) }) })
+                    ? jsx("div", { className: "mm-tab-card-icon", children: jsx("img", { src: bank.iconUrl, alt: "", loading: "lazy", "data-no-intercept": "true", onError: () => setIconFailed(true) }) })
                     : jsx("div", { className: "mm-tab-card-icon mm-tab-card-icon--fallback", children: jsx(DatabaseIcon, { size: 20 }) }),
                 jsx("h3", { className: "mm-tab-card-title", children: bank.title }),
                 badges.length > 0 ? jsx("div", { className: "mm-tab-card-badges", children: badges }) : null
@@ -869,7 +869,7 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
         return jsxs("div", { className: "h-full flex flex-col overflow-hidden mm-tab-root bg-[var(--bg-primary)]", children: [
             jsx(TabPageHeader, {
                 icon: selectedBank.iconUrl
-                    ? jsx("img", { src: selectedBank.iconUrl, alt: "", style: { width: 20, height: 20, objectFit: "contain", borderRadius: 4 } })
+                    ? jsx("img", { src: selectedBank.iconUrl, alt: "", "data-no-intercept": "true", style: { width: 20, height: 20, objectFit: "contain", borderRadius: 4 } })
                     : jsx(BrainIcon, { size: 20 }),
                 title: selectedBank.title,
                 subtitle: "Choose a case to begin the simulation",
