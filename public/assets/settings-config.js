@@ -2000,7 +2000,8 @@ async function loadCatalogResources() {
         let liveResolved = 0;
         // Static PWA/web: no bundled local-databases; resources come from BYO
         // browser-storage imports. Dev/Tauri still discover local-databases.
-        const canDiscoverLocalIndex = !!window.__TAURI__ || !!(import.meta && import.meta.env && import.meta.env.DEV);
+        const canDiscoverLocalIndex = !!window.__TAURI__ || window.__MM_DEV__ === true ||
+            !!(import.meta && import.meta.env && import.meta.env.DEV);
         if (canDiscoverLocalIndex) try {
             const response = await fetch(`${LOCAL_INDEX_URL}?v=${Date.now()}`);
             if (response.ok) {
