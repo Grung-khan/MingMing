@@ -209,9 +209,9 @@ function ResourceCard({ bank, onOpen }) {
     const [iconFailed, setIconFailed] = React.useState(false);
     const badges = buildManifestBadges(bank.version, bank.tags);
     const count = bank.caseCount;
-    const countLabel = count != null
-        ? `${count} case${count === 1 ? "" : "s"}${bank.systemCount != null ? ` · ${bank.systemCount} system${bank.systemCount === 1 ? "" : "s"}` : ""}`
-        : "Case count unavailable";
+    const systemsLabel = bank.systemCount != null ? `${bank.systemCount} system${bank.systemCount === 1 ? "" : "s"}` : null;
+    const casesLabel = count != null ? `${count} case${count === 1 ? "" : "s"}` : null;
+    const countLabel = [systemsLabel, casesLabel].filter(Boolean).join(" · ") || "Case count unavailable";
     const showIcon = !!bank.iconUrl && !iconFailed;
     return jsxs("div", {
         className: "mm-tab-card",
@@ -230,9 +230,9 @@ function ResourceCard({ bank, onOpen }) {
                 badges.length > 0 ? jsx("div", { className: "mm-tab-card-badges", children: badges }) : null
             ] }),
             jsx("p", { className: "mm-tab-card-desc", children: bank.description || "Clinical case simulations. Open to choose a case." }),
-            jsxs("div", { className: "mm-tab-card-footer", children: [
+            jsxs("div", { className: "mm-tab-card-footer", style: { display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12 }, children: [
                 jsx("div", { className: "mm-tab-card-info", children: bank.publisher || "Local resource" }),
-                jsx("div", { className: "mm-tab-card-meta ccs-muted", children: countLabel })
+                jsx("div", { className: "mm-tab-card-info", style: { marginLeft: "auto", textAlign: "right" }, children: countLabel })
             ] }),
             bank.error ? jsx("p", { className: "ccs-resource-error", children: bank.error }) : null
         ]
