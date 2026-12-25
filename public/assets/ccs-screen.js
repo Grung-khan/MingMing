@@ -206,11 +206,13 @@ function useDebounced(value, ms) {
 }
 
 function ResourceCard({ bank, onOpen }) {
+    const [iconFailed, setIconFailed] = React.useState(false);
     const badges = buildManifestBadges(bank.version, bank.tags);
     const count = bank.caseCount;
     const countLabel = count != null
         ? `${count} case${count === 1 ? "" : "s"}${bank.systemCount != null ? ` · ${bank.systemCount} system${bank.systemCount === 1 ? "" : "s"}` : ""}`
         : "Case count unavailable";
+    const showIcon = !!bank.iconUrl && !iconFailed;
     return jsxs("div", {
         className: "mm-tab-card",
         onClick: () => onOpen(bank),
@@ -221,8 +223,8 @@ function ResourceCard({ bank, onOpen }) {
         },
         children: [
             jsxs("div", { className: "mm-tab-card-top", children: [
-                bank.iconUrl
-                    ? jsx("div", { className: "mm-tab-card-icon", children: jsx("img", { src: bank.iconUrl, alt: "", loading: "lazy" }) })
+                showIcon
+                    ? jsx("div", { className: "mm-tab-card-icon", children: jsx("img", { src: bank.iconUrl, alt: "", loading: "lazy", onError: () => setIconFailed(true) }) })
                     : jsx("div", { className: "mm-tab-card-icon mm-tab-card-icon--fallback", children: jsx(DatabaseIcon, { size: 20 }) }),
                 jsx("h3", { className: "mm-tab-card-title", children: bank.title }),
                 badges.length > 0 ? jsx("div", { className: "mm-tab-card-badges", children: badges }) : null
@@ -872,9 +874,11 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                 title: selectedBank.title,
                 subtitle: "Choose a case to begin the simulation",
                 onBack: () => { setSelectedBankId(""); setCaseQuery(""); setSystemFilter(""); setLocFilter(""); setCases([]); setSystems([]); setExamMeta({ ids: [], minutes: [] }); setExamRun(null); setError(""); },
+                actions: jsx("div", { className: "mm-tab-header-search", children:
+                    jsx(TabSearchBar, { value: caseQuery, onChange: e => setCaseQuery(e.target.value), placeholder: "Search cases..." })
+                })
             }),
             jsx("div", { className: "flex-1 overflow-y-auto", children: jsxs("div", { className: "max-w-6xl mx-auto px-4 py-6 md:px-6", children: [
-                jsx(TabSearchBar, { value: caseQuery, onChange: e => setCaseQuery(e.target.value), placeholder: "Search cases..." }),
                 jsx(TabCountLine, { count: total, singular: "case", plural: "cases" }),
                 jsxs("div", { className: "ccs-filters-row", children: [
                     jsxs("label", { className: "ccs-filter", children: [
@@ -994,9 +998,11 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
             title: "CCS",
             subtitle: "Step 3 clinical case simulations",
             onBack,
+            actions: jsx("div", { className: "mm-tab-header-search", children:
+                jsx(TabSearchBar, { value: bankQuery, onChange: e => setBankQuery(e.target.value), placeholder: "Search CCS resources..." })
+            })
         }),
         jsx("div", { className: "flex-1 overflow-y-auto", children: jsxs("div", { className: "max-w-6xl mx-auto px-4 py-6 md:px-6", children: [
-            jsx(TabSearchBar, { value: bankQuery, onChange: e => setBankQuery(e.target.value), placeholder: "Search CCS resources..." }),
             jsx(TabCountLine, { count: filteredBanks.length, singular: "resource", plural: "resources" }),
             error ? jsxs("div", { className: "ccs-error", role: "alert", children: [
                 jsx("div", { children: String(error) }),
