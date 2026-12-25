@@ -38,10 +38,10 @@ const homeCards = [ {
     iconColor: "text-[var(--accent-primary)]"
 }, {
     id: PageType.CCS,
-    name: "CCS",
+    name: "Clinical Case Simulations",
     Icon: StethoscopeIcon,
     iconSize: "w-5 h-5",
-    description: "Step 3 clinical case simulations",
+    description: "USMLE Step 3 Style CCS Exams.",
     detailDescription: "Manage a simulated patient: take history and examine, write free-text orders, review the chart, move locations, and get a full debrief.",
     gradient: "from-teal-500/10 via-cyan-500/10 to-emerald-600/10",
     iconColor: "text-[var(--accent-primary)]"
