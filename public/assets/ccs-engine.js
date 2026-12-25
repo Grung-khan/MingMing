@@ -454,7 +454,8 @@ function revealRec(ctx, s, rec) {
     rec.text = resultTextFor(ctx, s, rec.id, rec.at);
   }
   const o = orderOf(ctx, rec.id);
-  const hasCaseResult = !!(s.c && s.c.r && isObj(s.c.r) && s.c.r[rec.id]);
+  const hasCaseResult = !!(s.c && s.c.r && isObj(s.c.r) &&
+    altsWith(ctx, rec.id).some((k) => s.c.r[k] != null));
   if (o.c === "L" || o.c === "I" || o.c === "P" || o.c === "C" || hasCaseResult) {
     s.log.push({ t: rec.ready, k: "result", id: rec.id, m: o.n + ": " + rec.text });
   }

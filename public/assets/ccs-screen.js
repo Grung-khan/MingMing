@@ -8,15 +8,15 @@
 // Exports: default (CCSScreen)
 // ----------------------------------------------------------------
 
-import { r as React, b as jsxRuntime, aX as ArrowLeftIcon, ba as PlayIcon, aK as BrainIcon, bh as DatabaseIcon, aQ as ChevronRightIcon } from "./vendor.js";
+import { r as React, b as jsxRuntime, aX as ArrowLeftIcon, be as PlayIcon, aK as BrainIcon, bh as DatabaseIcon, aQ as ChevronRightIcon } from "./vendor.js";
 import { NAV_MODES } from "./screen-modes.js";
 import { toastApi } from "./toast.js";
 import { logger } from "./logger.js";
 import { safeLocalStorage as at } from "./helpers.js";
 import { unifiedDatabaseService as db, loadCatalogResources } from "./settings-config.js";
 import { TabPageHeader, TabSearchBar, TabCountLine, TabEmptyState } from "./shared-components.js";
-import createCCSEngine, { LOCATIONS } from "./ccs-engine.js";
-import CaseWorkspace, { IntakeModals, FormattedText } from "./ccs-case-view.js";
+import createCCSEngine, { LOCATIONS, clock } from "./ccs-engine.js";
+import CaseWorkspace, { CaseDebrief } from "./ccs-case-view.js";
 import { createCCSProgress } from "./ccs-progress.js";
 
 const jsx = jsxRuntime.jsx;
@@ -36,6 +36,23 @@ function ensureCcsStyles() {
 ensureCcsStyles();
 
 function asArray(v) { return Array.isArray(v) ? v : []; }
+
+function normalizeSystems(raw) {
+    let entries = [];
+    if (Array.isArray(raw)) entries = raw;
+    else if (raw && typeof raw === "object") {
+        entries = Object.keys(raw).map(name => ({ name, count: raw[name] }));
+    }
+    const out = [];
+    for (const entry of entries) {
+        if (entry == null) continue;
+        const name = typeof entry === "string" ? entry : String(entry.system ?? entry.name ?? "").trim();
+        if (!name) continue;
+        const countNum = Number(typeof entry === "object" ? entry.count : NaN);
+        out.push({ system: name, count: Number.isFinite(countNum) ? countNum : 0 });
+    }
+    return out;
+}
 
 function readLocalResources() {
     try {
@@ -189,6 +206,92 @@ function ResourceCard({ bank, onOpen }) {
     });
 }
 
+function ExamSummary({ cases, examRun, onClose }) {
+    const rows = (examRun.ids || []).map((id, index) => ({
+        id,
+        index,
+        summary: cases.find(c => c.id === id) || null,
+        result: examRun.results && examRun.results[id] ? examRun.results[id] : null
+    }));
+    const scored = rows.filter(r => {
+        if (!r.result) return false;
+        const sc = r.result.score;
+        const n = sc && typeof sc === "object" ? Number(sc.total) : Number(sc);
+        return Number.isFinite(n);
+    });
+    const average = scored.length
+        ? Math.round(scored.reduce((sum, r) => {
+            const sc = r.result.score;
+            return sum + (sc && typeof sc === "object" ? Number(sc.total) || 0 : Number(sc) || 0);
+        }, 0) / scored.length)
+        : 0;
+    const band = average >= 80 ? "is-good" : average >= 60 ? "is-mid" : "is-low";
+    return jsxs("div", { className: "flex-1 min-h-0 overflow-auto", children: [
+        jsx(TabPageHeader, {
+            icon: jsx(BrainIcon, { size: 20 }),
+            title: "Exam summary",
+            subtitle: `${scored.length} of ${rows.length} cases completed`,
+            onBack: onClose
+        }),
+        jsxs("div", { className: "px-4 pb-6 md:px-6", children: [
+            jsxs("div", { className: "ccs-exam-summary-head", children: [
+                jsx("div", { className: `ccs-score-ring ${band}`, children: jsxs("div", { children: [jsx("strong", { children: average }), jsx("span", { children: "average" })] }) }),
+                jsxs("div", { children: [
+                    jsx("h2", { className: "ccs-exam-summary-title", children: "Exam complete" }),
+                    jsx("p", { className: "ccs-muted", children: `${examRun.durationMinutes || 10} min per case · Expand a case for its debrief.` })
+                ] }),
+                jsx("button", { type: "button", className: "ccs-btn ccs-btn-primary", onClick: onClose, children: "Return to case list" })
+            ] }),
+            jsx("div", { className: "ccs-exam-results", children: rows.map(row => {
+                const res = row.result;
+                const sc = res ? res.score : null;
+                const total = sc && typeof sc === "object" ? Number(sc.total) || 0 : Number(sc) || 0;
+                const caseObj = res && res.caseObj ? res.caseObj : {
+                    id: row.id,
+                    rank: row.summary?.rank,
+                    sys: row.summary?.system || "",
+                    pt: row.summary ? [row.summary.patientName] : [],
+                    dx: "",
+                    tp: ""
+                };
+                const resultState = res && res.state ? res.state : { dx: res?.dx || "", log: [] };
+                // Static engine shim: clock + the display names captured when
+                // the case finished. CaseDebrief guards every engine use, so a
+                // missing name falls back to the raw order id.
+                const O = {};
+                if (res && res.orderNames && typeof res.orderNames === "object") {
+                    for (const [id, n] of Object.entries(res.orderNames)) O[id] = { n };
+                }
+                const shim = { clock, O };
+                return jsxs("details", {
+                    className: "ccs-exam-result",
+                    children: [
+                        jsx("summary", { className: "ccs-exam-result-summary", children: [
+                            jsx("span", { className: "ccs-exam-result-rank", children: `Case ${row.index + 1}` }),
+                            jsx("strong", { children: row.summary?.patientName || (Array.isArray(caseObj.pt) ? caseObj.pt[0] : caseObj.pt) || row.id }),
+                            jsx("span", { className: "ccs-muted ccs-small", children: row.summary?.system || caseObj.sys || "" }),
+                            res ? jsx("span", { className: "ccs-score-pill", children: `${total}%` }) : jsx("span", { className: "ccs-score-pill is-new", children: "Not completed" }),
+                            res && res.dxOk != null ? jsx("span", { className: `ccs-status-chip ${res.dxOk ? "is-done" : "is-missed"}`, children: res.dxOk ? "Dx match" : "Dx miss" }) : null
+                        ] }),
+                        res
+                            ? jsx(CaseDebrief, {
+                                embedded: true,
+                                engine: shim,
+                                caseObj,
+                                state: resultState,
+                                score: sc && typeof sc === "object" ? sc : { total, base: total, penalty: 0, items: [], pen: [], dxOk: !!res.dxOk },
+                                review: res.review || null,
+                                mode: "exam",
+                                hints: 0
+                            })
+                            : jsx("p", { className: "ccs-muted ccs-small", children: "This case was not completed." })
+                    ]
+                }, row.id);
+            }) })
+        ] })
+    ] });
+}
+
 export default function CCSScreen({ onBack, onNavigateToResources, onChromeHiddenChange }) {
     const [loadingBanks, setLoadingBanks] = React.useState(true);
     const [error, setError] = React.useState("");
@@ -206,9 +309,12 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
     const [mode, setMode] = React.useState("exam"); // choosing a case starts exam by default
     const [duration, setDuration] = React.useState(0);
     const [selected, setSelected] = React.useState(null);
+    const [debrief, setDebrief] = React.useState(null);
     const [starting, setStarting] = React.useState(false);
     const [activeResume, setActiveResume] = React.useState(null);
     const [caseReloadNonce, setCaseReloadNonce] = React.useState(0);
+    const [examMeta, setExamMeta] = React.useState({ ids: [], minutes: [] });
+    const [examRun, setExamRun] = React.useState(null);
 
     const selectedBank = React.useMemo(() => banks.find(b => b.id === selectedBankId) || null, [banks, selectedBankId]);
     const progress = React.useMemo(() => (selectedBankId ? createCCSProgress(selectedBankId) : null), [selectedBankId]);
@@ -252,6 +358,7 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                 if (meta && typeof meta === "object") {
                     caseCount = meta?.caseCount ?? meta?.cases ?? (typeof meta?.case_count === "number" ? meta.case_count : null);
                     if (Array.isArray(meta?.systems)) systemCount = meta.systems.length;
+                    else if (meta?.systems && typeof meta.systems === "object") systemCount = Object.keys(meta.systems).length;
                     else if (typeof meta?.systemCount === "number") systemCount = meta.systemCount;
                     if (!description && meta?.title) description = String(meta.title);
                 }
@@ -313,9 +420,33 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
         }
     }, [progress, selectedBankId]);
     React.useEffect(() => { refreshResume(); }, [refreshResume]);
+    // The case workspace saves its active snapshot in its unmount cleanup;
+    // read the snapshot only after the workspace has unmounted.
+    React.useEffect(() => { if (!selected) refreshResume(); }, [selected, refreshResume]);
+    React.useEffect(() => {
+        if (!progress) { setExamRun(null); return; }
+        try {
+            const run = progress.getExam();
+            if (!run) { setExamRun(null); return; }
+            const ids = Array.isArray(run.ids) ? run.ids.map(String) : [];
+            if (!ids.length) { setExamRun(null); return; }
+            const idx = Math.max(0, Math.min(ids.length, Number(run.index) || 0));
+            setExamRun({
+                ...run,
+                attemptId: run.attemptId || `exam-${Date.now()}`,
+                ids,
+                index: idx,
+                durationMinutes: [10, 20].includes(Number(run.durationMinutes)) ? Number(run.durationMinutes) : 10,
+                results: run.results && typeof run.results === "object" ? run.results : {}
+            });
+        } catch (err) {
+            logger.warn("CCS: failed to read exam run", { bankId: selectedBankId, error: String(err?.message || err) }, LOG);
+            setExamRun(null);
+        }
+    }, [progress, selectedBankId]);
 
     React.useEffect(() => {
-        if (!selectedBankId) { setCases([]); setSystems([]); setError(""); return; }
+        if (!selectedBankId) { setCases([]); setSystems([]); setExamMeta({ ids: [], minutes: [] }); setError(""); return; }
         let alive = true;
         (async () => {
             setLoadingCases(true); setError("");
@@ -332,9 +463,18 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                 ]);
                 if (!alive) return;
                 const normalized = asArray(list?.cases || list).map(normalizeCaseSummary).filter(Boolean);
-                setSystems(asArray(sys));
+                let systemList = normalizeSystems(sys);
+                if (!systemList.length) systemList = normalizeSystems(list?.systems);
+                const meta = list && typeof list === "object" && list.meta && typeof list.meta === "object" ? list.meta : {};
+                const rawExamIds = Array.isArray(meta.examCaseIds) ? meta.examCaseIds : Array.isArray(meta.exam_case_ids) ? meta.exam_case_ids : [];
+                const rawExamMinutes = Array.isArray(meta.examMinutes) ? meta.examMinutes : Array.isArray(meta.exam_minutes) ? meta.exam_minutes : [];
+                setExamMeta({
+                    ids: rawExamIds.map(String).filter(Boolean),
+                    minutes: rawExamMinutes.map(Number).filter(n => n === 10 || n === 20)
+                });
+                setSystems(systemList);
                 setCases(normalized);
-                logger.info("CCS: cases loaded", { bankId: selectedBankId, cases: normalized.length, systems: asArray(sys).length }, LOG);
+                logger.info("CCS: cases loaded", { bankId: selectedBankId, cases: normalized.length, systems: systemList.length }, LOG);
                 if (normalized.length === 0) {
                     logger.warn("CCS: selected resource returned no cases", { bankId: selectedBankId }, LOG);
                 }
@@ -367,10 +507,15 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
         });
     }, [cases, dq, systemFilter, locFilter]);
 
-    const openCase = React.useCallback(async (summary, resumeSnapshot = null) => {
+    const openCase = React.useCallback(async (summary, resumeSnapshot = null, examRunContext = null) => {
         if (!selectedBankId || !summary?.id) return;
         setStarting(true); setError("");
-        logger.info("CCS: opening case", { bankId: selectedBankId, caseId: summary.id, mode, duration, resume: !!resumeSnapshot }, LOG);
+        const isExamContext = examRunContext && typeof examRunContext === "object";
+        const effectiveMode = isExamContext ? "exam" : (resumeSnapshot?.learningMode ?? mode);
+        const effectiveDuration = isExamContext
+            ? ([10, 20].includes(Number(examRunContext.durationMinutes)) ? Number(examRunContext.durationMinutes) : (resumeSnapshot?.durationMinutes ?? duration))
+            : (resumeSnapshot?.durationMinutes ?? duration);
+        logger.info("CCS: opening case", { bankId: selectedBankId, caseId: summary.id, mode: effectiveMode, duration: effectiveDuration, resume: !!resumeSnapshot, examRun: !!isExamContext }, LOG);
         try {
             const [full, ordersPayload] = await Promise.all([
                 db.getCCSCase(selectedBankId, summary.id),
@@ -381,12 +526,14 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
             }
             const orders = ordersPayload?.orders || ordersPayload || {};
             const engine = createCCSEngine({ cases: [full], orders });
+            setDebrief(null);
             setSelected({
                 caseObj: full,
                 engine,
                 resumeSnapshot,
-                durationMinutes: resumeSnapshot?.durationMinutes ?? duration,
-                learningMode: resumeSnapshot?.learningMode ?? mode
+                durationMinutes: effectiveDuration,
+                learningMode: effectiveMode,
+                examRun: isExamContext ? examRunContext : null
             });
             onChromeHiddenChange && onChromeHiddenChange(true);
             logger.info("CCS: case opened", { bankId: selectedBankId, caseId: summary.id }, LOG);
@@ -400,27 +547,148 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
 
     const closeCase = React.useCallback(() => {
         logger.info("CCS: closing case workspace", { bankId: selectedBankId }, LOG);
+        setDebrief(null);
         setSelected(null);
         onChromeHiddenChange && onChromeHiddenChange(false);
-        refreshResume();
-    }, [onChromeHiddenChange, refreshResume, selectedBankId]);
+    }, [onChromeHiddenChange, selectedBankId]);
 
-    const handleFinish = React.useCallback(({ caseId, score, dxOk, review, learningMode: lm, hints }) => {
+    const completeSelectedCase = React.useCallback((payload = {}) => {
+        if (!selected || !selected.caseObj) return;
+        const caseObj = selected.caseObj;
+        const caseId = caseObj.id;
+        const rawScore = payload.score;
+        const scoreNum = rawScore && typeof rawScore === "object"
+            ? Number(rawScore.total) || 0
+            : Number(rawScore) || 0;
+        const lm = payload.learningMode === "exam" || payload.learningMode === "practice"
+            ? payload.learningMode
+            : (payload.state && payload.state.learningMode === "exam" ? "exam" : selected.learningMode === "exam" ? "exam" : "practice");
+        const hints = Math.max(0, Number(payload.hints ?? payload.state?.hints) || 0);
+        const dxOk = payload.dxOk != null ? !!payload.dxOk : !!(rawScore && typeof rawScore === "object" && rawScore.dxOk);
+        const system = payload.system || caseObj.sys || caseObj.system || "";
+        const now = Date.now();
         if (progress && caseId) {
             try {
-                progress.recordAttempt({ caseId, score: score?.total ?? score, dxOk, review, mode: lm, learningMode: lm, hints: hints || 0, at: Date.now() });
+                progress.recordAttempt({
+                    caseId,
+                    score: scoreNum,
+                    dxOk,
+                    review: payload.review,
+                    mode: lm,
+                    learningMode: lm,
+                    hints,
+                    system,
+                    at: now
+                });
                 progress.clearActive();
             } catch (err) {
                 logger.warn("CCS: failed to record attempt", { bankId: selectedBankId, caseId, error: String(err?.message || err) }, LOG);
             }
         }
+        const examContext = selected.examRun;
+        if (examContext && Array.isArray(examContext.ids)) {
+            const caseMeta = {
+                id: caseObj.id,
+                rank: caseObj.rank,
+                sys: caseObj.sys || caseObj.system || "",
+                pt: Array.isArray(caseObj.pt) ? caseObj.pt : [],
+                dx: caseObj.dx || "",
+                dxk: caseObj.dxk || "",
+                tp: caseObj.tp || "",
+                clinicalReview: caseObj.clinicalReview || null,
+                furtherReading: Array.isArray(caseObj.furtherReading) ? caseObj.furtherReading : []
+            };
+            // The summary debrief has no live engine: carry the display names of
+            // every order the close-the-loop lists reference, and the case's
+            // clock start (never an answer field), so times and names render.
+            const eng = selected.engine;
+            const rev = payload.review && typeof payload.review === "object" ? payload.review : {};
+            const orderNames = {};
+            const collectNames = (list) => {
+                for (const o of (Array.isArray(list) ? list : [])) {
+                    const id = o && o.id ? String(o.id) : String(o);
+                    if (!(id in orderNames) && eng && eng.O && eng.O[id] && eng.O[id].n) orderNames[id] = eng.O[id].n;
+                }
+            };
+            collectNames(rev.unread);
+            collectNames(rev.pending);
+            collectNames(rev.unavailable);
+            collectNames(rev.active);
+            const resultEntry = {
+                score: rawScore && typeof rawScore === "object" ? rawScore : { total: scoreNum, base: scoreNum, penalty: 0, items: [], pen: [], dxOk },
+                dxOk,
+                dx: payload.state?.dx || payload.dx || "",
+                at: now,
+                review: payload.review || null,
+                state: {
+                    dx: payload.state?.dx || payload.dx || "",
+                    log: Array.isArray(payload.state?.log) ? payload.state.log : [],
+                    t: payload.state?.t || 0,
+                    c: { id: caseId, st: Number(caseObj.st) || 480 }
+                },
+                caseObj: caseMeta,
+                orderNames
+            };
+            const run = {
+                ...examContext,
+                results: { ...(examContext.results || {}), [caseId]: resultEntry }
+            };
+            const startIndex = Math.max(0, Number(run.index) || 0) + 1;
+            let nextIndex = -1;
+            for (let i = startIndex; i < run.ids.length; i += 1) {
+                if (cases.some(c => c.id === run.ids[i])) { nextIndex = i; break; }
+            }
+            if (nextIndex >= 0) {
+                run.index = nextIndex;
+                if (progress) {
+                    try { progress.saveExam(run); } catch (_) {}
+                }
+                setExamRun(run);
+                setDebrief(null);
+                const nextSummary = cases.find(c => c.id === run.ids[nextIndex]);
+                if (nextSummary) {
+                    openCase(nextSummary, null, run);
+                    return;
+                }
+            }
+            run.index = run.ids.length;
+            if (progress) {
+                try { progress.saveExam(run); } catch (_) {}
+            }
+            setExamRun(run);
+            setDebrief(null);
+            setSelected(null);
+            onChromeHiddenChange && onChromeHiddenChange(false);
+            refreshResume();
+            return;
+        }
+        setDebrief({
+            ...payload,
+            caseId,
+            caseObj,
+            engine: selected.engine,
+            score: rawScore && typeof rawScore === "object" ? rawScore : { total: scoreNum, base: scoreNum, penalty: 0, items: [], pen: [], dxOk },
+            review: payload.review || null,
+            learningMode: lm,
+            hints,
+            dxOk,
+            system
+        });
         refreshResume();
-    }, [progress, refreshResume, selectedBankId]);
+    }, [selected, progress, selectedBankId, cases, openCase, onChromeHiddenChange, refreshResume]);
+
+    React.useEffect(() => {
+        // Single-case debrief is only valid for the case it belongs to.
+        if (debrief && selected && debrief.caseId !== selected.caseObj?.id) setDebrief(null);
+    }, [debrief, selected]);
 
     const handleSaveActive = React.useCallback((snapshot) => {
-        if (!progress) return;
-        try { progress.saveActive(snapshot); }
-        catch (err) { logger.warn("CCS: failed to save active snapshot", { bankId: selectedBankId, error: String(err?.message || err) }, LOG); }
+        if (!progress) return false;
+        try { return progress.saveActive(snapshot) !== false; }
+        catch (err) {
+            logger.warn("CCS: failed to save active snapshot", { bankId: selectedBankId, error: String(err?.message || err) }, LOG);
+            return false;
+        }
     }, [progress, selectedBankId]);
 
     const handleClearActive = React.useCallback(() => {
@@ -429,23 +697,114 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
         refreshResume();
     }, [progress, refreshResume]);
 
+    const examRunIds = React.useMemo(() => {
+        const valid = new Set(cases.map(c => c.id));
+        const configured = (examMeta.ids || []).filter(id => valid.has(id));
+        if (configured.length) return configured;
+        return cases.slice()
+            .sort((a, b) => (Number(a.rank) || 0) - (Number(b.rank) || 0))
+            .slice(0, 13)
+            .map(c => c.id);
+    }, [cases, examMeta.ids]);
+
+    const examDuration = React.useMemo(() => {
+        if (duration === 10 || duration === 20) return duration;
+        const allowed = (examMeta.minutes || []).filter(n => n === 10 || n === 20);
+        return allowed.length ? allowed[0] : 10;
+    }, [duration, examMeta.minutes]);
+
+    const startExamRun = React.useCallback(() => {
+        if (!progress || starting || !examRunIds.length) {
+            if (!examRunIds.length) toastApi.error("No cases are available for an exam run.");
+            return;
+        }
+        if (examRun && examRun.index < examRun.ids.length) {
+            if (typeof window !== "undefined" && typeof window.confirm === "function") {
+                if (!window.confirm("Start a new exam run? Your in-progress exam will be replaced.")) return;
+            }
+        }
+        const run = {
+            attemptId: `exam-${Date.now()}`,
+            ids: examRunIds.slice(),
+            index: 0,
+            durationMinutes: examDuration,
+            results: {},
+            startedAt: Date.now()
+        };
+        try { progress.saveExam(run); progress.clearActive(); } catch (err) { logger.warn("CCS: failed to save exam run", { error: String(err?.message || err) }, LOG); }
+        setActiveResume(null);
+        setExamRun(run);
+        const first = cases.find(c => c.id === run.ids[0]);
+        if (first) openCase(first, null, run);
+    }, [progress, starting, examRunIds, examDuration, examRun, cases, openCase]);
+
+    const resumeExamRun = React.useCallback(() => {
+        if (!examRun || !Array.isArray(examRun.ids) || examRun.index >= examRun.ids.length) return;
+        const caseId = examRun.ids[examRun.index];
+        const summary = cases.find(c => c.id === caseId);
+        if (!summary) {
+            toastApi.error("The current exam case is missing from this resource.");
+            return;
+        }
+        const snap = activeResume && activeResume.caseId === caseId ? activeResume : null;
+        openCase(summary, snap, examRun);
+    }, [examRun, cases, activeResume, openCase]);
+
+    const discardExamRun = React.useCallback(() => {
+        if (progress) {
+            try { progress.clearExam(); } catch (_) {}
+        }
+        setExamRun(null);
+    }, [progress]);
+
+    // Completed single case debrief
+    if (selected?.caseObj && debrief) {
+        const currentId = selected.caseObj.id;
+        const currentIndex = cases.findIndex(c => c.id === currentId);
+        const nextSummary = currentIndex >= 0 ? cases[currentIndex + 1] || null : null;
+        return jsx(CaseDebrief, {
+            engine: debrief.engine,
+            caseObj: debrief.caseObj,
+            state: debrief.state,
+            score: debrief.score,
+            review: debrief.review,
+            mode: debrief.learningMode,
+            hints: debrief.hints,
+            onRetry: () => {
+                const summary = cases.find(c => c.id === currentId);
+                if (summary) openCase(summary, null, null);
+            },
+            onNext: nextSummary ? () => openCase(nextSummary, null, null) : null,
+            onClose: () => {
+                setDebrief(null);
+                setSelected(null);
+                onChromeHiddenChange && onChromeHiddenChange(false);
+                refreshResume();
+            }
+        });
+    }
+
     // Running case
     if (selected?.caseObj && selected?.engine) {
+        const activeExamRun = selected.examRun && typeof selected.examRun === "object" ? selected.examRun : null;
         return jsx("div", { className: "ccs-root ccs-root-session", children:
             jsxs("div", { className: "ccs-session-shell", children: [
                 jsx("div", { className: "ccs-session-topbar", children:
-                    jsx("button", { type: "button", className: "ccs-btn ccs-btn-ghost", onClick: () => { if (window.confirm("Leave this case? Your in-progress state is saved.")) closeCase(); }, children: [jsx(ArrowLeftIcon,{size:14}), " Case list"] })
+                    jsx("button", { type: "button", className: "ccs-btn ccs-btn-ghost", onClick: () => { if (window.confirm(activeExamRun ? "Leave this case? Your exam progress is saved." : "Leave this case? Your in-progress state is saved.")) closeCase(); }, children: [jsx(ArrowLeftIcon,{size:14}), " Case list"] })
                 }),
                 jsx(CaseWorkspace, {
+                    key: `${selected.caseObj.id}:${selected.resumeSnapshot?.savedAt || "new"}:${activeExamRun?.attemptId || "single"}:${activeExamRun?.index ?? 0}`,
                     engine: selected.engine,
                     caseObj: selected.caseObj,
                     restoreSnapshot: selected.resumeSnapshot || null,
                     durationMinutes: selected.durationMinutes,
                     learningMode: selected.learningMode,
-                    isExamRun: false,
+                    isExamRun: !!activeExamRun,
+                    examIndex: activeExamRun ? Math.max(0, Number(activeExamRun.index) || 0) : 0,
+                    examTotal: activeExamRun && Array.isArray(activeExamRun.ids) ? activeExamRun.ids.length : 0,
                     onSaveActive: handleSaveActive,
                     onClearActive: handleClearActive,
-                    onFinish: (payload) => { handleFinish({ ...payload, caseId: selected.caseObj.id, learningMode: selected.learningMode }); },
+                    onFinish: completeSelectedCase,
                     onExitPractice: closeCase,
                     onExitExamToDashboard: closeCase
                 })
@@ -455,13 +814,26 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
 
     // Case list for selected resource
     if (selectedBank) {
+        if (examRun && Array.isArray(examRun.ids) && examRun.ids.length && examRun.index >= examRun.ids.length) {
+            return jsx(ExamSummary, {
+                cases,
+                examRun,
+                onClose: () => {
+                    discardExamRun();
+                    setCaseQuery("");
+                    setSystemFilter("");
+                    setLocFilter("");
+                    setError("");
+                }
+            });
+        }
         const total = filteredCases.length;
         return jsxs("div", { className: "flex-1 min-h-0 overflow-auto", children: [
             jsx(TabPageHeader, {
-                icon: jsx(BrainIcon, { className: "mm-tab-header-icon" }),
+                icon: jsx(BrainIcon, { size: 20 }),
                 title: selectedBank.title,
                 subtitle: "Choose a case to begin the simulation",
-                onBack: () => { setSelectedBankId(""); setCaseQuery(""); setSystemFilter(""); setLocFilter(""); setCases([]); setSystems([]); setError(""); },
+                onBack: () => { setSelectedBankId(""); setCaseQuery(""); setSystemFilter(""); setLocFilter(""); setCases([]); setSystems([]); setExamMeta({ ids: [], minutes: [] }); setExamRun(null); setError(""); },
             }),
             jsxs("div", { className: "px-4 pb-6 md:px-6", children: [
                 jsx(TabSearchBar, { value: caseQuery, onChange: e => setCaseQuery(e.target.value), placeholder: "Search cases..." }),
@@ -471,15 +843,14 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                         jsx("span", { children: "System" }),
                         jsxs("select", { className: "ccs-select", value: systemFilter, onChange: e => setSystemFilter(e.target.value), children: [
                             jsx("option", { value: "", children: "All systems" }),
-                            (systems.length ? systems : [...new Set(cases.map(c=>c.system).filter(Boolean))].sort().map(s=>({system:s,count:cases.filter(c=>c.system===s).length}))).map(s => jsx("option", { value: s.system || s, children: `${s.system || s}${s.count ? ` (${s.count})` : ""}` }, s.system || s))
+                            (systems.length ? systems : normalizeSystems([...new Set(cases.map(c=>c.system).filter(Boolean))].sort())).map(s => jsx("option", { value: s.system, children: `${s.system}${s.count ? ` (${s.count})` : ""}` }, s.system))
                         ] })
                     ] }),
                     jsxs("label", { className: "ccs-filter", children: [
                         jsx("span", { children: "Location" }),
                         jsxs("select", { className: "ccs-select", value: locFilter, onChange: e => setLocFilter(e.target.value), children: [
                             jsx("option", { value: "", children: "All locations" }),
-                            jsx("option", { value: "office", children: "Office" }),
-                            jsx("option", { value: "ed", children: "Emergency Dept" })
+                            ...Object.keys(LOCATIONS).map(loc => jsx("option", { value: loc, children: LOCATIONS[loc] }, loc))
                         ] })
                     ] }),
                     jsxs("label", { className: "ccs-filter", children: [
@@ -499,6 +870,25 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                     ] }),
                 ] }),
 
+                mode === "exam" ? jsxs("div", { className: "ccs-exam-bar", children: [
+                    examRun && Array.isArray(examRun.ids) && examRun.index < examRun.ids.length
+                        ? jsxs("div", { className: "ccs-exam-run", children: [
+                            jsxs("div", { children: [
+                                jsx("strong", { children: `Exam run in progress · Case ${examRun.index + 1} of ${examRun.ids.length}` }),
+                                jsx("div", { className: "ccs-muted ccs-small", children: `${examRun.durationMinutes || 10} min per case · no hints, no inter-case debrief` })
+                            ] }),
+                            jsxs("div", { className: "ccs-resume-actions", children: [
+                                jsx("button", { type: "button", className: "ccs-btn ccs-btn-primary", disabled: starting, onClick: resumeExamRun, children: "Resume Exam" }),
+                                jsx("button", { type: "button", className: "ccs-btn", onClick: discardExamRun, children: "Discard" })
+                            ] })
+                        ] })
+                        : null,
+                    jsxs("div", { className: "ccs-exam-start-row", children: [
+                        jsx("button", { type: "button", className: "ccs-btn ccs-btn-primary", disabled: starting || !examRunIds.length, onClick: startExamRun, children: `Start exam run (${examRunIds.length} cases · ${examDuration} min each)` }),
+                        jsx("span", { className: "ccs-muted ccs-small", children: "Full simulation: fixed case order, no hints, summary after the last case." })
+                    ] })
+                ] }) : null,
+
                 activeResume && activeResume.caseId ? jsx("div", { className: "ccs-resume", children:
                     jsxs("div", { className: "ccs-resume-inner", children: [
                         jsxs("div", { children: [
@@ -508,7 +898,8 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                         jsxs("div", { className: "ccs-resume-actions", children: [
                             jsx("button", { type: "button", className: "ccs-btn ccs-btn-primary", disabled: starting, onClick: () => {
                                 const summary = cases.find(c => c.id === activeResume.caseId) || { id: activeResume.caseId };
-                                openCase(summary, activeResume);
+                                const examContext = examRun && Array.isArray(examRun.ids) && examRun.ids[examRun.index] === activeResume.caseId ? examRun : null;
+                                openCase(summary, activeResume, examContext);
                             }, children: "Resume" }),
                             jsx("button", { type: "button", className: "ccs-btn", onClick: () => { if (progress) progress.clearActive(); refreshResume(); }, children: "Discard" })
                         ] })
@@ -561,7 +952,7 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
     // Resource cards (default)
     return jsxs("div", { className: "flex-1 min-h-0 overflow-auto", children: [
         jsx(TabPageHeader, {
-            icon: jsx(BrainIcon, { className: "mm-tab-header-icon" }),
+            icon: jsx(BrainIcon, { size: 20 }),
             title: "CCS",
             subtitle: "Step 3 clinical case simulations",
             onBack,
@@ -580,9 +971,9 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                 icon: jsx(BrainIcon, { size: 28 }),
                 title: banks.length === 0 ? "No CCS cases imported" : "No matching resources",
                 message: banks.length === 0 ? "Import a CCS case ZIP from Resources. Each resource can contain many cases." : "Try a different search.",
-                action: banks.length === 0 && typeof onNavigateToResources === "function" ? jsx("button", { type: "button", className: "mm-btn-primary", onClick: onNavigateToResources, children: "Open Resources" }) : undefined
+                action: banks.length === 0 && typeof onNavigateToResources === "function" ? jsx("button", { type: "button", className: "mm-btn mm-btn--primary", onClick: onNavigateToResources, children: "Open Resources" }) : undefined
             }) : null,
-            jsx("div", { className: "grid gap-4 md:grid-cols-2 xl:grid-cols-3", children:
+            jsx("div", { className: "grid gap-4 md:grid-cols-2 lg:grid-cols-3", children:
                 filteredBanks.map(bank => jsx(ResourceCard, { bank, onOpen: (b) => {
                     logger.info("CCS: resource selected", { bankId: b.id, title: b.title }, LOG);
                     setSelectedBankId(b.id);
