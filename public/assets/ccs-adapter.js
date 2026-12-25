@@ -326,6 +326,7 @@ export class CCSAdapter extends BaseSessionAdapter {
                 const needle = String(query).trim().toLowerCase();
                 cases = cases.filter((entry) =>
                     entry.id.toLowerCase().includes(needle) ||
+                    (entry.patientName || "").toLowerCase().includes(needle) ||
                     entry.system.toLowerCase().includes(needle) ||
                     entry.location.toLowerCase().includes(needle) ||
                     entry.vignette.toLowerCase().includes(needle)
