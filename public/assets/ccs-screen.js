@@ -23,6 +23,31 @@ const jsx = jsxRuntime.jsx;
 const jsxs = jsxRuntime.jsxs;
 const LOG = "CCS";
 
+const APP_BASE_URL = (() => {
+    try { return new URL("../", import.meta.url).href; } catch (_) { return "./"; }
+})();
+
+function buildIconUrl(resourceId, iconPath) {
+    if (!resourceId || !iconPath) return null;
+    if (window.__TAURI__) {
+        const raw = `mingming-local://${String(resourceId)}/${String(iconPath)}`;
+        const needsWorkaround = /Windows|Android/i.test(navigator.userAgent) || (window.__APP_VERSION__ || "").match(/-win|-android/);
+        return needsWorkaround ? raw.replace(/^mingming-local:\/\//, "http://mingming-local.localhost/") : raw;
+    }
+    return `${APP_BASE_URL}local-databases/${String(resourceId)}/${String(iconPath)}`;
+}
+
+function buildManifestBadges(version, tags) {
+    const out = [];
+    const v = version && !["local", "offline", "unknown", "n/a", ""].includes(String(version).toLowerCase()) ? version : null;
+    if (v) out.push(jsx("span", { className: "mm-tab-badge", children: v }, "v"));
+    for (const t of (Array.isArray(tags) ? tags : [])) {
+        if (!t) continue;
+        out.push(jsx("span", { className: "mm-tab-badge", children: String(t) }, `t:${t}`));
+    }
+    return out;
+}
+
 function ensureCcsStyles() {
     if (typeof document === "undefined") return;
     const id = "ccs-screen-styles";
@@ -181,27 +206,33 @@ function useDebounced(value, ms) {
 }
 
 function ResourceCard({ bank, onOpen }) {
+    const badges = buildManifestBadges(bank.version, bank.tags);
     const count = bank.caseCount;
-    return jsxs("button", {
-        type: "button",
-        className: "ccs-resource-card",
+    const countLabel = count != null
+        ? `${count} case${count === 1 ? "" : "s"}${bank.systemCount != null ? ` · ${bank.systemCount} system${bank.systemCount === 1 ? "" : "s"}` : ""}`
+        : "Case count unavailable";
+    return jsxs("div", {
+        className: "mm-tab-card",
         onClick: () => onOpen(bank),
+        role: "button",
+        tabIndex: 0,
+        onKeyDown: (e) => {
+            if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(bank); }
+        },
         children: [
-            jsxs("div", { className: "ccs-resource-card-top", children: [
-                jsx("div", { className: "ccs-resource-icon", children: jsx(DatabaseIcon, { size: 20 }) }),
-                jsxs("div", { className: "ccs-resource-main", children: [
-                    jsx("div", { className: "ccs-resource-name", children: bank.title }),
-                    jsxs("div", { className: "ccs-resource-meta", children: [
-                        jsx("span", { className: "ccs-pill", children: "CCS" }),
-                        bank.systemCount != null ? jsx("span", { className: "ccs-pill", children: `${bank.systemCount} systems` }) : null,
-                        count != null ? jsx("span", { className: "ccs-pill", children: `${count} cases` }) : null,
-                        bank.id !== bank.title ? jsx("span", { className: "ccs-pill ccs-pill-muted", children: bank.id }) : null
-                    ] })
-                ] }),
-                jsx(ChevronRightIcon, { size: 18, className: "ccs-resource-chevron" })
+            jsxs("div", { className: "mm-tab-card-top", children: [
+                bank.iconUrl
+                    ? jsx("div", { className: "mm-tab-card-icon", children: jsx("img", { src: bank.iconUrl, alt: "", loading: "lazy" }) })
+                    : jsx("div", { className: "mm-tab-card-icon mm-tab-card-icon--fallback", children: jsx(DatabaseIcon, { size: 20 }) }),
+                jsx("h3", { className: "mm-tab-card-title", children: bank.title }),
+                badges.length > 0 ? jsx("div", { className: "mm-tab-card-badges", children: badges }) : null
             ] }),
-            jsx("div", { className: "ccs-resource-desc", children: bank.description || "Clinical case simulations. Open to choose a case." }),
-            bank.error ? jsx("div", { className: "ccs-resource-error", children: String(bank.error) }) : null
+            jsx("p", { className: "mm-tab-card-desc", children: bank.description || "Clinical case simulations. Open to choose a case." }),
+            jsxs("div", { className: "mm-tab-card-footer", children: [
+                jsx("div", { className: "mm-tab-card-info", children: bank.publisher || "Local resource" }),
+                jsx("div", { className: "mm-tab-card-meta ccs-muted", children: countLabel })
+            ] }),
+            bank.error ? jsx("p", { className: "ccs-resource-error", children: bank.error }) : null
         ]
     });
 }
@@ -226,14 +257,14 @@ function ExamSummary({ cases, examRun, onClose }) {
         }, 0) / scored.length)
         : 0;
     const band = average >= 80 ? "is-good" : average >= 60 ? "is-mid" : "is-low";
-    return jsxs("div", { className: "flex-1 min-h-0 overflow-auto", children: [
+    return jsxs("div", { className: "h-full flex flex-col overflow-hidden mm-tab-root bg-[var(--bg-primary)]", children: [
         jsx(TabPageHeader, {
             icon: jsx(BrainIcon, { size: 20 }),
             title: "Exam summary",
             subtitle: `${scored.length} of ${rows.length} cases completed`,
             onBack: onClose
         }),
-        jsxs("div", { className: "px-4 pb-6 md:px-6", children: [
+        jsx("div", { className: "flex-1 overflow-y-auto", children: jsxs("div", { className: "max-w-6xl mx-auto px-4 py-6 md:px-6", children: [
             jsxs("div", { className: "ccs-exam-summary-head", children: [
                 jsx("div", { className: `ccs-score-ring ${band}`, children: jsxs("div", { children: [jsx("strong", { children: average }), jsx("span", { children: "average" })] }) }),
                 jsxs("div", { children: [
@@ -288,7 +319,7 @@ function ExamSummary({ cases, examRun, onClose }) {
                     ]
                 }, row.id);
             }) })
-        ] })
+        ] }) })
     ] });
 }
 
@@ -362,13 +393,18 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                     else if (typeof meta?.systemCount === "number") systemCount = meta.systemCount;
                     if (!description && meta?.title) description = String(meta.title);
                 }
+                const manifest = (r && r.manifest && typeof r.manifest === "object") ? r.manifest : {};
                 out.push({
                     id,
                     resource: r,
                     title: titleForResource(r),
                     caseCount,
                     systemCount,
-                    description,
+                    description: description || manifest.description || "",
+                    publisher: String(manifest.publisher || r?.publisher || ""),
+                    version: manifest.version || null,
+                    tags: Array.isArray(manifest.tags) ? manifest.tags : [],
+                    iconUrl: buildIconUrl(r?.resourceId || r?.id || id, manifest.icon),
                     error: bankError || null
                 });
             }
@@ -828,14 +864,16 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
             });
         }
         const total = filteredCases.length;
-        return jsxs("div", { className: "flex-1 min-h-0 overflow-auto", children: [
+        return jsxs("div", { className: "h-full flex flex-col overflow-hidden mm-tab-root bg-[var(--bg-primary)]", children: [
             jsx(TabPageHeader, {
-                icon: jsx(BrainIcon, { size: 20 }),
+                icon: selectedBank.iconUrl
+                    ? jsx("img", { src: selectedBank.iconUrl, alt: "", style: { width: 20, height: 20, objectFit: "contain", borderRadius: 4 } })
+                    : jsx(BrainIcon, { size: 20 }),
                 title: selectedBank.title,
                 subtitle: "Choose a case to begin the simulation",
                 onBack: () => { setSelectedBankId(""); setCaseQuery(""); setSystemFilter(""); setLocFilter(""); setCases([]); setSystems([]); setExamMeta({ ids: [], minutes: [] }); setExamRun(null); setError(""); },
             }),
-            jsxs("div", { className: "px-4 pb-6 md:px-6", children: [
+            jsx("div", { className: "flex-1 overflow-y-auto", children: jsxs("div", { className: "max-w-6xl mx-auto px-4 py-6 md:px-6", children: [
                 jsx(TabSearchBar, { value: caseQuery, onChange: e => setCaseQuery(e.target.value), placeholder: "Search cases..." }),
                 jsx(TabCountLine, { count: total, singular: "case", plural: "cases" }),
                 jsxs("div", { className: "ccs-filters-row", children: [
@@ -945,19 +983,19 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                         ]
                     }, c.id);
                 }) })
-            ] })
+            ] }) })
         ] });
     }
 
     // Resource cards (default)
-    return jsxs("div", { className: "flex-1 min-h-0 overflow-auto", children: [
+    return jsxs("div", { className: "h-full flex flex-col overflow-hidden mm-tab-root bg-[var(--bg-primary)]", children: [
         jsx(TabPageHeader, {
             icon: jsx(BrainIcon, { size: 20 }),
             title: "CCS",
             subtitle: "Step 3 clinical case simulations",
             onBack,
         }),
-        jsxs("div", { className: "px-4 pb-6 md:px-6", children: [
+        jsx("div", { className: "flex-1 overflow-y-auto", children: jsxs("div", { className: "max-w-6xl mx-auto px-4 py-6 md:px-6", children: [
             jsx(TabSearchBar, { value: bankQuery, onChange: e => setBankQuery(e.target.value), placeholder: "Search CCS resources..." }),
             jsx(TabCountLine, { count: filteredBanks.length, singular: "resource", plural: "resources" }),
             error ? jsxs("div", { className: "ccs-error", role: "alert", children: [
@@ -973,7 +1011,7 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                 message: banks.length === 0 ? "Import a CCS case ZIP from Resources. Each resource can contain many cases." : "Try a different search.",
                 action: banks.length === 0 && typeof onNavigateToResources === "function" ? jsx("button", { type: "button", className: "mm-btn mm-btn--primary", onClick: onNavigateToResources, children: "Open Resources" }) : undefined
             }) : null,
-            jsx("div", { className: "grid gap-4 md:grid-cols-2 lg:grid-cols-3", children:
+            jsx("div", { className: "mm-tab-grid mm-tab-grid-library", children:
                 filteredBanks.map(bank => jsx(ResourceCard, { bank, onOpen: (b) => {
                     logger.info("CCS: resource selected", { bankId: b.id, title: b.title }, LOG);
                     setSelectedBankId(b.id);
@@ -983,6 +1021,6 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                     setError("");
                 } }, bank.id))
             })
-        ] })
+        ] }) })
     ] });
 }
