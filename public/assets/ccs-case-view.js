@@ -294,6 +294,17 @@ function CcsIconButton({ label, onClick, disabled, active, children, badge }) {
     });
 }
 
+function hasCaseResultFor(engine, rMap, id) {
+    if (!rMap || typeof rMap !== "object") return false;
+    if (Object.prototype.hasOwnProperty.call(rMap, id)) return true;
+    try {
+        const equivalents = typeof engine.alts === "function" ? engine.alts(id) : [];
+        return Array.isArray(equivalents) && equivalents.some(k => Object.prototype.hasOwnProperty.call(rMap, k));
+    } catch (_) {
+        return false;
+    }
+}
+
 function resultsFor(engine, state, kind) {
     const rMap = state && state.c && state.c.r ? state.c.r : {};
     return state.orders
@@ -301,7 +312,7 @@ function resultsFor(engine, state, kind) {
             if (!o || o.x || !o.text) return false;
             const O = engine.O[o.id] || {};
             const c = O.c || "";
-            const hasCaseResult = Object.prototype.hasOwnProperty.call(rMap, o.id);
+            const hasCaseResult = hasCaseResultFor(engine, rMap, o.id);
             if (!/[LIPC]/.test(c) && !hasCaseResult) return false;
             if (kind === "lab") return c === "L";
             const isImg = c === "I" || (c !== "L" && IMAGING_RE.test(String(O.n || "")));
@@ -316,7 +327,7 @@ function unreadResults(engine, state) {
     return state.orders.filter(o => {
         if (!o || o.x || !o.text || o.seen) return false;
         const O = engine.O[o.id] || {};
-        return /[LIPC]/.test(O.c || "") || Object.prototype.hasOwnProperty.call(rMap, o.id);
+        return /[LIPC]/.test(O.c || "") || hasCaseResultFor(engine, rMap, o.id);
     });
 }
 
@@ -457,7 +468,7 @@ function PEDialog({ engine, getState, onApply, onClose }) {
     return jsx(Modal, {
         open: true,
         title: "Interval Hx or PE",
-        onClose: step === "findings" ? onClose : onClose,
+        onClose,
         size: "lg",
         footer,
         children: body
@@ -655,7 +666,7 @@ function LocationDialog({ engine, getState, onMove, onClose }) {
             className: `ccs-loc-tile${loc === st.loc ? " ccs-current" : ""}${selected === loc ? " ccs-on" : ""}`,
             disabled,
             "aria-pressed": selected === loc ? "true" : "false",
-            onClick: () => { setSelected(loc); setError(""); },
+            onClick: () => { setSelected(loc); setConfirmHome(false); setError(""); },
             children: [
                 jsx(MapPinIcon, { size: 18, "aria-hidden": "true" }),
                 jsxs("span", { children: [
@@ -701,12 +712,16 @@ function LocationDialog({ engine, getState, onMove, onClose }) {
     });
 }
 
-function IntakeModals({ caseObj, engine, durationMinutes }) {
+function IntakeModals({ caseObj, engine, onDone }) {
     const [step, setStep] = React.useState(0);
     const v = normalizeVitals(caseObj.v);
     const initialClock = { c: caseObj, t: 0 };
     const clockText = engine.clock(initialClock);
     const next = () => setStep(s => s + 1);
+    const finishIntake = () => {
+        if (typeof onDone === "function") onDone();
+        else setStep(3);
+    };
 
     if (step === 0) {
         return jsx(Modal, {
@@ -769,18 +784,291 @@ function IntakeModals({ caseObj, engine, durationMinutes }) {
         title: "Initial History",
         size: "md",
         dismissible: false,
-        footer: jsx("button", { type: "button", className: "ccs-btn ccs-btn-primary", onClick: next, "data-autofocus": true, children: "Start Case" }),
+        footer: jsx("button", { type: "button", className: "ccs-btn ccs-btn-primary", onClick: finishIntake, "data-autofocus": true, children: "Start Case" }),
         children: jsxs("div", {
             className: "ccs-intake",
             children: [
                 jsx("p", { className: "ccs-intake-meta", children: clockText }),
-                jsx("div", { className: "ccs-intake-body", children: jsx(FormattedText, { text: caseObj.hx }) })
+                jsx("div", { className: "ccs-intake-body", children: jsx(FormattedText, { text: caseObj.hx || "No initial history recorded." }) })
             ]
         })
     });
 }
 
 export { IntakeModals };
+
+function statusLabel(st) {
+    switch (String(st || "").toLowerCase()) {
+        case "on time": return "On time";
+        case "done": return "Done";
+        case "late": return "Late";
+        case "missed": return "Missed";
+        case "not done": return "Not done";
+        default: return st ? String(st) : "Missed";
+    }
+}
+
+function statusClass(st) {
+    const s = String(st || "").toLowerCase();
+    if (s === "on time" || s === "done") return "is-done";
+    if (s === "late") return "is-late";
+    return "is-missed";
+}
+
+export function CaseDebrief({
+    engine,
+    caseObj,
+    state,
+    score,
+    review,
+    mode = "practice",
+    hints = 0,
+    embedded = false,
+    onRetry,
+    onNext,
+    onClose
+}) {
+    const sc = score && typeof score === "object" ? score : { total: 0, base: 0, penalty: 0, items: [], pen: [], dxOk: false };
+    const rv = review && typeof review === "object" ? review : {};
+    const total = Math.max(0, Math.min(100, Math.round(Number(sc.total) || 0)));
+    const band = total >= 80 ? "is-good" : total >= 60 ? "is-mid" : "is-low";
+    const hintsUsed = Math.max(0, Number(hints) || 0);
+    const attemptLabel = hintsUsed > 0
+        ? `Practice · assisted (${hintsUsed} hint${hintsUsed === 1 ? "" : "s"})`
+        : mode === "exam"
+            ? "Exam · unassisted"
+            : "Practice · no hints";
+    const expectedDx = String(caseObj?.dx || "");
+    const enteredDx = String(state?.dx || "").trim();
+    const dxOk = sc.dxOk != null ? !!sc.dxOk : !!rv.dxOk;
+    const items = Array.isArray(sc.items) ? sc.items : [];
+    const groupOrder = [];
+    const grouped = new Map();
+    for (const item of items) {
+        const grp = item && item.grp ? String(item.grp) : "Other";
+        if (!grouped.has(grp)) {
+            grouped.set(grp, []);
+            groupOrder.push(grp);
+        }
+        grouped.get(grp).push(item);
+    }
+    const penalties = Array.isArray(sc.pen) ? sc.pen : [];
+    const priorities = Array.isArray(rv.priorities) ? rv.priorities : [];
+    const updates = Array.isArray(rv.updates) ? rv.updates : [];
+    const response = rv.response && typeof rv.response === "object" ? rv.response : null;
+    const orderName = id => {
+        if (engine && engine.O && engine.O[id] && engine.O[id].n) return engine.O[id].n;
+        return String(id || "");
+    };
+    const orderList = (list, emptyText) => {
+        if (!Array.isArray(list) || !list.length) return jsx("p", { className: "ccs-muted ccs-small", children: emptyText });
+        return jsx("ul", { className: "ccs-debrief-orders", children: list.map((o, i) => jsx("li", { children: orderName(o && o.id ? o.id : o) }, `${o && o.id ? o.id : o}-${i}`)) });
+    };
+    const clinical = caseObj && caseObj.clinicalReview && typeof caseObj.clinicalReview === "object" ? caseObj.clinicalReview : null;
+    const reading = Array.isArray(caseObj?.furtherReading) ? caseObj.furtherReading.filter(x => x && x.title) : [];
+    const log = Array.isArray(state?.log) ? state.log : [];
+
+    const content = jsxs("div", {
+        className: "ccs-debrief",
+        children: [
+            jsxs("div", {
+                className: "ccs-debrief-head",
+                children: [
+                    jsxs("div", {
+                        className: "ccs-debrief-hero",
+                        children: [
+                            jsx("div", { className: `ccs-score-ring ${band}`, children: jsxs("div", { children: [jsx("strong", { children: total }), jsx("span", { children: "score" })] }) }),
+                            jsxs("div", {
+                                className: "ccs-debrief-title",
+                                children: [
+                                    jsx("div", { className: "ccs-eyebrow", children: embedded ? "Case debrief" : "Simulation complete" }),
+                                    jsx("h2", { children: Array.isArray(caseObj?.pt) ? caseObj.pt[0] : "Case debrief" }),
+                                    jsx("div", { className: "ccs-debrief-badges", children: [
+                                        jsx("span", { className: "ccs-mode-tag", children: attemptLabel }),
+                                        jsx("span", { className: "ccs-pill", children: `Base ${Math.round(Number(sc.base) || 0)}%` }),
+                                        jsx("span", { className: "ccs-pill", children: `Penalty −${Math.max(0, Number(sc.penalty) || 0)}` })
+                                    ] })
+                                ]
+                            })
+                        ]
+                    }),
+                    !embedded && typeof onClose === "function" ? jsx("button", { type: "button", className: "ccs-btn ccs-btn-subtle", onClick: onClose, children: "Back to case list" }) : null
+                ]
+            }),
+            jsxs("div", {
+                className: "ccs-debrief-card",
+                children: [
+                    jsx("h3", { children: "Diagnosis" }),
+                    jsx("p", { children: jsx("strong", { children: expectedDx || "—" }) }),
+                    jsx("p", {
+                        className: dxOk ? "ccs-debrief-dx is-ok" : "ccs-debrief-dx is-miss",
+                        children: enteredDx
+                            ? `${dxOk ? "Your diagnosis matched" : "Your diagnosis did not match"}: “${enteredDx}”`
+                            : "No diagnosis was entered."
+                    })
+                ]
+            }),
+            priorities.length ? jsxs("div", {
+                className: "ccs-debrief-card",
+                children: [
+                    jsx("h3", { children: "Your next-attempt priorities" }),
+                    jsx("ul", {
+                        className: "ccs-debrief-list",
+                        children: priorities.map((item, i) => jsxs("li", {
+                            children: [
+                                jsx("strong", { children: item.label || item }),
+                                item.grp ? jsx("span", { className: "ccs-muted ccs-small", children: ` · ${item.grp}` }) : null,
+                                jsx("span", { className: "ccs-muted ccs-small", children: ` · ${(Number(item.got) || 0)}/${(Number(item.w) || 0)} pts` })
+                            ]
+                        }, i))
+                    })
+                ]
+            }) : null,
+            jsxs("div", {
+                className: "ccs-debrief-grid",
+                children: groupOrder.map(grp => jsxs("div", {
+                    className: "ccs-debrief-card",
+                    children: [
+                        jsx("h3", { children: grp }),
+                        jsx("ul", {
+                            className: "ccs-debrief-list",
+                            children: grouped.get(grp).map((item, i) => jsxs("li", {
+                                className: `ccs-debrief-item ${statusClass(item.st)}`,
+                                children: [
+                                    jsx("span", { className: "ccs-debrief-item-label", children: item.label || "" }),
+                                    jsx("span", { className: `ccs-status-chip ${statusClass(item.st)}`, children: statusLabel(item.st) }),
+                                    jsx("span", { className: "ccs-muted ccs-small", children: `${Number(item.got) || 0}/${Number(item.w) || 0}` })
+                                ]
+                            }, i))
+                        })
+                    ]
+                }, grp))
+            }),
+            penalties.length ? jsxs("div", {
+                className: "ccs-debrief-card ccs-debrief-penalties",
+                children: [
+                    jsx("h3", { children: "Penalties" }),
+                    jsx("ul", {
+                        className: "ccs-debrief-list",
+                        children: penalties.map((p, i) => jsxs("li", {
+                            children: [
+                                jsx("span", { children: Array.isArray(p) ? p[0] : String(p) }),
+                                jsx("strong", { children: `−${Math.max(0, Number(Array.isArray(p) ? p[1] : 0) || 0)}` })
+                            ]
+                        }, i))
+                    })
+                ]
+            }) : null,
+            response ? jsxs("div", {
+                className: "ccs-debrief-card",
+                children: [
+                    jsx("h3", { children: "Response pathway" }),
+                    jsx("p", { className: "ccs-muted", children: response.explanation || "" }),
+                    Array.isArray(response.requirements) && response.requirements.length ? jsx("ul", {
+                        className: "ccs-debrief-list",
+                        children: response.requirements.map((req, i) => jsxs("li", {
+                            children: [
+                                jsx("span", { children: req.label || "" }),
+                                jsx("span", { className: `ccs-status-chip ${req.status === "completed" ? "is-done" : "is-missed"}`, children: req.status || "not ordered" })
+                            ]
+                        }, i))
+                    }) : null
+                ]
+            }) : null,
+            jsxs("div", {
+                className: "ccs-debrief-grid",
+                children: [
+                    jsxs("div", {
+                        className: "ccs-debrief-card",
+                        children: [
+                            jsx("h3", { children: "Close the loop" }),
+                            jsxs("div", {
+                                className: "ccs-debrief-kv",
+                                children: [
+                                    jsx("h4", { children: "Unread results" }),
+                                    orderList(rv.unread, "No unread results."),
+                                    jsx("h4", { children: "Pending orders" }),
+                                    orderList(rv.pending, "No pending orders."),
+                                    jsx("h4", { children: "Unavailable / not modeled" }),
+                                    orderList(rv.unavailable, "No unavailable orders."),
+                                    jsx("h4", { children: "Active continuous treatments" }),
+                                    orderList(rv.active, "No active continuous treatments.")
+                                ]
+                            })
+                        ]
+                    }),
+                    jsxs("div", {
+                        className: "ccs-debrief-card",
+                        children: [
+                            jsx("h3", { children: "What happened to your patient" }),
+                            updates.length
+                                ? jsx("ul", {
+                                    className: "ccs-debrief-list",
+                                    children: updates.map((u, i) => jsxs("li", {
+                                        children: [
+                                            jsx("span", { className: "ccs-note-time", children: engine ? engine.clock(state || { c: caseObj, t: 0 }, u.t) : "" }),
+                                            jsx("span", { children: u.m || "" })
+                                        ]
+                                    }, i))
+                                })
+                                : jsx("p", { className: "ccs-muted ccs-small", children: "No modeled patient updates occurred." })
+                        ]
+                    })
+                ]
+            }),
+            caseObj?.tp || clinical ? jsxs("div", {
+                className: "ccs-debrief-card",
+                children: [
+                    jsx("h3", { children: "Teaching points" }),
+                    caseObj?.tp ? jsx("p", { children: caseObj.tp }) : null,
+                    clinical?.reasoning ? jsxs("p", { children: [jsx("strong", { children: "Reasoning: " }), clinical.reasoning] }) : null,
+                    clinical?.differential ? jsxs("p", { children: [jsx("strong", { children: "Differential: " }), clinical.differential] }) : null,
+                    clinical?.endpoint ? jsxs("p", { children: [jsx("strong", { children: "Endpoint: " }), clinical.endpoint] }) : null,
+                    reading.length ? jsxs("div", {
+                        className: "ccs-debrief-reading",
+                        children: [
+                            jsx("h4", { children: "Further reading" }),
+                            jsx("ul", { children: reading.map((r, i) => jsx("li", { children: jsx("a", { href: r.url || "#", target: "_blank", rel: "noreferrer", children: r.title }) }, i)) })
+                        ]
+                    }) : null
+                ]
+            }) : null,
+            log.length ? jsxs("details", {
+                className: "ccs-debrief-card ccs-debrief-timeline",
+                children: [
+                    jsx("summary", { children: `Timeline (${log.length} entries)` }),
+                    jsx("div", {
+                        className: "ccs-table-wrap",
+                        children: jsxs("table", {
+                            className: "ccs-table",
+                            children: [
+                                jsx("thead", { children: jsx("tr", { children: ["Time", "Kind", "Detail"].map(h => jsx("th", { children: h }, h)) }) }),
+                                jsx("tbody", {
+                                    children: log.map((l, i) => jsxs("tr", {
+                                        children: [
+                                            jsx("td", { children: engine ? engine.clock(state || { c: caseObj, t: 0 }, l.t) : "" }),
+                                            jsx("td", { children: LOG_KIND_LABELS[l.k] || l.k || "Note" }),
+                                            jsx("td", { children: jsx(FormattedText, { text: l.m || "" }) })
+                                        ]
+                                    }, i))
+                                })
+                            ]
+                        })
+                    })
+                ]
+            }) : null,
+            !embedded ? jsxs("div", {
+                className: "ccs-debrief-actions",
+                children: [
+                    typeof onRetry === "function" ? jsx("button", { type: "button", className: "ccs-btn", onClick: onRetry, children: "Retry case" }) : null,
+                    typeof onNext === "function" ? jsx("button", { type: "button", className: "ccs-btn ccs-btn-primary", onClick: onNext, children: "Next case" }) : null,
+                    typeof onClose === "function" ? jsx("button", { type: "button", className: "ccs-btn", onClick: onClose, children: "Case list" }) : null
+                ]
+            }) : null
+        ]
+    });
+    return embedded ? content : jsx("div", { className: "ccs-root ccs-root-session", children: jsx("div", { className: "ccs-session-shell", children: content }) });
+}
 
 function activeCasesFinishLabel(run) {
     if (!run) return "";
@@ -856,6 +1144,8 @@ function CaseWorkspace({
     const [switchPracticeOpen, setSwitchPracticeOpen] = React.useState(false);
     const [orderError, setOrderError] = React.useState("");
     const [pendingSwitchExam, setPendingSwitchExam] = React.useState(false);
+    const [intakeDone, setIntakeDone] = React.useState(!!snapshot);
+    const intakeActiveRef = React.useRef(!snapshot);
 
     const finishedRef = React.useRef(false);
     const saveTimerRef = React.useRef(null);
@@ -865,14 +1155,19 @@ function CaseWorkspace({
 
     const saveSnapshotNow = React.useCallback(() => {
         const st = stateRef.current;
-        if (!st || finishedRef.current) return;
+        if (!st || finishedRef.current || intakeActiveRef.current) return;
         if (saveTimerRef.current) {
             clearTimeout(saveTimerRef.current);
             saveTimerRef.current = null;
         }
+        // Do not persist answer/scoring fields (dx, r, k, ev, ...) in the
+        // resumable snapshot; restore reattaches the full case object anyway.
+        const snapshotState = st && typeof st === "object"
+            ? { ...st, c: st.c && typeof st.c === "object" ? { id: st.c.id } : st.c }
+            : st;
         const snap = {
             caseId: caseObj.id,
-            stateJson: JSON.stringify(st),
+            stateJson: JSON.stringify(snapshotState),
             durationMinutes: st.durationMinutes || durationMinutes || 0,
             learningMode: st.learningMode === "exam" ? "exam" : "practice",
             realRemainingSec: (st.durationMinutes || durationMinutes) ? engine.remainingSeconds(st, Date.now()) : 0,
@@ -916,12 +1211,23 @@ function CaseWorkspace({
         if (typeof fn === "function") fn();
         const finish = callbacksRef.current.onFinish;
         if (typeof finish === "function") {
-            finish({ score, state: st, dx, review, engine, viaTimer: !!viaTimer });
+            finish({
+                score,
+                state: st,
+                dx,
+                review,
+                engine,
+                viaTimer: !!viaTimer,
+                hints: Math.max(0, Number(st && st.hints) || 0),
+                dxOk: !!(score && score.dxOk),
+                learningMode: st && st.learningMode === "exam" ? "exam" : "practice",
+                system: (st && st.c && (st.c.sys || st.c.system)) || ""
+            });
         }
     }, [engine]);
 
     React.useEffect(() => {
-        if (!snapshot) scheduleSave();
+        if (!snapshot && !intakeActiveRef.current) scheduleSave();
         return () => {
             if (saveTimerRef.current) {
                 clearTimeout(saveTimerRef.current);
@@ -952,7 +1258,7 @@ function CaseWorkspace({
             const st = stateRef.current;
             const now = Date.now();
             setNowMs(now);
-            if (!st || finishedRef.current) return;
+            if (!st || finishedRef.current || intakeActiveRef.current) return;
             if (!st.durationMinutes) return;
             let changed = false;
             if (st.phase === "run" && engine.remainingSeconds(st, now) <= 120) {
@@ -1381,6 +1687,24 @@ function CaseWorkspace({
         commit();
     };
 
+    const finishIntake = React.useCallback(() => {
+        // The real-time countdown begins when the learner closes the intake
+        // modals, not while they are reading the vignette and initial data.
+        const state = stateRef.current;
+        const now = Date.now();
+        const fresh = engine.start(caseObj, {
+            durationMinutes,
+            learningMode: state && state.learningMode === "exam" ? "exam" : learningMode,
+            now
+        });
+        stateRef.current = fresh;
+        intakeActiveRef.current = false;
+        setIntakeDone(true);
+        setDxInput("");
+        rerender();
+        scheduleSave();
+    }, [caseObj, durationMinutes, engine, learningMode, rerender, scheduleSave]);
+
     const hintText = (() => {
         if (!st.hintOpen || st.learningMode === "exam") return "";
         const level = Math.max(1, Math.min(3, Number(st.hints) || 0));
@@ -1476,7 +1800,7 @@ function CaseWorkspace({
                                         if (o.x) report = "Cancelled";
                                         else if (o.stoppedAt != null) report = "Discontinued";
                                         else if (/[LIPC]/.test(O.c || "")) report = `${engine.clock(st, o.ready)}${o.text ? " ✔" : ""}`;
-                                        else if (st.c && st.c.r && st.c.r[o.id]) report = `${engine.clock(st, o.ready)}${o.text ? " ✔" : ""}`;
+                                        else if (st.c && hasCaseResultFor(engine, st.c.r, o.id)) report = `${engine.clock(st, o.ready)}${o.text ? " ✔" : ""}`;
                                         const cancelable = canCancelOrStop(engine, st, o);
                                         return jsxs("tr", {
                                             className: `${o.x || o.stoppedAt != null ? "ccs-dim" : ""}${cancelable ? " ccs-cancelable" : ""}`,
@@ -1610,9 +1934,6 @@ function CaseWorkspace({
             const pendingHint = pendingCount ? ` ${pendingCount} pending — advance the clock.` : "";
             panelBody = jsxs("div", {
                 className: "ccs-chart-panel ccs-results-panel",
-                id: `ccs-tabpanel-${chartTab}`,
-                role: "tabpanel",
-                "aria-labelledby": `ccs-tab-${chartTab}`,
                 children: [
                     jsx("h3", { children: heading }),
                     visibleResults.length ? jsx("ul", {
@@ -1635,14 +1956,23 @@ function CaseWorkspace({
                                 ]
                             }, `${o.id}-${o.ready}-${idx}`);
                         })
-                    }) : jsx("p", { className: "ccs-empty", children: `No results yet.${pendingHint}` }),
+                    }) : jsx("p", { className: "ccs-empty-inline", children: `No results yet.${pendingHint}` }),
                     pendingCount && visibleResults.length ? jsx("p", { className: "ccs-muted ccs-small", children: `${pendingCount} pending — advance the clock.` }) : null
                 ]
             });
         }
         return jsxs("div", {
             className: "ccs-chart",
-            children: [tabButtons, panelBody]
+            children: [
+                tabButtons,
+                jsx("div", {
+                    className: "ccs-tabpanel",
+                    id: `ccs-tabpanel-${chartTab}`,
+                    role: "tabpanel",
+                    "aria-labelledby": `ccs-tab-${chartTab}`,
+                    children: panelBody
+                })
+            ]
         });
     };
 
@@ -1652,7 +1982,7 @@ function CaseWorkspace({
             jsx("button", {
                 type: "button",
                 className: "ccs-btn ccs-btn-subtle",
-                onClick: () => setBackOpen(true),
+                onClick: requestBack,
                 children: [jsx(ArrowLeftIcon, { size: 15, "aria-hidden": "true" }), " Case Library"]
             }),
             jsxs("div", {
@@ -1892,7 +2222,7 @@ function CaseWorkspace({
                             })
                         }, o.id))
                     })
-                    : jsx("p", { className: "ccs-empty", children: "No match found. Try another name or acronym, or broaden the search." }),
+                    : jsx("p", { className: "ccs-empty-inline", children: "No match found. Try another name or acronym, or broaden the search." }),
                 flow.broaden > 0 ? jsx("p", { className: "ccs-muted ccs-small", children: "Showing broadened search matches." }) : null
             ]
         })
@@ -2036,6 +2366,18 @@ function CaseWorkspace({
         }) : null
     });
 
+    if (!intakeDone) {
+        return jsx("section", {
+            className: "mm-ccs-root ccs-workspace ccs-intake-shell",
+            "aria-label": "CCS case intake",
+            children: jsx(IntakeModals, {
+                caseObj,
+                engine,
+                onDone: finishIntake
+            })
+        });
+    }
+
     return jsxs("section", {
         className: "mm-ccs-root ccs-workspace",
         "aria-label": "CCS case workspace",
@@ -2053,7 +2395,7 @@ function CaseWorkspace({
                         children: jsxs("button", {
                             type: "button",
                             className: "ccs-btn ccs-btn-subtle",
-                            onClick: () => setBackOpen(true),
+                            onClick: requestBack,
                             children: [jsx(ArrowLeftIcon, { size: 14, "aria-hidden": "true" }), " Case list"]
                         })
                     }),
