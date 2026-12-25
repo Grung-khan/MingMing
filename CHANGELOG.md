@@ -6,15 +6,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+---
+
+## [0.16.0] - 2026-12-25
+
 ### Added
 
 - **CCS case banks (Step 3-style).** New `ccs` content type/adapter: import a single-file CCS SQLite bank (`manifest.json` + `ccs.db`) through normal Resources ZIP import, browse imported CCS resources/cases in the Clinical Case Simulations tab, run timed/untimed cases with order entry, chart/results, vitals, PE, location flow, and a debrief/summary view. Exam-run flow is supported from case metadata (`exam_case_ids`/`exam_minutes`) with persisted exam progress.
 
+### Changed
+
+- Home/sidebar CCS entry renamed to Clinical Case Simulations / Clinical Cases and uses the stethoscope icon.
+- CCS resource cards show manifest icon, tags, description, publisher, and systems/cases counts.
+
+### Fixed
+
+- CCS catalog persistence/registration on restart (async catalog load + manifest-backed registration).
+- CCS backup restore now rescopes CCS progress/active/exam keys correctly.
+- CCS case search includes patient name and alias-equivalent result rows are visible.
+
 ### Docs
 
 - Added CCS case-bank schema reference: `docs/CCS_CASE_DATABASE.md`.
+- Published CCS schema in the releases repo docs.
 
----
+### Downloads
+
+| Platform | File | Download |
+|---|---|---|
+| Android | `MingMing-0.16.0.apk` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.16.0/MingMing-0.16.0.apk) |
+| Windows | `MingMing_0.16.0_x64-setup.exe` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.16.0/MingMing_0.16.0_x64-setup.exe) |
+| Linux (deb) | `MingMing_0.16.0_amd64.deb` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.16.0/MingMing_0.16.0_amd64.deb) |
+| Linux (rpm) | `MingMing-0.16.0-1.x86_64.rpm` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.16.0/MingMing-0.16.0-1.x86_64.rpm) |
+| Linux arm64 (deb) | `MingMing_0.16.0_arm64.deb` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.16.0/MingMing_0.16.0_arm64.deb) |
 
 ## [0.15.4] - 2026-12-24
 
