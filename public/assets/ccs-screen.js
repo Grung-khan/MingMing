@@ -8,7 +8,7 @@
 // Exports: default (CCSScreen)
 // ----------------------------------------------------------------
 
-import { r as React, b as jsxRuntime, aX as ArrowLeftIcon, be as PlayIcon, aK as BrainIcon, bh as DatabaseIcon, aQ as ChevronRightIcon } from "./vendor.js";
+import { r as React, b as jsxRuntime, aX as ArrowLeftIcon, be as PlayIcon, aK as BrainIcon, bh as DatabaseIcon, aQ as ChevronRightIcon, z as StethoscopeIcon } from "./vendor.js";
 import { NAV_MODES } from "./screen-modes.js";
 import { toastApi } from "./toast.js";
 import { logger } from "./logger.js";
@@ -261,7 +261,7 @@ function ExamSummary({ cases, examRun, onClose }) {
     const band = average >= 80 ? "is-good" : average >= 60 ? "is-mid" : "is-low";
     return jsxs("div", { className: "h-full flex flex-col overflow-hidden mm-tab-root bg-[var(--bg-primary)]", children: [
         jsx(TabPageHeader, {
-            icon: jsx(BrainIcon, { size: 20 }),
+            icon: jsx(StethoscopeIcon, { size: 20 }),
             title: "Exam summary",
             subtitle: `${scored.length} of ${rows.length} cases completed`,
             onBack: onClose
@@ -870,7 +870,7 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
             jsx(TabPageHeader, {
                 icon: selectedBank.iconUrl
                     ? jsx("img", { src: selectedBank.iconUrl, alt: "", "data-no-intercept": "true", style: { width: 20, height: 20, objectFit: "contain", borderRadius: 4 } })
-                    : jsx(BrainIcon, { size: 20 }),
+                    : jsx(StethoscopeIcon, { size: 20 }),
                 title: selectedBank.title,
                 subtitle: "Choose a case to begin the simulation",
                 onBack: () => { setSelectedBankId(""); setCaseQuery(""); setSystemFilter(""); setLocFilter(""); setCases([]); setSystems([]); setExamMeta({ ids: [], minutes: [] }); setExamRun(null); setError(""); },
@@ -994,9 +994,9 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
     // Resource cards (default)
     return jsxs("div", { className: "h-full flex flex-col overflow-hidden mm-tab-root bg-[var(--bg-primary)]", children: [
         jsx(TabPageHeader, {
-            icon: jsx(BrainIcon, { size: 20 }),
-            title: "CCS",
-            subtitle: "Step 3 clinical case simulations",
+            icon: jsx(StethoscopeIcon, { size: 20 }),
+            title: "Clinical Case Simulations",
+            subtitle: "USMLE Step 3 Style CCS Exams.",
             onBack,
             actions: jsx("div", { className: "mm-tab-header-search", children:
                 jsx(TabSearchBar, { value: bankQuery, onChange: e => setBankQuery(e.target.value), placeholder: "Search CCS resources..." })
