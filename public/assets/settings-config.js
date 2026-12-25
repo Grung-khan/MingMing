@@ -311,7 +311,7 @@ const databaseRegistry = (() => {
             engineInitialized = true;
         },
 
-        async registerLocalDatabase(name) {
+        async registerLocalDatabase(name, manifestHint = null) {
             await this.initialize();
             name = String(name || "").replace(/^local:/, "").trim();
             if (!name) throw new Error("registerLocalDatabase: name is required");
@@ -321,16 +321,24 @@ const databaseRegistry = (() => {
             // resource's identity when the folder carries one. Discovery
             // (Rust list_local_databases, lenient) attaches it verbatim to
             // window.__LOCAL_RESOURCES__; comparing canonical ids because the
-            // folder name and the catalog id agree there. No manifest = the
-            // legacy name-sniffing below, byte-identical to before.
+            // folder name and the catalog id agree there. Fall back to the
+            // persisted imported catalog so a caller that has not awaited
+            // discovery yet still gets the right type/adapter/primaryDb.
             const findManifestForResource = (resName) => {
+                if (manifestHint && typeof manifestHint === "object" && !Array.isArray(manifestHint)) {
+                    return manifestHint;
+                }
                 const canonical = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
                 const wanted = canonical(resName);
-                const list = Array.isArray(window.__LOCAL_RESOURCES__) ? window.__LOCAL_RESOURCES__ : [];
-                for (const res of list) {
-                    if (res.manifest && typeof res.manifest === "object" &&
-                        (canonical(res.id) === wanted || canonical(res.name) === wanted)) {
-                        return res.manifest;
+                const sources = [];
+                if (Array.isArray(window.__LOCAL_RESOURCES__)) sources.push(window.__LOCAL_RESOURCES__);
+                try { sources.push(readImportedResources()); } catch (_) {}
+                for (const list of sources) {
+                    for (const res of Array.isArray(list) ? list : []) {
+                        if (res && res.manifest && typeof res.manifest === "object" &&
+                            (canonical(res.id) === wanted || canonical(res.name) === wanted)) {
+                            return res.manifest;
+                        }
                     }
                 }
                 return null;
@@ -360,11 +368,29 @@ const databaseRegistry = (() => {
             }
 
             if (databaseConfigs.has(id)) {
-                registeredPoolId && Xe.info("Content db path re-registered", {
+                const existingConfig = databaseConfigs.get(id);
+                const existingManifest = existingConfig && existingConfig.manifest && typeof existingConfig.manifest === "object"
+                    ? existingConfig.manifest
+                    : null;
+                // Keep a previously registered config unless it was built
+                // without a manifest (or with a different one) and manifest
+                // discovery now has the authoritative identity. Without this
+                // an early registration poisoned the config for the session
+                // (e.g. a CCS bank cached as a generic question bank).
+                const sameManifest = !manifest || (existingManifest && JSON.stringify(existingManifest) === JSON.stringify(manifest));
+                if (sameManifest) {
+                    registeredPoolId && Xe.info("Content db path re-registered", {
+                        dbId: id,
+                        poolId: registeredPoolId
+                    }, "databaseRegistry");
+                    return id;
+                }
+                Xe.info("Rebuilding local database config with manifest", {
                     dbId: id,
-                    poolId: registeredPoolId
+                    previousType: existingConfig?.type,
+                    type: manifest.type,
+                    adapter: manifest.adapter
                 }, "databaseRegistry");
-                return id;
             }
 
             // VisualDX is deliberately NOT registered here: it is not a SQLite

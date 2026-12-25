@@ -13,7 +13,7 @@ import { NAV_MODES } from "./screen-modes.js";
 import { toastApi } from "./toast.js";
 import { logger } from "./logger.js";
 import { safeLocalStorage as at } from "./helpers.js";
-import { unifiedDatabaseService as db } from "./settings-config.js";
+import { unifiedDatabaseService as db, loadCatalogResources } from "./settings-config.js";
 import { TabPageHeader, TabSearchBar, TabCountLine, TabEmptyState } from "./shared-components.js";
 import createCCSEngine, { LOCATIONS } from "./ccs-engine.js";
 import CaseWorkspace, { IntakeModals, FormattedText } from "./ccs-case-view.js";
@@ -44,7 +44,9 @@ function readLocalResources() {
         const fromStorage = asArray(list);
         const fromWindow = asArray(typeof window !== "undefined" ? window.__LOCAL_RESOURCES__ : null);
         const byId = new Map();
-        for (const r of [...fromStorage, ...fromWindow]) {
+        // Live catalog entries carry the authoritative manifest; let them win
+        // over any stale persisted imported copy for the same id.
+        for (const r of [...fromWindow, ...fromStorage]) {
             const id = String(r?.id || r?.resourceId || r?.manifest?.resourceId || "").trim();
             if (!id) continue;
             if (!byId.has(id)) byId.set(id, r);
@@ -117,18 +119,11 @@ async function ensureRegistered(resource) {
     if (!resourceId) return { id: null, resourceId, error: "Missing resource id" };
     const configId = resourceId.startsWith("local:") ? resourceId : `local:${resourceId}`;
     try {
-        const existing = typeof db.getDatabase === "function" ? db.getDatabase(configId) : null;
-        if (existing) {
-            logger.info("CCS: resource already registered", { resourceId, configId }, LOG);
-            return { id: configId, resourceId, already: true };
-        }
-    } catch (err) {
-        logger.warn("CCS: getDatabase check failed", { resourceId, configId, error: String(err?.message || err) }, LOG);
-    }
-    try {
         if (typeof db.registerLocalDatabase === "function") {
             logger.info("CCS: registering local database", { resourceId, configId }, LOG);
-            const registered = await db.registerLocalDatabase(resourceId);
+            // Pass the manifest directly so registration never depends on
+            // window.__LOCAL_RESOURCES__ having been populated first.
+            const registered = await db.registerLocalDatabase(resourceId, resource?.manifest || null);
             const finalId = String(registered || configId);
             logger.info("CCS: registered local database", { resourceId, configId: finalId }, LOG);
             return { id: finalId, resourceId, registered: true };
@@ -228,6 +223,17 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
         setLoadingBanks(true); setError("");
         logger.info("CCS: loading banks", {}, LOG);
         try {
+            // CCS is often the first tab opened after launch (or after a
+            // restart), so nothing has run catalog discovery yet. Await it
+            // before reading resources; a catalog failure falls back to the
+            // localStorage/window snapshot below.
+            try {
+                if (typeof loadCatalogResources === "function") {
+                    await loadCatalogResources();
+                }
+            } catch (err) {
+                logger.warn("CCS: catalog load failed; using cached resources", { error: String(err?.message || err) }, LOG);
+            }
             const all = readLocalResources().filter(isCCSResource);
             logger.info("CCS: CCS resources found", { count: all.length, ids: all.map(r => r?.id || r?.name || r?.manifest?.resourceId).filter(Boolean) }, LOG);
             const out = [];
