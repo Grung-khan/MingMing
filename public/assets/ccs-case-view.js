@@ -733,7 +733,7 @@ function IntakeModals({ caseObj, engine, onDone }) {
             children: jsxs("div", {
                 className: "ccs-intake",
                 children: [
-                    jsx("p", { className: "ccs-intake-meta", children: `${clockText} · ${engine.LOCATIONS[caseObj.loc] || caseObj.loc}` }),
+                    jsx("p", { className: "ccs-intake-meta ccs-mono", children: `${clockText} · ${engine.LOCATIONS[caseObj.loc] || caseObj.loc}` }),
                     jsx("div", { className: "ccs-intake-body", children: jsx(FormattedText, { text: caseObj.vig }) })
                 ]
             })
@@ -760,9 +760,9 @@ function IntakeModals({ caseObj, engine, onDone }) {
             children: jsxs("div", {
                 className: "ccs-intake",
                 children: [
-                    jsx("p", { className: "ccs-intake-meta", children: clockText }),
+                    jsx("p", { className: "ccs-intake-meta ccs-mono", children: clockText }),
                     jsx("table", {
-                        className: "ccs-vital-table",
+                        className: "ccs-vital-table ccs-mono",
                         children: jsx("tbody", {
                             children: rows.map(([label, value, unit]) => jsxs("tr", {
                                 className: vitalOutOfRange(label, value) ? "ccs-abnormal-row" : "",
@@ -788,7 +788,7 @@ function IntakeModals({ caseObj, engine, onDone }) {
         children: jsxs("div", {
             className: "ccs-intake",
             children: [
-                jsx("p", { className: "ccs-intake-meta", children: clockText }),
+                jsx("p", { className: "ccs-intake-meta ccs-mono", children: clockText }),
                 jsx("div", { className: "ccs-intake-body", children: jsx(FormattedText, { text: caseObj.hx || "No initial history recorded." }) })
             ]
         })
@@ -1915,7 +1915,7 @@ function CaseWorkspace({
             const intakeExtra = caseObj.vx || "";
             const vitalsHistory = Array.isArray(st.vitalsHistory) ? st.vitalsHistory : [];
             const renderVitalTable = (rowsToShow, extraText) => jsx("div", {
-                className: "ccs-vitals-card",
+                className: "ccs-vitals-card ccs-mono",
                 children: jsxs("table", {
                     className: "ccs-vital-table",
                     children: jsx("tbody", {
@@ -1937,7 +1937,7 @@ function CaseWorkspace({
                 children: [
                     jsx("h4", { children: "Vitals trend" }),
                     jsx("div", {
-                        className: "ccs-table-wrap",
+                        className: "ccs-table-wrap ccs-mono",
                         children: jsxs("table", {
                             className: "ccs-table",
                             children: [
@@ -2119,13 +2119,19 @@ function CaseWorkspace({
                         ]
                     }),
                     jsxs("div", {
-                        className: "ccs-clock-line",
+                        className: "ccs-clock-line ccs-mono",
                         children: [
                             jsx("span", { className: "ccs-muted ccs-small", children: "Patient clock:" }),
                             jsx("strong", { children: clockText }),
                             jsx("span", { className: "ccs-location-pill", children: engine.LOCATIONS[st.loc] || st.loc })
                         ]
-                    })
+                    }),
+                    phase === "run" ? jsx("button", {
+                        type: "button",
+                        className: "ccs-btn ccs-btn-danger-subtle",
+                        onClick: requestEnd,
+                        children: [jsx(TrashIcon, { size: 14, "aria-hidden": "true" }), " End Case Now"]
+                    }) : null
                 ]
             })
         ]
@@ -2174,7 +2180,7 @@ function CaseWorkspace({
                 className: "ccs-ws-side",
                 children: [
                     jsxs("div", {
-                        className: "ccs-summary-box",
+                        className: "ccs-summary-box ccs-mono",
                         children: [
                             jsx("h3", { children: "Patient" }),
                             jsxs("p", {
@@ -2495,26 +2501,6 @@ function CaseWorkspace({
             finalBanner,
             nav,
             body,
-            jsxs("footer", {
-                className: "ccs-ws-foot",
-                children: [
-                    jsx("div", {
-                        className: "ccs-ws-foot-left",
-                        children: jsxs("button", {
-                            type: "button",
-                            className: "ccs-btn ccs-btn-subtle",
-                            onClick: requestBack,
-                            children: [jsx(ArrowLeftIcon, { size: 14, "aria-hidden": "true" }), " Case list"]
-                        })
-                    }),
-                    phase === "run" ? jsx("button", {
-                        type: "button",
-                        className: "ccs-btn ccs-btn-danger-subtle",
-                        onClick: requestEnd,
-                        children: [jsx(TrashIcon, { size: 14, "aria-hidden": "true" }), " End Case Now"]
-                    }) : null
-                ]
-            }),
             peOpen ? jsx(PEDialog, {
                 engine,
                 getState: () => stateRef.current,
