@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ---
 
-## [0.16.0] - 2026-12-25
+## [0.16.0] - 2026-12-26
 
 ### Added
 
@@ -18,17 +18,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 - Home/sidebar CCS entry renamed to Clinical Case Simulations / Clinical Cases and uses the stethoscope icon.
 - CCS resource cards show manifest icon, tags, description, publisher, and systems/cases counts.
+- CCS workspace: single top bar (no duplicate session/footer bars), simulated patient clock in Obtain Results and bottom-left status, real elapsed/remaining time bottom-right, location shown in Change Location button, Lucide action icons (stethoscope/clipboard-list/flask-conical/map-pin), and single-viewport layout (panels scroll internally).
+- CCS case cards redesigned: vignette-first, small monospace patient line below, score pill only after an attempt (assisted labelled); removed "New"/yield badges and bold name heading.
+- Patient/case content (intake, vitals, notes, results, order/tx tables, timeline) renders in monospace.
 
 ### Fixed
 
 - CCS catalog persistence/registration on restart (async catalog load + manifest-backed registration).
 - CCS backup restore now rescopes CCS progress/active/exam keys correctly.
 - CCS case search includes patient name and alias-equivalent result rows are visible.
+- Timed manual End Case now sets a final-orders deadline and auto-expires correctly; final-phase restore preserves remaining final window.
+- "See patient later / as needed" advances when no modeled case end exists.
+- CCS case-list open no longer flashes "No cases found"/wrong icon; case loading uses a single fetch with in-flight schema dedupe.
+- FTS search fallback no longer mutates cached adapter schema state; case-list filters pushed into SQL.
+- Stranded exam runs are sanitized against loaded cases; exam stored results trimmed (no dxk leak, id-only review lists, capped log).
+- Session chrome padding strip removed when top bar is hidden (`chromeHidden` main padding + legacy 1rem cancel on CCS root).
 
 ### Docs
 
 - Added CCS case-bank schema reference: `docs/CCS_CASE_DATABASE.md`.
 - Published CCS schema in the releases repo docs.
+- Added StartTest parity review/plan: `docs/superpowers/plans/2026-12-26-ccs-starttest-parity-plan.md`.
 
 ### Downloads
 
