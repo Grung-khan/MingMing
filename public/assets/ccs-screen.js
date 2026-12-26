@@ -17,7 +17,7 @@ import { unifiedDatabaseService as db, loadCatalogResources } from "./settings-c
 import { TabPageHeader, TabSearchBar, TabCountLine, TabEmptyState } from "./shared-components.js";
 import createCCSEngine, { LOCATIONS, clock } from "./ccs-engine.js";
 import CaseWorkspace, { CaseDebrief } from "./ccs-case-view.js";
-import { createCCSProgress } from "./ccs-progress.js";
+import { createCCSProgress, displayScoreForRow } from "./ccs-progress.js";
 
 const jsx = jsxRuntime.jsx;
 const jsxs = jsxRuntime.jsxs;
@@ -528,6 +528,30 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
         return () => { alive = false; };
     }, [selectedBankId, caseReloadNonce]);
 
+    // Sanitize a stored exam run against the loaded case list: if the run's
+    // current case id is no longer in this bank, advance to the next id that
+    // is present (persisting the correction), or mark the run complete when
+    // no remaining id is present so the summary route takes over instead of
+    // stranding the user on a missing case. Runs only once after the
+    // corrected run is set: the new index is either present or complete.
+    React.useEffect(() => {
+        if (!progress || !examRun || loadingCases || !cases.length) return;
+        const ids = Array.isArray(examRun.ids) ? examRun.ids.map(String) : [];
+        if (!ids.length) return;
+        const index = Math.max(0, Number(examRun.index) || 0);
+        if (index >= ids.length) return;
+        const validIds = new Set(cases.map(c => String(c.id)));
+        if (validIds.has(ids[index])) return;
+        let nextIndex = ids.length;
+        for (let i = index + 1; i < ids.length; i += 1) {
+            if (validIds.has(ids[i])) { nextIndex = i; break; }
+        }
+        const corrected = { ...examRun, ids, index: nextIndex };
+        logger.warn("CCS: exam run index pointed at a missing case; advancing", { bankId: selectedBankId, from: ids[index], toIndex: nextIndex }, LOG);
+        try { progress.saveExam(corrected); } catch (err) { logger.warn("CCS: failed to persist corrected exam run", { bankId: selectedBankId, error: String(err?.message || err) }, LOG); }
+        setExamRun(corrected);
+    }, [progress, examRun, cases, loadingCases, selectedBankId]);
+
     const dq = useDebounced(caseQuery, 180);
     const filteredBanks = React.useMemo(() => {
         const needle = String(bankQuery || "").trim().toLowerCase();
@@ -631,7 +655,6 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                 sys: caseObj.sys || caseObj.system || "",
                 pt: Array.isArray(caseObj.pt) ? caseObj.pt : [],
                 dx: caseObj.dx || "",
-                dxk: caseObj.dxk || "",
                 tp: caseObj.tp || "",
                 clinicalReview: caseObj.clinicalReview || null,
                 furtherReading: Array.isArray(caseObj.furtherReading) ? caseObj.furtherReading : []
@@ -641,6 +664,25 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
             // clock start (never an answer field), so times and names render.
             const eng = selected.engine;
             const rev = payload.review && typeof payload.review === "object" ? payload.review : {};
+            // Stored review stays lean: the close-the-loop lists are kept as
+            // plain order id strings (CaseDebrief's orderList resolves ids
+            // through the saved orderNames), not full order objects.
+            const toIdList = (list) => (Array.isArray(list) ? list : [])
+                .map((entry) => {
+                    if (entry == null) return "";
+                    if (typeof entry === "string") return entry;
+                    return entry.id != null ? String(entry.id) : "";
+                })
+                .filter(Boolean);
+            const trimmedReview = payload.review && typeof payload.review === "object" ? {
+                priorities: Array.isArray(rev.priorities) ? rev.priorities : [],
+                updates: Array.isArray(rev.updates) ? rev.updates : [],
+                response: rev.response && typeof rev.response === "object" ? rev.response : null,
+                unread: toIdList(rev.unread),
+                pending: toIdList(rev.pending),
+                unavailable: toIdList(rev.unavailable),
+                active: toIdList(rev.active)
+            } : null;
             const orderNames = {};
             const collectNames = (list) => {
                 for (const o of (Array.isArray(list) ? list : [])) {
@@ -657,10 +699,10 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                 dxOk,
                 dx: payload.state?.dx || payload.dx || "",
                 at: now,
-                review: payload.review || null,
+                review: trimmedReview,
                 state: {
                     dx: payload.state?.dx || payload.dx || "",
-                    log: Array.isArray(payload.state?.log) ? payload.state.log : [],
+                    log: (Array.isArray(payload.state?.log) ? payload.state.log : []).slice(-200),
                     t: payload.state?.t || 0,
                     c: { id: caseId, st: Number(caseObj.st) || 480 }
                 },
@@ -962,7 +1004,7 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                 jsx("div", { className: "ccs-grid", children: filteredCases.map(c => {
                     const y = yieldBadge(c.rank);
                     const row = progress ? progress.getCase(c.id) : null;
-                    const best = row && (row.best ?? row.bestAssisted);
+                    const display = displayScoreForRow(row);
                     return jsxs("button", {
                         type: "button",
                         className: "ccs-case-card",
@@ -972,7 +1014,7 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                             jsxs("div", { className: "ccs-case-card-top", children: [
                                 jsx("span", { className: "ccs-case-rank", children: `#${c.rank || "—"}` }),
                                 jsx("span", { className: `ccs-yield ${y.cls}`, title: "Practice priority, not exam frequency", children: y.text }),
-                                best != null ? jsx("span", { className: "ccs-score-pill", children: `${best}%` }) : jsx("span", { className: "ccs-score-pill is-new", children: "New" })
+                                display ? jsx("span", { className: "ccs-score-pill", ...(display.assisted ? { title: "Best score with hints (assisted)" } : {}), children: display.assisted ? `${display.score}% assisted` : `${display.score}%` }) : jsx("span", { className: "ccs-score-pill is-new", children: "New" })
                             ] }),
                             jsxs("div", { className: "ccs-case-meta", children: [
                                 jsx("span", { className: "ccs-pill", children: c.locationLabel }),

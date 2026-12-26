@@ -9,7 +9,8 @@
 // The `__` separator keeps the bank id intact when a backup rescopes the
 // leading user id (ui-components rescopeUserKey).
 //
-// Exports: createCCSProgress, getCCSStorageKeys, getAllCCSProgress
+// Exports: createCCSProgress, getCCSStorageKeys, getAllCCSProgress,
+//          displayScoreForRow
 // Imports: constants.js (LS_KEYS), helpers.js (safeLocalStorage),
 //          platform.js (getProgressScopeId), logger.js
 // Used by: ccs-screen.js, tests
@@ -183,6 +184,23 @@ function recomputeMeta(rows, previous) {
         updatedAt: Date.now(),
         ...(previous && typeof previous === "object" ? {} : {})
     };
+}
+
+/**
+ * The score to display for a case row. An unassisted best (hints === 0) wins;
+ * only when none exists does the assisted best show, flagged `assisted` so
+ * callers label it instead of silently mixing the two. Null when the row
+ * carries no usable finite score.
+ */
+export function displayScoreForRow(row) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) return null;
+    if (typeof row.best === "number" && Number.isFinite(row.best)) {
+        return { score: row.best, assisted: false };
+    }
+    if (typeof row.bestAssisted === "number" && Number.isFinite(row.bestAssisted)) {
+        return { score: row.bestAssisted, assisted: true };
+    }
+    return null;
 }
 
 /**
