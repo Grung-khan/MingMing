@@ -48,10 +48,13 @@ function makeLocalStorage() {
   };
 }
 
-const envState = { db: null, queries: 0 };
+const envState = { db: null, queries: 0, capturedQueries: [], ftsAttempts: 0, failFtsTimes: 0 };
 
-function installEnv(db) {
+function installEnv(db, options = {}) {
   envState.db = db;
+  envState.capturedQueries = [];
+  envState.ftsAttempts = 0;
+  envState.failFtsTimes = options.failFtsTimes ?? 0;
   globalThis.localStorage = makeLocalStorage();
   globalThis.window = {
     __TAURI__: {
@@ -60,6 +63,13 @@ function installEnv(db) {
           if (cmd === 'db_query') {
             envState.queries += 1;
             const { sql, params } = args.req;
+            envState.capturedQueries.push({ sql, params: params ? [...params] : [] });
+            if (sql.includes('CasesFts MATCH')) {
+              envState.ftsAttempts += 1;
+              if (envState.ftsAttempts <= envState.failFtsTimes) {
+                throw new Error('simulated FTS MATCH failure');
+              }
+            }
             const stmt = envState.db.prepare(sql);
             return params && params.length ? stmt.all(...params) : stmt.all();
           }
@@ -68,6 +78,13 @@ function installEnv(db) {
       },
     },
   };
+}
+
+function summaryQuery() {
+  const found = envState.capturedQueries.filter(
+    q => q.sql.includes('FROM Cases') && q.sql.includes('patient_name')
+  );
+  return found.at(-1);
 }
 
 let adapterModule;
@@ -407,4 +424,99 @@ test('bad schema, counts, JSON and payload identity are rejected with a clear er
   await expectSchemaError({ examMinutes: '[]' });
   await expectSchemaError({ badCaseJson: true }, 'getCCSCase');
   await expectSchemaError({ badOrderJson: true }, 'getCCSOrders');
+});
+
+test('getCCSCases pushes system/location/query/limit into bound summary SQL', async () => {
+  const db = buildFixture();
+  try {
+    installEnv(db);
+    const { CCSAdapter } = await loadAdapter();
+    const adapter = new CCSAdapter();
+
+    envState.capturedQueries.length = 0;
+    const combined = await adapter.getCCSCases(CONFIG, {
+      system: 'cardiology',
+      location: 'ED',
+      query: 'Placeholder Patient 1',
+      limit: 5,
+    });
+    assert.deepEqual(combined.cases.map(c => c.id), ['case-1']);
+
+    let q = summaryQuery();
+    assert.ok(q, 'summary query captured');
+    assert.match(q.sql, /WHERE system = \? COLLATE NOCASE/);
+    assert.match(q.sql, /location = \? COLLATE NOCASE/);
+    assert.match(
+      q.sql,
+      /\(id LIKE \? COLLATE NOCASE OR patient_name LIKE \? COLLATE NOCASE OR system LIKE \? COLLATE NOCASE OR location LIKE \? COLLATE NOCASE OR vignette LIKE \? COLLATE NOCASE\)/
+    );
+    assert.match(q.sql, /ORDER BY rank ASC, id ASC LIMIT \?/);
+    const like = '%Placeholder Patient 1%';
+    assert.deepEqual(q.params, ['cardiology', 'ED', like, like, like, like, like, 5]);
+
+    const selectList = q.sql.slice(q.sql.indexOf('SELECT') + 'SELECT'.length, q.sql.indexOf(' FROM Cases'));
+    for (const forbidden of ['diagnosis', 'payload_json', 'search_text']) {
+      assert.doesNotMatch(selectList, new RegExp(forbidden), `summary SELECT must not include ${forbidden}`);
+      assert.doesNotMatch(q.sql, new RegExp(forbidden), `summary query must not reference ${forbidden}`);
+    }
+
+    envState.capturedQueries.length = 0;
+    const alias = await adapter.getCCSCases(CONFIG, { loc: 'office', search: 'synthetic', limit: 1.9 });
+    assert.deepEqual(alias.cases.map(c => c.id), ['case-2']);
+    q = summaryQuery();
+    assert.ok(q, 'alias summary query captured');
+    assert.match(q.sql, /WHERE location = \? COLLATE NOCASE/);
+    assert.doesNotMatch(q.sql, /system = \?/);
+    assert.match(q.sql, /LIMIT \?/);
+    assert.deepEqual(q.params, ['office', '%synthetic%', '%synthetic%', '%synthetic%', '%synthetic%', '%synthetic%', 1]);
+
+    envState.capturedQueries.length = 0;
+    const limited = await adapter.getCCSCases(CONFIG, { query: 'Synthetic vignette', limit: 1 });
+    assert.deepEqual(limited.cases.map(c => c.id), ['case-1']);
+    q = summaryQuery();
+    assert.ok(q, 'limited summary query captured');
+    assert.match(q.sql, /ORDER BY rank ASC, id ASC LIMIT \?/);
+    assert.equal(q.params.at(-1), 1);
+
+    envState.capturedQueries.length = 0;
+    const all = await adapter.getCCSCases(CONFIG);
+    assert.deepEqual(all.cases.map(c => c.id), ['case-1', 'case-2']);
+    q = summaryQuery();
+    assert.ok(q, 'unfiltered summary query captured');
+    assert.doesNotMatch(q.sql, /WHERE/);
+    assert.doesNotMatch(q.sql, /LIMIT/);
+    assert.deepEqual(q.params, []);
+  } finally {
+    db.close();
+  }
+});
+
+test('FTS MATCH failure falls back to LIKE for that call without flipping cached hasFts', async () => {
+  const db = buildFixture();
+  try {
+    installEnv(db, { failFtsTimes: 1 });
+    const { CCSAdapter } = await loadAdapter();
+    const adapter = new CCSAdapter();
+
+    const first = await adapter.search(CONFIG, 'heart');
+    assert.deepEqual(first.map(c => c.id), ['case-1'], 'LIKE fallback serves the failed FTS call');
+    assert.equal(envState.ftsAttempts, 1);
+    assert.ok(
+      envState.capturedQueries.some(q => q.sql.includes('search_text LIKE')),
+      'LIKE fallback query ran for the failed call'
+    );
+
+    const info = await adapter._validateSchema(CONFIG);
+    assert.equal(info.hasFts, true, 'cached schema info must not be mutated by an FTS failure');
+
+    const second = await adapter.search(CONFIG, 'heart');
+    assert.deepEqual(second.map(c => c.id), ['case-1']);
+    assert.equal(envState.ftsAttempts, 2, 'second call retries the FTS path');
+
+    const infoAfter = await adapter._validateSchema(CONFIG);
+    assert.equal(infoAfter, info, 'second search reuses the same cached schema info');
+    assert.equal(infoAfter.hasFts, true);
+  } finally {
+    db.close();
+  }
 });
