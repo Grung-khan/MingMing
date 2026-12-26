@@ -303,38 +303,38 @@ export class CCSAdapter extends BaseSessionAdapter {
 
     async getCCSCases(config, opts = {}) {
         const info = await this._validateSchema(config);
-        const rows = rowsOf(await engineQuery(
-            info.dbId,
-            `SELECT ${SUMMARY_SELECT} FROM Cases ORDER BY rank ASC, id ASC`
-        ));
-        let cases = rows.map(summaryFromRow);
+        const options = opts && typeof opts === "object" ? opts : {};
+        const where = [];
+        const params = [];
 
-        if (opts && typeof opts === "object") {
-            if (opts.system != null && String(opts.system).trim() !== "") {
-                const wanted = String(opts.system).trim().toLowerCase();
-                cases = cases.filter((entry) => entry.system.toLowerCase() === wanted);
-            }
-            if (opts.location != null && String(opts.location).trim() !== "") {
-                const wanted = String(opts.location).trim().toLowerCase();
-                cases = cases.filter((entry) => entry.location.toLowerCase() === wanted);
-            } else if (opts.loc != null && String(opts.loc).trim() !== "") {
-                const wanted = String(opts.loc).trim().toLowerCase();
-                cases = cases.filter((entry) => entry.location.toLowerCase() === wanted);
-            }
-            const query = opts.query != null ? opts.query : opts.search;
-            if (query != null && String(query).trim() !== "") {
-                const needle = String(query).trim().toLowerCase();
-                cases = cases.filter((entry) =>
-                    entry.id.toLowerCase().includes(needle) ||
-                    (entry.patientName || "").toLowerCase().includes(needle) ||
-                    entry.system.toLowerCase().includes(needle) ||
-                    entry.location.toLowerCase().includes(needle) ||
-                    entry.vignette.toLowerCase().includes(needle)
-                );
-            }
-            const limit = Number(opts.limit);
-            if (Number.isFinite(limit) && limit > 0) cases = cases.slice(0, Math.floor(limit));
+        if (options.system != null && String(options.system).trim() !== "") {
+            where.push("system = ? COLLATE NOCASE");
+            params.push(String(options.system).trim());
         }
+        if (options.location != null && String(options.location).trim() !== "") {
+            where.push("location = ? COLLATE NOCASE");
+            params.push(String(options.location).trim());
+        } else if (options.loc != null && String(options.loc).trim() !== "") {
+            where.push("location = ? COLLATE NOCASE");
+            params.push(String(options.loc).trim());
+        }
+        const query = options.query != null ? options.query : options.search;
+        if (query != null && String(query).trim() !== "") {
+            const like = `%${String(query).trim()}%`;
+            where.push("(id LIKE ? COLLATE NOCASE OR patient_name LIKE ? COLLATE NOCASE OR system LIKE ? COLLATE NOCASE OR location LIKE ? COLLATE NOCASE OR vignette LIKE ? COLLATE NOCASE)");
+            params.push(like, like, like, like, like);
+        }
+
+        let sql = `SELECT ${SUMMARY_SELECT} FROM Cases`;
+        if (where.length) sql += ` WHERE ${where.join(" AND ")}`;
+        sql += " ORDER BY rank ASC, id ASC";
+        const limit = Number(options.limit);
+        if (Number.isFinite(limit) && limit > 0) {
+            sql += " LIMIT ?";
+            params.push(Math.floor(limit));
+        }
+        const rows = rowsOf(await engineQuery(info.dbId, sql, params));
+        const cases = rows.map(summaryFromRow);
 
         const systems = await this._systemsList(info);
         const title = this._title(info, config);
@@ -426,7 +426,8 @@ export class CCSAdapter extends BaseSessionAdapter {
             : 100;
 
         let rows = [];
-        if (info.hasFts) {
+        let useFts = Boolean(info.hasFts);
+        if (useFts) {
             const tokens = text.split(/\s+/).filter(Boolean);
             if (tokens.length) {
                 const match = tokens.map((token) => `"${token.replace(/"/g, '""')}"`).join(" ");
@@ -438,11 +439,11 @@ export class CCSAdapter extends BaseSessionAdapter {
                     ));
                 } catch {
                     rows = [];
-                    info.hasFts = false;
+                    useFts = false;
                 }
             }
         }
-        if (!info.hasFts) {
+        if (!useFts) {
             const like = `%${text}%`;
             rows = rowsOf(await engineQuery(
                 info.dbId,
@@ -453,6 +454,7 @@ export class CCSAdapter extends BaseSessionAdapter {
         return rows.map(summaryFromRow);
     }
 
+    // searchCCS is the capability alias for search (the platform-keys capability map references both).
     async searchCCS(config, query, limit) {
         return this.search(config, query, limit);
     }
