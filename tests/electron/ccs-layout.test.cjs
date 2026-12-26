@@ -55,11 +55,11 @@ test('no ccs-ws-foot footer remains in the case view or css', () => {
 test('.ccs-mono is defined and applied to patient detail surfaces', () => {
   assert.match(CSS, /\.ccs-mono\s*\{[^}]*ui-monospace/, '.ccs-mono defined with ui-monospace stack');
   assert.match(VIEW, /ccs-summary-box[^"]*ccs-mono/, 'patient summary box is monospace');
-  assert.match(VIEW, /ccs-clock-line[^"]*ccs-mono/, 'header clock line is monospace');
+  assert.match(VIEW, /ccs-status-bar[^"]*ccs-mono/, 'bottom status bar is monospace');
   assert.match(VIEW, /ccs-intake-meta[^"]*ccs-mono/, 'intake meta is monospace');
   assert.doesNotMatch(VIEW, /"ccs-intake-meta"/, 'no bare intake-meta class left without ccs-mono');
   assert.doesNotMatch(VIEW, /"ccs-summary-box"/, 'no bare summary-box class left without ccs-mono');
-  assert.doesNotMatch(VIEW, /"ccs-clock-line"/, 'no bare clock-line class left without ccs-mono');
+  assert.doesNotMatch(VIEW, /"ccs-status-bar"/, 'no bare status-bar class left without ccs-mono');
 });
 
 test('vital tables are monospace (intake, renderVitalTable cards, trend)', () => {
@@ -105,4 +105,91 @@ test('case card css: patient line rule present, card min-height reduced', () => 
   assert.match(CSS, /\.ccs-case-patient\s*\{[^}]*font-size:\s*12px[^}]*font-weight:\s*400/, 'patient line is small and non-bold');
   assert.match(CSS, /\.ccs-case-card\{[^}]*min-height:\s*150px/, 'card min-height is 150px');
   assert.doesNotMatch(CSS, /\.ccs-case-card\{[^}]*min-height:\s*190px/, 'old 190px min-height gone');
+});
+
+test('session root cancels legacy main 1rem top padding strip', () => {
+  assert.match(CSS, /\.ccs-root-session\{[^}]*padding:\s*0[^}]*margin-top:\s*-1rem/, 'ccs-root-session cancels the 1rem strip');
+});
+
+test('case content is monospace: .ccs-fmt and .ccs-table carry the mono stack', () => {
+  assert.match(CSS, /\.ccs-fmt\{[^}]*font-family:[^}]*ui-monospace/, '.ccs-fmt is monospace');
+  assert.match(CSS, /\.ccs-table\{[^}]*font-family:[^}]*ui-monospace/, '.ccs-table is monospace');
+});
+
+test('header timer/clock/location cluster is gone from case view and css', () => {
+  for (const dead of ['ccs-timer-group', 'ccs-timer-line', 'ccs-clock-line', 'ccs-location-pill']) {
+    assert.doesNotMatch(VIEW, new RegExp(dead), `${dead} gone from case-view JS`);
+    assert.doesNotMatch(CSS, new RegExp(`\\.${dead}(?![\\w-])`), `.${dead} gone from css`);
+  }
+});
+
+test('Change Location nav label is dynamic with the short location name', () => {
+  assert.match(VIEW, /office:\s*"Office"/, 'short map: office');
+  assert.match(VIEW, /ed:\s*"ED"/, 'short map: ed');
+  assert.match(VIEW, /ward:\s*"Ward"/, 'short map: ward');
+  assert.match(VIEW, /icu:\s*"ICU"/, 'short map: icu');
+  assert.match(VIEW, /home:\s*"Home"/, 'short map: home');
+  assert.match(VIEW, /locShort\s*=\s*locShortMap\[st\.loc\]\s*\|\|\s*engine\.LOCATIONS\[st\.loc\]\s*\|\|\s*st\.loc/, 'short label falls back to LOCATIONS then raw loc');
+  const navSlice = sliceBetween(VIEW, 'const nav =', 'const interrupt =', 'nav block');
+  assert.match(navSlice, /label:\s*`Change Location · \$\{locShort\}`/, 'nav location label interpolates locShort');
+  assert.doesNotMatch(navSlice, /label:\s*"Change Location"/, 'no static Change Location nav label');
+});
+
+test('Obtain Results nav label interpolates the simulated clock (clockText)', () => {
+  const navSlice = sliceBetween(VIEW, 'const nav =', 'const interrupt =', 'nav block');
+  assert.match(navSlice, /label:\s*`Obtain Results or See Patient Later · \$\{clockText\}`/, 'results label interpolates clockText');
+  assert.doesNotMatch(navSlice, /label:\s*"Obtain Results or See Patient Later"/, 'no static results nav label');
+  assert.match(VIEW, /const clockText\s*=\s*engine\.clock\(st\)/, 'clockText is engine.clock(st), computed before header/nav');
+  const clockIdx = VIEW.indexOf('const clockText');
+  const navIdx = VIEW.indexOf('const nav =');
+  assert.ok(clockIdx >= 0 && navIdx > clockIdx, 'clockText is in scope before the nav definition');
+});
+
+test('bottom status bar: left simulated clockText, right real Elapsed (+Remaining when timed), after body before dialogs', () => {
+  const statusSlice = sliceBetween(VIEW, 'const statusBar', 'const finalBanner', 'status bar block');
+  assert.match(statusSlice, /"ccs-status-bar ccs-mono"/, 'status bar footer carries mono class');
+  assert.match(statusSlice, /ccs-status-clock[^}]*clockText/, 'left span shows simulated clockText');
+  assert.match(statusSlice, /ccs-status-elapsed/, 'right span is the elapsed span');
+  assert.match(statusSlice, /Elapsed \$\{formatClockSeconds\(elapsedSec\)\}/, 'right span shows Elapsed real time');
+  assert.match(statusSlice, /Remaining \$\{formatClockSeconds\(remainingSec\)\}/, 'timed cases append Remaining');
+  assert.match(statusSlice, /st\.durationMinutes/, 'Remaining gated on durationMinutes');
+  assert.match(statusSlice, /remainingSec\s*<=\s*120/, 'warn gated on remaining <= 120');
+  assert.match(statusSlice, /is-warn/, 'warn class applied to right span');
+  assert.match(VIEW, /elapsedSec\s*=\s*st\.startedAt\s*\?\s*Math\.max\(0,\s*\(nowMs\s*-\s*st\.startedAt\)\s*\/\s*1000\)\s*:\s*0/, 'elapsedSec derived from startedAt/nowMs');
+  const wsBodyIdx = VIEW.indexOf('ccs-ws-body');
+  const statusIdx = VIEW.indexOf('ccs-status-bar');
+  const dialogIdx = VIEW.indexOf('peOpen ? jsx(PEDialog');
+  assert.ok(wsBodyIdx >= 0, 'ws-body marker found');
+  assert.ok(statusIdx > wsBodyIdx, 'status bar is after the ws-body render in source');
+  assert.ok(dialogIdx > statusIdx, 'status bar is before the dialogs in source');
+  const returnIdx = VIEW.indexOf('statusBar,');
+  assert.ok(returnIdx > dialogIdx - 2000, 'statusBar referenced in workspace return children');
+});
+
+test('nav icons: Stethoscope / ClipboardList / FlaskConical / MapPin, no Check or Clock in nav', () => {
+  assert.match(VIEW, /z as StethoscopeIcon/, 'vendor import: z as StethoscopeIcon');
+  assert.match(VIEW, /by as ClipboardListIcon/, 'vendor import: by as ClipboardListIcon');
+  assert.match(VIEW, /aT as FlaskConicalIcon/, 'vendor import: aT as FlaskConicalIcon');
+  const navSlice = sliceBetween(VIEW, 'const nav =', 'const interrupt =', 'nav block');
+  assert.match(navSlice, /StethoscopeIcon/, 'PE nav uses StethoscopeIcon');
+  assert.match(navSlice, /ClipboardListIcon/, 'orders nav uses ClipboardListIcon');
+  assert.match(navSlice, /FlaskConicalIcon/, 'results nav uses FlaskConicalIcon');
+  assert.match(navSlice, /MapPinIcon/, 'location nav keeps MapPinIcon');
+  assert.doesNotMatch(navSlice, /CheckIcon/, 'no CheckIcon in nav block');
+  assert.doesNotMatch(navSlice, /ClockIcon/, 'no ClockIcon in nav block');
+  assert.doesNotMatch(VIEW, /as CheckIcon/, 'CheckIcon import removed (unused)');
+  assert.doesNotMatch(VIEW, /as ClockIcon/, 'ClockIcon import removed (unused)');
+});
+
+test('single viewport desktop: ws-body hidden overflow, chart fills, panel scrolls internally', () => {
+  assert.match(CSS, /\.ccs-ws-body\{[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\)[^}]*overflow:\s*hidden/, 'ws-body overflow hidden with minmax row');
+  assert.match(CSS, /\.ccs-ws-main\{[^}]*display:\s*flex/, 'ws-main is a flex container');
+  assert.match(CSS, /\.ccs-chart\{[^}]*display:\s*flex[^}]*flex-direction:\s*column[^}]*min-height:\s*0/, 'chart fills as flex column');
+  assert.match(CSS, /\.ccs-tabpanel\{[^}]*flex:\s*1 1 auto[^}]*min-height:\s*0[^}]*display:\s*flex/, 'tabpanel flexes with min-height 0');
+  assert.match(CSS, /\.ccs-chart-panel\{[^}]*flex:\s*1 1 auto[^}]*overflow:\s*auto/, 'chart panel scrolls internally');
+  assert.match(CSS, /\.ccs-chart-panel\s*>\s*\.ccs-table-wrap\{[^}]*max-height:\s*none/, 'table wrap height cap removed');
+  assert.match(CSS, /\.ccs-ws-side\{[^}]*overflow-y:\s*auto/, 'side column scrolls internally');
+  assert.match(CSS, /\.ccs-ws-body\{overflow-y:\s*auto/, 'stacked layout at <=900px may scroll internally');
+  assert.match(CSS, /\.ccs-status-bar\{[^}]*flex:\s*0 0 auto[^}]*justify-content:\s*space-between/, 'status bar css present');
+  assert.match(CSS, /\.ccs-status-elapsed\.is-warn\{[^}]*color:\s*#c08a1a/, 'status warn css present');
 });

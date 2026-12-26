@@ -16,10 +16,11 @@ import {
     b as jsxRuntime,
     X as XIcon,
     aX as ArrowLeftIcon,
-    b0 as ClockIcon,
     b7 as MapPinIcon,
     a7 as AlertTriangleIcon,
-    B as CheckIcon,
+    z as StethoscopeIcon,
+    by as ClipboardListIcon,
+    aT as FlaskConicalIcon,
     an as ChevronDownIcon,
     aQ as ChevronRightIcon,
     c0 as CalendarIcon,
@@ -2100,42 +2101,17 @@ function CaseWorkspace({
                     jsx("span", { className: `ccs-mode-tag ${st.learningMode === "exam" ? "ccs-mode-exam" : "ccs-mode-practice"}`, children: `${st.learningMode === "exam" ? "Exam mode" : "Practice mode"}${Number(st.hints) > 0 ? " · assisted" : ""}` })
                 ]
             }),
-            jsxs("div", {
-                className: "ccs-timer-group",
-                children: [
-                    jsxs("div", {
-                        className: `ccs-timer-line${remainingSec <= 120 && st.durationMinutes ? " ccs-timer-warn" : ""}`,
-                        role: "timer",
-                        children: [
-                            jsx(ClockIcon, { size: 15, "aria-hidden": "true" }),
-                            st.durationMinutes
-                                ? jsxs(React.Fragment, {
-                                    children: [
-                                        jsx("span", { children: `${phase === "final" ? "Final orders" : "Time remaining"}:` }),
-                                        jsx("strong", { children: formatClockSeconds(remainingSec) })
-                                    ]
-                                })
-                                : jsx("span", { children: "Untimed practice case" })
-                        ]
-                    }),
-                    jsxs("div", {
-                        className: "ccs-clock-line ccs-mono",
-                        children: [
-                            jsx("span", { className: "ccs-muted ccs-small", children: "Patient clock:" }),
-                            jsx("strong", { children: clockText }),
-                            jsx("span", { className: "ccs-location-pill", children: engine.LOCATIONS[st.loc] || st.loc })
-                        ]
-                    }),
-                    phase === "run" ? jsx("button", {
-                        type: "button",
-                        className: "ccs-btn ccs-btn-danger-subtle",
-                        onClick: requestEnd,
-                        children: [jsx(TrashIcon, { size: 14, "aria-hidden": "true" }), " End Case Now"]
-                    }) : null
-                ]
-            })
+            phase === "run" ? jsx("button", {
+                type: "button",
+                className: "ccs-btn ccs-btn-danger-subtle",
+                onClick: requestEnd,
+                children: [jsx(TrashIcon, { size: 14, "aria-hidden": "true" }), " End Case Now"]
+            }) : null
         ]
     });
+
+    const locShortMap = { office: "Office", ed: "ED", ward: "Ward", icu: "ICU", home: "Home" };
+    const locShort = locShortMap[st.loc] || engine.LOCATIONS[st.loc] || st.loc;
 
     const nav = jsxs("nav", {
         className: "ccs-action-bar",
@@ -2146,23 +2122,23 @@ function CaseWorkspace({
                 onClick: () => enterPanel("pe"),
                 disabled: ending,
                 active: peOpen,
-                children: jsx(CheckIcon, { size: 20 })
+                children: jsx(StethoscopeIcon, { size: 20 })
             }),
             jsx(CcsIconButton, {
                 label: "Write Orders or Review Chart",
                 onClick: () => enterPanel("chart", chartTab),
                 active: panel === "chart",
                 badge: unreadCount ? unreadCount : null,
-                children: jsx(CheckIcon, { size: 20 })
+                children: jsx(ClipboardListIcon, { size: 20 })
             }),
             jsx(CcsIconButton, {
-                label: "Obtain Results or See Patient Later",
+                label: `Obtain Results or See Patient Later · ${clockText}`,
                 onClick: () => enterPanel("clock"),
                 disabled: ending,
-                children: jsx(ClockIcon, { size: 20 })
+                children: jsx(FlaskConicalIcon, { size: 20 })
             }),
             jsx(CcsIconButton, {
-                label: "Change Location",
+                label: `Change Location · ${locShort}`,
                 onClick: () => enterPanel("loc"),
                 disabled: ending,
                 children: jsx(MapPinIcon, { size: 20 })
@@ -2231,6 +2207,15 @@ function CaseWorkspace({
                     })
                 ]
             })
+        ]
+    });
+
+    const elapsedSec = st.startedAt ? Math.max(0, (nowMs - st.startedAt) / 1000) : 0;
+    const statusBar = jsxs("div", {
+        className: "ccs-status-bar ccs-mono",
+        children: [
+            jsx("span", { className: "ccs-status-clock", children: clockText }),
+            jsx("span", { className: `ccs-status-elapsed${st.durationMinutes && remainingSec <= 120 ? " is-warn" : ""}`, children: st.durationMinutes ? `Elapsed ${formatClockSeconds(elapsedSec)} · Remaining ${formatClockSeconds(remainingSec)}` : `Elapsed ${formatClockSeconds(elapsedSec)}` })
         ]
     });
 
@@ -2501,6 +2486,7 @@ function CaseWorkspace({
             finalBanner,
             nav,
             body,
+            statusBar,
             peOpen ? jsx(PEDialog, {
                 engine,
                 getState: () => stateRef.current,
