@@ -1116,6 +1116,14 @@ function CaseWorkspace({
                         fresh.startedAt = now - Math.max(0, durationMinutes * 60000 - remainSec * 1000);
                         if (fresh.phase === "final") fresh.finalDeadline = fresh.realDeadline;
                     }
+                    if (fresh.phase === "final") {
+                        const finalRemainingSec = Math.max(0, Number(snapshot.finalRemainingSec) || 0);
+                        if (finalRemainingSec > 0) {
+                            fresh.finalDeadline = now + finalRemainingSec * 1000;
+                        } else if (typeof engine.ensureFinalDeadline === "function") {
+                            engine.ensureFinalDeadline(fresh, now);
+                        }
+                    }
                 }
             } catch (err) {
                 logger.warn("CCS: could not restore active snapshot state", err, "CCS");
@@ -1147,6 +1155,24 @@ function CaseWorkspace({
     const [intakeDone, setIntakeDone] = React.useState(!!snapshot);
     const intakeActiveRef = React.useRef(!snapshot);
 
+    // Dialogs are separate booleans; opening one top-level dialog closes
+    // the others so at most one backdrop is ever stacked. flow/resultModal
+    // are only opened after their parent dialog has already closed
+    // (submitOrderInput / applyReevaluate / applyMove), so they are not
+    // routed through this helper with a "keep" of their own here.
+    const closeOtherDialogs = keep => {
+        if (keep !== "pe") setPeOpen(false);
+        if (keep !== "orderInput") setOrderInputOpen(false);
+        if (keep !== "reeval") setReevalOpen(false);
+        if (keep !== "loc") setLocOpen(false);
+        if (keep !== "back") setBackOpen(false);
+        if (keep !== "end") setEndOpen(false);
+        if (keep !== "switch") setSwitchPracticeOpen(false);
+        if (keep !== "cancel") setCancelTarget(null);
+        if (keep !== "flow") setFlow(null);
+        if (keep !== "result") setResultModal(null);
+    };
+
     const finishedRef = React.useRef(false);
     const saveTimerRef = React.useRef(null);
     const warnedSaveRef = React.useRef(false);
@@ -1165,13 +1191,18 @@ function CaseWorkspace({
         const snapshotState = st && typeof st === "object"
             ? { ...st, c: st.c && typeof st.c === "object" ? { id: st.c.id } : st.c }
             : st;
+        const nowSnap = Date.now();
+        const timed = Boolean(st.durationMinutes || durationMinutes);
         const snap = {
             caseId: caseObj.id,
             stateJson: JSON.stringify(snapshotState),
             durationMinutes: st.durationMinutes || durationMinutes || 0,
             learningMode: st.learningMode === "exam" ? "exam" : "practice",
-            realRemainingSec: (st.durationMinutes || durationMinutes) ? engine.remainingSeconds(st, Date.now()) : 0,
-            savedAt: Date.now()
+            realRemainingSec: timed ? engine.remainingSeconds(st, nowSnap) : 0,
+            finalRemainingSec: st.phase === "final" && timed
+                ? Math.max(0, Math.round(((st.finalDeadline || st.realDeadline || nowSnap) - nowSnap) / 1000))
+                : 0,
+            savedAt: nowSnap
         };
         const fn = callbacksRef.current.onSaveActive;
         if (typeof fn === "function") {
@@ -1307,6 +1338,7 @@ function CaseWorkspace({
 
     const enterPanel = (nextPanel, tab) => {
         if (nextPanel === "pe") {
+            closeOtherDialogs("pe");
             setPeOpen(true);
             return;
         }
@@ -1316,10 +1348,12 @@ function CaseWorkspace({
             return;
         }
         if (nextPanel === "clock") {
+            closeOtherDialogs("reeval");
             setReevalOpen(true);
             return;
         }
         if (nextPanel === "loc") {
+            closeOtherDialogs("loc");
             setLocOpen(true);
         }
     };
@@ -1551,11 +1585,19 @@ function CaseWorkspace({
     const applyReevaluate = ({ mode, delta }) => {
         const state = stateRef.current;
         const before = state.log.length;
+        const beforeT = state.t;
+        let needNoMove = false;
         if (mode === "next") {
             engine.advanceToNextResult(state);
         } else if (mode === "need") {
-            const end = Number.isFinite(state.c && state.c.end) ? state.c.end : state.t;
-            engine.advance(state, Math.max(0, end - state.t));
+            if (typeof engine.advanceAsNeeded === "function") {
+                engine.advanceAsNeeded(state);
+            } else if (Number.isFinite(state.c && state.c.end)) {
+                engine.advance(state, Math.max(0, state.c.end - state.t));
+            } else {
+                engine.advanceToNextResult(state);
+            }
+            if (state.t === beforeT) needNoMove = true;
         } else {
             engine.advance(state, delta);
         }
@@ -1574,6 +1616,8 @@ function CaseWorkspace({
                 title: "New Results & Updates",
                 entries
             });
+        } else if (needNoMove) {
+            toastApi.info("No further modeled results — use End Case when ready");
         } else {
             toastApi.info(`Clock advanced to ${engine.clock(state)}.`);
         }
@@ -1609,20 +1653,7 @@ function CaseWorkspace({
 
     const requestBack = () => {
         if (finalEnded) return;
-        setBackOpen(true);
-    };
-
-    const exitPractice = () => {
-        const state = stateRef.current;
-        const hasProgress = state.orders.length > 0 || state.examHistory.length > 0 || state.t > 0 || state.historyReviews.length > 0;
-        if (isExamRun || !hasProgress) {
-            if (isExamRun) {
-                setBackOpen(true);
-            } else {
-                leavePracticeNow();
-            }
-            return;
-        }
+        closeOtherDialogs("back");
         setBackOpen(true);
     };
 
@@ -1666,10 +1697,19 @@ function CaseWorkspace({
         setLocOpen(false);
         setResultModal(null);
         setBackOpen(false);
+        setEndOpen(false);
+        setSwitchPracticeOpen(false);
+        setPendingSwitchExam(false);
         setOrderInputOpen(false);
+        setOrderError("");
         setCancelTarget(null);
         setPanel("chart");
         setChartTab("order");
+        // Restart returns to intake: the timer and snapshot saving already
+        // gate on intakeActiveRef, and finishIntake rebuilds a fresh timed
+        // state once the learner closes the intake modals again.
+        intakeActiveRef.current = true;
+        setIntakeDone(false);
         rerender();
         scheduleSave();
         toastApi.info("Current case restarted from the beginning.");
@@ -1677,12 +1717,13 @@ function CaseWorkspace({
 
     const requestEnd = () => {
         if (phase !== "run") return;
+        closeOtherDialogs("end");
         setEndOpen(true);
     };
 
     const confirmEnd = () => {
         const state = stateRef.current;
-        engine.endNow(state);
+        engine.endNow(state, Date.now());
         setEndOpen(false);
         commit();
     };
@@ -1722,6 +1763,7 @@ function CaseWorkspace({
         const state = stateRef.current;
         if (isExamRun) return;
         if (state.learningMode === "exam") {
+            closeOtherDialogs("switch");
             setPendingSwitchExam(true);
             setSwitchPracticeOpen(true);
             return;
@@ -1799,8 +1841,7 @@ function CaseWorkspace({
                                         let report = "";
                                         if (o.x) report = "Cancelled";
                                         else if (o.stoppedAt != null) report = "Discontinued";
-                                        else if (/[LIPC]/.test(O.c || "")) report = `${engine.clock(st, o.ready)}${o.text ? " ✔" : ""}`;
-                                        else if (st.c && hasCaseResultFor(engine, st.c.r, o.id)) report = `${engine.clock(st, o.ready)}${o.text ? " ✔" : ""}`;
+                                        else if (/[LIPC]/.test(O.c || "") || (st.c && hasCaseResultFor(engine, st.c.r, o.id))) report = o.text ? `${engine.clock(st, o.ready)} ✔` : "Pending";
                                         const cancelable = canCancelOrStop(engine, st, o);
                                         return jsxs("tr", {
                                             className: `${o.x || o.stoppedAt != null ? "ccs-dim" : ""}${cancelable ? " ccs-cancelable" : ""}`,
@@ -1815,7 +1856,7 @@ function CaseWorkspace({
                                                     children: cancelable ? jsx("button", {
                                                         type: "button",
                                                         className: "ccs-link-btn ccs-danger-link",
-                                                        onClick: () => setCancelTarget(index),
+                                                        onClick: () => { closeOtherDialogs("cancel"); setCancelTarget(index); },
                                                         children: o.text ? "Discontinue" : "Cancel"
                                                     }) : null
                                                 })
@@ -1832,7 +1873,7 @@ function CaseWorkspace({
                             jsx("button", {
                                 type: "button",
                                 className: "ccs-btn ccs-btn-primary",
-                                onClick: () => { setOrderError(""); setOrderInputOpen(true); },
+                                onClick: () => { closeOtherDialogs("orderInput"); setOrderError(""); setOrderInputOpen(true); },
                                 children: "Order"
                             }),
                             jsx("span", { className: "ccs-muted ccs-small", children: "Order using free-text names or acronyms; one per line. Pending orders can be cancelled and active continuous treatments discontinued." })
@@ -1869,28 +1910,83 @@ function CaseWorkspace({
             const v = st.v || {};
             const rows = vitalText(v);
             const extra = st.extraV || (st.c && st.c.vx) || "";
+            const intakeVitals = normalizeVitals(caseObj.v);
+            const intakeRows = vitalText(intakeVitals);
+            const intakeExtra = caseObj.vx || "";
+            const vitalsHistory = Array.isArray(st.vitalsHistory) ? st.vitalsHistory : [];
+            const renderVitalTable = (rowsToShow, extraText) => jsx("div", {
+                className: "ccs-vitals-card",
+                children: jsxs("table", {
+                    className: "ccs-vital-table",
+                    children: jsx("tbody", {
+                        children: [
+                            ...rowsToShow.map(([label, value, unit]) => jsxs("tr", {
+                                className: vitalOutOfRange(label, value) ? "ccs-abnormal-row" : "",
+                                children: [
+                                    jsx("th", { children: label }),
+                                    jsx("td", { children: jsxs(React.Fragment, { children: [jsx(VitalValue, { value }), ` ${unit}`] }) })
+                                ]
+                            }, label)),
+                            extraText ? jsx("tr", { children: [jsx("th", { children: "Other" }), jsx("td", { children: jsx(FormattedText, { text: extraText }) })] }) : null
+                        ]
+                    })
+                })
+            });
+            const trendTable = vitalsHistory.length > 1 ? jsx("div", {
+                className: "ccs-vitals-section",
+                children: [
+                    jsx("h4", { children: "Vitals trend" }),
+                    jsx("div", {
+                        className: "ccs-table-wrap",
+                        children: jsxs("table", {
+                            className: "ccs-table",
+                            children: [
+                                jsx("thead", { children: jsx("tr", { children: ["Time", "T", "HR", "BP", "RR", "SpO2", "Other"].map((h, i) => jsx("th", { children: h }, i)) }) }),
+                                jsx("tbody", {
+                                    children: vitalsHistory.map((entry, ei) => {
+                                        const ev = normalizeVitals(entry && entry.v);
+                                        const cells = [
+                                            ["T", ev.T],
+                                            ["HR", ev.HR],
+                                            ["BP", ev.BP],
+                                            ["RR", ev.RR],
+                                            ["SpO2", ev.SpO2]
+                                        ];
+                                        const abnormal = cells.some(([key, value]) => vitalOutOfRange(key, value));
+                                        return jsxs("tr", {
+                                            className: abnormal ? "ccs-abnormal-row" : "",
+                                            children: [
+                                                jsx("td", { children: engine.clock(st, entry && entry.t) }),
+                                                ...cells.map(([key, value]) => jsx("td", { children: jsx(VitalValue, { value: String(value ?? "") }) }, key)),
+                                                jsx("td", { children: entry && entry.extraV ? jsx(FormattedText, { text: entry.extraV }) : "" })
+                                            ]
+                                        }, ei);
+                                    })
+                                })
+                            ]
+                        })
+                    })
+                ]
+            }) : null;
             panelBody = jsxs("div", {
                 className: "ccs-chart-panel",
                 children: [
                     jsxs("h3", { children: ["Vital Signs ", jsx("small", { className: "ccs-muted", children: engine.clock(st) })] }),
-                    jsx("div", {
-                        className: "ccs-vitals-card",
-                        children: jsxs("table", {
-                            className: "ccs-vital-table",
-                            children: jsx("tbody", {
-                                children: [
-                                    ...rows.map(([label, value, unit]) => jsxs("tr", {
-                                        className: vitalOutOfRange(label, value) ? "ccs-abnormal-row" : "",
-                                        children: [
-                                            jsx("th", { children: label }),
-                                            jsx("td", { children: jsxs(React.Fragment, { children: [jsx(VitalValue, { value }), ` ${unit}`] }) })
-                                        ]
-                                    }, label)),
-                                    extra ? jsx("tr", { children: [jsx("th", { children: "Other" }), jsx("td", { children: jsx(FormattedText, { text: extra }) })] }) : null
-                                ]
-                            })
-                        })
-                    })
+                    jsxs("div", {
+                        className: "ccs-vitals-section",
+                        children: [
+                            jsx("h4", { children: "At intake" }),
+                            renderVitalTable(intakeRows, intakeExtra)
+                        ]
+                    }),
+                    jsxs("div", {
+                        className: "ccs-vitals-section",
+                        children: [
+                            jsx("h4", { children: "Current" }),
+                            renderVitalTable(rows, extra)
+                        ]
+                    }),
+                    trendTable
                 ]
             });
         } else if (chartTab === "tx") {
@@ -1907,11 +2003,13 @@ function CaseWorkspace({
                         children: jsxs("table", {
                             className: "ccs-table",
                             children: [
-                                jsx("thead", { children: jsx("tr", { children: ["Treatment", "Route", "Administration", "Time", "Status"].map((h, i) => jsx("th", { children: h }, i)) }) }),
+                                jsx("thead", { children: jsx("tr", { children: ["Treatment", "Route", "Administration", "Time", "Status", ""].map((h, i) => jsx("th", { children: h }, i)) }) }),
                                 jsx("tbody", {
                                     children: txOrders.length ? txOrders.map((o, idx) => {
                                         const O = engine.O[o.id] || { n: o.id };
                                         const status = o.x ? "Cancelled" : o.stoppedAt != null ? "Discontinued" : o.administration === "once" ? "Given once" : "Active";
+                                        const index = st.orders.indexOf(o);
+                                        const cancelable = canCancelOrStop(engine, st, o);
                                         return jsxs("tr", {
                                             className: o.x || o.stoppedAt != null ? "ccs-dim" : "",
                                             children: [
@@ -1919,10 +2017,19 @@ function CaseWorkspace({
                                                 jsx("td", { children: o.route || "" }),
                                                 jsx("td", { children: o.administration || "" }),
                                                 jsx("td", { children: engine.clock(st, o.at) }),
-                                                jsx("td", { children: status })
+                                                jsx("td", { children: status }),
+                                                jsx("td", {
+                                                    className: "ccs-row-action",
+                                                    children: cancelable ? jsx("button", {
+                                                        type: "button",
+                                                        className: "ccs-link-btn ccs-danger-link",
+                                                        onClick: () => { closeOtherDialogs("cancel"); setCancelTarget(index); },
+                                                        children: o.text ? "Discontinue" : "Cancel"
+                                                    }) : null
+                                                })
                                             ]
                                         }, `${o.id}-${idx}`);
-                                    }) : jsx("tr", { children: jsx("td", { colSpan: 5, className: "ccs-empty-cell", children: "No treatments ordered yet." }) })
+                                    }) : jsx("tr", { children: jsx("td", { colSpan: 6, className: "ccs-empty-cell", children: "No treatments ordered yet." }) })
                                 })
                             ]
                         })
@@ -1990,7 +2097,7 @@ function CaseWorkspace({
                 children: [
                     jsx("strong", { children: "Computer-based Case Simulation" }),
                     isExamRun ? jsx("span", { className: "ccs-exam-progress", children: `Case ${Math.min(examTotal, examIndex + 1)} of ${examTotal}` }) : null,
-                    jsx("span", { className: `ccs-mode-tag ${st.learningMode === "exam" ? "ccs-mode-exam" : "ccs-mode-practice"}`, children: st.learningMode === "exam" ? "Exam mode" : "Practice mode" })
+                    jsx("span", { className: `ccs-mode-tag ${st.learningMode === "exam" ? "ccs-mode-exam" : "ccs-mode-practice"}`, children: `${st.learningMode === "exam" ? "Exam mode" : "Practice mode"}${Number(st.hints) > 0 ? " · assisted" : ""}` })
                 ]
             }),
             jsxs("div", {
@@ -2310,6 +2417,7 @@ function CaseWorkspace({
         footer: isExamRun
             ? jsxs(React.Fragment, {
                 children: [
+                    jsx("button", { type: "button", className: "ccs-btn", onClick: () => setBackOpen(false), children: "Keep Working" }),
                     jsx("button", { type: "button", className: "ccs-btn", onClick: restartCurrentCase, children: "Restart Current Case" }),
                     jsx("button", { type: "button", className: "ccs-btn ccs-btn-primary", onClick: leaveExamToDashboard, children: "Exit to Dashboard" })
                 ]
@@ -2403,7 +2511,7 @@ function CaseWorkspace({
                         type: "button",
                         className: "ccs-btn ccs-btn-danger-subtle",
                         onClick: requestEnd,
-                        children: [jsx(TrashIcon, { size: 14, "aria-hidden": "true" }), " Exit Case"]
+                        children: [jsx(TrashIcon, { size: 14, "aria-hidden": "true" }), " End Case Now"]
                     }) : null
                 ]
             }),
