@@ -142,6 +142,10 @@ test('constants match the required vocabulary and PE minute costs', () => {
   assert.equal(typeof MOD.remainingSeconds, 'function');
   assert.equal(typeof MOD.enterFinalPhase, 'function');
   assert.equal(typeof MOD.expireFinalPhase, 'function');
+  assert.equal(typeof MOD.ensureFinalDeadline, 'function');
+  assert.equal(typeof MOD.advanceAsNeeded, 'function');
+  assert.equal(typeof ENGINE.ensureFinalDeadline, 'function');
+  assert.equal(typeof ENGINE.advanceAsNeeded, 'function');
 });
 
 test('start builds the documented state shape and initial meds', () => {
@@ -152,7 +156,7 @@ test('start builds the documented state shape and initial meds', () => {
   });
   const s = ENGINE.start(c);
   assert.deepEqual(Object.keys(s).sort(), [
-    'c', 't', 'loc', 'orders', 'pe', 'log', 'v', 'extraV', 'examHistory', 'historyReviews', 'fired', 'moves', 'status', 'phase', 'dx', 'interrupt', 'completedActions', 'learningMode', 'hints', 'hintOpen', 'startedAt', 'durationMinutes', 'realDeadline', 'finalDeadline'
+    'c', 't', 'loc', 'orders', 'pe', 'log', 'v', 'extraV', 'vitalsHistory', 'examHistory', 'historyReviews', 'fired', 'moves', 'status', 'phase', 'dx', 'interrupt', 'completedActions', 'learningMode', 'hints', 'hintOpen', 'startedAt', 'durationMinutes', 'realDeadline', 'finalDeadline'
   ].sort());
   assert.equal(s.t, 0);
   assert.equal(s.loc, 'office');
@@ -163,6 +167,7 @@ test('start builds the documented state shape and initial meds', () => {
   assert.equal(s.startedAt, null);
   assert.equal(s.extraV, 'Glucose 40 mg/dL.');
   assert.deepEqual(s.v, { T: '37.0', HR: '80', BP: '120/80', RR: '16', SpO2: '98%' });
+  assert.deepEqual(s.vitalsHistory, [{ t: 0, v: { T: '37.0', HR: '80', BP: '120/80', RR: '16', SpO2: '98%' }, extraV: 'Glucose 40 mg/dL.' }]);
   assert.deepEqual(s.moves, [{ t: 0, to: 'office' }]);
   assert.deepEqual(s.log[0], { t: 0, k: 'intro', m: c.vig });
   assert.equal(s.orders.length, 1);
@@ -770,6 +775,7 @@ test('endNow, finish and timed final-phase helpers', () => {
   ENGINE.order(s, 'act_a');
   ENGINE.endNow(s);
   assert.equal(s.phase, 'final');
+  assert.equal(s.finalDeadline, 0, 'untimed endNow leaves finalDeadline unset');
   assert.equal(s.log[s.log.length - 1].m, 'You ended the case. Add or cancel final orders, then enter your diagnosis.');
   const sc = ENGINE.finish(s, 'Synthetic diagnosis');
   assert.equal(s.phase, 'done');
@@ -811,6 +817,156 @@ test('endNow, finish and timed final-phase helpers', () => {
   assert.equal(MOD.enterFinalPhase(named, 2480000), true);
   assert.equal(named.phase, 'final');
   assert.equal(MOD.expireFinalPhase(named, 2600000).total, 0);
+});
+
+test('timed endNow sets finalDeadline and expiry, untimed leaves 0, ensureFinalDeadline is idempotent', () => {
+  const timed = ENGINE.start(makeCase(), { durationMinutes: 10, now: 1000000, learningMode: 'exam' });
+  assert.equal(timed.realDeadline, 1600000);
+  ENGINE.endNow(timed, 1100000);
+  assert.equal(timed.phase, 'final');
+  assert.equal(timed.finalDeadline, 1220000, 'min(realDeadline, now + 120s)');
+  assert.equal(timed.log[timed.log.length - 1].m, 'You ended the case. Add or cancel final orders, then enter your diagnosis.');
+  const logLen = timed.log.length;
+  ENGINE.endNow(timed, 1300000);
+  assert.equal(timed.finalDeadline, 1220000, 'second endNow in final phase is a no-op');
+  assert.equal(timed.log.length, logLen);
+  assert.equal(ENGINE.remainingSeconds(timed, 1100000), 120);
+  assert.equal(ENGINE.expireFinalPhase(timed, 1219999), null);
+  assert.equal(timed.phase, 'final');
+  const scored = ENGINE.expireFinalPhase(timed, 1220000);
+  assert.equal(timed.phase, 'done');
+  assert.equal(scored.total, 0);
+
+  // When the real deadline is sooner, it caps the final window.
+  const capped = ENGINE.start(makeCase(), { durationMinutes: 10, now: 1000000 });
+  ENGINE.endNow(capped, 1550000);
+  assert.equal(capped.finalDeadline, 1600000);
+  assert.equal(MOD.expireFinalPhase(capped, 1600000).total, 0);
+  assert.equal(capped.phase, 'done');
+
+  // No real deadline: window runs from the explicit now.
+  const noReal = ENGINE.start(makeCase(), { durationMinutes: 10, now: 1000000 });
+  noReal.realDeadline = 0;
+  ENGINE.endNow(noReal, 5000);
+  assert.equal(noReal.finalDeadline, 125000);
+
+  // Untimed endNow leaves finalDeadline at 0 and never timer-expires.
+  const untimed = ENGINE.start(makeCase());
+  ENGINE.endNow(untimed, 1100000);
+  assert.equal(untimed.phase, 'final');
+  assert.equal(untimed.finalDeadline, 0);
+  assert.equal(ENGINE.expireFinalPhase(untimed, 999999999), null);
+  assert.equal(untimed.phase, 'final');
+
+  // ensureFinalDeadline is a no-op outside final phase / without a duration.
+  const runState = ENGINE.start(makeCase(), { durationMinutes: 10, now: 1000000 });
+  assert.equal(ENGINE.ensureFinalDeadline(runState, 1100000), 0);
+  assert.equal(runState.finalDeadline, 0);
+  assert.equal(runState.phase, 'run');
+  assert.equal(MOD.ensureFinalDeadline(runState, 1100000), 0);
+  assert.equal(runState.finalDeadline, 0);
+  assert.equal(ENGINE.ensureFinalDeadline(untimed, 1100000), 0);
+  assert.equal(untimed.finalDeadline, 0);
+
+  // Unset final deadline in final phase: set once, then idempotent (both surfaces).
+  const restored = ENGINE.start(makeCase(), { durationMinutes: 10, now: 1000000 });
+  restored.phase = 'final';
+  assert.equal(ENGINE.ensureFinalDeadline(restored, 1100000), 1220000);
+  assert.equal(ENGINE.ensureFinalDeadline(restored, 1400000), 1220000);
+  assert.equal(MOD.ensureFinalDeadline(restored, 1500000), 1220000);
+  assert.equal(restored.finalDeadline, 1220000);
+  assert.equal(ENGINE.expireFinalPhase(restored, 1220000).total, 0);
+
+  const restoredNoReal = ENGINE.start(makeCase(), { durationMinutes: 10, now: 1000000 });
+  restoredNoReal.phase = 'final';
+  restoredNoReal.realDeadline = 0;
+  assert.equal(MOD.ensureFinalDeadline(restoredNoReal, 5000), 125000);
+  assert.equal(MOD.ensureFinalDeadline(restoredNoReal, 6000), 125000);
+  assert.equal(MOD.ensureFinalDeadline(null, 5000), 0);
+});
+
+test('vitalsHistory seeds at start and records only actual vital changes from events', () => {
+  const seeded = ENGINE.start(makeCase({ vx: 'Glucose 40 mg/dL.' }));
+  assert.deepEqual(seeded.vitalsHistory, [{ t: 0, v: { T: '37.0', HR: '80', BP: '120/80', RR: '16', SpO2: '98%' }, extraV: 'Glucose 40 mg/dL.' }]);
+  const plain = ENGINE.start(makeCase());
+  assert.deepEqual(plain.vitalsHistory, [{ t: 0, v: { T: '37.0', HR: '80', BP: '120/80', RR: '16', SpO2: '98%' }, extraV: null }]);
+  seeded.v.HR = '999';
+  assert.equal(seeded.vitalsHistory[0].v.HR, '80', 'seed entry is a copy, not an alias of state.v');
+
+  const c = makeCase({
+    ev: [
+      { at: 5, v: ['38.5', '120', '', '', ''], vx: 'Lactate 2.' },
+      { at: 10, v: ['38.5', '120', '', '', ''] },
+      { at: 15, m: 'Interval update' },
+      { at: 20, vx: 'Lactate 2.' },
+      { at: 25, vx: 'Lactate 3.' }
+    ],
+    end: 100
+  });
+  const s = ENGINE.start(c);
+  ENGINE.advance(s, 5, true);
+  assert.equal(s.vitalsHistory.length, 2);
+  assert.deepEqual(s.vitalsHistory[1], { t: 5, v: { T: '38.5', HR: '120', BP: '120/80', RR: '16', SpO2: '98%' }, extraV: 'Lactate 2.' });
+  ENGINE.advance(s, 5, true); // t=10: same vitals values
+  assert.equal(s.vitalsHistory.length, 2, 'unchanged vitals do not push');
+  ENGINE.advance(s, 5, true); // t=15: message only, no vitals
+  assert.equal(s.vitalsHistory.length, 2, 'message-only event does not push');
+  ENGINE.advance(s, 5, true); // t=20: same extra vitals string
+  assert.equal(s.vitalsHistory.length, 2, 'unchanged extra vitals do not push');
+  ENGINE.advance(s, 5, true); // t=25: extra vitals change only
+  assert.equal(s.vitalsHistory.length, 3);
+  assert.deepEqual(s.vitalsHistory[2], { t: 25, v: { T: '38.5', HR: '120', BP: '120/80', RR: '16', SpO2: '98%' }, extraV: 'Lactate 3.' });
+  assert.deepEqual(JSON.parse(JSON.stringify(s.vitalsHistory)), s.vitalsHistory, 'history stays JSON-serialisable');
+
+  // Restored pre-history state: array is lazily initialised on first change.
+  const restored = ENGINE.start(c);
+  delete restored.vitalsHistory;
+  ENGINE.advance(restored, 10, true); // change at 5 pushes; unchanged at 10 does not
+  assert.ok(Array.isArray(restored.vitalsHistory));
+  assert.equal(restored.vitalsHistory.length, 1);
+  assert.deepEqual(restored.vitalsHistory[0], { t: 5, v: { T: '38.5', HR: '120', BP: '120/80', RR: '16', SpO2: '98%' }, extraV: 'Lactate 2.' });
+});
+
+test('advanceAsNeeded with finite end advances to end with force=false interrupt semantics, never past end', () => {
+  const c = makeCase({ ev: [{ at: 40, m: 'Event at forty' }], end: 100 });
+  const s = ENGINE.start(c);
+  ENGINE.order(s, 'lab_a'); // ready 10, revealed en route to the interrupt
+  assert.deepEqual(ENGINE.advanceAsNeeded(s), { advancedTo: 40, moved: true });
+  assert.ok(s.orders.find((o) => o.id === 'lab_a').text);
+  assert.equal(s.fired[0], 40);
+  assert.equal(s.phase, 'run');
+  assert.deepEqual(ENGINE.advanceAsNeeded(s), { advancedTo: 100, moved: true });
+  assert.equal(s.phase, 'final');
+  assert.deepEqual(ENGINE.advanceAsNeeded(s), { advancedTo: 100, moved: false });
+  assert.equal(s.t, 100, 'never advances past c.end');
+
+  // Named export works on engine-created state (attached context).
+  const named = ENGINE.start(c);
+  assert.deepEqual(MOD.advanceAsNeeded(named), { advancedTo: 40, moved: true });
+  assert.deepEqual(MOD.advanceAsNeeded(null), { advancedTo: 0, moved: false });
+
+  // Already at a finite end: clock does not move (and does not go past it).
+  const atEnd = ENGINE.start(makeCase({ end: 50 }));
+  atEnd.t = 50;
+  const res = ENGINE.advanceAsNeeded(atEnd);
+  assert.equal(res.moved, false);
+  assert.equal(res.advancedTo, 50);
+  assert.equal(atEnd.t, 50);
+  assert.equal(atEnd.phase, 'final');
+});
+
+test('advanceAsNeeded without finite end advances to next result/event', () => {
+  const c = makeCase({ end: undefined, ev: [{ at: 40, m: 'Event at forty' }] });
+  const s = ENGINE.start(c);
+  ENGINE.order(s, 'cbc'); // ready 30
+  ENGINE.order(s, 'lab_a'); // ready 10
+  assert.deepEqual(ENGINE.advanceAsNeeded(s), { advancedTo: 10, moved: true });
+  assert.deepEqual(ENGINE.advanceAsNeeded(s), { advancedTo: 30, moved: true });
+  assert.deepEqual(ENGINE.advanceAsNeeded(s), { advancedTo: 40, moved: true });
+  assert.equal(s.fired[0], 40);
+  assert.equal(s.phase, 'run', 'no finite end, so reaching an event does not enter final phase');
+  // Nothing pending and no further event: advanceToNextResult logic advances one minute.
+  assert.deepEqual(ENGINE.advanceAsNeeded(s), { advancedTo: 41, moved: true });
 });
 
 test('malformed / missing optional case data never throws', () => {

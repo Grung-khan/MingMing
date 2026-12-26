@@ -564,11 +564,22 @@ function fireEvent(ctx, s, i) {
   const e = asList(s.c && s.c.ev)[i];
   if (!isObj(e)) return;
   s.fired[i] = s.t;
+  const prevV = isObj(s.v) ? { ...s.v } : {};
+  const prevExtraV = s.extraV || null;
   if (e.v) {
     const nv = vitObj(e.v);
     for (const k in nv) if (nv[k]) s.v[k] = nv[k];
   }
   if (e.vx) s.extraV = e.vx;
+  const currV = isObj(s.v) ? s.v : {};
+  const vitalsChanged =
+    (s.extraV || null) !== prevExtraV ||
+    Object.keys(prevV).some((k) => prevV[k] !== currV[k]) ||
+    Object.keys(currV).some((k) => currV[k] !== prevV[k]);
+  if (vitalsChanged) {
+    if (!Array.isArray(s.vitalsHistory)) s.vitalsHistory = [];
+    s.vitalsHistory.push({ t: s.t, v: { ...currV }, extraV: s.extraV || null });
+  }
   if (e.m) {
     s.status = e.m;
     s.log.push({ t: s.t, k: e.crit ? "crit" : "update", m: e.m });
@@ -954,6 +965,49 @@ export function expireFinalPhase(state, now, fallbackCtx) {
   return finishPlain(state, state.dx || "", ctx);
 }
 
+export function ensureFinalDeadline(state, now) {
+  if (!isObj(state)) return 0;
+  if (state.phase !== "final" || !state.durationMinutes) return state.finalDeadline || 0;
+  if (!state.finalDeadline) {
+    const t = now == null ? Date.now() : now;
+    const windowMs = FINAL_PHASE_MINUTES * 1000;
+    state.finalDeadline = Math.min(state.realDeadline || t + windowMs, t + windowMs);
+  }
+  return state.finalDeadline || 0;
+}
+
+function advanceToNextResultWith(ctx, s) {
+  let t = null;
+  asList(s.orders).forEach((o) => {
+    if (!o.x && !o.text && (t === null || o.ready < t)) t = o.ready;
+  });
+  if (t === null) {
+    const ne = nextEventTime(ctx, s, s.t, Number.isFinite(s.c && s.c.end) ? s.c.end : Infinity);
+    t = ne ? ne[0] : s.c && Number.isFinite(s.c.end) ? s.c.end : s.t + 1;
+  }
+  advance(ctx, s, Math.max(1, t - s.t), false);
+  return true;
+}
+
+function advanceAsNeededWith(ctx, s) {
+  if (!isObj(s)) return { advancedTo: 0, moved: false };
+  const before = s.t;
+  if (s.phase !== "run") return { advancedTo: s.t, moved: false };
+  const end = s.c && Number.isFinite(s.c.end) ? s.c.end : null;
+  if (end !== null) {
+    if (end >= s.t) advance(ctx, s, end - s.t, false);
+  } else {
+    advanceToNextResultWith(ctx, s);
+  }
+  return { advancedTo: s.t, moved: s.t > before };
+}
+
+export function advanceAsNeeded(state) {
+  if (!isObj(state)) return { advancedTo: 0, moved: false };
+  const ctx = ctxOf(state) || makeCtx();
+  return advanceAsNeededWith(ctx, state);
+}
+
 export function createCCSEngine(options = {}) {
   const ctx = makeCtx(options.orders, options.peDefs, options.constants);
   const cases = Array.isArray(options.cases) ? options.cases : [];
@@ -980,6 +1034,7 @@ export function createCCSEngine(options = {}) {
       log: [],
       v: vitObj(cc.v),
       extraV: cc.vx || null,
+      vitalsHistory: [{ t: 0, v: { ...vitObj(cc.v) }, extraV: cc.vx || null }],
       examHistory: [],
       historyReviews: [],
       fired: {},
@@ -1195,13 +1250,11 @@ export function createCCSEngine(options = {}) {
   }
 
   function advanceToNextResult(s) {
-    let t = nextResultTime(s);
-    if (t === null) {
-      const ne = nextEventTime(ctx, s, s.t, Number.isFinite(s.c && s.c.end) ? s.c.end : Infinity);
-      t = ne ? ne[0] : s.c && Number.isFinite(s.c.end) ? s.c.end : s.t + 1;
-    }
-    advance(ctx, s, Math.max(1, t - s.t), false);
-    return true;
+    return advanceToNextResultWith(ctx, s);
+  }
+
+  function advanceAsNeeded(s) {
+    return advanceAsNeededWith(ctx, s);
   }
 
   function move(s, to) {
@@ -1221,11 +1274,15 @@ export function createCCSEngine(options = {}) {
     return { ok: true };
   }
 
-  function endNow(s) {
-    if (s.phase === "run") {
-      s.phase = "final";
-      s.log.push({ t: s.t, k: "sys", m: "You ended the case. Add or cancel final orders, then enter your diagnosis." });
+  function endNow(s, now) {
+    if (!isObj(s) || s.phase !== "run") return;
+    s.phase = "final";
+    if (s.durationMinutes > 0) {
+      const t = now == null ? Date.now() : now;
+      const windowMs = ctx.finalPhase * 1000;
+      s.finalDeadline = Math.min(s.realDeadline || t + windowMs, t + windowMs);
     }
+    s.log.push({ t: s.t, k: "sys", m: "You ended the case. Add or cancel final orders, then enter your diagnosis." });
   }
 
   function score(s) {
@@ -1254,6 +1311,17 @@ export function createCCSEngine(options = {}) {
 
   function remainingSecondsFn(s, now) {
     return remainingSeconds(s, now);
+  }
+
+  function ensureFinalDeadlineFn(s, now) {
+    if (!isObj(s)) return 0;
+    if (s.phase !== "final" || !s.durationMinutes) return s.finalDeadline || 0;
+    if (!s.finalDeadline) {
+      const t = now == null ? Date.now() : now;
+      const windowMs = ctx.finalPhase * 1000;
+      s.finalDeadline = Math.min(s.realDeadline || t + windowMs, t + windowMs);
+    }
+    return s.finalDeadline || 0;
   }
 
   function enterFinalPhaseFn(s, now) {
@@ -1305,6 +1373,7 @@ export function createCCSEngine(options = {}) {
     intervalHx: intervalHx,
     advance: advanceState,
     advanceToNextResult: advanceToNextResult,
+    advanceAsNeeded: advanceAsNeeded,
     nextResultTime: nextResultTime,
     move: move,
     endNow: endNow,
@@ -1317,6 +1386,7 @@ export function createCCSEngine(options = {}) {
     remainingSeconds: remainingSecondsFn,
     enterFinalPhase: enterFinalPhaseFn,
     expireFinalPhase: expireFinalPhaseFn,
+    ensureFinalDeadline: ensureFinalDeadlineFn,
     names(ids) {
       return namesFor(ctx, ids);
     },
