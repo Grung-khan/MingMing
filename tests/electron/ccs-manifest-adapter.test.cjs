@@ -520,3 +520,72 @@ test('FTS MATCH failure falls back to LIKE for that call without flipping cached
     db.close();
   }
 });
+
+test('concurrent _validateSchema and getCCSCases calls share one validation round', async () => {
+  const db = buildFixture();
+  try {
+    installEnv(db);
+    const { CCSAdapter } = await loadAdapter();
+    const adapter = new CCSAdapter();
+
+    envState.capturedQueries.length = 0;
+    const [info, listA, listB] = await Promise.all([
+      adapter._validateSchema(CONFIG),
+      adapter.getCCSCases(CONFIG, {}),
+      adapter.getCCSCases(CONFIG, {}),
+    ]);
+
+    assert.equal(info.caseCount, 2);
+    assert.equal(listA.cases.length, 2);
+    assert.equal(listB.cases.length, 2);
+    assert.equal(listA.cases[0].id, 'case-1');
+    assert.equal(listB.cases[1].id, 'case-2');
+
+    const schemaQueries = envState.capturedQueries.filter(q => q.sql.includes('sqlite_master'));
+    assert.equal(schemaQueries.length, 1, 'parallel calls share a single sqlite_master validation query');
+
+    // _systemsList in-flight dedup, isolated on a fresh adapter so the
+    // systems cache is empty when the parallel pair starts.
+    installEnv(db);
+    const fresh = new CCSAdapter();
+    const freshInfo = await fresh._validateSchema(CONFIG);
+    envState.capturedQueries.length = 0;
+    const [systemsA, systemsB] = await Promise.all([
+      fresh._systemsList(freshInfo),
+      fresh._systemsList(freshInfo),
+    ]);
+    const groupByQueries = envState.capturedQueries.filter(q => q.sql.includes('GROUP BY system'));
+    assert.equal(groupByQueries.length, 1, 'parallel _systemsList calls share a single GROUP BY query');
+    assert.equal(systemsA, systemsB, 'joined in-flight systems call returns the same list');
+    assert.deepEqual(systemsA, [
+      { name: 'Cardiology', count: 1 },
+      { name: 'Pulmonology', count: 1 },
+    ]);
+  } finally {
+    db.close();
+  }
+});
+
+test('ccs-screen sets loading before selecting a bank, uses the stethoscope empty state and fetches cases once', () => {
+  const src = fs.readFileSync(path.join(ASSETS, 'ccs-screen.js'), 'utf8');
+
+  const onOpenIdx = src.indexOf('onOpen: (b)');
+  assert.ok(onOpenIdx > 0, 'resource onOpen handler found');
+  const onOpenBlock = src.slice(onOpenIdx, onOpenIdx + 500);
+  const loadingIdx = onOpenBlock.indexOf('setLoadingCases(true)');
+  const selectIdx = onOpenBlock.indexOf('setSelectedBankId(b.id)');
+  assert.ok(loadingIdx > 0, 'onOpen handler sets loadingCases true');
+  assert.ok(selectIdx > loadingIdx, 'onOpen sets loadingCases before selectedBankId so the first case-list render is loading, not empty');
+
+  const backLine = src.split('\n').find(line => line.includes('setSelectedBankId("")'));
+  assert.ok(backLine, 'back-to-banks handler found');
+  assert.match(backLine, /setLoadingCases\(false\)/, 'back-to-banks handler clears loadingCases');
+
+  const emptyLine = src.split('\n').find(line => line.includes('No cases found'));
+  assert.ok(emptyLine, 'cases empty-state line found');
+  assert.match(emptyLine, /StethoscopeIcon/, 'cases empty state uses StethoscopeIcon');
+  assert.doesNotMatch(emptyLine, /BrainIcon/, 'cases empty state must not use BrainIcon');
+
+  assert.doesNotMatch(src, /getCCSSystems/, 'screen must not call getCCSSystems (getCCSCases already returns systems)');
+  assert.match(src, /const list = await db\.getCCSCases\(selectedBankId, \{\}\);/, 'cases-load effect makes a single getCCSCases call');
+});

@@ -145,6 +145,10 @@ export class CCSAdapter extends BaseSessionAdapter {
         const key = this.cacheKey(dbId, "schema");
         const cached = this.getCached(key);
         if (cached) return cached;
+        if (!this._schemaInflight) this._schemaInflight = new Map();
+        const schemaInflight = this._schemaInflight.get(key);
+        if (schemaInflight) return await schemaInflight;
+        const loadSchema = async () => {
 
         let tableRows;
         try {
@@ -161,13 +165,23 @@ export class CCSAdapter extends BaseSessionAdapter {
             throw schemaError(`missing required table(s): ${missingTables.join(", ")}`);
         }
 
-        for (const [table, requiredColumns] of Object.entries(REQUIRED_COLUMNS)) {
-            let pragmaRows;
-            try {
-                pragmaRows = rowsOf(await engineQuery(dbId, `PRAGMA table_info("${table}")`));
-            } catch (err) {
-                throw schemaError(`cannot inspect table ${table} (${err.message})`);
+        // Independent reads run in parallel; results are then checked in the
+        // original sequential order so error precedence/text is unchanged.
+        const pragmaSpecs = Object.entries(REQUIRED_COLUMNS);
+        const settled = await Promise.allSettled([
+            ...pragmaSpecs.map(([table]) => engineQuery(dbId, `PRAGMA table_info("${table}")`)),
+            engineQuery(dbId, "SELECT key, value FROM Meta"),
+            engineQuery(dbId, "SELECT COUNT(*) AS count FROM Cases"),
+            engineQuery(dbId, "SELECT COUNT(*) AS count FROM Orders"),
+        ]);
+
+        for (let i = 0; i < pragmaSpecs.length; i += 1) {
+            const [table, requiredColumns] = pragmaSpecs[i];
+            const pragmaResult = settled[i];
+            if (pragmaResult.status === "rejected") {
+                throw schemaError(`cannot inspect table ${table} (${pragmaResult.reason?.message})`);
             }
+            const pragmaRows = rowsOf(pragmaResult.value);
             const columns = new Set(pragmaRows.map((row) => String(row.name)));
             const missingColumns = requiredColumns.filter((column) => !columns.has(column));
             if (missingColumns.length) {
@@ -175,12 +189,11 @@ export class CCSAdapter extends BaseSessionAdapter {
             }
         }
 
-        let metaRows;
-        try {
-            metaRows = rowsOf(await engineQuery(dbId, "SELECT key, value FROM Meta"));
-        } catch (err) {
-            throw schemaError(`cannot read Meta (${err.message})`);
+        const metaResult = settled[pragmaSpecs.length];
+        if (metaResult.status === "rejected") {
+            throw schemaError(`cannot read Meta (${metaResult.reason?.message})`);
         }
+        const metaRows = rowsOf(metaResult.value);
         const meta = {};
         for (const row of metaRows) meta[String(row.key)] = row.value == null ? "" : String(row.value);
 
@@ -191,16 +204,16 @@ export class CCSAdapter extends BaseSessionAdapter {
             throw schemaError(`Meta.schema_version must be "1" (found ${JSON.stringify(meta.schema_version ?? null)})`);
         }
 
-        let caseCount;
-        let orderCount;
-        try {
-            const caseResult = await engineQuery(dbId, "SELECT COUNT(*) AS count FROM Cases");
-            const orderResult = await engineQuery(dbId, "SELECT COUNT(*) AS count FROM Orders");
-            caseCount = Number(scalarOf(caseResult) ?? 0);
-            orderCount = Number(scalarOf(orderResult) ?? 0);
-        } catch (err) {
-            throw schemaError(`cannot count rows (${err.message})`);
+        const caseCountResult = settled[pragmaSpecs.length + 1];
+        const orderCountResult = settled[pragmaSpecs.length + 2];
+        if (caseCountResult.status === "rejected") {
+            throw schemaError(`cannot count rows (${caseCountResult.reason?.message})`);
         }
+        if (orderCountResult.status === "rejected") {
+            throw schemaError(`cannot count rows (${orderCountResult.reason?.message})`);
+        }
+        const caseCount = Number(scalarOf(caseCountResult.value) ?? 0);
+        const orderCount = Number(scalarOf(orderCountResult.value) ?? 0);
 
         const declaredCaseCount = asPositiveInt(meta.case_count, "Meta.case_count");
         const declaredOrderCount = asPositiveInt(meta.order_count, "Meta.order_count");
@@ -259,6 +272,14 @@ export class CCSAdapter extends BaseSessionAdapter {
         };
         this.setCached(key, info);
         return info;
+        };
+        const promise = loadSchema();
+        this._schemaInflight.set(key, promise);
+        try {
+            return await promise;
+        } finally {
+            this._schemaInflight.delete(key);
+        }
     }
 
     _title(info, config) {
@@ -275,16 +296,28 @@ export class CCSAdapter extends BaseSessionAdapter {
         const key = this.cacheKey(info.dbId, "systems");
         const cached = this.getCached(key);
         if (cached) return cached;
-        const rows = rowsOf(await engineQuery(
-            info.dbId,
-            "SELECT system, COUNT(*) AS count FROM Cases GROUP BY system ORDER BY system ASC"
-        ));
-        const list = rows.map((row) => ({
-            name: String(row.system),
-            count: Number(row.count) || 0,
-        }));
-        this.setCached(key, list);
-        return list;
+        if (!this._systemsInflight) this._systemsInflight = new Map();
+        const systemsInflight = this._systemsInflight.get(key);
+        if (systemsInflight) return await systemsInflight;
+        const loadSystems = async () => {
+            const rows = rowsOf(await engineQuery(
+                info.dbId,
+                "SELECT system, COUNT(*) AS count FROM Cases GROUP BY system ORDER BY system ASC"
+            ));
+            const list = rows.map((row) => ({
+                name: String(row.system),
+                count: Number(row.count) || 0,
+            }));
+            this.setCached(key, list);
+            return list;
+        };
+        const promise = loadSystems();
+        this._systemsInflight.set(key, promise);
+        try {
+            return await promise;
+        } finally {
+            this._systemsInflight.delete(key);
+        }
     }
 
     async getMetadata(config) {

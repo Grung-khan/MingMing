@@ -489,19 +489,20 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
             setLoadingCases(true); setError("");
             logger.info("CCS: loading cases", { bankId: selectedBankId, attempt: caseReloadNonce }, LOG);
             try {
-                const [list, sys] = await Promise.all([
-                    db.getCCSCases(selectedBankId, {}),
-                    typeof db.getCCSSystems === "function"
-                        ? db.getCCSSystems(selectedBankId).catch((err) => {
-                            logger.warn("CCS: getCCSSystems failed; continuing without systems", { bankId: selectedBankId, error: String(err?.message || err) }, LOG);
-                            return [];
-                        })
-                        : (logger.warn("CCS: getCCSSystems missing; continuing without systems", { bankId: selectedBankId }, LOG), Promise.resolve([]))
-                ]);
+                const list = await db.getCCSCases(selectedBankId, {});
                 if (!alive) return;
                 const normalized = asArray(list?.cases || list).map(normalizeCaseSummary).filter(Boolean);
-                let systemList = normalizeSystems(sys);
-                if (!systemList.length) systemList = normalizeSystems(list?.systems);
+                let systemList = normalizeSystems(list?.systems);
+                if (!systemList.length) {
+                    const counts = new Map();
+                    for (const c of normalized) {
+                        if (!c.system) continue;
+                        counts.set(c.system, (counts.get(c.system) || 0) + 1);
+                    }
+                    systemList = [...counts.entries()]
+                        .map(([system, count]) => ({ system, count }))
+                        .sort((a, b) => a.system.localeCompare(b.system));
+                }
                 const meta = list && typeof list === "object" && list.meta && typeof list.meta === "object" ? list.meta : {};
                 const rawExamIds = Array.isArray(meta.examCaseIds) ? meta.examCaseIds : Array.isArray(meta.exam_case_ids) ? meta.exam_case_ids : [];
                 const rawExamMinutes = Array.isArray(meta.examMinutes) ? meta.examMinutes : Array.isArray(meta.exam_minutes) ? meta.exam_minutes : [];
@@ -911,7 +912,7 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                     : jsx(StethoscopeIcon, { size: 20 }),
                 title: selectedBank.title,
                 subtitle: "Choose a case to begin the simulation",
-                onBack: () => { setSelectedBankId(""); setCaseQuery(""); setSystemFilter(""); setLocFilter(""); setCases([]); setSystems([]); setExamMeta({ ids: [], minutes: [] }); setExamRun(null); setError(""); },
+                onBack: () => { setLoadingCases(false); setSelectedBankId(""); setCaseQuery(""); setSystemFilter(""); setLocFilter(""); setCases([]); setSystems([]); setExamMeta({ ids: [], minutes: [] }); setExamRun(null); setError(""); },
                 actions: jsx("div", { className: "mm-tab-header-search", children:
                     jsx(TabSearchBar, { value: caseQuery, onChange: e => setCaseQuery(e.target.value), placeholder: "Search cases..." })
                 })
@@ -995,7 +996,7 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
 
                 loadingCases ? jsx("div", { className: "ccs-loading", children: "Loading cases..." }) : null,
 
-                !loadingCases && !error && filteredCases.length === 0 ? jsx("div", { className: "py-8", children: jsx(TabEmptyState, { icon: jsx(BrainIcon, { size: 28 }), title: cases.length === 0 ? "No cases found" : "No matching cases", message: cases.length === 0 ? "This CCS resource has no readable cases. If the resource was just imported, try reopening it or re-importing the ZIP." : "Try a different search or filter." }) }) : null,
+                !loadingCases && !error && filteredCases.length === 0 ? jsx("div", { className: "py-8", children: jsx(TabEmptyState, { icon: jsx(StethoscopeIcon, { size: 28 }), title: cases.length === 0 ? "No cases found" : "No matching cases", message: cases.length === 0 ? "This CCS resource has no readable cases. If the resource was just imported, try reopening it or re-importing the ZIP." : "Try a different search or filter." }) }) : null,
 
                 jsx("div", { className: "ccs-grid", children: filteredCases.map(c => {
                     const row = progress ? progress.getCase(c.id) : null;
@@ -1063,6 +1064,7 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
             jsx("div", { className: "mm-tab-grid mm-tab-grid-library", children:
                 filteredBanks.map(bank => jsx(ResourceCard, { bank, onOpen: (b) => {
                     logger.info("CCS: resource selected", { bankId: b.id, title: b.title }, LOG);
+                    setLoadingCases(true);
                     setSelectedBankId(b.id);
                     setCaseQuery("");
                     setSystemFilter("");
