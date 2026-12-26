@@ -8,7 +8,7 @@
 // Exports: default (CCSScreen)
 // ----------------------------------------------------------------
 
-import { r as React, b as jsxRuntime, aX as ArrowLeftIcon, be as PlayIcon, aK as BrainIcon, bh as DatabaseIcon, aQ as ChevronRightIcon, z as StethoscopeIcon } from "./vendor.js";
+import { r as React, b as jsxRuntime, be as PlayIcon, aK as BrainIcon, bh as DatabaseIcon, aQ as ChevronRightIcon, z as StethoscopeIcon } from "./vendor.js";
 import { NAV_MODES } from "./screen-modes.js";
 import { toastApi } from "./toast.js";
 import { logger } from "./logger.js";
@@ -125,14 +125,10 @@ function locationLabel(c) {
     const loc = String(c?.location || c?.loc || "");
     return LOCATIONS[loc] || (loc === "ed" ? "Emergency Dept" : loc === "office" ? "Office" : loc || "—");
 }
-function yieldBadge(rank) {
-    const n = Number(rank) || 999;
-    if (n <= 25) return { text: "Must-know", cls: "is-high" };
-    if (n <= 80) return { text: "High-yield", cls: "is-mid" };
-    return { text: "Good to know", cls: "is-low" };
-}
 function normalizeCaseSummary(c) {
     if (!c || typeof c !== "object") return null;
+    const ageYears = c.patient_age_years ?? c.patientAgeYears;
+    const ageDays = c.patient_age_days ?? c.patientAgeDays;
     return {
         id: String(c.id || ""),
         rank: Number(c.rank) || 0,
@@ -140,6 +136,9 @@ function normalizeCaseSummary(c) {
         location: String(c.location || c.loc || ""),
         locationLabel: locationLabel(c),
         patientName: caseTitle(c),
+        patientAgeYears: ageYears == null || ageYears === "" ? null : Number(ageYears),
+        patientAgeDays: ageDays == null || ageDays === "" ? null : Number(ageDays),
+        patientSex: String(c.patient_sex ?? c.patientSex ?? ""),
         vignette: caseVignette(c),
         durationMinutes: Number(c.duration_minutes || c.durationMinutes) || 0,
     };
@@ -869,9 +868,6 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
         const activeExamRun = selected.examRun && typeof selected.examRun === "object" ? selected.examRun : null;
         return jsx("div", { className: "ccs-root ccs-root-session", children:
             jsxs("div", { className: "ccs-session-shell", children: [
-                jsx("div", { className: "ccs-session-topbar", children:
-                    jsx("button", { type: "button", className: "ccs-btn ccs-btn-ghost", onClick: () => { if (window.confirm(activeExamRun ? "Leave this case? Your exam progress is saved." : "Leave this case? Your in-progress state is saved.")) closeCase(); }, children: [jsx(ArrowLeftIcon,{size:14}), " Case list"] })
-                }),
                 jsx(CaseWorkspace, {
                     key: `${selected.caseObj.id}:${selected.resumeSnapshot?.savedAt || "new"}:${activeExamRun?.attemptId || "single"}:${activeExamRun?.index ?? 0}`,
                     engine: selected.engine,
@@ -1002,9 +998,15 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                 !loadingCases && !error && filteredCases.length === 0 ? jsx("div", { className: "py-8", children: jsx(TabEmptyState, { icon: jsx(BrainIcon, { size: 28 }), title: cases.length === 0 ? "No cases found" : "No matching cases", message: cases.length === 0 ? "This CCS resource has no readable cases. If the resource was just imported, try reopening it or re-importing the ZIP." : "Try a different search or filter." }) }) : null,
 
                 jsx("div", { className: "ccs-grid", children: filteredCases.map(c => {
-                    const y = yieldBadge(c.rank);
                     const row = progress ? progress.getCase(c.id) : null;
                     const display = displayScoreForRow(row);
+                    const hasRealName = !!c.patientName && !/^Case(\s|$)/.test(String(c.patientName).trim());
+                    const agePart = c.patientAgeYears ? `${c.patientAgeYears}y` : (c.patientAgeDays != null ? `${c.patientAgeDays}d` : "");
+                    const patientParts = [];
+                    if (hasRealName) patientParts.push(c.patientName);
+                    if (agePart) patientParts.push(agePart);
+                    if (c.patientSex) patientParts.push(String(c.patientSex));
+                    const patientLine = patientParts.join(" · ");
                     return jsxs("button", {
                         type: "button",
                         className: "ccs-case-card",
@@ -1013,15 +1015,14 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                         children: [
                             jsxs("div", { className: "ccs-case-card-top", children: [
                                 jsx("span", { className: "ccs-case-rank", children: `#${c.rank || "—"}` }),
-                                jsx("span", { className: `ccs-yield ${y.cls}`, title: "Practice priority, not exam frequency", children: y.text }),
-                                display ? jsx("span", { className: "ccs-score-pill", ...(display.assisted ? { title: "Best score with hints (assisted)" } : {}), children: display.assisted ? `${display.score}% assisted` : `${display.score}%` }) : jsx("span", { className: "ccs-score-pill is-new", children: "New" })
+                                display ? jsx("span", { className: "ccs-score-pill", ...(display.assisted ? { title: "Best score with hints (assisted)" } : {}), children: display.assisted ? `${display.score}% assisted` : `${display.score}%` }) : null
                             ] }),
                             jsxs("div", { className: "ccs-case-meta", children: [
                                 jsx("span", { className: "ccs-pill", children: c.locationLabel }),
                                 jsx("span", { className: "ccs-pill", children: c.system || "General" })
                             ] }),
-                            jsx("div", { className: "ccs-case-name", children: c.patientName }),
                             jsx("div", { className: "ccs-case-vig", children: c.vignette || "No vignette." }),
+                            patientLine ? jsx("div", { className: "ccs-case-patient ccs-mono", children: patientLine }) : null,
                             jsxs("div", { className: "ccs-case-footer", children: [
                                 jsx("span", { className: "ccs-muted ccs-small", children: c.durationMinutes ? `${c.durationMinutes} min sim` : "Simulation" }),
                                 jsxs("span", { className: "ccs-open-link", children: [jsx(PlayIcon, { size: 13 }), mode === "exam" ? " Start exam" : " Start practice"] })
