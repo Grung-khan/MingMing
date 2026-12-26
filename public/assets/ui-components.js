@@ -2123,13 +2123,13 @@ function useIndexedDBMigration() {
             onToggleSidebar: () => g(e => !e),
             gameMode: i.gameMode
         }), a.jsx("main", {
-            className: "w-full flex-1 min-h-0 flex flex-col " + (P ? "overflow-hidden" : "overflow-y-auto overflow-x-hidden pt-[calc(4rem+env(safe-area-inset-top))]"),
+            className: "w-full flex-1 min-h-0 flex flex-col " + ((P || chromeHidden) ? "overflow-hidden" : "overflow-y-auto overflow-x-hidden pt-[calc(4rem+env(safe-area-inset-top))]"),
             style: {
                 WebkitOverflowScrolling: "touch",
                 overscrollBehavior: "contain",
                 maxWidth: "100vw",
                 width: "100%",
-                height: P ? "100%" : "auto"
+                height: (P || chromeHidden) ? "100%" : "auto"
             },
             children: a.jsx(Ga, {
                 gameMode: i.gameMode,
