@@ -222,16 +222,16 @@ function ResourceCard({ bank, onOpen }) {
         },
         children: [
             jsxs("div", { className: "mm-tab-card-top", children: [
-                showIcon
-                    ? jsx("div", { className: "mm-tab-card-icon", children: jsx("img", { src: bank.iconUrl, alt: "", loading: "lazy", "data-no-intercept": "true", onError: () => setIconFailed(true) }) })
-                    : jsx("div", { className: "mm-tab-card-icon mm-tab-card-icon--fallback", children: jsx(DatabaseIcon, { size: 20 }) }),
+                jsx("div", { className: "mm-tab-card-icon", children: showIcon
+                    ? jsx("img", { src: bank.iconUrl, alt: "", loading: "lazy", "data-no-intercept": "true", onError: () => setIconFailed(true) })
+                    : jsx(DatabaseIcon, { size: 20, className: "mm-fallback-icon" }) }),
                 jsx("h3", { className: "mm-tab-card-title", children: bank.title }),
-                badges.length > 0 ? jsx("div", { className: "mm-tab-card-badges", children: badges }) : null
+                badges.length > 0 ? jsx("div", { className: "mm-tab-card-badges mm-badge-ccs", children: badges }) : null
             ] }),
             jsx("p", { className: "mm-tab-card-desc", children: bank.description || "Clinical case simulations. Open to choose a case." }),
-            jsxs("div", { className: "mm-tab-card-footer", style: { display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12 }, children: [
+            jsxs("div", { className: "mm-tab-card-footer", children: [
                 jsx("div", { className: "mm-tab-card-info", children: bank.publisher || "Local resource" }),
-                jsx("div", { className: "mm-tab-card-info", style: { marginLeft: "auto", textAlign: "right" }, children: countLabel })
+                jsx("div", { className: "mm-tab-card-info mm-tab-card-info--end", children: countLabel })
             ] }),
             bank.error ? jsx("p", { className: "ccs-resource-error", children: bank.error }) : null
         ]
