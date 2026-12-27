@@ -5736,7 +5736,7 @@ function readableDocId(id) {
 // ----------------------------------------------------------------
 // MedicalLibraryViewer — category navigation & TOC sidebar
 // ----------------------------------------------------------------
-function LibraryNavigationSidebar({isOpen: e, categories: t, tocEntries: o, navigationTree: s, currentArticleId: i, currentArticleTitle: l, onSectionSelect: c, onArticleSelect: m, onTOCExpand: u, databaseConfig: h, isMobile: p = !1, width: sidebarWidth, fontSize: mmTocFontSize}) {
+function LibraryNavigationSidebar({isOpen: e, categories: t, tocEntries: o, navigationTree: s, currentArticleId: i, currentArticleTitle: l, onSectionSelect: c, onArticleSelect: m, onTOCExpand: u, onLoadMoreRoot: onLoadMoreRoot, rootHasMore: rootHasMore = !1, rootLoadingMore: rootLoadingMore = !1, databaseConfig: h, isMobile: p = !1, width: sidebarWidth, fontSize: mmTocFontSize}) {
     const [activeView, setActiveView] = r.useState("toc"), [searchQuery, setSearchQuery] = r.useState(""), [expandedCategories, setExpandedCategories] = r.useState(new Set([ "allergy" ])), [expandedHeadings, setExpandedHeadings] = r.useState(new Set), {bookmarks: bookmarks} = useBookmarks(h?.id), tocDrilldown = resolveReaderCapabilities(h).has(READER_CAPABILITY.TOC_DRILLDOWN) && o && o.length > 0, [drillPath, setDrillPath] = r.useState([]), [tocSearchResults, setTocSearchResults] = r.useState([]), [docIdLookup, setDocIdLookup] = r.useState(null), searchInputRef = r.useRef(null);
     r.useEffect(() => {
         if ("search" === activeView) searchInputRef.current?.focus();
@@ -5995,8 +5995,8 @@ function LibraryNavigationSidebar({isOpen: e, categories: t, tocEntries: o, navi
         }) : drilledEntries.map(e => {
             const isArticle = "article" === e.kind, focused = isArticle && String(e.docKey) === String(i), a = e.children?.length, expandable = "group" === e.kind || (isArticle && e.hasChildren);
             return n.jsxs("button", { onClick: () => selectEntry(e), disabled: "unavailable" === e.kind, className: "flex items-center gap-3 w-full px-4 py-3 text-sm transition-colors text-left", style: { color: focused ? "var(--reader-accent-primary)" : "var(--reader-text-primary)", backgroundColor: focused ? "var(--reader-bg-tertiary)" : "transparent", fontWeight: focused ? 600 : 400, borderBottom: "1px solid var(--reader-border-color)", opacity: "unavailable" === e.kind ? .45 : 1 }, onMouseEnter: e => !focused && (e.currentTarget.style.backgroundColor = "var(--reader-bg-tertiary)"), onMouseLeave: e => !focused && (e.currentTarget.style.backgroundColor = "transparent"), children: [ expandable ? n.jsx(q, { size: 16, className: "flex-shrink-0", style: { opacity: .7 } }) : isArticle ? focused ? n.jsx(ie, { size: 16, className: "flex-shrink-0" }) : n.jsx(le, { size: 16, className: "flex-shrink-0", style: { opacity: .5 } }) : n.jsx(ce, { size: 16, className: "flex-shrink-0", style: { opacity: .5 } }), n.jsx(ft, { html: e.name, tag: "span", className: "flex-1 truncate", sanitizeLevel: "MEDICAL" }), "group" === e.kind && a ? n.jsx("span", { className: "text-xs flex-shrink-0", style: { color: "var(--reader-text-secondary)" }, children: a }) : null ] }, e.id);
-        }) ]
-    }) : o && o.length > 0 ? n.jsx("div", { children: o.map(e => renderNavRow(e, 0)) }) : t && t.length > 0 ? n.jsx("div", { children: t.map(e => n.jsxs("div", { children: [ n.jsxs("button", { onClick: () => { const t = e.id; setExpandedCategories(e => { const r = new Set(e); return r.has(t) ? r.delete(t) : r.add(t), r; }); }, className: "flex items-center gap-2 w-full px-4 py-2 transition-colors text-sm", style: { color: "var(--reader-text-primary)" }, onMouseEnter: e => e.currentTarget.style.backgroundColor = "var(--reader-bg-tertiary)", onMouseLeave: e => e.currentTarget.style.backgroundColor = "transparent", children: [ e.articles.length > 0 ? (expandedCategories.has(e.id) ? n.jsx(d, { size: 16 }) : n.jsx(q, { size: 16 })) : ("book" === e.icon ? n.jsx(le, { size: 18 }) : n.jsx(ce, { size: 18 })), n.jsx("span", { className: "flex-1 text-left font-normal", children: e.name }) ] }), expandedCategories.has(e.id) && e.articles.length > 0 && n.jsx("div", { className: "ml-4", children: e.articles.map(e => { const t = e.isActive || e.id === i; return n.jsx("div", { children: n.jsxs("button", { onClick: () => { m && m(e.id); }, className: "flex items-center gap-2 w-full px-4 py-2 transition-colors text-sm", style: { backgroundColor: t ? "var(--reader-bg-tertiary)" : "transparent", color: t ? "var(--reader-accent-primary)" : "var(--reader-text-primary)" }, onMouseEnter: e => !t && (e.currentTarget.style.backgroundColor = "var(--reader-bg-tertiary)"), onMouseLeave: e => !t && (e.currentTarget.style.backgroundColor = "transparent"), children: [ t ? n.jsx(ie, { size: 16, style: { color: "var(--reader-accent-primary)" } }) : null, n.jsx("span", { className: "flex-1 text-left text-sm font-normal", children: e.title }) ] }) }, e.id); }) }) ] }, e.id)) }) : s && s.length > 0 ? n.jsxs("div", { className: "mb-2", children: [ n.jsxs("button", { onClick: () => setCurrentArticleExpanded(!currentArticleExpanded), className: "flex items-center gap-2 w-full px-4 py-2.5 transition-all duration-150 text-sm", style: { color: "var(--reader-accent-primary)", fontWeight: "600", fontFamily: "var(--font-sans)", backgroundColor: "var(--reader-bg-tertiary)" }, children: [ n.jsx("span", { style: { flexShrink: 0, display: "flex", alignItems: "center", opacity: .7 }, children: currentArticleExpanded ? n.jsx(d, { size: 16 }) : n.jsx(q, { size: 16 }) }), n.jsx(le, { size: 16, style: { flexShrink: 0, opacity: .8 } }), n.jsx("span", { className: "flex-1 text-left truncate", style: { lineHeight: "1.4" }, children: l || "Current Article" }) ] }), currentArticleExpanded && n.jsx("div", { style: { marginTop: "1px" }, children: s.filter(e => 0 === e.level).map(e => { const t = s.indexOf(e), r = s.findIndex((e, r) => r > t && 0 === e.level), o = -1 === r ? s.length : r, a = s.slice(t + 1, o).filter(e => 1 === e.level), g = a.length > 0, x = expandedHeadings.has(e.id); return n.jsxs("div", { style: { marginBottom: "1px" }, children: [ n.jsxs("button", { onClick: () => { c(e.id), g && setExpandedHeadings(t => { const r = new Set(t); return r.has(e.id) ? r.delete(e.id) : r.add(e.id), r; }); }, className: "flex items-center gap-2 w-full pl-8 pr-4 py-1.5 transition-all duration-150 text-sm", style: { color: "var(--reader-text-primary)", fontWeight: "500", fontFamily: "var(--font-sans)" }, onMouseEnter: e => { e.currentTarget.style.backgroundColor = "var(--reader-bg-tertiary)"; }, onMouseLeave: e => { e.currentTarget.style.backgroundColor = "transparent"; }, children: [ g ? n.jsx("span", { style: { flexShrink: 0, display: "flex", alignItems: "center", opacity: .6 }, children: x ? n.jsx(d, { size: 12 }) : n.jsx(q, { size: 12 }) }) : n.jsx(q, { size: 12, style: { opacity: .3 } }), n.jsx("span", { className: "flex-1 text-left truncate", style: { lineHeight: "1.4" }, children: e.label }) ] }), x && g && n.jsx("div", { style: { marginTop: "1px" }, children: a.map(e => n.jsx("button", { onClick: () => c(e.id), className: "flex items-center gap-2 w-full pl-12 pr-4 py-1.5 transition-all duration-150 text-sm", style: { color: "var(--reader-text-secondary)", fontWeight: "400", fontSize: "0.8rem", fontFamily: "var(--font-sans)" }, onMouseEnter: e => { e.currentTarget.style.backgroundColor = "var(--reader-bg-tertiary)", e.currentTarget.style.color = "var(--reader-text-primary)"; }, onMouseLeave: e => { e.currentTarget.style.backgroundColor = "transparent", e.currentTarget.style.color = "var(--reader-text-secondary)"; }, children: n.jsx("span", { className: "flex-1 text-left truncate", style: { lineHeight: "1.4" }, children: e.label }) }, e.id)) }) ] }, e.id); }) }) ] }) : n.jsx("div", { className: "px-4 py-8 text-center text-sm", style: { color: "var(--reader-text-secondary)" }, children: "No contents" });
+        }), 0 === drillPath.length && rootHasMore ? n.jsx("button", { onClick: () => onLoadMoreRoot && onLoadMoreRoot(), disabled: rootLoadingMore, className: "w-full px-4 py-3 text-sm font-medium transition-colors", style: { color: "var(--reader-accent-primary)", borderTop: "1px solid var(--reader-border-color)", backgroundColor: "transparent", opacity: rootLoadingMore ? .6 : 1 }, children: rootLoadingMore ? "Loading…" : "Load more" }) : null ]
+    }) : o && o.length > 0 ? n.jsxs("div", { children: [ o.map(e => renderNavRow(e, 0)), rootHasMore ? n.jsx("button", { onClick: () => onLoadMoreRoot && onLoadMoreRoot(), disabled: rootLoadingMore, className: "w-full px-4 py-3 text-sm font-medium transition-colors", style: { color: "var(--reader-accent-primary)", borderTop: "1px solid var(--reader-border-color)", backgroundColor: "transparent", opacity: rootLoadingMore ? .6 : 1 }, children: rootLoadingMore ? "Loading…" : "Load more" }) : null ] }) : t && t.length > 0 ? n.jsx("div", { children: t.map(e => n.jsxs("div", { children: [ n.jsxs("button", { onClick: () => { const t = e.id; setExpandedCategories(e => { const r = new Set(e); return r.has(t) ? r.delete(t) : r.add(t), r; }); }, className: "flex items-center gap-2 w-full px-4 py-2 transition-colors text-sm", style: { color: "var(--reader-text-primary)" }, onMouseEnter: e => e.currentTarget.style.backgroundColor = "var(--reader-bg-tertiary)", onMouseLeave: e => e.currentTarget.style.backgroundColor = "transparent", children: [ e.articles.length > 0 ? (expandedCategories.has(e.id) ? n.jsx(d, { size: 16 }) : n.jsx(q, { size: 16 })) : ("book" === e.icon ? n.jsx(le, { size: 18 }) : n.jsx(ce, { size: 18 })), n.jsx("span", { className: "flex-1 text-left font-normal", children: e.name }) ] }), expandedCategories.has(e.id) && e.articles.length > 0 && n.jsx("div", { className: "ml-4", children: e.articles.map(e => { const t = e.isActive || e.id === i; return n.jsx("div", { children: n.jsxs("button", { onClick: () => { m && m(e.id); }, className: "flex items-center gap-2 w-full px-4 py-2 transition-colors text-sm", style: { backgroundColor: t ? "var(--reader-bg-tertiary)" : "transparent", color: t ? "var(--reader-accent-primary)" : "var(--reader-text-primary)" }, onMouseEnter: e => !t && (e.currentTarget.style.backgroundColor = "var(--reader-bg-tertiary)"), onMouseLeave: e => !t && (e.currentTarget.style.backgroundColor = "transparent"), children: [ t ? n.jsx(ie, { size: 16, style: { color: "var(--reader-accent-primary)" } }) : null, n.jsx("span", { className: "flex-1 text-left text-sm font-normal", children: e.title }) ] }) }, e.id); }) }) ] }, e.id)) }) : s && s.length > 0 ? n.jsxs("div", { className: "mb-2", children: [ n.jsxs("button", { onClick: () => setCurrentArticleExpanded(!currentArticleExpanded), className: "flex items-center gap-2 w-full px-4 py-2.5 transition-all duration-150 text-sm", style: { color: "var(--reader-accent-primary)", fontWeight: "600", fontFamily: "var(--font-sans)", backgroundColor: "var(--reader-bg-tertiary)" }, children: [ n.jsx("span", { style: { flexShrink: 0, display: "flex", alignItems: "center", opacity: .7 }, children: currentArticleExpanded ? n.jsx(d, { size: 16 }) : n.jsx(q, { size: 16 }) }), n.jsx(le, { size: 16, style: { flexShrink: 0, opacity: .8 } }), n.jsx("span", { className: "flex-1 text-left truncate", style: { lineHeight: "1.4" }, children: l || "Current Article" }) ] }), currentArticleExpanded && n.jsx("div", { style: { marginTop: "1px" }, children: s.filter(e => 0 === e.level).map(e => { const t = s.indexOf(e), r = s.findIndex((e, r) => r > t && 0 === e.level), o = -1 === r ? s.length : r, a = s.slice(t + 1, o).filter(e => 1 === e.level), g = a.length > 0, x = expandedHeadings.has(e.id); return n.jsxs("div", { style: { marginBottom: "1px" }, children: [ n.jsxs("button", { onClick: () => { c(e.id), g && setExpandedHeadings(t => { const r = new Set(t); return r.has(e.id) ? r.delete(e.id) : r.add(e.id), r; }); }, className: "flex items-center gap-2 w-full pl-8 pr-4 py-1.5 transition-all duration-150 text-sm", style: { color: "var(--reader-text-primary)", fontWeight: "500", fontFamily: "var(--font-sans)" }, onMouseEnter: e => { e.currentTarget.style.backgroundColor = "var(--reader-bg-tertiary)"; }, onMouseLeave: e => { e.currentTarget.style.backgroundColor = "transparent"; }, children: [ g ? n.jsx("span", { style: { flexShrink: 0, display: "flex", alignItems: "center", opacity: .6 }, children: x ? n.jsx(d, { size: 12 }) : n.jsx(q, { size: 12 }) }) : n.jsx(q, { size: 12, style: { opacity: .3 } }), n.jsx("span", { className: "flex-1 text-left truncate", style: { lineHeight: "1.4" }, children: e.label }) ] }), x && g && n.jsx("div", { style: { marginTop: "1px" }, children: a.map(e => n.jsx("button", { onClick: () => c(e.id), className: "flex items-center gap-2 w-full pl-12 pr-4 py-1.5 transition-all duration-150 text-sm", style: { color: "var(--reader-text-secondary)", fontWeight: "400", fontSize: "0.8rem", fontFamily: "var(--font-sans)" }, onMouseEnter: e => { e.currentTarget.style.backgroundColor = "var(--reader-bg-tertiary)", e.currentTarget.style.color = "var(--reader-text-primary)"; }, onMouseLeave: e => { e.currentTarget.style.backgroundColor = "transparent", e.currentTarget.style.color = "var(--reader-text-secondary)"; }, children: n.jsx("span", { className: "flex-1 text-left truncate", style: { lineHeight: "1.4" }, children: e.label }) }, e.id)) }) ] }, e.id); }) }) ] }) : n.jsx("div", { className: "px-4 py-8 text-center text-sm", style: { color: "var(--reader-text-secondary)" }, children: "No contents" });
     const bookmarksList = (() => {
         return 0 === validBookmarks.length ? n.jsx("div", { className: "px-4 py-8 text-center text-sm", style: { color: "var(--reader-text-secondary)" }, children: "No bookmarks yet" }) : n.jsx("div", { className: "px-2", children: validBookmarks.map(e => n.jsxs("button", { onClick: () => { const id = e.article_id ?? e.articleId; if (m && null != id && id !== "" && id !== "undefined" && id !== "null") m(String(id)); }, className: "flex items-center gap-2 w-full px-4 py-2 transition-colors text-sm rounded-md", style: { color: "var(--reader-text-primary)", textAlign: "left" }, onMouseEnter: e => e.currentTarget.style.backgroundColor = "var(--reader-bg-tertiary)", onMouseLeave: e => e.currentTarget.style.backgroundColor = "transparent", children: [ n.jsx(G, { size: 16, className: "flex-shrink-0" }), n.jsx("span", { className: "truncate", children: e.article_title || e.articleTitle || "Untitled" }) ] }, e.id || e.article_id || e.articleId)) });
     })();
@@ -6057,6 +6057,10 @@ function LibraryNavigationSidebar({isOpen: e, categories: t, tocEntries: o, navi
             }) ]
         }), n.jsx("div", {
             className: "py-2 flex-1 overflow-y-auto",
+            onScroll: e => {
+                const el = e.currentTarget;
+                if ("toc" === activeView && rootHasMore && !rootLoadingMore && onLoadMoreRoot && 0 === drillPath.length && el.scrollHeight - el.scrollTop - el.clientHeight < 120) onLoadMoreRoot();
+            },
             children: "search" === activeView ? searchList : "bookmarks" === activeView ? bookmarksList : tocList
         }) ]
     }) : null;
@@ -6123,7 +6127,7 @@ function sanitizeRegistrationError(error) {
     return sanitized.slice(0, 120);
 }
 
-function MedicalLibraryViewer({article: article, categories: categories, tocEntries: tocEntries, onBack: onBack, canGoBackInHistory: canGoBackInHistory = !1, onHistoryBack: onHistoryBack, onArticleSelect: onArticleSelect, onTOCExpand: onTOCExpand, databaseConfig: databaseConfig, onBookmarkClick: onBookmarkClick, isBookmarked: isBookmarked = !1, homeLabel: homeLabel, homeIcon: homeIcon, libraryName: libraryName, noteViewer: noteViewer = !1}) {
+function MedicalLibraryViewer({article: article, categories: categories, tocEntries: tocEntries, onBack: onBack, canGoBackInHistory: canGoBackInHistory = !1, onHistoryBack: onHistoryBack, onArticleSelect: onArticleSelect, onTOCExpand: onTOCExpand, onLoadMoreRoot: onLoadMoreRoot, rootHasMore: rootHasMore = !1, rootLoadingMore: rootLoadingMore = !1, databaseConfig: databaseConfig, onBookmarkClick: onBookmarkClick, isBookmarked: isBookmarked = !1, homeLabel: homeLabel, homeIcon: homeIcon, libraryName: libraryName, noteViewer: noteViewer = !1}) {
     const _adapterKey = databaseConfig?.adapterKey || databaseConfig?.adapter || databaseConfig?.manifest?.adapter || "", _platform = String(databaseConfig?.platform || "").toLowerCase();
     const readerCaps = r.useMemo(() => resolveReaderCapabilities(databaseConfig), [ databaseConfig ]), embeddedShell = readerCaps.has(READER_CAPABILITY.EMBEDDED_SHELL), {isMobile: isMobile} = Ue({
         listenForResize: !0,
@@ -7030,6 +7034,9 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
             onArticleSelect: selectArticle,
             onSectionSelect: scrollToSection,
             onTOCExpand: onTOCExpand,
+            onLoadMoreRoot: onLoadMoreRoot,
+            rootHasMore: rootHasMore,
+            rootLoadingMore: rootLoadingMore,
             databaseConfig: databaseConfig,
             isMobile: !0
         }), n.jsxs("div", {
@@ -7052,6 +7059,9 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                     onArticleSelect: selectArticle,
                     onSectionSelect: scrollToSection,
                     onTOCExpand: onTOCExpand,
+                    onLoadMoreRoot: onLoadMoreRoot,
+                    rootHasMore: rootHasMore,
+                    rootLoadingMore: rootLoadingMore,
                     databaseConfig: databaseConfig,
                     isMobile: !1,
                     width: tocWidth,
@@ -7284,20 +7294,48 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
 // DatabaseReaderAdapter — main reader entry point
 // ----------------------------------------------------------------
 function DatabaseReaderAdapter({config: config, onBack: onBack, initialTocId: initialTocId, initialDocId: initialDocId, homeLabel: homeLabel, homeIcon: homeIcon, libraryName: libraryName, noteViewer: noteViewer = !1}) {
-    const [loading, setLoading] = r.useState(!0), [loadingOverlayActive, setLoadingOverlayActive] = r.useState(!1), [loadError, setLoadError] = r.useState(null), [historyDocs, setHistoryDocs] = r.useState([]), {isBookmarked: x, toggleBookmark: f} = useBookmarks(config?.id), [tocEntries, setTocEntries] = r.useState([]), tocEntriesRef = r.useRef([]), viewerRef = r.useRef(null), [currentDocError, setCurrentDocError] = r.useState(null), [historyPath, setHistoryPath] = r.useState([]), historyPathRef = r.useRef([]), [historyIndex, setHistoryIndex] = r.useState(-1), historyIndexRef = r.useRef(-1), syncHistory = r.useCallback((e, t) => {
+    const [loading, setLoading] = r.useState(!0), [loadingOverlayActive, setLoadingOverlayActive] = r.useState(!1), [loadError, setLoadError] = r.useState(null), [historyDocs, setHistoryDocs] = r.useState([]), {isBookmarked: x, toggleBookmark: f} = useBookmarks(config?.id), [tocEntries, setTocEntries] = r.useState([]), tocEntriesRef = r.useRef([]), viewerRef = r.useRef(null), [currentDocError, setCurrentDocError] = r.useState(null), [historyPath, setHistoryPath] = r.useState([]), historyPathRef = r.useRef([]), [historyIndex, setHistoryIndex] = r.useState(-1), historyIndexRef = r.useRef(-1), [rootNextCursor, setRootNextCursor] = r.useState(null), rootNextCursorRef = r.useRef(null), [rootLoadingMore, setRootLoadingMore] = r.useState(!1), syncHistory = r.useCallback((e, t) => {
         historyPathRef.current = e, historyIndexRef.current = t, setHistoryPath(e), setHistoryIndex(t);
     }, []), updateTocEntries = r.useCallback(e => {
         setTocEntries(t => {
             const r = "function" == typeof e ? e(t) : e;
             return tocEntriesRef.current = r, r;
         });
+    }, []), syncRootCursor = r.useCallback(e => {
+        rootNextCursorRef.current = e, setRootNextCursor(e);
     }, []);
+    const rootLoadingMoreRef = r.useRef(!1);
+    const loadMoreRootTOC = r.useCallback(async () => {
+        const cur = rootNextCursorRef.current;
+        if (null == cur || rootLoadingMoreRef.current) return;
+        rootLoadingMoreRef.current = !0;
+        setRootLoadingMore(!0);
+        try {
+            const page = await readerService.getRootTOCPage(config, cur);
+            const nodes = Array.isArray(page?.nodes) ? page.nodes : (Array.isArray(page) ? page : []);
+            const next = page && "nextCursor" in page ? page.nextCursor : null;
+            if (nodes.length > 0) updateTocEntries(prev => prev.concat(nodes));
+            syncRootCursor(null != next ? next : null);
+        } catch (e) {
+            Se.warn("DatabaseReaderAdapter", "Failed to load more root TOC entries", e);
+        } finally {
+            rootLoadingMoreRef.current = !1;
+            setRootLoadingMore(!1);
+        }
+    }, [ config, syncRootCursor, updateTocEntries ]);
     r.useEffect(() => {
         (async () => {
             setLoading(!0), setCurrentDocError(null);
             try {
-                const t = await readerService.getRootTOC(config);
+                // Load the root in pages: categories (no document) come in full
+                // with the first page, articles follow by keyset cursor (id > ?).
+                // Never truncate and never scan the full tree up front.
+                const firstPage = await readerService.getRootTOCPage(config);
+                const firstNodes = Array.isArray(firstPage?.nodes) ? firstPage.nodes : (Array.isArray(firstPage) ? firstPage : []);
+                let t = firstNodes;
+                let next = firstPage && "nextCursor" in firstPage ? firstPage.nextCursor : null;
                 updateTocEntries(t);
+                syncRootCursor(null != next ? next : null);
                 const r = function(e) {
                     const t = [];
                     return e.forEach((e, r) => {
@@ -7348,7 +7386,23 @@ function DatabaseReaderAdapter({config: config, onBack: onBack, initialTocId: in
                             }
                         }
                         return null;
-                    }, n = await r(t, initialTocId);
+                    };
+                    let n = await r(t, initialTocId);
+                    // A deep-linked root article may sit past the first page; walk
+                    // root pages on demand (targeted) rather than scanning the tree.
+                    let walkCursor = next;
+                    while (!n && null != walkCursor) {
+                        const page = await readerService.getRootTOCPage(config, walkCursor);
+                        const nodes = Array.isArray(page?.nodes) ? page.nodes : (Array.isArray(page) ? page : []);
+                        walkCursor = page && "nextCursor" in page ? page.nextCursor : null;
+                        if (nodes.length > 0) {
+                            t = t.concat(nodes);
+                            updateTocEntries(prev => prev.concat(nodes));
+                        }
+                        syncRootCursor(null != walkCursor ? walkCursor : null);
+                        n = await r(nodes, initialTocId);
+                        if (!nodes.length) break;
+                    }
                     if (n) if ("article" === n.kind && n.docKey) {
                         await loadDocument(n.docKey, {
                             resetHistory: !0
@@ -7792,6 +7846,9 @@ function DatabaseReaderAdapter({config: config, onBack: onBack, initialTocId: in
             onHistoryBack: goBackInHistory,
             onArticleSelect: openArticle,
             onTOCExpand: toggleTocEntry,
+            onLoadMoreRoot: loadMoreRootTOC,
+            rootHasMore: null != rootNextCursor,
+            rootLoadingMore: rootLoadingMore,
             databaseConfig: config,
             isBookmarked: !!loadError && x(config.id, historyPath[historyIndex] ?? loadError.id),
             onBookmarkClick: () => {
@@ -7847,6 +7904,7 @@ function DatabaseReaderAdapter({config: config, onBack: onBack, initialTocId: in
 }
 
 async function Sr(e, t, r = 0) {
+    // Pass 1: prefer a document already present (no fetch, no tree scan).
     for (const o of e) {
         const e = "string" == typeof o.docId ? parseInt(o.docId, 10) : o.docId;
         if (null != e && e >= 0 && !isNaN(e)) return o;
@@ -7854,6 +7912,10 @@ async function Sr(e, t, r = 0) {
             const e = await Sr(o.children, t, r + 1);
             if (e) return e;
         }
+    }
+    // Pass 2: descend into groups one by one, loading children on demand,
+    // and stop at the first document found. Never pre-scan the whole tree.
+    for (const o of e) {
         const a = "string" == typeof o.docId ? parseInt(o.docId, 10) : o.docId;
         if ((null == a || isNaN(a)) && o.id) try {
             const e = "string" == typeof o.id ? parseInt(o.id, 10) : o.id, n = await readerService.getTOCChildren(t, e);

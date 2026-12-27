@@ -1024,27 +1024,39 @@ export class AccessMedicineAdapter extends LibraryAdapter {
         };
     }
     async getTOC(e) {
-        const t = this.cacheKey(e.id, "toc-root"), r = this.getCached(t);
-        if (r) return Xe.info("[AccessMedicineAdapter] Returning cached TOC"), r;
-        if (Xe.info("[AccessMedicineAdapter] Loading database for TOC:", e.id), "harrisons-internal-medicine" === e.id) {
-            const r = await this.getHarrisonsParts(e);
-            return this.setCached(t, r), r;
+        const t = await this.getTOCPage(e);
+        return t.nodes;
+    }
+    async getTOCPage(e, t = null, r = 200) {
+        const s = this.cacheKey(e.id, "toc-root-page", t == null ? "0" : String(t)), a = this.getCached(s);
+        if (a) return a;
+        if ("harrisons-internal-medicine" === e.id) {
+            const parts = await this.getHarrisonsParts(e);
+            const page = { nodes: parts, nextCursor: null };
+            return this.setCached(s, page), page;
         }
         try {
-            const r = await engineLoad(e.path), s = e.schema.tables.docs || "document", a = e.schema.columns.docs || {}, n = a.id || "id", o = `\n        SELECT ${n}, ${a.title || "title"}\n        FROM ${s}\n        ORDER BY ${n}\n        LIMIT 50\n      `, i = await engineQuery(r, o);
-            if (!i.length || !i[0]?.values?.length) return Xe.warn("[AccessMedicineAdapter] No TOC results found"),
-            [];
-            const c = i[0].values.map(e => ({
-                id: e[0],
-                name: e[1] || `Chapter ${e[0]}`,
-                docId: String(e[0]),
+            const a = await engineLoad(e.path), n = e.schema.tables.docs || "document", o = e.schema.columns.docs || {}, i = o.id || "id", l = o.title || "title";
+            const g = Math.max(1, Math.min(500, r));
+            const q = `\n        SELECT ${i}, ${l}\n        FROM ${n}\n        WHERE ${i} > ?\n        ORDER BY ${i}\n        LIMIT ${g}\n      `;
+            const res = await engineQuery(a, q, [ t || 0 ]);
+            const rows = res.length && res[0]?.values?.length ? res[0].values : [];
+            const nodes = rows.map(row => ({
+                id: row[0],
+                name: row[1] || `Chapter ${row[0]}`,
+                docId: String(row[0]),
+                docKey: String(row[0]),
                 parentId: 0,
                 leaf: 1,
+                kind: "article",
+                hasChildren: !1,
                 isExpanded: !1
             }));
-            return this.setCached(t, c), c;
+            const nextCursor = rows.length >= g ? rows[rows.length - 1][0] : null;
+            const page = { nodes, nextCursor };
+            return this.setCached(s, page), page;
         } catch (s) {
-            throw Xe.error("[AccessMedicineAdapter] Error loading TOC:", s), s;
+            throw Xe.error("[AccessMedicineAdapter] Error loading TOC page:", s), s;
         }
     }
     async getHarrisonsParts(e) {
@@ -1071,7 +1083,7 @@ export class AccessMedicineAdapter extends LibraryAdapter {
             isExpanded: !1
         }, {
             id: 4,
-            name: "Part 4: decodeHtmlEntitiescology and Hematology",
+            name: "Part 4: Oncology and Hematology",
             docId: null,
             parentId: 0,
             leaf: 0,
@@ -1140,6 +1152,40 @@ export class AccessMedicineAdapter extends LibraryAdapter {
             return this.setCached(t, n), n;
         } catch (s) {
             return Xe.error("[AccessMedicineAdapter] Error getting chapter count:", s), 0;
+        }
+    }
+    async searchTOC(e, t, r = 0) {
+        const q = String(t || "").trim().toLowerCase();
+        if (!q) return [];
+        if ("harrisons-internal-medicine" === e.id) {
+            const parts = await this.getHarrisonsParts(e);
+            return parts.filter(p => String(p.name || "").toLowerCase().includes(q));
+        }
+        try {
+            const a = await engineLoad(e.path), n = e.schema.tables.docs || "document", o = e.schema.columns.docs || {}, i = o.id || "id", l = o.title || "title";
+            const limit = Math.max(1, Math.min(200, 50 + (Number(r) || 0)));
+            const sql = `
+        SELECT ${i}, ${l}
+        FROM ${n}
+        WHERE LOWER(${l}) LIKE ?
+        ORDER BY ${i}
+        LIMIT ${limit}
+      `;
+            const res = await engineQuery(a, sql, [ `%${q}%` ]);
+            if (!res.length || !res[0]?.values?.length) return [];
+            return res[0].values.map(row => ({
+                id: row[0],
+                name: row[1] || `Chapter ${row[0]}`,
+                docId: String(row[0]),
+                docKey: String(row[0]),
+                parentId: 0,
+                leaf: 1,
+                kind: "article",
+                hasChildren: !1,
+                isExpanded: !1
+            }));
+        } catch (s) {
+            return Xe.error("[AccessMedicineAdapter] Error searching TOC:", s), [];
         }
     }
     async getTOCChildren(e, t) {
