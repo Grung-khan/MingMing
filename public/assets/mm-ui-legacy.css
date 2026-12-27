@@ -865,14 +865,25 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
   height:100%;
   display:flex;
   flex-direction:column;
+  overflow:hidden;
   background-color:var(--nav-bg);
   border-right:1px solid var(--border-color);
 }
 .mm-app-sidebar-footer {
   border-top:1px solid color-mix(in srgb,var(--border-color) 50%,transparent);
 }
+/* Keep header, secondary links and footer fixed; only the nav scrolls on
+   short laptop/landscape viewports so every item and the footer stay reachable. */
+.mm-app-sidebar > :not(nav) {
+  flex-shrink:0;
+}
 /*index.html safety net forces nav->--bg-primary; drawer nav must match panel --nav-bg*/
 .mm-app-sidebar nav {
+  flex:1 1 0%;
+  min-height:0;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
   background-color:var(--nav-bg) !important;
 }
 /*qbank chrome surfaces (ReviewItemStatusBar / ReviewBlockTimer)*/
