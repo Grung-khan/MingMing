@@ -34,9 +34,10 @@ scoring, persistence, or session navigation semantics.
   sidebar scrolls so the current question's serial is fully in view.
 - Scroll the sidebar's own scroll container only, using
   `nearestBlockScrollDelta` (minimal movement; no movement when already
-  visible). Never scroll the window/page. Never steal focus. Respect
-  `prefers-reduced-motion` via `scrollBehaviorForReducedMotion`. No-op when
-  the container has zero layout size (hidden/collapsed sidebar).
+  visible). Never scroll the window/page. Never steal focus. Assign
+  `scrollTop` directly (instant; no smooth animation that WebKitGTK can cancel
+  mid-jump, and reduced-motion safe by construction). No-op when the container
+  has zero layout size (hidden/collapsed sidebar).
 - Use a navigation nonce/ref rather than keying on `currentQuestionIndex`
   alone, so marking a question, answering, layout resize, explanation tab
   changes, and other re-renders leave the sidebar exactly where the user
@@ -53,7 +54,8 @@ scoring, persistence, or session navigation semantics.
   view (nearest-block; if taller than the pane, align its top). Applies to
   both split and single-column layouts because both use the same left scroller.
 - Do not scroll the right explanation pane, the window, or move focus.
-  Respect `prefers-reduced-motion`; no-op if refs/geometry are missing.
+  Assign the left pane's `scrollTop` directly (instant; avoids the submit
+  relayout cancelling a smooth scroll); no-op if refs/geometry are missing.
 - Fire only on an answer transition for the current question. Do not re-scroll
   when:
   - navigating in review mode;
@@ -79,8 +81,9 @@ scoring, persistence, or session navigation semantics.
 - `ReviewCorrectnessBadge` (`qbank.js:21071`) — currently accepts no ref; add
   an optional `containerRef` prop (or wrap it in a ref'd div at its sole call
   site around `qbank.js:22924`).
-- Reuse `nearestBlockScrollDelta` and `scrollBehaviorForReducedMotion`
-  (`qbank.js:15108–15114`). Do not use `scrollIntoView` or `window.scroll*`.
+- Reuse `nearestBlockScrollDelta` (`qbank.js:15108`). Apply the result with a
+  direct `scrollTop` write. Do not use `scrollIntoView`, `window.scroll*`, or
+  cancellable smooth `scrollBy` animations.
 
 ### Phase 1 — navigator follow (commit 1)
 
@@ -94,15 +97,16 @@ scoring, persistence, or session navigation semantics.
    `goToPrevQuestion` / `goToNextQuestion` (both normal and review paths).
    Add a `useEffect` keyed on that nonce that measures the scroller and current
    row and applies the scroll delta only when the row is out of view; guard
-   zero client size; use reduced-motion behavior.
+   zero client size; apply the delta with a direct `scrollTop` write.
 4. Do not key the effect on `currentQuestionIndex` alone and do not scroll on
    sidebar item clicks or unrelated state updates.
 5. Add `tests/electron/mingming-sidebar-follow.test.cjs` (or extend
    `mingming-sidebar-navigator.test.cjs`): extract the effect/helpers with fake
    DOM to prove off-screen prev/next scrolls minimally, already-visible is a
-   no-op, hidden zero-size is a no-op, reduced motion is `"auto"`, only the
-   sidebar scroller receives the scroll, no focus/window scroll, and nonces are
-   bumped only by prev/next callbacks.
+   no-op, hidden zero-size is a no-op, a far-away serial jumps the full
+   delta with no `scrollBy` animation, only the sidebar scroller receives the
+   scroll, no focus/window scroll, and nonces are bumped only by prev/next
+   callbacks.
 
 ### Phase 2 — answer stats focus (commit 2)
 
@@ -116,9 +120,9 @@ scoring, persistence, or session navigation semantics.
    `isAnswered, currentQuestionIndex, currentQuestion?.id, isReviewMode`:
    skip when not answered or in review mode; use the
    `${currentQuestionIndex}:${currentQuestion?.id ?? ""}` handled key; consume
-   the restore suppression flag; compute `nearestBlockScrollDelta`; scroll the
-   pane with `scrollBy` or `scrollTop += delta`; reduced-motion aware; no
-   focus/window scroll. It must run after the existing question-change scroll
+   the restore suppression flag; compute `nearestBlockScrollDelta`; apply it
+   with `scrollTop += delta` (direct, no smooth animation); no focus/window
+   scroll. It must run after the existing question-change scroll
    reset (same commit order) so the answer scroll wins on the answered render.
 4. Set the suppression flag when restoring answered state in the resume
    handler and the transient appearance-switch restore path, matching the NBME
@@ -126,7 +130,7 @@ scoring, persistence, or session navigation semantics.
 5. Add `tests/electron/qbank-mingming-answer-report-scroll.test.cjs`:
    source/test extraction proving the pane + badge refs are wired, the effect
    skips `isReviewMode`, fires once per answered question, consumes restore
-   suppression, and scrolls only the left pane with reduced-motion support.
+   suppression, and scrolls only the left pane directly with `scrollTop`.
    Keep `qbank-answer-report-scroll.test.cjs` (NBME) untouched/green.
 
 ### Phase 3 — verification

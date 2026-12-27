@@ -5,6 +5,8 @@
 // incorrect, answered-correctly %, time spent, version) must be brought into
 // view inside the left question pane's own scroller: nearest-block, no window
 // scroll, no focus move. Review navigation and restored answers must not jump.
+// The jump is a direct scrollTop write (no smooth-scroll animation), so the
+// submit re-render / split-pane relayout cannot cancel it mid-animation.
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -13,14 +15,10 @@ const path = require("node:path");
 
 const SOURCE = fs.readFileSync(path.join(process.cwd(), "public", "assets", "qbank.js"), "utf8");
 
-function extractHelpers() {
-  const names = ["nearestBlockScrollDelta", "scrollBehaviorForReducedMotion"];
-  const chunks = names.map((name) => {
-    const match = SOURCE.match(new RegExp(`^function ${name}\\([\\s\\S]*?^\\}$`, "m"));
-    assert.ok(match, `qbank.js must declare ${name}`);
-    return match[0];
-  });
-  return new Function(`${chunks.join("\n")}\nreturn { ${names.join(", ")} };`)();
+function extractNearestBlock() {
+  const match = SOURCE.match(/^function nearestBlockScrollDelta\([\s\S]*?^\}$/m);
+  assert.ok(match, "qbank.js must declare nearestBlockScrollDelta");
+  return new Function(`${match[0]}\nreturn nearestBlockScrollDelta;`)();
 }
 
 function effectRegion() {
@@ -40,34 +38,25 @@ function loadEffect() {
   const close = region.indexOf("}, [ isAnswered, currentQuestionIndex, currentQuestion?.id, isReviewMode ]),", open);
   assert.ok(open >= 0 && close > open, "effect body anchors are present");
   const body = region.slice(open + "i.useEffect(() => {".length, close);
-  const { nearestBlockScrollDelta, scrollBehaviorForReducedMotion } = extractHelpers();
   // eslint-disable-next-line no-new-func
   return new Function(
-    "nearestBlockScrollDelta", "scrollBehaviorForReducedMotion",
+    "nearestBlockScrollDelta",
     `return (state) => {
       const { isAnswered, isReviewMode, currentQuestionIndex, currentQuestion,
         answerScrollSuppressRef, answerScrollHandledRef, questionPaneScrollRef, answerReportRef } = state;
       ${body}
     };`,
-  )(nearestBlockScrollDelta, scrollBehaviorForReducedMotion);
+  )(extractNearestBlock());
 }
 
-function makeScroller({ clientHeight = 500, scrollBy = true } = {}) {
-  const node = {
+function makeScroller({ clientHeight = 500, initialScrollTop = 0 } = {}) {
+  return {
     clientHeight,
-    scrollTop: 0,
-    scrollByCalls: [],
+    scrollTop: initialScrollTop,
     getBoundingClientRect() {
       return { top: 0, bottom: this.clientHeight, height: this.clientHeight };
     },
   };
-  if (scrollBy) {
-    node.scrollBy = function scrollBy(options) {
-      this.scrollByCalls.push(options);
-      this.scrollTop += options.top;
-    };
-  }
-  return node;
 }
 
 function makeReport(top, bottom) {
@@ -92,31 +81,32 @@ function makeState(overrides = {}) {
   };
 }
 
-function run(overrides = {}, { reducedMotion = false } = {}) {
-  const previousMatchMedia = globalThis.matchMedia;
-  globalThis.matchMedia = () => ({ matches: reducedMotion });
-  try {
-    const { state, container } = makeState(overrides);
-    loadEffect()(state);
-    return { state, container };
-  } finally {
-    if (previousMatchMedia === undefined) delete globalThis.matchMedia;
-    else globalThis.matchMedia = previousMatchMedia;
-  }
+function run(overrides = {}) {
+  const { state, container } = makeState(overrides);
+  loadEffect()(state);
+  return { state, container };
 }
 
 test("answering scrolls the left pane to reveal the stats badge minimally", () => {
   const { state, container } = run();
 
-  assert.deepEqual(container.scrollByCalls, [{ top: 120, behavior: "smooth" }]);
   assert.equal(container.scrollTop, 120);
   assert.equal(state.answerScrollHandledRef.current.has("2:q-3"), true);
+});
+
+test("a far-below stats badge scrolls all the way into view", () => {
+  const { container } = run({
+    container: makeScroller({ initialScrollTop: 300 }),
+    answerReportRef: { current: makeReport(1040, 1160) },
+  });
+
+  assert.equal(container.scrollTop, 300 + 660);
 });
 
 test("an already visible badge leaves the pane alone", () => {
   const { state, container } = run({ answerReportRef: { current: makeReport(300, 380) } });
 
-  assert.equal(container.scrollByCalls.length, 0);
+  assert.equal(container.scrollTop, 0);
   assert.equal(state.answerScrollHandledRef.current.has("2:q-3"), true);
 });
 
@@ -124,52 +114,41 @@ test("each answered question scrolls at most once", () => {
   const { state, container } = run();
   loadEffect()(state);
 
-  assert.equal(container.scrollByCalls.length, 1, "a second render must not jump again");
+  assert.equal(container.scrollTop, 120, "a second render must not jump again");
 });
 
 test("revisiting a different answered question does not re-scroll", () => {
   const handled = new Set(["2:q-3"]);
   const { container } = run({
+    container: makeScroller({ initialScrollTop: 300 }),
     currentQuestionIndex: 2,
     currentQuestion: { id: "q-3" },
     answerScrollHandledRef: { current: handled },
   });
 
-  assert.equal(container.scrollByCalls.length, 0);
+  assert.equal(container.scrollTop, 300);
 });
 
 test("review mode is never treated as an answer transition", () => {
   const { state, container } = run({ isReviewMode: true });
 
-  assert.equal(container.scrollByCalls.length, 0);
+  assert.equal(container.scrollTop, 0);
   assert.equal(state.answerScrollHandledRef.current.size, 0);
 });
 
 test("an unanswered question never scrolls", () => {
   const { state, container } = run({ isAnswered: false });
 
-  assert.equal(container.scrollByCalls.length, 0);
+  assert.equal(container.scrollTop, 0);
   assert.equal(state.answerScrollHandledRef.current.size, 0);
 });
 
 test("restored answers consume the suppression flag without scrolling", () => {
   const { state, container } = run({ answerScrollSuppressRef: { current: true } });
 
-  assert.equal(container.scrollByCalls.length, 0);
+  assert.equal(container.scrollTop, 0);
   assert.equal(state.answerScrollSuppressRef.current, false);
   assert.equal(state.answerScrollHandledRef.current.has("2:q-3"), true);
-});
-
-test("reduced motion makes the answer scroll instant", () => {
-  const { container } = run({}, { reducedMotion: true });
-
-  assert.deepEqual(container.scrollByCalls, [{ top: 120, behavior: "auto" }]);
-});
-
-test("without scrollBy the pane scrollTop is moved directly", () => {
-  const { container } = run({ container: makeScroller({ scrollBy: false }) });
-
-  assert.equal(container.scrollTop, 120);
 });
 
 test("missing refs never throw and never scroll", () => {
@@ -197,10 +176,9 @@ test("source: the effect is scoped to the answer transition and the left pane", 
   assert.match(region, /answerScrollSuppressRef\.current/);
   assert.match(region, /answerScrollHandledRef\.current\.has\(key\)/);
   assert.match(region, /questionPaneScrollRef\.current, report = answerReportRef\.current/);
-  assert.match(region, /container\.scrollBy\(\{\n            top: delta,/);
-  assert.match(region, /container\.scrollTop \+= delta/);
-  assert.match(region, /scrollBehaviorForReducedMotion\(/);
+  assert.match(region, /container\.scrollTop \+= delta;/);
   assert.match(region, /\}, \[ isAnswered, currentQuestionIndex, currentQuestion\?\.id, isReviewMode \]\),/);
+  assert.doesNotMatch(region, /\.scrollBy\(|\.scrollTo\(|scrollBehaviorForReducedMotion/, "the jump is a direct scrollTop write, not a cancellable animation");
   assert.equal(region.includes("scrollIntoView"), false, "no page-level scrollIntoView");
   assert.equal(/\.focus\s*\(/.test(region), false, "never steals focus");
   assert.equal(region.includes("window.scroll"), false);

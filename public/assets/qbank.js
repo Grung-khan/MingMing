@@ -22252,11 +22252,10 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         answerScrollHandledRef.current.add(key);
         const delta = nearestBlockScrollDelta(container.getBoundingClientRect(), report.getBoundingClientRect(), container.clientHeight);
         if (0 === delta) return;
-        const behavior = scrollBehaviorForReducedMotion("function" == typeof globalThis?.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches);
-        "function" == typeof container.scrollBy ? container.scrollBy({
-            top: delta,
-            behavior: behavior
-        }) : container.scrollTop += delta;
+        // Direct scrollTop: WebKitGTK cancels smooth programmatic scrolls when
+        // the submit re-render / split-pane relayout commits, leaving the
+        // badge hidden. Instant assignment is also reduced-motion safe.
+        container.scrollTop += delta;
     }, [ isAnswered, currentQuestionIndex, currentQuestion?.id, isReviewMode ]), i.useEffect(() => {
         // Prev/next navigation only: keep the focused serial visible in the
         // compact question navigator. Other renders leave the sidebar where
@@ -22266,11 +22265,9 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         if (!scroller || !row || 0 === scroller.clientHeight || 0 === scroller.clientWidth) return;
         const delta = nearestBlockScrollDelta(scroller.getBoundingClientRect(), row.getBoundingClientRect(), scroller.clientHeight);
         if (0 === delta) return;
-        const behavior = scrollBehaviorForReducedMotion("function" == typeof globalThis?.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches);
-        "function" == typeof scroller.scrollBy ? scroller.scrollBy({
-            top: delta,
-            behavior: behavior
-        }) : scroller.scrollTop += delta;
+        // Direct scrollTop: a large smooth scroll gets cancelled by the next
+        // question's render in WebKitGTK and stops after a few rows.
+        scroller.scrollTop += delta;
     }, [ mingmingNavFollow ]), i.useEffect(() => mmOnOpenSettings(() => setIsSettingsOpen(v => !v)), []), i.useEffect(() => {
         const e = e => {
             if (e.target instanceof HTMLTextAreaElement) return;

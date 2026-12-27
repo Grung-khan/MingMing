@@ -2,9 +2,11 @@
 // the current question on prev/next navigation, and only then.
 //
 // qbank.js imports the vendor facade at load time, so the effect and its
-// scroll helpers are extracted from source and run against fake DOM nodes.
+// scroll helper are extracted from source and run against fake DOM nodes.
 // The sidebar's own scroller is the only element allowed to move; focus and
 // the page are never touched, and unrelated renders leave the scroll alone.
+// The jump is a direct scrollTop write (no smooth-scroll animation), so a far
+// away current serial lands in view instead of being cancelled mid-animation.
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -22,14 +24,10 @@ function sliceBetween(src, start, end) {
   return src.slice(from, to);
 }
 
-function extractHelpers(src) {
-  const names = ["nearestBlockScrollDelta", "scrollBehaviorForReducedMotion"];
-  const chunks = names.map((name) => {
-    const match = src.match(new RegExp(`^function ${name}\\([\\s\\S]*?^\\}$`, "m"));
-    assert.ok(match, `qbank.js must declare ${name}`);
-    return match[0];
-  });
-  return new Function(`${chunks.join("\n")}\nreturn { ${names.join(", ")} };`)();
+function extractNearestBlock() {
+  const match = readQbank().match(/^function nearestBlockScrollDelta\([\s\S]*?^\}$/m);
+  assert.ok(match, "qbank.js must declare nearestBlockScrollDelta");
+  return new Function(`${match[0]}\nreturn nearestBlockScrollDelta;`)();
 }
 
 function sidebarEffect(src) {
@@ -50,71 +48,70 @@ function loadFollow() {
   const close = region.indexOf("}, [ mingmingNavFollow ]),", open);
   assert.ok(open >= 0 && close > open, "effect body anchors are present");
   const body = region.slice(open + "i.useEffect(() => {".length, close);
-  const { nearestBlockScrollDelta, scrollBehaviorForReducedMotion } = extractHelpers(src);
   // eslint-disable-next-line no-new-func
   return new Function(
-    "nearestBlockScrollDelta", "scrollBehaviorForReducedMotion",
+    "nearestBlockScrollDelta",
     `return ({ mingmingNavFollow, mingmingNavScrollRef, mingmingNavCurrentRef }) => {${body}};`,
-  )(nearestBlockScrollDelta, scrollBehaviorForReducedMotion);
+  )(extractNearestBlock());
 }
 
-function makeScroller({ clientHeight = 600, clientWidth = 48, top = 0, scrollBy = true } = {}) {
-  const node = {
+function makeScroller({ clientHeight = 600, clientWidth = 48, top = 0, initialScrollTop = 0 } = {}) {
+  return {
     clientHeight,
     clientWidth,
-    scrollTop: 0,
-    scrollByCalls: [],
+    scrollTop: initialScrollTop,
     getBoundingClientRect() {
       return { top, left: 0, bottom: top + this.clientHeight, right: this.clientWidth, height: this.clientHeight };
     },
   };
-  if (scrollBy) {
-    node.scrollBy = function scrollBy(options) {
-      this.scrollByCalls.push(options);
-      this.scrollTop += options.top;
-    };
-  }
-  return node;
 }
 
 function makeRow(top, bottom) {
   return { getBoundingClientRect: () => ({ top, bottom }) };
 }
 
-function run({ follow = 1, scroller = makeScroller(), row = makeRow(700, 740), reducedMotion = false } = {}) {
-  const previousMatchMedia = globalThis.matchMedia;
-  globalThis.matchMedia = () => ({ matches: reducedMotion });
-  try {
-    loadFollow()({
-      mingmingNavFollow: follow,
-      mingmingNavScrollRef: { current: scroller },
-      mingmingNavCurrentRef: { current: row },
-    });
-  } finally {
-    if (previousMatchMedia === undefined) delete globalThis.matchMedia;
-    else globalThis.matchMedia = previousMatchMedia;
-  }
+function run({ follow = 1, scroller = makeScroller(), row = makeRow(700, 740) } = {}) {
+  loadFollow()({
+    mingmingNavFollow: follow,
+    mingmingNavScrollRef: { current: scroller },
+    mingmingNavCurrentRef: { current: row },
+  });
   return scroller;
 }
 
 test("a current serial below the sidebar viewport scrolls into view", () => {
   const scroller = run({ row: makeRow(700, 740) });
 
-  assert.deepEqual(scroller.scrollByCalls, [{ top: 140, behavior: "smooth" }]);
   assert.equal(scroller.scrollTop, 140);
 });
 
 test("a current serial above the sidebar viewport scrolls back minimally", () => {
-  const scroller = run({ row: makeRow(-40, 0) });
+  const scroller = run({
+    scroller: makeScroller({ initialScrollTop: 100 }),
+    row: makeRow(-40, 0),
+  });
 
-  assert.deepEqual(scroller.scrollByCalls, [{ top: -40, behavior: "smooth" }]);
+  assert.equal(scroller.scrollTop, 60);
+});
+
+test("a far-away current serial jumps all the way into view", () => {
+  // Sidebar manually scrolled to serials 41-56 (scrollTop 2000); focus is on
+  // serial 5, 1840px above the viewport.
+  const scroller = run({
+    scroller: makeScroller({ initialScrollTop: 2000 }),
+    row: makeRow(-1840, -1800),
+  });
+
+  assert.equal(scroller.scrollTop, 160);
 });
 
 test("a current serial already in view leaves the sidebar alone", () => {
-  const scroller = run({ row: makeRow(200, 240) });
+  const scroller = run({
+    scroller: makeScroller({ initialScrollTop: 2000 }),
+    row: makeRow(200, 240),
+  });
 
-  assert.equal(scroller.scrollByCalls.length, 0);
-  assert.equal(scroller.scrollTop, 0);
+  assert.equal(scroller.scrollTop, 2000);
 });
 
 test("a zero-layout/hidden sidebar is a no-op", () => {
@@ -124,14 +121,18 @@ test("a zero-layout/hidden sidebar is a no-op", () => {
   run({ scroller: zeroHeight, row: makeRow(120, 160) });
   run({ scroller: zeroWidth, row: makeRow(120, 160) });
 
-  assert.equal(zeroHeight.scrollByCalls.length, 0);
-  assert.equal(zeroWidth.scrollByCalls.length, 0);
+  assert.equal(zeroHeight.scrollTop, 0);
+  assert.equal(zeroWidth.scrollTop, 0);
 });
 
 test("no navigation nonce means the sidebar stays where it is", () => {
-  const scroller = run({ follow: 0, row: makeRow(700, 740) });
+  const scroller = run({
+    follow: 0,
+    scroller: makeScroller({ initialScrollTop: 2000 }),
+    row: makeRow(700, 740),
+  });
 
-  assert.equal(scroller.scrollByCalls.length, 0);
+  assert.equal(scroller.scrollTop, 2000);
 });
 
 test("missing refs never throw and never scroll", () => {
@@ -144,18 +145,6 @@ test("missing refs never throw and never scroll", () => {
   });
 });
 
-test("reduced motion makes the follow scroll instant", () => {
-  const scroller = run({ reducedMotion: true, row: makeRow(700, 740) });
-
-  assert.deepEqual(scroller.scrollByCalls, [{ top: 140, behavior: "auto" }]);
-});
-
-test("without scrollBy the sidebar scrollTop is moved directly", () => {
-  const scroller = run({ scroller: makeScroller({ scrollBy: false }), row: makeRow(700, 740) });
-
-  assert.equal(scroller.scrollTop, 140);
-});
-
 // ---- source anchors ------------------------------------------------------
 
 test("source: the effect runs only on the prev/next navigation nonce", () => {
@@ -166,10 +155,11 @@ test("source: the effect runs only on the prev/next navigation nonce", () => {
   assert.match(effect, /mingmingNavScrollRef\.current/);
   assert.match(effect, /mingmingNavCurrentRef\.current/);
   assert.match(effect, /nearestBlockScrollDelta\(scroller\.getBoundingClientRect\(\), row\.getBoundingClientRect\(\), scroller\.clientHeight\)/);
-  assert.match(effect, /scrollBehaviorForReducedMotion\(/);
+  assert.match(effect, /scroller\.scrollTop \+= delta;/);
   assert.match(effect, /\}, \[ mingmingNavFollow \]\),/);
   assert.doesNotMatch(effect, /\.focus\(/, "scrolling must never steal focus");
   assert.doesNotMatch(effect, /scrollIntoView|window\.scroll|document\.documentElement/, "the page must never scroll");
+  assert.doesNotMatch(effect, /\.scrollBy\(|\.scrollTo\(|scrollBehaviorForReducedMotion/, "the jump is a direct scrollTop write, not a cancellable animation");
   assert.doesNotMatch(effect, /currentQuestionIndex/, "the effect must not key on the question index alone");
 });
 
