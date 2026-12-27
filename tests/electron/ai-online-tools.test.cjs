@@ -367,9 +367,17 @@ test('character budget: abstract text is cut to what is left', async () => {
         ),
         pubmed_abstract: ok('abcdefghijklmnopqrstuvwxyz'),
     };
-    const { session } = await sessionWith(handlers, { maxTotalChars: 20 });
+    // The search row is charged at its serialized size (not title length), so
+    // measure that charge with a generous budget first, then size the real
+    // session's budget to leave exactly 18 chars for the abstract.
+    const probe = await sessionWith(handlers, { maxTotalChars: 100000 });
+    await probe.session.execute('search_pubmed', { query: 'heart' });
+    const charged = probe.session.chars;
+    assert.ok(charged > 2, 'search row charged serialized size, not just the title');
 
-    await session.execute('search_pubmed', { query: 'heart' }); // charges "Hi" = 2
+    const { session } = await sessionWith(handlers, { maxTotalChars: charged + 18 });
+
+    await session.execute('search_pubmed', { query: 'heart' });
     const result = await session.execute('read_pubmed_abstract', { pmid: '111' });
     assert.equal(result.ok, true);
     assert.equal(result.data.charCount, 18);
@@ -377,7 +385,7 @@ test('character budget: abstract text is cut to what is left', async () => {
     assert.match(result.data.text, /^<untrusted_source/);
     assert.ok(result.data.text.includes('abcdefghijklmnopqr'));
     assert.ok(!result.data.text.includes('abcdefghijklmnopqrs'));
-    assert.equal(session.chars, 20);
+    assert.equal(session.chars, charged + 18);
 });
 
 test('article cap: maxArticleChars caps one abstract', async () => {

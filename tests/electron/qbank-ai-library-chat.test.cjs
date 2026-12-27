@@ -68,7 +68,7 @@ test('one confined router is created only from a selected db id', () => {
         'commands go through the shared invoke helper'
     );
     assert.ok(
-        body.includes('if (!dbId || selection?.busy || !selection?.libraryKey || selection.selected.key !== selection.libraryKey) return null;'),
+        body.includes('if (!dbId || selection?.busy || !selection?.libraryKey || selection.selected.key !== selection.libraryKey) {'),
         'never create a router without a db id, for a pending switch, or for a mismatched selection'
     );
     assert.ok(body.includes('routerRef.current'), 'the router is held in a ref');

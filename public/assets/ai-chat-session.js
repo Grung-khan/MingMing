@@ -169,8 +169,10 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
     const libraryRef = React.useRef(null);
     const routerRef = React.useRef(null);
     // The local library session behind the router: it holds the figures the
-    // model read this chat, which the router does not expose.
+    // model read this chat, which the router does not expose. Paired with the
+    // cached router so a reuse never reads a stale session.
     const localSessionRef = React.useRef(null);
+    const routerLocalSessionRef = React.useRef(null);
     const onlineSessionRef = React.useRef(null);
     const retrievedDocsRef = React.useRef([]);
     const abortRef = React.useRef(null);
@@ -220,6 +222,7 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
         setIsLoading(false);
         routerRef.current = null;
         localSessionRef.current = null;
+        routerLocalSessionRef.current = null;
         retrievedDocsRef.current = [];
         setToolActivity(null);
         setToolStats(emptyToolStats());
@@ -240,23 +243,33 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
         // The online source is independent of any local library, so the
         // library gate below decides only when no online session exists.
         if (!onlineSessionRef.current) {
-            if (!dbId || selection?.busy || !selection?.libraryKey || selection.selected.key !== selection.libraryKey) return null;
+            if (!dbId || selection?.busy || !selection?.libraryKey || selection.selected.key !== selection.libraryKey) {
+                localSessionRef.current = null;
+                routerLocalSessionRef.current = null;
+                return null;
+            }
         }
-        if (routerRef.current) return routerRef.current;
+        if (routerRef.current) {
+            // A5a: reuse keeps the paired local session ref in sync (defensive).
+            localSessionRef.current = routerLocalSessionRef.current;
+            return routerRef.current;
+        }
         // A session that is present but mid-switch is still never read: it only
         // contributes when the shown key is the registered one.
         const localReady = !!dbId && !selection?.busy && !!selection?.libraryKey && selection.selected.key === selection.libraryKey;
         const sources = [];
+        let localSession = null;
         if (localReady) {
             const activeLimits = limitsRef.current;
-            const localSession = createLibraryToolSession({
+            localSession = createLibraryToolSession({
                 dbId: String(dbId),
                 invoke: (cmd, args) => dbInvoke(cmd, args?.req ?? args),
                 ...(activeLimits ? { limits: activeLimits } : {})
             });
             sources.push({ source: "local", session: localSession, declarations: buildLibraryToolDeclarations() });
-            localSessionRef.current = localSession;
         }
+        localSessionRef.current = localSession;
+        routerLocalSessionRef.current = localSession;
         const online = onlineSessionRef.current;
         if (online) {
             sources.push({ source: "online", session: online, declarations: buildOnlineToolDeclarations() });
@@ -288,6 +301,8 @@ export function useAiChatSession({ scopeId, library, turnAdapter, history = null
         abortInFlight();
         const controller = new AbortController();
         abortRef.current = controller;
+        // A5b: propagate abort to the online session so in-flight requests can stop.
+        onlineSessionRef.current?.setSignal?.(controller.signal);
         const myRequestId = requestIdRef.current;
         const myScopeId = scopeIdRef.current;
         const isStaleRequest = () => controller.signal.aborted || requestIdRef.current !== myRequestId || scopeIdRef.current !== myScopeId;

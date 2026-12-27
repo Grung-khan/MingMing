@@ -53,8 +53,8 @@ test('citation chips carry the library captured when the request started', () =>
 test('a tool router opens only for the library the select shows', () => {
     const body = AI_SESSION;
 
-    const guard = body.indexOf('if (!dbId || selection?.busy || !selection?.libraryKey || selection.selected.key !== selection.libraryKey) return null;');
-    const cached = body.indexOf('if (routerRef.current) return routerRef.current;');
+    const guard = body.indexOf('if (!dbId || selection?.busy || !selection?.libraryKey || selection.selected.key !== selection.libraryKey) {');
+    const cached = body.indexOf('if (routerRef.current) {');
     assert.ok(body.includes('const selection = libraryRef.current;'));
     assert.ok(guard >= 0, 'a still-registering switch opens no router');
     assert.ok(cached > guard, 'the guard runs before a cached router can be reused');

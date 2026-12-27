@@ -654,12 +654,13 @@ function normalizeArgs(spec, args) {
     return { args: out };
 }
 
-export function createOnlineToolSession({ invoke, limits, logger } = {}) {
+export function createOnlineToolSession({ invoke, limits, logger, signal } = {}) {
     if (typeof invoke !== "function") {
         throw new TypeError("invoke must be a function");
     }
 
     const budget = resolveLimits(limits);
+    let activeSignal = signal ?? null;
 
     // Metadata-only audit line for the caller's logger. The op is one of this
     // module's fixed names and the code is a fixed ncbi_* token, so no model
@@ -671,6 +672,14 @@ export function createOnlineToolSession({ invoke, limits, logger } = {}) {
         try {
             emit.call(logger, event, data, "AI");
         } catch (_) {}
+    }
+
+    function isAborted() {
+        return !!activeSignal && !!activeSignal.aborted;
+    }
+
+    function abortedResult() {
+        return { ok: false, code: "aborted", reason: "aborted" };
     }
 
     let calls = 0;
@@ -804,20 +813,23 @@ export function createOnlineToolSession({ invoke, limits, logger } = {}) {
     // One invoke, always [{ req: { op, ...data } }] for the fixed command.
     // `cost` is the number of upstream HTTP requests the op implies.
     async function request(op, data, cost = 1) {
+        if (isAborted()) return { error: abortedResult() };
         if (networkCalls + cost > budget.maxNetworkCalls) {
             return { error: { ok: false, code: "budget_exhausted", reason: "network budget exhausted" } };
         }
         networkCalls += cost;
         try {
             const value = await invoke(NCBI_COMMAND, { req: { op, ...data } });
+            if (isAborted()) return { error: abortedResult() };
             emitLog("info", "AI online request", {
                 op,
                 status: Number(value?.status) || 0,
                 bytes: typeof value?.body === "string" ? value.body.length : 0,
-                cached: value?.cached === !0
+                cached: value?.cached === true
             });
             return { value };
         } catch (error) {
+            if (isAborted()) return { error: abortedResult() };
             const coded = codedError(error);
             emitLog("warn", "AI online request failed", { op, code: coded.code });
             return { error: coded };
@@ -839,9 +851,34 @@ export function createOnlineToolSession({ invoke, limits, logger } = {}) {
         return kept;
     }
 
+    // A3: budget accounting uses the serialized size of the payload that is
+    // actually sent to the model (JSON), not a plain-text underestimate.
+    function serializedSize(value) {
+        try {
+            const s = JSON.stringify(value);
+            return typeof s === "string" ? s.length : String(value ?? "").length;
+        } catch (_) {
+            return String(value ?? "").length;
+        }
+    }
+
     function wrapMaybe(text, title) {
         if (!text) return "";
         return wrapUntrustedSource(text, { title, source: "online" });
+    }
+
+    // A5b: free-text metadata from NCBI (titles/journals/author names) is
+    // untrusted. Wrap it in the same delimited source framing used for text so
+    // hostile instructions cannot masquerade as structure in the tool result.
+    function wrapMetaString(value) {
+        if (value === null || value === undefined) return "";
+        const text = String(value).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, "");
+        if (!text.trim()) return "";
+        return wrapUntrustedSource(text, {});
+    }
+
+    function wrapMetaArray(values) {
+        return (Array.isArray(values) ? values : []).map((v) => wrapMetaString(v)).filter(Boolean);
     }
 
     function chargeHeadings(headings) {
@@ -871,16 +908,24 @@ export function createOnlineToolSession({ invoke, limits, logger } = {}) {
         const results = [];
         let truncated = false;
         for (const row of rows) {
-            const title = row.title;
-            if (title.length > budget.maxTotalChars - chars) {
+            const plainTitle = typeof row.title === "string" ? row.title : "";
+            const resultRow = {
+                ...row,
+                title: wrapMetaString(row.title),
+                journal: wrapMetaString(row.journal),
+                authors: wrapMetaArray(row.authors),
+            };
+            // A3: charge the serialized row payload actually sent to the model.
+            const rowSize = serializedSize(resultRow);
+            if (rowSize > Math.max(0, budget.maxTotalChars - chars)) {
                 truncated = true;
                 break;
             }
-            chars += title.length;
+            chars += rowSize;
             searchedPmids.add(row.pmid);
-            if (title) pubmedTitles.set(row.pmid, title);
-            recordDoc({ docId: row.pmid, title, kind: "pubmed", pmid: row.pmid });
-            results.push(row);
+            if (plainTitle) pubmedTitles.set(row.pmid, plainTitle);
+            recordDoc({ docId: row.pmid, title: plainTitle, kind: "pubmed", pmid: row.pmid });
+            results.push(resultRow);
         }
 
         const data = { results };
@@ -913,7 +958,7 @@ export function createOnlineToolSession({ invoke, limits, logger } = {}) {
             ok: true,
             data: {
                 pmid,
-                title,
+                title: wrapMetaString(title),
                 text: wrapMaybe(kept, title),
                 charCount: kept.length,
                 truncated: kept.length < text.length,
@@ -929,14 +974,25 @@ export function createOnlineToolSession({ invoke, limits, logger } = {}) {
         if (ids === null) return { ok: false, code: "bad_response", reason: "unreadable search response" };
 
         const results = [];
+        let truncated = false;
         for (const raw of ids) {
             const pmcid = normalizePmcid(raw);
             if (!pmcid || searchedPmcids.has(pmcid)) continue;
+            const resultRow = { pmcid };
+            // A3: charge serialized row payload actually sent to the model.
+            const rowSize = serializedSize(resultRow);
+            if (rowSize > Math.max(0, budget.maxTotalChars - chars)) {
+                truncated = true;
+                break;
+            }
+            chars += rowSize;
             searchedPmcids.add(pmcid);
             recordDoc({ docId: pmcid, title: "", kind: "pmc", pmcid });
-            results.push({ pmcid });
+            results.push(resultRow);
         }
-        return { ok: true, data: { results } };
+        const data = { results };
+        if (truncated) data.truncated = true;
+        return { ok: true, data };
     }
 
     function servePmcArticle(pmcid, entry) {
@@ -955,7 +1011,7 @@ export function createOnlineToolSession({ invoke, limits, logger } = {}) {
                 ok: true,
                 data: {
                     pmcid,
-                    title,
+                    title: wrapMetaString(title),
                     chars: outline.chars,
                     truncated: true,
                     outline: {
@@ -975,7 +1031,7 @@ export function createOnlineToolSession({ invoke, limits, logger } = {}) {
             ok: true,
             data: {
                 pmcid,
-                title,
+                title: wrapMetaString(title),
                 text: wrapMaybe(text, title),
                 charCount: text.length,
                 truncated: text.length < full.length,
@@ -1037,7 +1093,7 @@ export function createOnlineToolSession({ invoke, limits, logger } = {}) {
             ok: true,
             data: {
                 pmcid: args.pmcid,
-                title: entry.title,
+                title: wrapMetaString(entry.title),
                 chars: outline.chars,
                 passages: outline.passages,
                 headings: charged.headings,
@@ -1064,7 +1120,7 @@ export function createOnlineToolSession({ invoke, limits, logger } = {}) {
             });
         }
 
-        const data = { pmcid: args.pmcid, title: entry.title, matches };
+        const data = { pmcid: args.pmcid, title: wrapMetaString(entry.title), matches };
         if (matches.length < found.length) data.truncated = true;
         return { ok: true, data };
     }
@@ -1092,7 +1148,7 @@ export function createOnlineToolSession({ invoke, limits, logger } = {}) {
             ok: true,
             data: {
                 pmcid: args.pmcid,
-                title: entry.title,
+                title: wrapMetaString(entry.title),
                 passageId: passage.id,
                 heading: passage.heading,
                 text: wrapMaybe(text, entry.title),
@@ -1102,7 +1158,9 @@ export function createOnlineToolSession({ invoke, limits, logger } = {}) {
         };
     }
 
-    async function execute(name, args) {
+    async function execute(name, args, options) {
+        if (options && options.signal) activeSignal = options.signal;
+        if (isAborted()) return abortedResult();
         const spec = typeof name === "string" && hasOwn(TOOL_SPECS, name) ? TOOL_SPECS[name] : null;
         if (!spec) return { ok: false, code: "unknown_tool", reason: "unknown tool" };
         if (calls >= budget.maxCalls || chars >= budget.maxTotalChars) return budgetExhausted();
@@ -1114,25 +1172,36 @@ export function createOnlineToolSession({ invoke, limits, logger } = {}) {
 
         calls += 1;
         const values = normalized.args;
+        let out;
         switch (name) {
             case "search_pubmed":
-                return runSearchPubmed(values);
+                out = await runSearchPubmed(values);
+                break;
             case "read_pubmed_abstract":
-                return runReadPubmedAbstract(values);
+                out = await runReadPubmedAbstract(values);
+                break;
             case "search_pmc":
-                return runSearchPmc(values);
+                out = await runSearchPmc(values);
+                break;
             case "read_pmc_article":
-                return runReadPmcArticle(values);
+                out = await runReadPmcArticle(values);
+                break;
             case "outline_pmc_article":
-                return runOutlinePmcArticle(values);
+                out = await runOutlinePmcArticle(values);
+                break;
             case "search_pmc_passage":
-                return runSearchPmcPassage(values);
+                out = await runSearchPmcPassage(values);
+                break;
             case "read_pmc_passage":
-                return runReadPmcPassage(values);
+                out = await runReadPmcPassage(values);
+                break;
             default:
                 // Unreachable: the spec table already matched the same names.
-                return { ok: false, code: "unknown_tool", reason: "unknown tool" };
+                out = { ok: false, code: "unknown_tool", reason: "unknown tool" };
         }
+        // A5b: abandon results that finished after cancellation.
+        if (isAborted()) return abortedResult();
+        return out;
     }
 
     function canCall(name) {
@@ -1201,6 +1270,9 @@ export function createOnlineToolSession({ invoke, limits, logger } = {}) {
         },
         get chars() {
             return chars;
+        },
+        setSignal(next) {
+            activeSignal = next ?? null;
         },
         execute,
         canCall,
