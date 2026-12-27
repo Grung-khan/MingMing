@@ -892,9 +892,8 @@ Tauri-Android fallbacks) collapsed into `base64StringToBytes` (`a6db428`).
    answer row still carries `session_id`, so `recover_collapsed_answer_key`
    puts it back under its real key — written *only if that key is absent*
    (`backup_import_rows_missing`), so an import can fill a hole but never
-   overwrite live history. Proven end to end on the reported backup
-   (`/home/abrarahmad/Pictures/MingMing-2026-10-26.json`): 218 session-keyed
-   answer rows restored, zero collapsed duplicates written.
+   overwrite live history. Proven end to end on a user-supplied backup:
+   218 session-keyed answer rows restored, zero collapsed duplicates written.
 8. **The flashcard progress blob is re-parsed and re-stringified per card
    review.** `flashcardProgressService.js:179-194` — read the whole map,
    parse, set one key, stringify the whole map back. The demo bank has

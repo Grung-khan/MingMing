@@ -16,11 +16,9 @@ content, no change to existing qbank/library/flashcard flows.
 
 1. The repository ships **code, schema and docs only**. It never ships CCS case
    data or order content.
-2. The JSON material under `/home/abrarahmad/Projects/ccs-research` is research
-   input. The research notes state the source content is
-   `© 2026 Project IMG · All rights reserved` with no redistribution licence.
-   Do not commit it, do not copy it into `tests/`, `public/local-databases/`,
-   or any release artifact.
+2. External reference material used during research is not part of this
+   repository and has no redistribution licence. Do not commit it, do not copy
+   it into `tests/`, `public/local-databases/`, or any release artifact.
 3. The packager accepts a user-provided path (inside or outside the repo) and
    writes a local SQLite resource. Tests use small synthetic, author-owned
    fixtures committed under `tests/fixtures/ccs/` with original placeholder
@@ -364,8 +362,8 @@ node scripts/build-ccs-db.cjs \
   zip the folder for Resources → Import.
 - Optional `--refresh-manifest` mode updates `manifest.json` metadata from the
   DB without rewriting cases.
-- Tests run against synthetic fixtures only; the real `/ccs-research` path is
-  neither referenced nor read by tests or build scripts.
+- Tests run against synthetic fixtures only; no external reference material is
+  referenced or read by tests or build scripts.
 
 Shared validator: `scripts/ccs-schema.cjs` (or `public/assets/ccs-schema.js`
 if the adapter also needs browser validation). Export
@@ -634,7 +632,7 @@ scoring item (on-time/late/missed, combination, seq, resultBefore, bad,
 invasive, reassessment, monitoring, repeat/repeatPenalty, serial test,
 stopRule/stopOrderMap, route mismatch, dest/stability, unsafe/dischargeAfter),
 diagnosis match, review statuses. Include deterministic step-by-step
-expectations (not snapshot-only) and no dependency on `ccs-research`.
+expectations (not snapshot-only) and no dependency on external reference material.
 
 ---
 
@@ -894,7 +892,7 @@ Acceptance:
 |---|---|
 | Schema drift between payload JSON and indexed columns | Packager derives columns from validated payload; adapter cross-checks id/rank/counts; schema_version gate; tests assert parity |
 | Engine parity misses a rule | Port §6 rules with tests for every rule; run manual parity harness over reference corpus without committing it; log known edge quirks |
-| Copyrighted content leaks into repo/release | Strict rights guardrail §0; synthetic fixtures only; no `ccs-research` path in tests/build; review staged files |
+| Copyrighted content leaks into repo/release | Strict rights guardrail §0; synthetic fixtures only; no external reference material in tests/build; review staged files |
 | Adding a new adapter family breaks existing qbank/library routing | Manifest `adapter` explicit; no change to legacy fallback; parity tests for existing adapter routing; run full gate |
 | Discovery paths drift (Rust/JS/dev/Android) | Update all catalog mappings together (grep existing `"flashcards"` mappings); add parity test for manifest types/adapters |
 | Large loss if localStorage resume fails | Snapshot guarded try/catch; warn and continue RAM; keep finished progress rows separate and resilient |
