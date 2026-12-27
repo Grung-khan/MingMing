@@ -1121,8 +1121,10 @@ function CaseWorkspace({
                         const finalRemainingSec = Math.max(0, Number(snapshot.finalRemainingSec) || 0);
                         if (finalRemainingSec > 0) {
                             fresh.finalDeadline = now + finalRemainingSec * 1000;
-                        } else if (typeof engine.ensureFinalDeadline === "function") {
-                            engine.ensureFinalDeadline(fresh, now);
+                        } else {
+                            // Expired or missing final time: never mint a fresh 120s window.
+                            // Mark the deadline as already elapsed so the normal expiry path fires.
+                            fresh.finalDeadline = now - 1;
                         }
                     }
                 }

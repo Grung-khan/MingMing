@@ -75,12 +75,14 @@ test('snapshot save persists finalRemainingSec in the final phase', () => {
   assert.match(saveSlice, /finalDeadline\s*\|\|\s*st\.realDeadline|finalDeadline[^;\n]*realDeadline/, 'deadline source falls back to realDeadline');
 });
 
-test('final-phase restore rebuilds finalDeadline from finalRemainingSec or ensureFinalDeadline', () => {
+test('final-phase restore keeps remaining window, but expired/missing final time stays expired (no fresh window)', () => {
   const restoreSlice = sliceBetween('const fresh = engine.start(', 'stateRef.current = fresh;');
   assert.match(restoreSlice, /finalRemainingSec/, 'restore reads finalRemainingSec');
-  assert.match(restoreSlice, /finalDeadline\s*=\s*now\s*\+\s*finalRemainingSec\s*\*\s*1000/, 'restore sets deadline from remaining seconds');
-  assert.match(restoreSlice, /typeof\s+engine\.ensureFinalDeadline\s*===\s*"function"/, 'ensureFinalDeadline guarded with typeof');
-  assert.match(restoreSlice, /engine\.ensureFinalDeadline\(fresh,\s*now\)/, 'ensureFinalDeadline called with fresh state and now');
+  assert.match(restoreSlice, /finalRemainingSec\s*>\s*0/, 'positive remaining branch');
+  assert.match(restoreSlice, /finalDeadline\s*=\s*now\s*\+\s*finalRemainingSec\s*\*\s*1000/, 'restore sets deadline from remaining seconds when > 0');
+  // expired/missing must NOT mint a new final window
+  assert.doesNotMatch(restoreSlice, /engine\.ensureFinalDeadline\(fresh,\s*now\)/, 'must not mint a fresh final window via ensureFinalDeadline');
+  assert.match(restoreSlice, /fresh\.finalDeadline\s*=\s*now\s*-\s*1/, 'expired/missing final phase gets an already-expired deadline');
   assert.match(restoreSlice, /realDeadline\s*=\s*now\s*\+\s*remainSec\s*\*\s*1000/, 'realDeadline handling kept');
 });
 
