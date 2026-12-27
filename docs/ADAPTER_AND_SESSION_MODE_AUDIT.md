@@ -82,6 +82,7 @@ Registered in the `adapters` Map, `settings-config.js` `initialize()`:
 | `access-medicine` | `AccessMedicineAdapter` (`session-services.js`) | Library (specialised) | Bespoke schema; kept on purpose (see notes below). |
 | `lexi-drugs` | `LexiDrugsDatabaseAdapter` (`LexiDrugsDatabaseAdapter.js`) | Library (bespoke API) | `getChapters` / `getDrugDetail` style API. |
 | `uworld`, `amboss`, `nbme`, `qbank` | `QuestionBankAdapter` (`session-services.js`) | Question bank | **One reader for all question-bank keys.** `UworldAdapter` / `AmbossAdapter` / `NbmeAdapter` were deleted (2026-10-17); keys register **separate instances** so cached column maps never leak across banks. |
+| `ccs` | `CCSAdapter` (`ccs-adapter.js`) | CCS | Step 3-style case warehouse (`Meta`, `Cases`, `Orders`); listed only in the CCS tab, excluded from Qbanks. |
 
 `BaseSessionAdapter` provides cache management only. Library/question-bank contracts are split (`LibraryAdapter`, `QuestionBankAdapter`).
 
@@ -108,7 +109,7 @@ Registered in the `adapters` Map, `settings-config.js` `initialize()`:
 `adapterKeyFor(config)` resolves the key; `getAdapter` returns the registered instance. Order is load-bearing:
 
 ```
-0. manifest.adapter         -> qbank | article | uptodate | lexi-drugs | access-medicine
+0. manifest.adapter         -> qbank | article | uptodate | lexi-drugs | access-medicine | ccs
                                (manifest "flashcard" -> qbank key mapping; manifest "visualdx" -> article key)
 1. PLATFORM.LEXI_DRUGS      -> lexi-drugs        (before the type test: bespoke schema)
 2. PLATFORM.ACCESS_MEDICINE -> access-medicine   (before the type test: bespoke schema)

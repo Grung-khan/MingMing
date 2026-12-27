@@ -3,6 +3,8 @@
 Schema for MingMing's CCS case-bank adapter (`type: "ccs"`, `adapter: "ccs"`).
 One SQLite file holds many cases plus a shared order catalogue. The reader is
 read-only and never exposes debrief/answer fields in case-list summaries.
+CCS resources appear only in the Clinical Case Simulations tab; the Qbanks tab
+excludes any resource whose manifest declares `type: "ccs"` or `adapter: "ccs"`.
 
 Authoritative implementation: `scripts/ccs-schema.cjs` (validator/DDL), 
 `public/assets/ccs-adapter.js` (read path), `public/assets/ccs-engine.js` (runtime),
