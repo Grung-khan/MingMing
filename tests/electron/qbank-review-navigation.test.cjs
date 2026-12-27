@@ -63,6 +63,9 @@ function run(body, { index = 0, total = 9, review = false, position = 0, queue =
         setShowKeyInfo: () => {},
         timeSpentSnapshotRef: { current: {} },
         questionTimeRef: { current: 0 },
+        // MingMing only: bumps the navigator-follow nonce; other skins have no
+        // such state and never call it.
+        setMingmingNavFollow: () => {},
     };
     // eslint-disable-next-line no-new-func
     new Function("sandbox", `with (sandbox) { return (() => {${body}\n})(); }`)(sandbox);

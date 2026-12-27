@@ -21316,7 +21316,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             ...base,
             ...pageTheme.colors
         } : base;
-    }(), pageThemeColors = "mingming" === currentAppearance ? MINGMING_PAGE_THEMES[loadUiPreferences().mingmingPageTheme] : null, pageIsDark = pageThemeColors ? pageThemeColors.isDark : isDark, mediaStylesCss = i.useMemo(() => `\n  .uworld-question-content img,\n  .uworld-explanation-content img {\n    max-width: 60% !important;\n    max-height: 350px;\n    width: auto !important;\n    height: auto !important;\n    display: block;\n    margin: 2em auto;\n    border-radius: 8px;\n    box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.15);\n    transition: transform 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), box-shadow 0.3s ease;\n    border: 3px solid ${themeTokens.accent || themeTokens.border};\n    cursor: zoom-in;\n    background-color: ${themeTokens.contentBg};\n    padding: 4px;\n    object-fit: contain;\n  }\n\n  .uworld-question-content img:hover,\n  .uworld-explanation-content img:hover {\n    transform: scale(1.02);\n    box-shadow: 0 20px 40px -12px rgba(0, 0, 0, 0.25);\n  }\n\n  .uworld-answer-content img {\n    max-width: 100% !important;\n    max-height: 200px !important;\n    width: auto !important;\n    height: auto !important;\n    display: block;\n    margin: 1em 0;\n    border-radius: 6px;\n    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);\n    border: 2px solid ${themeTokens.border};\n    cursor: zoom-in;\n    background-color: ${themeTokens.contentBg};\n    padding: 2px;\n    object-fit: contain;\n  }\n\n  .uworld-answer-content img:hover {\n    transform: scale(1.05);\n    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);\n    transition: all 0.2s ease;\n  }\n\n  @media (max-width: 768px) {\n    .uworld-question-content img,\n    .uworld-explanation-content img {\n      max-width: 85vw !important;\n      max-height: 400px;\n      box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.1);\n    }\n  }\n\n  .uworld-question-content,\n  .uworld-question-content *,\n  .uworld-explanation-content,\n  .uworld-explanation-content * {\n    color: ${themeTokens.contentText} !important;\n    -webkit-font-smoothing: antialiased;\n    -moz-osx-font-smoothing: grayscale;\n    text-rendering: optimizeLegibility;\n    font-weight: 400;\n  }\n\n  .uworld-question-content strong,\n  .uworld-explanation-content strong,\n  .uworld-question-content b,\n  .uworld-explanation-content b {\n    font-weight: 600 !important;\n  }\n\n  /* Tables are styled in qbank.css: article-style frames, shaded header\n     rows, zebra stripes and no inner grid, shared by both skins. */\n\n  /* Hide spacer/sizing rows used in NBME table HTML */\n  .uworld-question-content tr[style*="height:1px"],\n  .uworld-question-content tr[style*="height: 1px"],\n  .uworld-question-content tr[style*="height:3px"],\n  .uworld-question-content tr[style*="height: 3px"],\n  .uworld-explanation-content tr[style*="height:1px"],\n  .uworld-explanation-content tr[style*="height: 1px"],\n  .uworld-explanation-content tr[style*="height:3px"],\n  .uworld-explanation-content tr[style*="height: 3px"] {\n    display: none !important;\n  }\n\n  /* Make anchor tags selectable and prevent link-drag behavior */\n  .uworld-question-content a,\n  .uworld-explanation-content a {\n    user-select: text !important;\n    -webkit-user-select: text !important;\n    -webkit-user-drag: none;\n  }\n`, [ themeTokens ]), {user: user} = et(), userId = user?.id || "anonymous", questionContentRef = i.useRef(null), aiQuestionContainerRef = i.useRef(null), rootRef = i.useRef(null), createdObjectUrlsRef = i.useRef([]), transientStateRef = i.useRef(readTransientCache(sessionId)), transientRestoredRef = i.useRef(!1), {showMobileNav: _, setShowMobileNav: P} = useSwipeNavigation({
+    }(), pageThemeColors = "mingming" === currentAppearance ? MINGMING_PAGE_THEMES[loadUiPreferences().mingmingPageTheme] : null, pageIsDark = pageThemeColors ? pageThemeColors.isDark : isDark, mediaStylesCss = i.useMemo(() => `\n  .uworld-question-content img,\n  .uworld-explanation-content img {\n    max-width: 60% !important;\n    max-height: 350px;\n    width: auto !important;\n    height: auto !important;\n    display: block;\n    margin: 2em auto;\n    border-radius: 8px;\n    box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.15);\n    transition: transform 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), box-shadow 0.3s ease;\n    border: 3px solid ${themeTokens.accent || themeTokens.border};\n    cursor: zoom-in;\n    background-color: ${themeTokens.contentBg};\n    padding: 4px;\n    object-fit: contain;\n  }\n\n  .uworld-question-content img:hover,\n  .uworld-explanation-content img:hover {\n    transform: scale(1.02);\n    box-shadow: 0 20px 40px -12px rgba(0, 0, 0, 0.25);\n  }\n\n  .uworld-answer-content img {\n    max-width: 100% !important;\n    max-height: 200px !important;\n    width: auto !important;\n    height: auto !important;\n    display: block;\n    margin: 1em 0;\n    border-radius: 6px;\n    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);\n    border: 2px solid ${themeTokens.border};\n    cursor: zoom-in;\n    background-color: ${themeTokens.contentBg};\n    padding: 2px;\n    object-fit: contain;\n  }\n\n  .uworld-answer-content img:hover {\n    transform: scale(1.05);\n    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);\n    transition: all 0.2s ease;\n  }\n\n  @media (max-width: 768px) {\n    .uworld-question-content img,\n    .uworld-explanation-content img {\n      max-width: 85vw !important;\n      max-height: 400px;\n      box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.1);\n    }\n  }\n\n  .uworld-question-content,\n  .uworld-question-content *,\n  .uworld-explanation-content,\n  .uworld-explanation-content * {\n    color: ${themeTokens.contentText} !important;\n    -webkit-font-smoothing: antialiased;\n    -moz-osx-font-smoothing: grayscale;\n    text-rendering: optimizeLegibility;\n    font-weight: 400;\n  }\n\n  .uworld-question-content strong,\n  .uworld-explanation-content strong,\n  .uworld-question-content b,\n  .uworld-explanation-content b {\n    font-weight: 600 !important;\n  }\n\n  /* Tables are styled in qbank.css: article-style frames, shaded header\n     rows, zebra stripes and no inner grid, shared by both skins. */\n\n  /* Hide spacer/sizing rows used in NBME table HTML */\n  .uworld-question-content tr[style*="height:1px"],\n  .uworld-question-content tr[style*="height: 1px"],\n  .uworld-question-content tr[style*="height:3px"],\n  .uworld-question-content tr[style*="height: 3px"],\n  .uworld-explanation-content tr[style*="height:1px"],\n  .uworld-explanation-content tr[style*="height: 1px"],\n  .uworld-explanation-content tr[style*="height:3px"],\n  .uworld-explanation-content tr[style*="height: 3px"] {\n    display: none !important;\n  }\n\n  /* Make anchor tags selectable and prevent link-drag behavior */\n  .uworld-question-content a,\n  .uworld-explanation-content a {\n    user-select: text !important;\n    -webkit-user-select: text !important;\n    -webkit-user-drag: none;\n  }\n`, [ themeTokens ]), {user: user} = et(), userId = user?.id || "anonymous", questionContentRef = i.useRef(null), mingmingNavScrollRef = i.useRef(null), mingmingNavCurrentRef = i.useRef(null), [mingmingNavFollow, setMingmingNavFollow] = i.useState(0), aiQuestionContainerRef = i.useRef(null), rootRef = i.useRef(null), createdObjectUrlsRef = i.useRef([]), transientStateRef = i.useRef(readTransientCache(sessionId)), transientRestoredRef = i.useRef(!1), {showMobileNav: _, setShowMobileNav: P} = useSwipeNavigation({
         edge: "right",
         enabled: isMobile
     }), [currentQuestionIndex, setCurrentQuestionIndex] = i.useState(0), [questions, setQuestions] = i.useState([]), [answersByQuestionId, setAnswersByQuestionId] = i.useState({}), [selectedAnswerByIndex, setSelectedAnswerByIndex] = i.useState({}), [answeredByIndex, setAnsweredByIndex] = i.useState({}), [submittedInExam, setSubmittedInExam] = i.useState({}), [markedQuestionIndexes, setMarkedQuestionIndexes] = i.useState(new Set), [isLoadingQuestions, setIsLoadingQuestions] = i.useState(!0), [showResults, setShowResults] = i.useState(!1), [finalTotalTime, setFinalTotalTime] = i.useState(0), [isResuming, setIsResuming] = i.useState(!!resumeSessionId || !!readTransientCache(sessionId)), [activeSessionId, setActiveSessionId] = i.useState(null), [scoringResult, setScoringResult] = i.useState(void 0), [isReviewMode, setIsReviewMode] = i.useState(!1), [reviewQueue, setReviewQueue] = i.useState([]), [reviewPosition, setReviewPosition] = i.useState(0), [loadedQuestionCount, setLoadedQuestionCount] = i.useState(0), [isLoadingMore, setIsLoadingMore] = i.useState(!1), [elapsedTime, setElapsedTime] = i.useState(0), totalTimeRef = i.useRef(0), [isTimerPaused, setIsTimerPaused] = i.useState(!1), [isEndBlockModalOpen, setIsEndBlockModalOpen] = i.useState(!1), [timeSpentByIndex, setTimeSpentByIndex] = i.useState({}), [isMediaViewerOpen, setIsMediaViewerOpen] = i.useState(!1), [clickedMedia, setClickedMedia] = i.useState(null), [isMediaGalleryOpen, setIsMediaGalleryOpen] = i.useState(!1), [mediaGalleryItems, setMediaGalleryItems] = i.useState([]), [mediaGalleryIndex, setMediaGalleryIndex] = i.useState(0), [mediaViewedIndexes, setMediaViewedIndexes] = i.useState(new Set), [questionAudioFiles, setQuestionAudioFiles] = i.useState([]), [explanationAudioFiles, setExplanationAudioFiles] = i.useState([]), [referencesByQuestionId, setReferencesByQuestionId] = i.useState({}), [referencesReadyKey, setReferencesReadyKey] = i.useState(""), [referencesError, setReferencesError] = i.useState(null), [isLibraryArticleOpen, setIsLibraryArticleOpen] = i.useState(!1), [libraryArticleTitle, setLibraryArticleTitle] = i.useState(), [studyRecommendations, setStudyRecommendations] = i.useState([]), [studyRecommendationInfo, setStudyRecommendationInfo] = i.useState({ message: "", libraryName: "", topics: [] }), [studyRecommendationLibraryConfig, setStudyRecommendationLibraryConfig] = i.useState(null), aiStudyPicks = useAiStudyPicks({ recommendations: studyRecommendations, topics: studyRecommendationInfo.topics, libraryName: studyRecommendationInfo.libraryName }), [eliminatedAnswers, Je] = i.useState({}), toggleEliminatedAnswer = (e, t) => {
@@ -21540,7 +21540,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                 const u = t.current_question;
                 let x;
                 x = null != u && u > 0 ? Math.min(u, questions.length - 1) : i >= 0 ? Math.min(i + 1, questions.length - 1) : 0, 
-                 setSelectedAnswerByIndex(r), setAnsweredByIndex(a), setMarkedQuestionIndexes(n), setTimeSpentByIndex(o), setCurrentQuestionIndex(x), setActiveSessionId(resumeSessionId), setIsResuming(!1), t.completed_at ? (setShowResults(!0),
+                setSelectedAnswerByIndex(r), setAnsweredByIndex(a), setMarkedQuestionIndexes(n), setTimeSpentByIndex(o), setCurrentQuestionIndex(x), setActiveSessionId(resumeSessionId), setIsResuming(!1), t.completed_at ? (setShowResults(!0),
                 it.success("Session loaded for review")) : it.success(`Session resumed! Continuing from question ${x + 1}`);
             } catch (e) {
                 at.error("Error restoring session state", {
@@ -22185,20 +22185,20 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         if (isReviewMode) {
             if (reviewPosition < reviewQueue.length - 1) {
                 const e = reviewPosition + 1;
-                setReviewPosition(e), setCurrentQuestionIndex(reviewQueue[e]);
+                setReviewPosition(e), setCurrentQuestionIndex(reviewQueue[e]), setMingmingNavFollow(e => e + 1);
             }
             return;
         }
-        currentQuestionIndex < questions.length - 1 && setCurrentQuestionIndex(e => e + 1);
+        currentQuestionIndex < questions.length - 1 && (setCurrentQuestionIndex(e => e + 1), setMingmingNavFollow(e => e + 1));
     }, [ currentQuestionIndex, questions.length, isReviewMode, reviewPosition, reviewQueue ]), goToPrevQuestion = i.useCallback(() => {
         if (isReviewMode) {
             if (reviewPosition > 0) {
                 const e = reviewPosition - 1;
-                setReviewPosition(e), setCurrentQuestionIndex(reviewQueue[e]);
+                setReviewPosition(e), setCurrentQuestionIndex(reviewQueue[e]), setMingmingNavFollow(e => e + 1);
             }
             return;
         }
-        currentQuestionIndex > 0 && setCurrentQuestionIndex(e => e - 1);
+        currentQuestionIndex > 0 && (setCurrentQuestionIndex(e => e - 1), setMingmingNavFollow(e => e + 1));
     }, [ currentQuestionIndex, isReviewMode, reviewPosition, reviewQueue ]), handleToggleMark = () => {
         const t = questions[currentQuestionIndex];
         t && bankId && ut.toggleMark(progressKey, t.question_id), setMarkedQuestionIndexes(e => {
@@ -22235,7 +22235,21 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             const sr = questionContentRef.current;
             if (sr) { sr.scrollTop = 0; sr.querySelectorAll(".overflow-y-auto,.overflow-auto").forEach(e => { e.scrollTop = 0; }); }
         }
-    }, [ currentQuestionIndex, answeredByIndex ]), i.useEffect(() => mmOnOpenSettings(() => setIsSettingsOpen(v => !v)), []), i.useEffect(() => {
+    }, [ currentQuestionIndex, answeredByIndex ]), i.useEffect(() => {
+        // Prev/next navigation only: keep the focused serial visible in the
+        // compact question navigator. Other renders leave the sidebar where
+        // the user scrolled it.
+        if (0 === mingmingNavFollow) return;
+        const scroller = mingmingNavScrollRef.current, row = mingmingNavCurrentRef.current;
+        if (!scroller || !row || 0 === scroller.clientHeight || 0 === scroller.clientWidth) return;
+        const delta = nearestBlockScrollDelta(scroller.getBoundingClientRect(), row.getBoundingClientRect(), scroller.clientHeight);
+        if (0 === delta) return;
+        const behavior = scrollBehaviorForReducedMotion("function" == typeof globalThis?.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches);
+        "function" == typeof scroller.scrollBy ? scroller.scrollBy({
+            top: delta,
+            behavior: behavior
+        }) : scroller.scrollTop += delta;
+    }, [ mingmingNavFollow ]), i.useEffect(() => mmOnOpenSettings(() => setIsSettingsOpen(v => !v)), []), i.useEffect(() => {
         const e = e => {
             if (e.target instanceof HTMLTextAreaElement) return;
             if (e.target instanceof HTMLInputElement) {
@@ -22583,6 +22597,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             transform: window.innerWidth < 768 ? _ ? "translateX(0)" : isMingmingNavLeft ? "translateX(-100%)" : "translateX(100%)" : "translateX(0)"
         },
         children: s.jsx("div", {
+            ref: mingmingNavScrollRef,
             className: "flex-1 overflow-y-auto",
             children: questions.map((e, t) => {
                 const isCurrentQuestion = t === currentQuestionIndex;
@@ -22602,6 +22617,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                     itemBg = themeTokens.contentBg, itemFg = themeTokens.contentText, itemHoverBg = pageIsDark ? "#2a2a2a" : "#f3f4f6";
                 }
                 return s.jsx("div", {
+                    ref: isCurrentQuestion ? mingmingNavCurrentRef : null,
                     onClick: () => {
                         setCurrentQuestionIndex(t), window.innerWidth < 768 && P(!1);
                     },
