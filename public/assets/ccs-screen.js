@@ -998,7 +998,7 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
 
                 !loadingCases && !error && filteredCases.length === 0 ? jsx(TabEmptyState, { icon: jsx(StethoscopeIcon, { size: 28 }), title: cases.length === 0 ? "No cases found" : "No matching cases", message: cases.length === 0 ? "This CCS resource has no readable cases. If the resource was just imported, try reopening it or re-importing the ZIP." : "Try a different search or filter." }) : null,
 
-                jsx("div", { className: "ccs-grid", children: filteredCases.map(c => {
+                jsx("div", { className: "mm-tab-grid", children: filteredCases.map(c => {
                     const row = progress ? progress.getCase(c.id) : null;
                     const display = displayScoreForRow(row);
                     const hasRealName = !!c.patientName && !/^Case(\s|$)/.test(String(c.patientName).trim());
@@ -1010,11 +1010,11 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                     const patientLine = patientParts.join(" · ");
                     return jsxs("button", {
                         type: "button",
-                        className: "ccs-case-card",
+                        className: "mm-tab-card ccs-case-card",
                         onClick: () => openCase(c),
                         disabled: starting,
                         children: [
-                            jsxs("div", { className: "ccs-case-card-top", children: [
+                            jsxs("div", { className: "mm-tab-card-top ccs-case-card-top", children: [
                                 jsx("span", { className: "ccs-case-rank", children: `#${c.rank || "—"}` }),
                                 display ? jsx("span", { className: "ccs-score-pill", ...(display.assisted ? { title: "Best score with hints (assisted)" } : {}), children: display.assisted ? `${display.score}% assisted` : `${display.score}%` }) : null
                             ] }),
@@ -1024,7 +1024,7 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                             ] }),
                             jsx("div", { className: "ccs-case-vig", children: c.vignette || "No vignette." }),
                             patientLine ? jsx("div", { className: "ccs-case-patient ccs-mono", children: patientLine }) : null,
-                            jsxs("div", { className: "ccs-case-footer", children: [
+                            jsxs("div", { className: "mm-tab-card-footer ccs-case-footer", children: [
                                 jsx("span", { className: "ccs-muted ccs-small", children: c.durationMinutes ? `${c.durationMinutes} min sim` : "Simulation" }),
                                 jsxs("span", { className: "ccs-open-link", children: [jsx(PlayIcon, { size: 13 }), mode === "exam" ? " Start exam" : " Start practice"] })
                             ] })

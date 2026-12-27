@@ -17,17 +17,15 @@
 .ccs-filter{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-secondary);}
 .ccs-select,.ccs-input,.ccs-textarea{border:1px solid var(--border-color);background:var(--bg-secondary);color:var(--text-primary);border-radius:var(--mm-radius-control, 10px);padding:9px 10px;font:inherit;font-size:13px;}
 .ccs-textarea{width:100%;resize:vertical;min-height:120px;}
-.ccs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;}
-.ccs-case-card{text-align:left;border:1px solid var(--border-color);background:var(--bg-secondary);border-radius:var(--mm-radius-card, 16px);padding:14px;display:flex;flex-direction:column;gap:10px;cursor:pointer;min-height:150px;}
-.ccs-case-card:hover{border-color:var(--accent-primary);background:var(--bg-tertiary);}
-.ccs-case-card-top,.ccs-case-meta,.ccs-case-footer,.ccs-resume-inner,.ccs-resume-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+.ccs-case-card{text-align:left;font:inherit;color:var(--text-primary);gap:10px;min-height:150px;}
+.ccs-case-meta,.ccs-resume-inner,.ccs-resume-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
 .ccs-case-card-top{justify-content:space-between;}
 .ccs-case-rank{font-size:12px;font-weight:700;color:var(--text-secondary);}
 .ccs-score-pill,.ccs-pill{font-size:11px;padding:4px 8px;border-radius:999px;border:1px solid var(--border-color);background:var(--bg-primary);color:var(--text-secondary);}
 .ccs-score-pill.is-new{opacity:.8;}
 .ccs-case-vig{font-size:13px;line-height:1.5;color:var(--text-secondary);display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;min-height:4.2em;}
 .ccs-case-patient{font-size:12px;color:var(--text-secondary);font-weight:400;overflow-wrap:anywhere;}
-.ccs-case-footer{justify-content:space-between;margin-top:auto;padding-top:4px;}
+.ccs-case-footer{justify-content:space-between;gap:8px;flex-wrap:wrap;}
 .ccs-open-link{display:inline-flex;gap:6px;align-items:center;color:var(--accent-primary);font-size:12px;font-weight:700;}
 .ccs-error,.ccs-resume{border:1px solid var(--border-color);background:var(--bg-secondary);border-radius:var(--mm-radius-card, 16px);padding:18px;}
 .ccs-error{border-color:#d35b5b;color:#d35b5b;margin-bottom:12px;}
