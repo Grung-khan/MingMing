@@ -1326,7 +1326,7 @@ const QBANK_ONLINE_ANSWER_RULE = "When no local excerpt answers the question, ca
 
 // Pure turn assembly: the adapter decides what goes to the model, the neutral
 // machine decides when and how the request runs.
-function buildQbankTurn({ messages, latestUserMessage, context, library, sendImages = !0, onlineGrounding = !1 }) {
+function buildQbankTurn({ messages, latestUserMessage, context, library, sendImages = !0, onlineGrounding = !1, independentReview = !1 }) {
     if (!context) return { systemPrompt: "" };
     // Send question images is read per request by the caller. The context text
     // never carries images (ai-context.js has no image section), so the toggle
@@ -1367,7 +1367,9 @@ function buildQbankTurn({ messages, latestUserMessage, context, library, sendIma
         onlineTools ? buildOnlineGroundingHint() : ""
     ].filter(Boolean).join("\n\n");
     const systemPrompt = composeChatSystemPrompt({
-        question_context: buildAiContext(context).text,
+        // Review mode is an explicit builder contract: the context builder strips
+        // answer-key fields internally so safety never depends on caller pre-stripping.
+        question_context: buildAiContext(context, { independentReview: independentReview === !0 }).text,
         mode_instructions: modeInstructions,
         library_context: libraryContext,
         latest_user_message: latestUserMessage.trim()
@@ -1489,7 +1491,8 @@ function useAiTutorChat({ library: library, chatScope: chatScope, questionId: qu
                 context: questionContextRef.current,
                 library: library,
                 sendImages: sendImagesRef.current,
-                onlineGrounding: !!onlineSession
+                onlineGrounding: !!onlineSession,
+                independentReview: geminiClient.getSettings().independentReview === !0
             }),
             suggestions: () => suggestionsRef.current,
             citationMeta: () => ({

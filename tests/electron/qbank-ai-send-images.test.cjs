@@ -66,7 +66,7 @@ test('the image toggle reaches the context planner', () => {
   assert.match(turn, /sendImages = !0/);
   assert.match(turn, /if \(!sendImages\) context = \{ \.\.\.context, imageUrls: \[\] \};/);
   const gate = turn.indexOf('if (!sendImages) context =');
-  const planner = turn.indexOf('buildAiContext(context).text');
+  const planner = turn.indexOf('buildAiContext(context, { independentReview: independentReview === !0 }).text');
   assert.ok(gate >= 0 && planner > gate, 'the gate runs before the context is built');
 });
 

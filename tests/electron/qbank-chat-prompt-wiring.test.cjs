@@ -30,7 +30,7 @@ test('qbank imports the registry composer and mode snippets', () => {
 test('sendMessage builds the system prompt from the bounded context', () => {
   const body = buildTurnBody();
   assert.ok(body.includes('composeChatSystemPrompt({'));
-  assert.ok(body.includes('question_context: buildAiContext(context).text'));
+  assert.ok(body.includes('question_context: buildAiContext(context, { independentReview: independentReview === !0 }).text'));
   assert.ok(body.includes('mode_instructions: modeInstructions'));
   assert.ok(body.includes('chatModeSnippet(chatModeForIntent(intent))'));
   // Grounding is opt-in and needs a session: no tools means no library context.

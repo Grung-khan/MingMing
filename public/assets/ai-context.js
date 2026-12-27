@@ -414,9 +414,50 @@ function truncateBlock(block, room) {
     return `${head}${ellipsis}`;
 }
 
+// Answer-key-bearing fields a caller may carry. Independent review strips them
+// inside the builder so safety does not depend on caller pre-stripping.
+const ANSWER_KEY_FIELDS = Object.freeze([
+    "correctAnswer",
+    "correct_answer",
+    "correctChoice",
+    "correct_choice",
+    "isCorrect",
+    "userAnswer",
+    "user_answer",
+    "selectedAnswerText",
+    "selected_answer_text",
+    "explanation",
+]);
+
+function sanitizeForIndependentReview(input) {
+    if (!isPlainObject(input)) return input;
+    const out = {};
+    for (const [key, value] of Object.entries(input)) {
+        if (ANSWER_KEY_FIELDS.includes(key)) continue;
+        if (key === "choices" && Array.isArray(value)) {
+            out.choices = value.map(choice => {
+                if (!isPlainObject(choice)) return choice;
+                const c = {};
+                for (const [ck, cv] of Object.entries(choice)) {
+                    if (ck === "isCorrect" || ck === "is_correct") continue;
+                    c[ck] = cv;
+                }
+                return c;
+            });
+            continue;
+        }
+        out[key] = value;
+    }
+    return out;
+}
+
 function planContext(input, options) {
-    const source = isPlainObject(input) ? input : {};
     const settings = isPlainObject(options) ? options : {};
+    // Explicit contract: independentReview true forces review mode regardless of
+    // whether the caller pre-stripped answer-key fields.
+    const independentReview = settings.independentReview === true;
+    const sourceBase = isPlainObject(input) ? input : {};
+    const source = independentReview ? sanitizeForIndependentReview(sourceBase) : sourceBase;
 
     const enabled = {};
     for (const key of Object.keys(CONTEXT_FIELD_DEFAULTS)) {
@@ -429,7 +470,7 @@ function planContext(input, options) {
 
     // Independent review: no correct-choice marker and no correct-answer
     // section, even when the caller passes one. Defaults to today's behaviour.
-    const markCorrectChoice = settings.markCorrectChoice !== false;
+    const markCorrectChoice = independentReview ? false : settings.markCorrectChoice !== false;
 
     const bodies = sectionBodies(source, markCorrectChoice);
     const candidates = new Set(
@@ -540,10 +581,14 @@ function renderPlan(plan) {
 // input: { questionId, questionText, choices, correctAnswer, userAnswer,
 //          selectedAnswerText, isCorrect, explanation, labData, tableSummary,
 //          topic, system, discipline, imageUrls, attemptHistory, notes }
-// options: any subset of CONTEXT_FIELD_DEFAULTS, plus `markCorrectChoice`
-//          (default true). Set it false for independent review: choices lose
-//          their correct marker and the Correct answer section is omitted even
-//          when correctAnswer is supplied.
+// options: any subset of CONTEXT_FIELD_DEFAULTS, plus:
+//          `independentReview` (default false) - explicit review-mode contract.
+//          When true, answer-key fields (correct answers, isCorrect flags,
+//          user answer/result, explanation) are stripped inside the builder and
+//          the correct-answer section/markers are omitted, even if the caller
+//          did not pre-strip.
+//          `markCorrectChoice` (default true) - lower-level choice marker flag;
+//          ignored when independentReview is true.
 export function buildAiContext(input, options) {
     const plan = planContext(input, options);
     const text = renderPlan(plan);
