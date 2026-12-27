@@ -7214,7 +7214,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                                 if ("answered-hints" === t && !0 === r?.correct && !0 === r?.usedHint) return !0;
                             }
                             return !1;
-                        }), h = h.slice(e, e + o);
+                        }), h = h.slice(e, extendSlicePastSet(h, e + o, qbankSetKey));
                     }
                     if (h && h.length > 0) {
                         const r = [], a = {}, l = await ft.getAnswerChoicesBatch(s, h.map(e => e.id));
