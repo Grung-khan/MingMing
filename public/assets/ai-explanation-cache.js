@@ -549,26 +549,29 @@ export async function persistExplanation(dbId, key, entry) {
     return task;
 }
 
-// Remove the bank's disk cache first, then every memory identity for that
-// bank key. `bankKey` is the first segment of a cache key, so the dbId is not
-// needed to find the memory rows.
+// Remove one bank's disk cache first, then every memory identity for that
+// bank. The bank id is the db id / cache-key bank segment (same value): it
+// scopes both the sidecar file (Rust key) and the memory keys. A missing or
+// invalid bank id is an error and touches nothing - there is no unscoped
+// "clear everything" path.
 //
 // Memory is only dropped when the disk clear really succeeded (resolved, even
 // when `removed` is false because the file was already gone) or persistence is
 // unsupported. A failed clear keeps memory and returns `error`, so a caller
 // can surface it instead of telling the user the cache is clear while the file
 // still holds the data. Never throws: `{ removed, supported, error? }`.
-export async function clearBankCache(dbId, bankKey) {
+export async function clearBankCache(bankId) {
     const invoke = tauriInvoke();
     const result = { removed: false, supported: invoke !== null };
 
+    if (!validDbId(bankId)) {
+        result.error = "no bank id";
+        return result;
+    }
+
     if (invoke) {
-        if (!validDbId(dbId)) {
-            result.error = "invalid db id";
-            return result;
-        }
         try {
-            const disk = await invoke("db_ai_cache_clear", { req: { db_id: dbId } });
+            const disk = await invoke("db_ai_cache_clear", { req: { db_id: bankId } });
             result.removed = Boolean(disk && disk.removed);
         } catch (error) {
             result.error = errorReason(error);
@@ -576,21 +579,19 @@ export async function clearBankCache(dbId, bankKey) {
         }
     }
 
-    if (nonEmptyString(bankKey)) {
-        // cacheKey encodes every part, so the bank segment on a stored key is
-        // the encoded bankKey. Matching the raw bankKey would let `a::b` clear
-        // the entries of `a` (and `a::b::c`).
-        const encodedBankKey = encodeURIComponent(bankKey);
-        const prefix = `${encodedBankKey}::`;
-        for (const key of [...memory.keys()]) {
-            if (key === encodedBankKey || key.startsWith(prefix)) memory.delete(key);
-        }
-        // The disk rows are gone, so the "already persisted" marks for that
-        // bank must go too, or a later backfill would skip the write.
-        for (const identity of [...diskBacked]) {
-            if (identity.startsWith(`${encodedBankKey}\u0000`) || identity.startsWith(prefix)) {
-                diskBacked.delete(identity);
-            }
+    // cacheKey encodes every part, so the bank segment on a stored key is the
+    // encoded bankId. Matching the raw bankId would let `a::b` clear the
+    // entries of `a` (and `a::b::c`).
+    const encodedBankId = encodeURIComponent(bankId);
+    const prefix = `${encodedBankId}::`;
+    for (const key of [...memory.keys()]) {
+        if (key === encodedBankId || key.startsWith(prefix)) memory.delete(key);
+    }
+    // The disk rows are gone, so the "already persisted" marks for that bank
+    // must go too, or a later backfill would skip the write.
+    for (const identity of [...diskBacked]) {
+        if (identity.startsWith(`${encodedBankId}\u0000`) || identity.startsWith(prefix)) {
+            diskBacked.delete(identity);
         }
     }
     return result;

@@ -286,7 +286,8 @@ test('clearSaved clears the bank cache and resets the card', () => {
   const hook = explanationHook(readQbank());
 
   assert.match(hook, /const clearSaved = i\.useCallback\(async \(\) => \{/);
-  assert.match(hook, /await clearBankCache\(dbIdRef\.current, dbIdRef\.current \|\| bankKeyRef\.current\)/);
+  assert.match(hook, /await clearBankCache\(dbIdRef\.current\)/);
+  assert.doesNotMatch(hook, /await clearBankCache\(dbIdRef\.current,/, 'the bank-key fallback is gone: one id scopes disk and memory');
   assert.match(hook, /setState\(aiExplanationIdleState\(\)\)/);
   assert.match(hook, /clearSaved: clearSaved/);
   assert.match(hook, /persistenceEnabled: persistenceEnabled/);

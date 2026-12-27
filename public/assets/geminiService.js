@@ -520,18 +520,6 @@ const GeminiClientClass = class e {
             delete this.loadPersistedMap()[e];
         } catch {}
     }
-    clearAllWalkthroughs() {
-        this.cache.clear();
-        this.persistedMap = {};
-    }
-    getAllWalkthroughs() {
-        return this.loadPersistedMap();
-    }
-    importWalkthroughs(e) {
-        try {
-            Object.assign(this.loadPersistedMap(), e);
-        } catch {}
-    }
     getSettings() {
         let e = null;
         try {

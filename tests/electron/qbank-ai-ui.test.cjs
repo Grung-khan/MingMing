@@ -116,7 +116,9 @@ test('a failed clear keeps the diagnostics state and returns its error', () => {
     const hook = explanationHook();
     const clear = sliceBetween(hook, 'const clearSaved = i.useCallback', 'return {');
 
-    assert.match(clear, /const result = await clearBankCache\(dbIdRef\.current, dbIdRef\.current \|\| bankKeyRef\.current\);/);
+    // Scoped by bank db id only (no unscoped/mismatched fallback key).
+    assert.match(clear, /const result = await clearBankCache\(dbIdRef\.current\);/);
+    assert.doesNotMatch(clear, /bankKeyRef\.current/);
     assert.match(clear, /if \(result\?\.error\) return result;/);
 
     const failure = clear.indexOf('if (result?.error) return result;');

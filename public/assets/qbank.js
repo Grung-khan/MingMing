@@ -2488,9 +2488,9 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
     const clearSaved = i.useCallback(async () => {
         abortRef.current && abortRef.current.abort();
         abortRef.current = null;
-        // Identity uses the bank db id; the progress key is only a fallback
-        // for a bank that is not registered yet.
-        const result = await clearBankCache(dbIdRef.current, dbIdRef.current || bankKeyRef.current);
+        // The cache is scoped by the bank db id (disk sidecar + memory keys).
+        // A missing id means there is no bank cache to clear.
+        const result = await clearBankCache(dbIdRef.current);
         // A failed disk clear keeps memory and diagnostics untouched: the
         // caller surfaces the error instead of claiming the cache is clear.
         if (result?.error) return result;

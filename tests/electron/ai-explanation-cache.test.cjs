@@ -52,7 +52,7 @@ test('unsupported outside Tauri: no-op results, never a throw', async () => {
     });
     // The memory layer still works without Tauri.
     assert.equal(cache.getCachedExplanation('bank::1::h::m::c').text, 'explanation text');
-    assert.deepEqual(await cache.clearBankCache('local:bank', 'bank'), { removed: false, supported: false });
+    assert.deepEqual(await cache.clearBankCache('bank'), { removed: false, supported: false });
     assert.equal(cache.getCachedExplanation('bank::1::h::m::c'), null, 'clear still empties the memory rows');
     assert.deepEqual(await cache.compactBankCache('local:bank'), { kept: 0, dropped: 0, supported: false });
 });
@@ -72,7 +72,7 @@ test('exact invoke command names and req argument shapes', async () => {
         const key = 'bankA::42::h1::model-x::ctx1';
         assert.deepEqual(await cache.loadBankCache('local:bankA'), { loaded: 0, skipped: 0 });
         assert.deepEqual(await cache.persistExplanation('local:bankA', key, entry('42')), { written: true });
-        assert.deepEqual(await cache.clearBankCache('local:bankA', 'bankA'), { removed: true, supported: true });
+        assert.deepEqual(await cache.clearBankCache('local:bankA'), { removed: true, supported: true });
         assert.deepEqual(await cache.compactBankCache('local:bankA'), { kept: 2, dropped: 1 });
 
         assert.deepEqual(calls.map((call) => call.command), [
@@ -259,7 +259,7 @@ test('clear drops the bank memory rows and passes the disk result through', asyn
         cache.putCachedExplanation('bankA::2::h::m::c', entry('2'));
         cache.putCachedExplanation('bankB::1::h::m::c', entry('1'));
 
-        assert.deepEqual(await cache.clearBankCache('local:bankA', 'bankA'), { removed: true, supported: true });
+        assert.deepEqual(await cache.clearBankCache('bankA'), { removed: true, supported: true });
         assert.equal(cache.getCachedExplanation('bankA::1::h::m::c'), null);
         assert.equal(cache.getCachedExplanation('bankA::2::h::m::c'), null);
         assert.ok(cache.getCachedExplanation('bankB::1::h::m::c'), 'other banks are untouched');
@@ -277,7 +277,7 @@ test('clear keeps memory rows and reports the reason when the disk clear fails',
         cache.putCachedExplanation('bankA::1::h::m::c', entry('1'));
         cache.putCachedExplanation('bankA::2::h::m::c', entry('2'));
 
-        assert.deepEqual(await cache.clearBankCache('local:bankA', 'bankA'), {
+        assert.deepEqual(await cache.clearBankCache('bankA'), {
             removed: false,
             supported: true,
             error: 'AI cache: bank folder is read-only'
@@ -295,7 +295,7 @@ test('clear is idempotent: a missing disk file still clears memory', async () =>
         const cache = await freshModule();
         cache.putCachedExplanation('bankA::1::h::m::c', entry('1'));
 
-        assert.deepEqual(await cache.clearBankCache('local:bankA', 'bankA'), { removed: false, supported: true });
+        assert.deepEqual(await cache.clearBankCache('bankA'), { removed: false, supported: true });
         assert.equal(cache.getCachedExplanation('bankA::1::h::m::c'), null);
     } finally {
         removeWindow();
@@ -331,7 +331,7 @@ test('cacheKey encodes separators so a bank key cannot collide with another', as
     cache.putCachedExplanation(middle, entry('2'));
     cache.putCachedExplanation(long, entry('3'));
 
-    assert.deepEqual(await cache.clearBankCache('local:bank', 'a::b'), { removed: false, supported: false });
+    assert.deepEqual(await cache.clearBankCache('a::b'), { removed: false, supported: false });
     assert.equal(cache.getCachedExplanation(middle), null, 'the cleared bank is gone');
     assert.ok(cache.getCachedExplanation(short), 'a is untouched');
     assert.ok(cache.getCachedExplanation(long), 'a::b::c is untouched');
@@ -352,7 +352,7 @@ test('a normal bank key still round-trips through cacheKey and clear', async () 
     cache.putCachedExplanation(key, entry('7'));
     assert.ok(cache.getCachedExplanation(key));
 
-    await cache.clearBankCache('local:bank', 'uworld-step2-2025');
+    await cache.clearBankCache('uworld-step2-2025');
     assert.equal(cache.getCachedExplanation(key), null);
 });
 
