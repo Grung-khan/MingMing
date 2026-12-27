@@ -6822,7 +6822,8 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         const e = activeSessionIdRef.current, t = currentQuestionIndexRef.current, s = showResultsRef.current;
         !e || s || previewMode || (It.updateCurrentQuestion(e, t, totalTimeRef.current).catch(() => {}), It.saveSessionTime(e, totalTimeRef.current));
     }, []), i.useEffect(() => {
-        loadQuestions();
+        questionLoadTokenRef.current++;
+        questionLoadGuardRef.current = !1, loadQuestions();
     }, [ dbPath, totalQuestions, filters ]), i.useEffect(() => {
         const payload = transientStateRef.current;
         if (!payload || 0 === questions.length) return;
@@ -6880,7 +6881,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                     at.error("Failed to initialize session", {
                         platform: "amboss",
                         error: s
-                    });
+                    }), sessionStartedRef.current = !1;
                 }
             }
         })();
@@ -7100,8 +7101,9 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
     }, [ dbPath ]), i.useEffect(() => {
         !isLoadingMore && loadedQuestionCount < totalQuestions && loadedQuestionCount > 0 && currentQuestionIndex >= Math.max(0, loadedQuestionCount - 10) && dbPath && loadQuestions(loadedQuestionCount, !0);
     }, [ currentQuestionIndex, loadedQuestionCount, totalQuestions, isLoadingMore, dbPath ]);
-    const questionLoadGuardRef = i.useRef(!1), loadQuestions = async (e = 0, t = !1) => {
+    const questionLoadGuardRef = i.useRef(!1), questionLoadTokenRef = i.useRef(0), loadQuestions = async (e = 0, t = !1) => {
         if (!questionLoadGuardRef.current) {
+            const __qLoadTok = ++questionLoadTokenRef.current;
             questionLoadGuardRef.current = !0;
             try {
                 if (dbPath) {
@@ -7122,7 +7124,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                         path: r
                     }), void setIsLoadingMore(!1);
                     if (previewMode && previewQuestionId) {
-                        const previewId = Number(previewQuestionId), previewRows = Number.isFinite(previewId) ? await ft.getQuestions(s, {
+                        const previewId = Number(previewId), previewRows = Number.isFinite(previewId) ? await ft.getQuestions(s, {
                             questionIds: [ previewId ]
                         }) : await ft.getQuestions(s, {
                             disciplines: [],
@@ -7131,10 +7133,12 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                             difficulty: [],
                             offset: 0
                         }), e = previewRows.find(e => e.id.toString() === previewQuestionId || e.id.toString() === previewQuestionId.toString() || e.id === previewQuestionId || e.id === parseInt(previewQuestionId));
+                        if (__qLoadTok !== questionLoadTokenRef.current) return;
                         if (!e) return at.error("Preview question not found", {
                             previewQuestionId: previewQuestionId
                         }), void setIsLoadingMore(!1);
                         const t = await ft.getAnswerChoices(s, e.id);
+                        if (__qLoadTok !== questionLoadTokenRef.current) return;
                         if (!t || 0 === t.length) return at.error("No answers found for preview question", {
                             previewQuestionId: previewQuestionId
                         }), void setIsLoadingMore(!1);
@@ -7167,6 +7171,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                             explanation: a[t.label.toUpperCase()] || a[t.label] || "",
                             created_at: (new Date).toISOString()
                         }));
+                        if (__qLoadTok !== questionLoadTokenRef.current) return;
                         return setQuestions([ n ]), setAnswersByQuestionId({
                             [n.id]: o
                         }), setLoadedQuestionCount(1), void setIsLoadingMore(!1);
@@ -7198,6 +7203,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                         offset: x ? 0 : e
                     });
                     requestedBatch && (h = orderRowsByIds(h, requestedBatch.batch));
+                    if (__qLoadTok !== questionLoadTokenRef.current) return;
                     if (x && !l) {
                         const t = readMergedProgressQuestions(progressAliasKeys({
                             progressKey: progressKey,
@@ -7250,6 +7256,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                             }));
                             a[o.id] = i;
                         }
+                        if (__qLoadTok !== questionLoadTokenRef.current) return;
                         if (setAnswersByQuestionId(e => ({
                             ...e,
                             ...a
@@ -7263,6 +7270,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                             setQuestions(ordered);
                         } else if (resumeSessionId) {
                             const e = i ?? await It.loadSessionQuestionOrderAsync(resumeSessionId);
+                            if (__qLoadTok !== questionLoadTokenRef.current) return;
                             if (e && e.length > 0) {
                                 const t = new Map(r.map(e => [ e.id, e ])), s = [];
                                 for (const r of e) {
@@ -7276,8 +7284,9 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                             const e = orderLinkedQuestionSets4Session(r);
                             setQuestions(e), pendingQuestionOrderRef.current = requestedBatch ? requestedBatch.order.slice() : e.map(e => e.id);
                         }
+                        if (__qLoadTok !== questionLoadTokenRef.current) return;
                         setLoadedQuestionCount(e + (requestedBatch ? requestedBatch.batch.length : r.length)), setIsLoadingMore(!1);
-                    } else setIsLoadingMore(!1);
+                    } else { if (__qLoadTok === questionLoadTokenRef.current) setIsLoadingMore(!1); }
                 } else at.warn("No dbPath provided — cannot load questions");
             } catch (s) {
                 at.error("Error loading questions", {
@@ -7286,7 +7295,9 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                     error: s
                 });
             } finally {
-                setIsLoadingMore(!1), questionLoadGuardRef.current = !1;
+                if (__qLoadTok === questionLoadTokenRef.current) {
+                    setIsLoadingMore(!1), questionLoadGuardRef.current = !1;
+                }
             }
         }
     }, currentQuestion = questions[currentQuestionIndex], currentAnswerOptions = currentQuestion && answersByQuestionId[currentQuestion.id] || [], selectedAnswerId = selectedAnswerByIndex[currentQuestionIndex], isAnswered = answeredByIndex[currentQuestionIndex], attemptHistory = i.useMemo(() => attemptHistoryForQuestion({
@@ -15416,7 +15427,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
     bankId && platform && ut.registerBankPlatform(bankId.toString(), platform);
     const isNarrow = isMobile && !isTablet;
     pt();
-    const {user: user} = et(), userId = user?.id || "anonymous", questionContentRef = i.useRef(null), questionPaneScrollRef = i.useRef(null), answerReportRef = i.useRef(null), answerScrollHandledRef = i.useRef(new Set), answerScrollSuppressRef = i.useRef(!1), rootRef = i.useRef(null), createdObjectUrlsRef = i.useRef([]), questionLoadGuardRef = i.useRef(!1), elapsedTimeRef = i.useRef(0), questionStartRef = i.useRef(Date.now()), prevQuestionIndexRef = i.useRef(null), activeSessionIdRef = i.useRef(null), currentQuestionIndexRef = i.useRef(0), showResultsRef = i.useRef(!1), questionOrderRef = i.useRef(null), requestedOrderRef = i.useRef([]), resumeOrderRef = i.useRef(null), sessionStartedRef = i.useRef(!1), transientStateRef = i.useRef(readTransientCache(sessionId)), transientRestoredRef = i.useRef(!1), uiSettingsRef = i.useRef({
+    const {user: user} = et(), userId = user?.id || "anonymous", questionContentRef = i.useRef(null), questionPaneScrollRef = i.useRef(null), answerReportRef = i.useRef(null), answerScrollHandledRef = i.useRef(new Set), answerScrollSuppressRef = i.useRef(!1), rootRef = i.useRef(null), createdObjectUrlsRef = i.useRef([]), questionLoadGuardRef = i.useRef(!1), questionLoadTokenRef = i.useRef(0), elapsedTimeRef = i.useRef(0), questionStartRef = i.useRef(Date.now()), prevQuestionIndexRef = i.useRef(null), activeSessionIdRef = i.useRef(null), currentQuestionIndexRef = i.useRef(0), showResultsRef = i.useRef(!1), questionOrderRef = i.useRef(null), requestedOrderRef = i.useRef([]), resumeOrderRef = i.useRef(null), sessionStartedRef = i.useRef(!1), transientStateRef = i.useRef(readTransientCache(sessionId)), transientRestoredRef = i.useRef(!1), uiSettingsRef = i.useRef({
         fontSize: 15,
         colorTheme: "app",
         defaultHighlighter: "#fff59d",
@@ -15794,6 +15805,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         });
     }, [ aiWalkthrough, currentQuestion, currentAnswerOptions, selectedAnswer ]), loadQuestions = async (t = 0, s = !1) => {
         if (!questionLoadGuardRef.current) {
+            const __qLoadTok = ++questionLoadTokenRef.current;
             questionLoadGuardRef.current = !0;
             try {
                 s ? setIsLoadingMore(!0) : setIsLoadingQuestions(!0);
@@ -15832,6 +15844,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                         previewQuestionId: previewQuestionId
                     }), void setIsLoadingQuestions(!1);
                     const n = await ft.getAnswerChoices(t, s.id);
+                    if (__qLoadTok !== questionLoadTokenRef.current) return;
                     if (!n || 0 === n.length) return at.error("No answers found for preview question", {
                         previewQuestionId: previewQuestionId
                     }), void setIsLoadingQuestions(!1);
@@ -15858,6 +15871,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                         answer_percent: e.answerPercent || 0,
                         created_at: (new Date).toISOString()
                     }));
+                    if (__qLoadTok !== questionLoadTokenRef.current) return;
                     return setQuestions([ u ]), setAnswersByQuestionId({
                         [u.question_id]: x
                     }), setLoadedQuestionCount(1), void setIsLoadingQuestions(!1);
@@ -15916,6 +15930,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                             stripHint: !0
                         }
                     });
+                    if (__qLoadTok !== questionLoadTokenRef.current) return;
                     let v = y;
                     if (!h && l && l.size > 0 && (v = y.filter(e => l.has(String(e.id)))), f) {
                         const e = readMergedProgressQuestions(progressAliasKeys({
@@ -15936,10 +15951,12 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                         });
                     }
                     requestedBatch && (v = orderRowsByIds(v, requestedBatch.batch));
+                    if (__qLoadTok !== questionLoadTokenRef.current) return;
                     if (!requestedBatch && b && (v = v.slice(t, extendSlicePastSet(v, t + u, qbankSetKey))), !v || 0 === v.length) return s || at.warn("No questions found with current filters", {
                         filters: filters
                     }), setIsLoadingQuestions(!1), void setIsLoadingMore(!1);
                     const w = [], j = {}, S = await ft.getAnswerChoicesBatch(i, v.map(e => e.id));
+                    if (__qLoadTok !== questionLoadTokenRef.current) return;
                     for (const e of v) {
                         const t = S.get(e.id) || [];
                         if (!t || 0 === t.length) {
@@ -15993,6 +16010,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     } else T = requestedBatch ? w : w.slice(0, u);
                     const E = {};
                     for (const e of T) E[e.id] = j[e.id];
+                    if (__qLoadTok !== questionLoadTokenRef.current) return;
                     if (s) setQuestions(e => [ ...e, ...T ]), setAnswersByQuestionId(e => ({
                         ...e,
                         ...E
@@ -16006,6 +16024,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                         setQuestions(s), setAnswersByQuestionId(E);
                     } else if (resumeSessionId) {
                         const e = x ?? await It.loadSessionQuestionOrderAsync(resumeSessionId);
+                        if (__qLoadTok !== questionLoadTokenRef.current) return;
                         let t;
                         if (e && e.length > 0) {
                             const s = new Map(T.map(e => [ e.id, e ]));
@@ -16055,11 +16074,14 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     error: r
                 });
             } finally {
-                setIsLoadingQuestions(!1), setIsLoadingMore(!1), questionLoadGuardRef.current = !1;
+                if (__qLoadTok === questionLoadTokenRef.current) {
+                    setIsLoadingQuestions(!1), setIsLoadingMore(!1), questionLoadGuardRef.current = !1;
+                }
             }
         }
     };
     i.useEffect(() => {
+        questionLoadTokenRef.current++;
         questionLoadGuardRef.current = !1, loadQuestions();
     }, [ dbPath, totalQuestions, filters ]), i.useEffect(() => {
         questionsPerBlock || !isLoadingQuestions && !isLoadingMore && loadedQuestionCount < totalQuestions && currentQuestionIndex >= loadedQuestionCount - 10 && dbPath && loadQuestions(loadedQuestionCount, !0);
@@ -21457,6 +21479,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         fullWords: uiPreferences.highlightFullWords
     });
     i.useEffect(() => {
+        questionLoadTokenRef.current++;
         questionLoadGuardRef.current = !1, loadQuestions();
     }, [ dbPath, totalQuestions, filters ]), i.useEffect(() => {
         const payload = transientStateRef.current;
@@ -21648,7 +21671,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             document.removeEventListener("touchend", s);
         };
     }, [ Pt ]);
-    const questionLoadGuardRef = i.useRef(!1), requestedOrderRef = i.useRef([]), resumeOrderRef = i.useRef(null), resolveDbId = i.useCallback(async () => {
+    const questionLoadGuardRef = i.useRef(!1), questionLoadTokenRef = i.useRef(0), requestedOrderRef = i.useRef([]), resumeOrderRef = i.useRef(null), resolveDbId = i.useCallback(async () => {
         if (dbPath) {
             if (dbPath.startsWith("local:")) {
                 const e = dbPath.replace("local:", ""), t = `local:${e}`;
@@ -21661,6 +21684,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         }
     }, [ dbPath ]), loadQuestions = async (t = 0, s = !1) => {
         if (!questionLoadGuardRef.current) {
+            const __qLoadTok = ++questionLoadTokenRef.current;
             questionLoadGuardRef.current = !0;
             try {
                 s ? setIsLoadingMore(!0) : setIsLoadingQuestions(!0);
@@ -21776,6 +21800,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                             dir: a.lastIndexOf("/") > 0 ? a.substring(0, a.lastIndexOf("/")) : a
                         }
                     });
+                    if (__qLoadTok !== questionLoadTokenRef.current) return;
                     let w = v;
                     if (!h && l && l.size > 0 && (w = v.filter(e => l.has(String(e.id)))), f) {
                         const e = readMergedProgressQuestions(progressAliasKeys({
@@ -21796,11 +21821,13 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                         });
                     }
                     requestedBatch && (w = orderRowsByIds(w, requestedBatch.batch));
+                    if (__qLoadTok !== questionLoadTokenRef.current) return;
                     if (!requestedBatch && b && (w = w.slice(t, extendSlicePastSet(w, t + u, qbankSetKey))), !w || 0 === w.length) return s || at.warn("No questions found with current filters", {
                         filters: filters
                     }), setIsLoadingQuestions(!1), void setIsLoadingMore(!1);
                     if (w && w.length > 0) {
                         const e = [], r = {}, l = await ft.getAnswerChoicesBatch(i, w.map(e => e.id));
+                        if (__qLoadTok !== questionLoadTokenRef.current) return;
                         for (let t = 0; t < w.length; t++) {
                             const s = w[t], n = l.get(s.id) || [];
                             if (!n || 0 === n.length) {
@@ -21840,6 +21867,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                         }
                         const c = requestedBatch ? e : e.slice(0, u), d = {};
                         for (const t of c) d[t.id] = r[t.id];
+                        if (__qLoadTok !== questionLoadTokenRef.current) return;
                         if (s) setQuestions(e => [ ...e, ...c ]), setAnswersByQuestionId(e => ({
                             ...e,
                             ...d
@@ -21853,6 +21881,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                             setQuestions(s), setAnswersByQuestionId(d);
                         } else if (resumeSessionId) {
                             const e = x ?? await It.loadSessionQuestionOrderAsync(resumeSessionId);
+                            if (__qLoadTok !== questionLoadTokenRef.current) return;
                             if (e && e.length > 0) {
                                 const t = new Map(c.map(e => [ e.id, e ])), s = [];
                                 for (const r of e) {
@@ -21879,7 +21908,9 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                     error: r
                 });
             } finally {
-                setIsLoadingQuestions(!1), setIsLoadingMore(!1), questionLoadGuardRef.current = !1;
+                if (__qLoadTok === questionLoadTokenRef.current) {
+                    setIsLoadingQuestions(!1), setIsLoadingMore(!1), questionLoadGuardRef.current = !1;
+                }
             }
         }
     };
