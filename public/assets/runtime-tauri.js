@@ -109,14 +109,6 @@ export function createTauriRuntime() {
             const invoke = await ensureInvoke();
             return await invoke('get_app_data_path');
         },
-        async readFile(path) {
-            const invoke = await ensureInvoke();
-            return await invoke('read_file', { path });
-        },
-        async listFiles(dir) {
-            const invoke = await ensureInvoke();
-            return await invoke('list_files', { dir });
-        },
         async getMachineId() {
             const invoke = await ensureInvoke();
             return await invoke('get_machine_id');

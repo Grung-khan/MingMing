@@ -96,6 +96,11 @@ impl Default for ExtractLimits {
     }
 }
 
+/// Max total bytes accepted by the chunked ZIP upload (write_zip_chunk).
+/// Kept in sync with ExtractLimits::default().max_total_bytes so the upload
+/// and the extractor enforce the same ceiling.
+pub const MAX_CHUNK_UPLOAD_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+
 /// The one ZIP extractor: both import commands and the tests go through it.
 ///
 /// - every entry path is reduced by `sanitize_rel_path` (ParentDir, RootDir
@@ -242,6 +247,21 @@ fn title_from_id(id: &str) -> String {    id.replace('_', "-")
         .join(" ")
 }
 
+/// Read a content-db file by path relative to the local-databases root.
+///
+/// Confinement: `rel` is sanitized (no `..` / absolute / prefix components)
+/// and the resolved real path must be a regular file inside the canonicalized
+/// root. Symlink escapes are rejected. This is the only renderer-facing read
+/// for content-db bytes (2026-12 security pass).
+pub fn read_local_db_file_at(base: &Path, rel: &str) -> Result<Vec<u8>, String> {
+    let base_real = base.canonicalize().unwrap_or_else(|_| base.to_path_buf());
+    let sanitized = crate::sanitize_rel_path(rel)
+        .ok_or_else(|| format!("LOCAL_DB_PATH_INVALID: {rel}"))?;
+    let file_path = crate::confined_file(&base_real, &sanitized)
+        .ok_or_else(|| format!("LOCAL_DB_PATH_INVALID: {rel}"))?;
+    fs::read(&file_path).map_err(|e| e.to_string())
+}
+
 /// ROADMAP §P2c item 5: return the file's RAW bytes over the IPC channel
 /// (`tauri::ipc::Response`) — the invoke promise in the renderer resolves
 /// an ArrayBuffer directly. The old return carried one base64 string of the
@@ -251,8 +271,7 @@ fn title_from_id(id: &str) -> String {    id.replace('_', "-")
 /// (and vice versa) still decodes.
 #[tauri::command]
 pub async fn read_local_db_file(rel_path: String) -> Result<tauri::ipc::Response, String> {
-    let path = local_databases_dir().join(&rel_path);
-    let data = fs::read(&path).map_err(|e| e.to_string())?;
+    let data = read_local_db_file_at(&local_databases_dir(), &rel_path)?;
     Ok(tauri::ipc::Response::new(data))
 }
 
@@ -272,7 +291,7 @@ fn sanitize_chunk_filename(filename: &str) -> Result<String, String> {
     Ok(filename.to_string())
 }
 
-fn write_zip_chunk_at(data: &str, filename: &str, root: &Path) -> Result<(), String> {
+fn write_zip_chunk_at(data: &str, filename: &str, root: &Path, max_total: u64) -> Result<(), String> {
     use base64::Engine;
     use std::io::Write;
 
@@ -283,6 +302,16 @@ fn write_zip_chunk_at(data: &str, filename: &str, root: &Path) -> Result<(), Str
 
     fs::create_dir_all(root).map_err(|e| e.to_string())?;
     let path = root.join(&filename);
+
+    let existing = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    let next = existing.saturating_add(decoded.len() as u64);
+    if next > max_total {
+        let _ = fs::remove_file(&path);
+        return Err(format!(
+            "ZIP_TOO_LARGE: {} bytes exceeds cap {} bytes",
+            next, max_total
+        ));
+    }
 
     let mut file = std::fs::OpenOptions::new()
         .create(true)
@@ -314,7 +343,7 @@ fn remove_zip_chunks_at(filename: &str, root: &Path) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn write_zip_chunk(data: String, filename: String) -> Result<(), String> {
-    write_zip_chunk_at(&data, &filename, &tmp_imports_dir())
+    write_zip_chunk_at(&data, &filename, &tmp_imports_dir(), MAX_CHUNK_UPLOAD_BYTES)
 }
 
 #[tauri::command]
@@ -322,23 +351,16 @@ pub async fn finalize_zip_chunks(filename: String) -> Result<String, String> {
     finalize_zip_chunks_at(&filename, &tmp_imports_dir())
 }
 
-/// Drop the uploaded chunks of one import by name (the safe counterpart of
-/// `remove_temp_file`, which takes a raw path).
+/// Drop the uploaded chunks of one import by name. The renderer passes only a
+/// sanitized filename (never a raw path). 2026-12 security pass.
 #[tauri::command]
 pub async fn remove_zip_chunks(filename: String) -> Result<(), String> {
     remove_zip_chunks_at(&filename, &tmp_imports_dir())
 }
 
-#[tauri::command]
-pub async fn remove_temp_file(path: String) -> Result<(), String> {
-    if std::path::Path::new(&path).exists() {
-        fs::remove_file(&path).map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
-
 /// Remove everything in the import temp root older than `max_age`: an
 /// abandoned chunk upload or a crashed import would otherwise stay forever.
+/// Invoked at startup from lib.rs setup (renderer command removed, 2026-12).
 pub fn cleanup_tmp_imports(max_age: std::time::Duration) {
     let root = tmp_imports_dir();
     let Ok(entries) = fs::read_dir(&root) else {
@@ -362,12 +384,6 @@ pub fn cleanup_tmp_imports(max_age: std::time::Duration) {
             let _ = fs::remove_file(&path);
         }
     }
-}
-
-#[tauri::command]
-pub async fn cleanup_import_temp(max_age_secs: u64) -> Result<(), String> {
-    cleanup_tmp_imports(std::time::Duration::from_secs(max_age_secs));
-    Ok(())
 }
 
 
@@ -445,17 +461,28 @@ pub async fn delete_font_files(id: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Read a bundled app file by path relative to the app's bundled `public/`
+/// root. Confined like read_local_db_file_at: sanitized rel, canonicalized
+/// base, real path must be a regular file inside the root (no symlink escape,
+/// no `..`). 2026-12 security pass.
+pub fn read_bundled_file_at(base: &Path, rel: &str) -> Result<Vec<u8>, String> {
+    let base_real = base.canonicalize().unwrap_or_else(|_| base.to_path_buf());
+    let sanitized = crate::sanitize_rel_path(rel)
+        .ok_or_else(|| format!("BUNDLED_PATH_INVALID: {rel}"))?;
+    let file_path = crate::confined_file(&base_real, &sanitized)
+        .ok_or_else(|| format!("BUNDLED_PATH_INVALID: {rel}"))?;
+    fs::read(&file_path).map_err(|e| e.to_string())
+}
+
 /// Roadmap §P2c item 5 — raw bytes, see read_local_db_file.
 #[tauri::command]
 pub async fn read_bundled_file(rel_path: String) -> Result<tauri::ipc::Response, String> {
-    let path = std::env::current_exe()
+    let base = std::env::current_exe()
         .map_err(|e| e.to_string())?
         .parent()
         .unwrap_or(std::path::Path::new("."))
-        .join("public")
-        .join(&rel_path);
-
-    let data = fs::read(&path).map_err(|_| format!("File not found: {}", path.display()))?;
+        .join("public");
+    let data = read_bundled_file_at(&base, &rel_path)?;
     Ok(tauri::ipc::Response::new(data))
 }
 
@@ -673,8 +700,28 @@ fn scan_db_files(
     }
 }
 
+/// True only for http/https URLs with no control characters. Used to confine
+/// open_external_url so the renderer cannot ask the OS to open file:/javascript:/
+/// data:/... targets (2026-12 security pass).
+pub fn is_allowed_external_url(url: &str) -> bool {
+    let trimmed = url.trim_matches(|c: char| c.is_ascii_whitespace());
+    if trimmed.is_empty() {
+        return false;
+    }
+    if trimmed.bytes().any(|b| b < 0x20) {
+        return false;
+    }
+    let Some((scheme, _)) = trimmed.split_once(':') else {
+        return false;
+    };
+    matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
+}
+
 #[tauri::command]
 pub async fn open_external_url(url: String, app: tauri::AppHandle) -> Result<Value, String> {
+    if !is_allowed_external_url(&url) {
+        return Err(format!("URL scheme not allowed: {}", url.trim()));
+    }
     use tauri_plugin_opener::OpenerExt;
     app.opener()
         .open_url(&url, None::<&str>)
@@ -687,32 +734,6 @@ pub async fn get_app_data_path() -> Result<Value, String> {
     // Match Electron's app.getPath('userData') which returns %APPDATA%/MingMing.
     // On Android this resolves to the app's external files directory.
     Ok(json!(app_files_dir().to_string_lossy()))
-}
-
-/// Roadmap §P2c item 5 — raw bytes, see read_local_db_file.
-/// (The base64 JSON shape this used to return was already mishandled by
-/// `getFileFromElectronDiskDirect`, which treated a base64 string as a
-/// typed-array buffer source.)
-#[tauri::command]
-pub async fn read_file(path: String) -> Result<tauri::ipc::Response, String> {
-    let p = PathBuf::from(&path);
-    let data = fs::read(&p).map_err(|_| format!("Failed to read {}: file not found", path))?;
-    Ok(tauri::ipc::Response::new(data))
-}
-
-#[tauri::command]
-pub async fn list_files(dir: String) -> Result<Value, String> {
-    let p = PathBuf::from(&dir);
-    let mut files = Vec::new();
-    if p.exists() {
-        if let Ok(entries) = fs::read_dir(&p) {
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().to_string();
-                files.push(name);
-            }
-        }
-    }
-    Ok(json!(files))
 }
 
 /// Save an export (backup JSON, Anki `.apkg`) to a path the user picked in the
@@ -1467,8 +1488,8 @@ mod import_tests {
         let (_, tmp) = scratch("chunks");
         let root = tmp.join("chunks");
         // "hello" then " world", base64, appended into one file.
-        write_zip_chunk_at("aGVsbG8=", "upload.zip", &root).unwrap();
-        write_zip_chunk_at("IHdvcmxk", "upload.zip", &root).unwrap();
+        write_zip_chunk_at("aGVsbG8=", "upload.zip", &root, MAX_CHUNK_UPLOAD_BYTES).unwrap();
+        write_zip_chunk_at("IHdvcmxk", "upload.zip", &root, MAX_CHUNK_UPLOAD_BYTES).unwrap();
         let path = finalize_zip_chunks_at("upload.zip", &root).unwrap();
         assert_eq!(fs::read_to_string(path).unwrap(), "hello world");
         remove_zip_chunks_at("upload.zip", &root).unwrap();
@@ -1480,7 +1501,7 @@ mod import_tests {
     fn chunk_filename_cannot_escape_the_temp_root() {
         let (_, tmp) = scratch("traversal");
         let root = tmp.join("chunks");
-        assert!(write_zip_chunk_at("aGVsbG8=", "../../evil", &root).is_err());
+        assert!(write_zip_chunk_at("aGVsbG8=", "../../evil", &root, MAX_CHUNK_UPLOAD_BYTES).is_err());
         assert!(finalize_zip_chunks_at("../evil", &root).is_err());
         assert!(remove_zip_chunks_at("..\\evil", &root).is_err());
         assert!(!tmp.parent().unwrap().join("evil").exists());
@@ -1562,5 +1583,122 @@ mod import_tests {
         assert_eq!(fs::read(dest.join("bank/media/x.png")).unwrap(), b"x");
         assert!(!dest.join("__MACOSX").exists());
         let _ = fs::remove_dir_all(db.parent().unwrap());
+    }
+}
+
+#[cfg(test)]
+mod fs_security_tests {
+    use super::*;
+    use std::fs;
+
+    fn scratch(tag: &str) -> PathBuf {
+        let base = std::env::temp_dir().join(format!("mm-fssec-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        base
+    }
+
+    #[test]
+    fn read_local_db_file_at_confines_to_base() {
+        let base = scratch("local");
+        let nested = base.join("bank-a/media");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(nested.join("x.jpg"), b"img-bytes").unwrap();
+
+        let got = read_local_db_file_at(&base, "bank-a/media/x.jpg").unwrap();
+        assert_eq!(got, b"img-bytes");
+
+        for bad in ["../x", "a/../../x", "/etc/passwd", ""] {
+            let err = read_local_db_file_at(&base, bad).unwrap_err();
+            assert!(err.contains("LOCAL_DB_PATH_INVALID"), "{bad}: {err}");
+        }
+
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_local_db_file_at_rejects_symlink_escape() {
+        let base = scratch("local-sym");
+        let outside = scratch("local-sym-out");
+        fs::create_dir_all(base.join("bank-a")).unwrap();
+        fs::write(outside.join("secret.txt"), b"secret").unwrap();
+        std::os::unix::fs::symlink(outside.join("secret.txt"), base.join("bank-a/link.txt")).unwrap();
+
+        let err = read_local_db_file_at(&base, "bank-a/link.txt").unwrap_err();
+        assert!(err.contains("LOCAL_DB_PATH_INVALID"), "{err}");
+
+        let _ = fs::remove_dir_all(base);
+        let _ = fs::remove_dir_all(outside);
+    }
+
+    #[test]
+    fn read_bundled_file_at_confines_to_public_root() {
+        let base = scratch("bundled");
+        let nested = base.join("assets/img");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(nested.join("logo.png"), b"png").unwrap();
+
+        let got = read_bundled_file_at(&base, "assets/img/logo.png").unwrap();
+        assert_eq!(got, b"png");
+
+        for bad in ["../x", "a/../../x", "/etc/passwd", ""] {
+            let err = read_bundled_file_at(&base, bad).unwrap_err();
+            assert!(err.contains("BUNDLED_PATH_INVALID"), "{bad}: {err}");
+        }
+
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_bundled_file_at_rejects_symlink_escape() {
+        let base = scratch("bundled-sym");
+        let outside = scratch("bundled-sym-out");
+        fs::create_dir_all(&base).unwrap();
+        fs::write(outside.join("secret.txt"), b"secret").unwrap();
+        std::os::unix::fs::symlink(outside.join("secret.txt"), base.join("leak.txt")).unwrap();
+
+        let err = read_bundled_file_at(&base, "leak.txt").unwrap_err();
+        assert!(err.contains("BUNDLED_PATH_INVALID"), "{err}");
+
+        let _ = fs::remove_dir_all(base);
+        let _ = fs::remove_dir_all(outside);
+    }
+
+    #[test]
+    fn write_zip_chunk_enforces_total_cap() {
+        let root = scratch("chunk-cap");
+        // "hello" (5 bytes) fits under cap 8.
+        write_zip_chunk_at("aGVsbG8=", "upload.zip", &root, 8).unwrap();
+        assert!(root.join("upload.zip").is_file());
+        // " world" would push total to 11 > 8, must fail and remove partial.
+        let err = write_zip_chunk_at("IHdvcmxk", "upload.zip", &root, 8).unwrap_err();
+        assert!(err.contains("ZIP_TOO_LARGE"), "{err}");
+        assert!(!root.join("upload.zip").exists(), "partial file should be removed");
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn is_allowed_external_url_accepts_only_http_https() {
+        assert!(is_allowed_external_url("https://x"));
+        assert!(is_allowed_external_url("HTTP://X"));
+        // trimmed leading/trailing ASCII whitespace is OK
+        assert!(is_allowed_external_url("  https://example.com  "));
+
+        for bad in [
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "data:text/html,x",
+            "mingming-local://x",
+            "content://x",
+            "mailto:a@b",
+            "no-scheme",
+            "",
+            " https://x\nok",
+        ] {
+            assert!(!is_allowed_external_url(bad), "should reject: {bad:?}");
+        }
     }
 }

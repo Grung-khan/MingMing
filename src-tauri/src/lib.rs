@@ -67,7 +67,7 @@ pub(crate) fn sanitize_rel_path(decoded: &str) -> Option<PathBuf> {
 /// when it is a regular file that still lives inside the root. A symlink in
 /// the root pointing elsewhere resolves to its target, which fails the
 /// containment check.
-fn confined_file(base_real: &Path, rel: &Path) -> Option<PathBuf> {
+pub(crate) fn confined_file(base_real: &Path, rel: &Path) -> Option<PathBuf> {
     let real = base_real.join(rel).canonicalize().ok()?;
     if real.is_file() && real.starts_with(base_real) {
         Some(real)
@@ -166,8 +166,6 @@ pub fn run() {
             commands::delete_local_resource,
             commands::open_external_url,
             commands::get_app_data_path,
-            commands::read_file,
-            commands::list_files,
             commands::write_text_file,
             commands::write_base64_file,
             commands::write_font_file,
@@ -179,9 +177,7 @@ pub fn run() {
             commands::import_database_zip_from_path,
             commands::write_zip_chunk,
             commands::finalize_zip_chunks,
-            commands::remove_temp_file,
             commands::remove_zip_chunks,
-            commands::cleanup_import_temp,
             user_data::ud_get_all,
             user_data::ud_put_many,
             user_data::ud_delete_many,
@@ -234,6 +230,10 @@ pub fn run() {
         ])
         .setup(|app| {
             user_data::init_user_data(app);
+            // Sweep abandoned chunk uploads / crashed imports left in the temp
+            // root. The renderer-facing cleanup command was removed (2026-12
+            // security pass); startup owns this now.
+            commands::cleanup_tmp_imports(std::time::Duration::from_secs(24 * 60 * 60));
             // The notebook is a normal library resource; it must exist before
             // the renderer discovers local-databases.
             if let Err(e) = notes::ensure_notebook_resource() {

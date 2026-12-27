@@ -600,7 +600,7 @@ const UnifiedResourceManager = class e {
                     _progress("writing", { detail: "Preparing ZIP file...", done: 0, total: 0 });
                     // The chunked flow cleaned up its own temp copy; the native
                     // path reads the user's file where it sits — nothing to
-                    // remove, and REMOVE_TEMP_FILE must never touch it.
+                    // remove, and no temp-chunk cleanup applies here.
                     // Android: the dialog plugin returns a content:// URI
                     // (scoped storage); std::fs cannot read it and the Rust
                     // command answers ZIP_FILE_NOT_FOUND. The Kotlin bridge
@@ -668,6 +668,7 @@ const UnifiedResourceManager = class e {
                 input.addEventListener('change', async () => {
                     let unlisten = null;
                     let tempPath = null;
+                    let tempFilename = null;
                     try {
                         const file = input.files?.[0];
                         if (!file) { resolve({ count: 0, resources: [], cancelled: true }); return; }
@@ -679,7 +680,7 @@ const UnifiedResourceManager = class e {
                         if (signal && signal.aborted) { reject(new Error("USER_CANCELLED")); return; }
 
                         const timestamp = Date.now();
-                        const tempFilename = `${timestamp}.zip`;
+                        tempFilename = `${timestamp}.zip`;
                         const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
 
                         for (let i = 0; i < totalChunks; i++) {
@@ -724,7 +725,7 @@ const UnifiedResourceManager = class e {
                         reject(e);
                     } finally {
                         if (unlisten) { try { unlisten(); } catch (_) {} }
-                        if (tempPath) { try { await invoke('remove_temp_file', { path: tempPath }); } catch (_) {} }
+                        if (tempFilename) { try { await invoke('remove_zip_chunks', { filename: tempFilename }); } catch (_) {} }
                         input.remove();
                     }
                 });
