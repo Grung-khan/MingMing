@@ -265,7 +265,7 @@ function ExamSummary({ cases, examRun, onClose }) {
             subtitle: `${scored.length} of ${rows.length} cases completed`,
             onBack: onClose
         }),
-        jsx("div", { className: "flex-1 overflow-y-auto", children: jsxs("div", { className: "max-w-6xl mx-auto px-4 py-6 md:px-6", children: [
+        jsx("div", { className: "flex-1 overflow-y-auto", style: { WebkitOverflowScrolling: "touch", overscrollBehavior: "contain" }, children: jsxs("div", { className: "max-w-6xl mx-auto py-4 md:py-8 pb-8 px-4 sm:px-6 lg:px-8", children: [
             jsxs("div", { className: "ccs-exam-summary-head", children: [
                 jsx("div", { className: `ccs-score-ring ${band}`, children: jsxs("div", { children: [jsx("strong", { children: average }), jsx("span", { children: "average" })] }) }),
                 jsxs("div", { children: [
@@ -917,8 +917,8 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                     jsx(TabSearchBar, { value: caseQuery, onChange: e => setCaseQuery(e.target.value), placeholder: "Search cases..." })
                 })
             }),
-            jsx("div", { className: "flex-1 overflow-y-auto", children: jsxs("div", { className: "max-w-6xl mx-auto px-4 py-6 md:px-6", children: [
-                jsx(TabCountLine, { count: total, singular: "case", plural: "cases" }),
+            jsx("div", { className: "flex-1 overflow-y-auto", style: { WebkitOverflowScrolling: "touch", overscrollBehavior: "contain" }, children: jsxs("div", { className: "max-w-6xl mx-auto py-4 md:py-8 pb-8 px-4 sm:px-6 lg:px-8", children: [
+                jsx("div", { className: "mb-6", children: jsx(TabCountLine, { count: total, singular: "case", plural: "cases" }) }),
                 jsxs("div", { className: "ccs-filters-row", children: [
                     jsxs("label", { className: "ccs-filter", children: [
                         jsx("span", { children: "System" }),
@@ -996,7 +996,7 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
 
                 loadingCases ? jsx("div", { className: "ccs-loading", children: "Loading cases..." }) : null,
 
-                !loadingCases && !error && filteredCases.length === 0 ? jsx("div", { className: "py-8", children: jsx(TabEmptyState, { icon: jsx(StethoscopeIcon, { size: 28 }), title: cases.length === 0 ? "No cases found" : "No matching cases", message: cases.length === 0 ? "This CCS resource has no readable cases. If the resource was just imported, try reopening it or re-importing the ZIP." : "Try a different search or filter." }) }) : null,
+                !loadingCases && !error && filteredCases.length === 0 ? jsx(TabEmptyState, { icon: jsx(StethoscopeIcon, { size: 28 }), title: cases.length === 0 ? "No cases found" : "No matching cases", message: cases.length === 0 ? "This CCS resource has no readable cases. If the resource was just imported, try reopening it or re-importing the ZIP." : "Try a different search or filter." }) : null,
 
                 jsx("div", { className: "ccs-grid", children: filteredCases.map(c => {
                     const row = progress ? progress.getCase(c.id) : null;
@@ -1040,14 +1040,14 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
         jsx(TabPageHeader, {
             icon: jsx(StethoscopeIcon, { size: 20 }),
             title: "Clinical Case Simulations",
-            subtitle: "USMLE Step 3 Style CCS Exams.",
+            subtitle: "USMLE Step 3 Style CCS Exams",
             onBack,
             actions: jsx("div", { className: "mm-tab-header-search", children:
                 jsx(TabSearchBar, { value: bankQuery, onChange: e => setBankQuery(e.target.value), placeholder: "Search CCS resources..." })
             })
         }),
-        jsx("div", { className: "flex-1 overflow-y-auto", children: jsxs("div", { className: "max-w-6xl mx-auto px-4 py-6 md:px-6", children: [
-            jsx(TabCountLine, { count: filteredBanks.length, singular: "resource", plural: "resources" }),
+        jsx("div", { className: "flex-1 overflow-y-auto", style: { WebkitOverflowScrolling: "touch", overscrollBehavior: "contain" }, children: jsxs("div", { className: "max-w-6xl mx-auto py-4 md:py-8 pb-8 px-4 sm:px-6 lg:px-8", children: [
+            jsx("div", { className: "mb-6", children: jsx(TabCountLine, { count: filteredBanks.length, singular: "resource", plural: "resources" }) }),
             error ? jsxs("div", { className: "ccs-error", role: "alert", children: [
                 jsx("div", { children: String(error) }),
                 jsx("div", { className: "ccs-error-actions", children:
