@@ -571,10 +571,10 @@ const GeminiClientClass = class e {
         if (0 === e.length) return null;
         const t = Date.now();
         for (const n of e) {
-            const e = this.rateLimitedKeys.get(n);
-            if (!e || t >= e) return n;
+            const until = this.rateLimitedKeys.get(n);
+            if (!until || t >= until) return n;
         }
-        return this.rateLimitedKeys.clear(), e[0];
+        return null;
     }
     markKeyRateLimited(e) {
         this.rateLimitedKeys.set(e, Date.now() + 6e4);

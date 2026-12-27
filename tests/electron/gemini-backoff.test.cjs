@@ -293,3 +293,62 @@ test('the legacy final error carries the last model', async () => {
   });
   assert.equal(calls.length, 3, 'a 5xx still falls back through the chain');
 });
+
+// ---------------------------------------------------------------
+// Key cooldown selection (A2): never clear cooldowns; wait for expiry.
+// ---------------------------------------------------------------
+
+test('all keys limited: selection returns null and does NOT clear cooldowns', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const client = await loadClient({ enabled: true, apiKey: API_KEY, additionalApiKeys: [SECOND_KEY] });
+  client.markKeyRateLimited(API_KEY);
+  client.markKeyRateLimited(SECOND_KEY);
+
+  assert.equal(client.getNextAvailableApiKey(), null, 'no key is available while all are limited');
+  assert.equal(client.isKeyRateLimited(API_KEY), true, 'first key cooldown must not be cleared');
+  assert.equal(client.isKeyRateLimited(SECOND_KEY), true, 'second key cooldown must not be cleared');
+  assert.equal(client.rateLimitedKeys.size, 2, 'cooldown map must keep both entries');
+
+  // After the cooldown expires the key becomes available again (no manual clear).
+  t.mock.timers.tick(60001);
+  assert.equal(client.isKeyRateLimited(API_KEY), false);
+  assert.equal(client.isKeyRateLimited(SECOND_KEY), false);
+  assert.equal(client.getNextAvailableApiKey(), API_KEY);
+});
+
+test('all keys limited: the key expiring soonest is used next', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const client = await loadClient({ enabled: true, apiKey: API_KEY, additionalApiKeys: [SECOND_KEY] });
+  // Make the second key expire sooner than the first.
+  client.markKeyRateLimited(SECOND_KEY); // expires at now + 60s
+  t.mock.timers.tick(10000);
+  client.markKeyRateLimited(API_KEY); // expires at now + 70s (60s from here)
+
+  assert.equal(client.getNextAvailableApiKey(), null, 'both still limited');
+  assert.equal(client.getRateLimitCooldownMs() > 0, true, 'cooldown is reported');
+
+  t.mock.timers.tick(50001); // past second key's expiry (t=60.001s), before first's (t=70s)
+  assert.equal(client.isKeyRateLimited(SECOND_KEY), false, 'soonest-expiring key is available');
+  assert.equal(client.isKeyRateLimited(API_KEY), true, 'later key is still limited');
+  assert.equal(client.getNextAvailableApiKey(), SECOND_KEY, 'soonest-expiring key is selected next');
+});
+
+test('all keys limited end-to-end: no immediate re-call, then recovers after cooldown', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const client = await loadClient({ enabled: true, apiKey: API_KEY, additionalApiKeys: [SECOND_KEY] });
+  const calls = stubFetch([ok('recovered')]);
+  client.markKeyRateLimited(API_KEY);
+  client.markKeyRateLimited(SECOND_KEY);
+
+  await assert.rejects(client.generateChatResponseDetailed('p', []), error => {
+    assert.match(error.message, /rate-limited right now|Rate limited/i);
+    return true;
+  });
+  assert.equal(calls.length, 0, 'no fetch while every key is on cooldown');
+
+  t.mock.timers.tick(60001); // cooldown expires
+  const result = await client.generateChatResponseDetailed('p', []);
+  assert.equal(result.text, 'recovered');
+  assert.equal(calls.length, 1, 'fetch happens only after cooldown expires');
+  assert.equal(keyOf(calls[0]), API_KEY, 'recovered on the first available key');
+});
