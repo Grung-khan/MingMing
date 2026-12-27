@@ -569,10 +569,48 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
         });
     }, [cases, dq, systemFilter, locFilter]);
 
+    // B6 guard: one active snapshot key exists per bank. Opening a DIFFERENT case
+    // while a case/exam run is active would let the new case's autosave overwrite
+    // that snapshot. Confirm before opening a different case; never prompt when the
+    // target is the same case that is already active (resume/reopen-same).
+    const confirmCaseOpenAllowed = React.useCallback((targetCaseId, { examManaged = false } = {}) => {
+        const target = String(targetCaseId || "");
+        if (!target) return true;
+        const active = progress ? progress.getActive() : activeResume;
+        const activeCaseId = active?.caseId ? String(active.caseId) : "";
+        // Same case that is active must never prompt.
+        if (activeCaseId && target === activeCaseId) return true;
+
+        const examInProgress = !!(examRun && Array.isArray(examRun.ids) && Number(examRun.index) >= 0 && Number(examRun.index) < examRun.ids.length);
+
+        // Exam-managed transitions (start/resume/next inside an exam run) own their
+        // own confirmation UX. Skip here to avoid a double prompt; startExamRun
+        // confirms exam replacement before clearing the active snapshot.
+        if (examManaged && examInProgress) return true;
+
+        // No active run to protect.
+        if (!activeCaseId && !examInProgress) return true;
+
+        const message = examInProgress
+            ? "An exam run is in progress. Opening this case will replace your current run progress. Continue?"
+            : "A case is already in progress. Opening a different case will replace your saved progress. Continue?";
+        if (typeof window !== "undefined" && typeof window.confirm === "function") {
+            return window.confirm(message);
+        }
+        // No confirm surface available: fail closed to avoid silent snapshot loss.
+        return false;
+    }, [progress, activeResume, examRun]);
+
     const openCase = React.useCallback(async (summary, resumeSnapshot = null, examRunContext = null) => {
         if (!selectedBankId || !summary?.id) return;
-        setStarting(true); setError("");
         const isExamContext = examRunContext && typeof examRunContext === "object";
+        // Guard must run before any state change / mount that could autosave over
+        // the active snapshot (CaseWorkspace receives onSaveActive).
+        if (!confirmCaseOpenAllowed(summary.id, { examManaged: isExamContext })) {
+            logger.info("CCS: case open blocked by active-run guard", { bankId: selectedBankId, targetCaseId: summary.id, activeCaseId: (progress ? progress.getActive() : activeResume)?.caseId || null }, LOG);
+            return;
+        }
+        setStarting(true); setError("");
         const effectiveMode = isExamContext ? "exam" : (resumeSnapshot?.learningMode ?? mode);
         const effectiveDuration = isExamContext
             ? ([10, 20].includes(Number(examRunContext.durationMinutes)) ? Number(examRunContext.durationMinutes) : (resumeSnapshot?.durationMinutes ?? duration))
@@ -605,7 +643,7 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
             setError(msg);
             toastApi.error(msg);
         } finally { setStarting(false); }
-    }, [selectedBankId, duration, mode, onChromeHiddenChange]);
+    }, [selectedBankId, duration, mode, onChromeHiddenChange, confirmCaseOpenAllowed, progress, activeResume]);
 
     const closeCase = React.useCallback(() => {
         logger.info("CCS: closing case workspace", { bankId: selectedBankId }, LOG);
@@ -801,6 +839,19 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
         if (examRun && examRun.index < examRun.ids.length) {
             if (typeof window !== "undefined" && typeof window.confirm === "function") {
                 if (!window.confirm("Start a new exam run? Your in-progress exam will be replaced.")) return;
+            }
+        } else {
+            // No exam run in progress, but a single-case active snapshot would be
+            // destroyed by this exam start (it clears the active key below). Guard
+            // before clearing so the snapshot is not lost without confirmation.
+            const active = progress.getActive();
+            const activeCaseId = active?.caseId ? String(active.caseId) : "";
+            if (activeCaseId) {
+                if (typeof window !== "undefined" && typeof window.confirm === "function") {
+                    if (!window.confirm("A case is already in progress. Starting an exam run will replace your saved progress. Continue?")) return;
+                } else {
+                    return; // fail closed: no confirm surface
+                }
             }
         }
         const run = {

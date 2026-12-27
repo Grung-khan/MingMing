@@ -283,6 +283,11 @@ export function createCCSProgress(bankId, scope) {
     }
 
     function saveActive(snapshot) {
+        // Invariant (B6): the UI must confirm before opening a DIFFERENT case while an
+        // active run exists, because this single per-bank key is overwritten by the
+        // newly mounted case workspace's autosave. The open-path guard lives in
+        // ccs-screen.js (confirmCaseOpenAllowed/openCase); do not call saveActive for
+        // a different case without that guard having run.
         if (!snapshot || typeof snapshot !== "object") return false;
         return writeJson(keys.active, snapshot);
     }
