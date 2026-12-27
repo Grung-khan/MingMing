@@ -136,7 +136,6 @@ runtime behaviour, drive the app (`npm run dev` or `npm run tauri:dev`).
 | `src-tauri/` | Rust backend, Tauri config and IPC commands |
 | `wasm/` | Shared Rust crates used by the browser database worker |
 | `scripts/` | Vendor/build/version/release tooling |
-| `docs/` | Internal architecture and development notes |
 | `tests/electron/` | Node test-runner suite (name kept from the Electron era) |
 
 ## License

@@ -175,11 +175,9 @@ __pycache__/
 *.pyc
 
 # Internal dev docs & tooling (not for public release)
-docs/ARCHITECTURE.md
-docs/DEAD_CODE_REMOVAL_PLAN.md
-docs/DEBUGGING_ENTRYPOINTS.md
-docs/HOT_FILES_SHORTLIST.md
-docs/Files/
+docs/
+analysis/
+.opencode/backup-*/
 scripts/rename-symbol.cjs
 scripts/interior-rename.cjs
 scripts/dump-bindings.cjs
