@@ -532,8 +532,10 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
     // current case id is no longer in this bank, advance to the next id that
     // is present (persisting the correction), or mark the run complete when
     // no remaining id is present so the summary route takes over instead of
-    // stranding the user on a missing case. Runs only once after the
-    // corrected run is set: the new index is either present or complete.
+    // stranding the user on a missing case. B7: never silently drop — surface
+    // the missing id and record it skipped so the run stays explainable/resumable.
+    // Runs only once after the corrected run is set: the new index is either
+    // present or complete.
     React.useEffect(() => {
         if (!progress || !examRun || loadingCases || !cases.length) return;
         const ids = Array.isArray(examRun.ids) ? examRun.ids.map(String) : [];
@@ -546,8 +548,15 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
         for (let i = index + 1; i < ids.length; i += 1) {
             if (validIds.has(ids[i])) { nextIndex = i; break; }
         }
-        const corrected = { ...examRun, ids, index: nextIndex };
-        logger.warn("CCS: exam run index pointed at a missing case; advancing", { bankId: selectedBankId, from: ids[index], toIndex: nextIndex }, LOG);
+        const missingId = ids[index];
+        const corrected = {
+            ...examRun,
+            ids,
+            index: nextIndex,
+            skippedCaseIds: [...(Array.isArray(examRun.skippedCaseIds) ? examRun.skippedCaseIds : []), String(missingId)]
+        };
+        logger.warn("CCS: exam run index pointed at a missing case; advancing", { bankId: selectedBankId, from: missingId, toIndex: nextIndex }, LOG);
+        toastApi.error(`Case "${String(missingId)}" is missing from this resource and was skipped.`);
         try { progress.saveExam(corrected); } catch (err) { logger.warn("CCS: failed to persist corrected exam run", { bankId: selectedBankId, error: String(err?.message || err) }, LOG); }
         setExamRun(corrected);
     }, [progress, examRun, cases, loadingCases, selectedBankId]);
@@ -751,10 +760,26 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                 ...examContext,
                 results: { ...(examContext.results || {}), [caseId]: resultEntry }
             };
+            // B7: scan ahead for the next case that is actually present. Missing ids
+            // (stale/partial case list) must NOT silently complete the run and drop
+            // the remaining cases. Surface the miss, record it as skipped, and keep the
+            // run resumable by advancing to the next valid case. Only end the run when
+            // there is genuinely no next case left (or every remaining id is missing,
+            // in which case the error was already surfaced).
             const startIndex = Math.max(0, Number(run.index) || 0) + 1;
             let nextIndex = -1;
+            const missingIds = [];
             for (let i = startIndex; i < run.ids.length; i += 1) {
                 if (cases.some(c => c.id === run.ids[i])) { nextIndex = i; break; }
+                missingIds.push(String(run.ids[i]));
+            }
+            if (missingIds.length) {
+                const msg = missingIds.length === 1
+                    ? `Case "${missingIds[0]}" is missing from this resource and was skipped.`
+                    : `${missingIds.length} exam cases are missing from this resource and were skipped.`;
+                logger.warn("CCS: exam run skipped missing case(s)", { bankId: selectedBankId, missingIds, nextIndex }, LOG);
+                toastApi.error(msg);
+                run.skippedCaseIds = [...(Array.isArray(run.skippedCaseIds) ? run.skippedCaseIds : []), ...missingIds];
             }
             if (nextIndex >= 0) {
                 run.index = nextIndex;
@@ -768,7 +793,13 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
                     openCase(nextSummary, null, run);
                     return;
                 }
+                // Found a valid index but the summary object is unexpectedly absent:
+                // surface instead of silently completing the run.
+                logger.warn("CCS: exam run next case summary missing after scan", { bankId: selectedBankId, caseId: run.ids[nextIndex], index: nextIndex }, LOG);
+                toastApi.error("The next exam case could not be opened. The exam run was saved and can be resumed.");
             }
+            // No valid next case: either the exam is genuinely finished (no missing ids)
+            // or every remaining id was missing (error already surfaced above). End the run.
             run.index = run.ids.length;
             if (progress) {
                 try { progress.saveExam(run); } catch (_) {}
