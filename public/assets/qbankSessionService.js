@@ -416,18 +416,15 @@ const QbankSessionService = class QbankSessionServiceImpl {
         if (s) {
             s.completed_at = (new Date).toISOString(), s.is_active = !1, void 0 !== t && (s.elapsed_time = t),
             this.cacheSessionToLocalStorage(s);
-            const e = `${s.platform}_${s.question_bank}`;
-            this.invalidateProgressCache(e);
+            const r = `${s.platform}_${s.question_bank}`;
+            this.invalidateProgressCache(r);
         }
         if (this.activeSessionId = null, s) try {
-            const {triggerEPCRecalculation: t} = await retryImport(async () => {
-                const {triggerEPCRecalculation: e} = await import("./crossBankAnalysisService.js").then(e => e.triggerEPCRecalculation);
-                return {
-                    triggerEPCRecalculation: e
-                };
-            }, __vite__mapDeps([ 0, 1, 2, 3 ]), import.meta.url);
-            await t(s.question_bank, s.question_bank, s.platform, e);
-        } catch {}
+            const {triggerEPCRecalculation: triggerRecalc} = await retryImport(() => import("./crossBankAnalysisService.js"), __vite__mapDeps([ 0, 1, 2, 3 ]), import.meta.url);
+            await triggerRecalc(s.question_bank, s.question_bank, s.platform, e);
+        } catch (err) {
+            n.error("EPC recalculation after session completion failed", err, "qbankSessionService");
+        }
     }
     async resumeSession(e) {
         const t = this.getSessionFromLocalStorage(e), s = this.getAnswersFromLocalStorage(e);
