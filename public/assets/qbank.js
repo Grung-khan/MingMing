@@ -21068,9 +21068,10 @@ function ReviewItemStatusBar({currentItem: currentItem, totalItems: totalItems, 
     });
 }
 
-function ReviewCorrectnessBadge({isCorrect: isCorrect, answerPercent: answerPercent, timeSpent: timeSpent, versionYear: versionYear}) {
+function ReviewCorrectnessBadge({isCorrect: isCorrect, answerPercent: answerPercent, timeSpent: timeSpent, versionYear: versionYear, containerRef: containerRef}) {
     const correctPercent = Math.round(answerPercent), successColor = "var(--accent-success, #22c55e)", errorColor = "var(--accent-error, #ef4444)", primaryTextColor = "var(--text-primary)", secondaryTextColor = "var(--text-secondary)";
     return s.jsx("div", {
+        ref: containerRef,
         className: "border-l-4 p-3 sm:p-4",
         style: {
             borderColor: isCorrect ? successColor : errorColor,
@@ -21316,7 +21317,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             ...base,
             ...pageTheme.colors
         } : base;
-    }(), pageThemeColors = "mingming" === currentAppearance ? MINGMING_PAGE_THEMES[loadUiPreferences().mingmingPageTheme] : null, pageIsDark = pageThemeColors ? pageThemeColors.isDark : isDark, mediaStylesCss = i.useMemo(() => `\n  .uworld-question-content img,\n  .uworld-explanation-content img {\n    max-width: 60% !important;\n    max-height: 350px;\n    width: auto !important;\n    height: auto !important;\n    display: block;\n    margin: 2em auto;\n    border-radius: 8px;\n    box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.15);\n    transition: transform 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), box-shadow 0.3s ease;\n    border: 3px solid ${themeTokens.accent || themeTokens.border};\n    cursor: zoom-in;\n    background-color: ${themeTokens.contentBg};\n    padding: 4px;\n    object-fit: contain;\n  }\n\n  .uworld-question-content img:hover,\n  .uworld-explanation-content img:hover {\n    transform: scale(1.02);\n    box-shadow: 0 20px 40px -12px rgba(0, 0, 0, 0.25);\n  }\n\n  .uworld-answer-content img {\n    max-width: 100% !important;\n    max-height: 200px !important;\n    width: auto !important;\n    height: auto !important;\n    display: block;\n    margin: 1em 0;\n    border-radius: 6px;\n    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);\n    border: 2px solid ${themeTokens.border};\n    cursor: zoom-in;\n    background-color: ${themeTokens.contentBg};\n    padding: 2px;\n    object-fit: contain;\n  }\n\n  .uworld-answer-content img:hover {\n    transform: scale(1.05);\n    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);\n    transition: all 0.2s ease;\n  }\n\n  @media (max-width: 768px) {\n    .uworld-question-content img,\n    .uworld-explanation-content img {\n      max-width: 85vw !important;\n      max-height: 400px;\n      box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.1);\n    }\n  }\n\n  .uworld-question-content,\n  .uworld-question-content *,\n  .uworld-explanation-content,\n  .uworld-explanation-content * {\n    color: ${themeTokens.contentText} !important;\n    -webkit-font-smoothing: antialiased;\n    -moz-osx-font-smoothing: grayscale;\n    text-rendering: optimizeLegibility;\n    font-weight: 400;\n  }\n\n  .uworld-question-content strong,\n  .uworld-explanation-content strong,\n  .uworld-question-content b,\n  .uworld-explanation-content b {\n    font-weight: 600 !important;\n  }\n\n  /* Tables are styled in qbank.css: article-style frames, shaded header\n     rows, zebra stripes and no inner grid, shared by both skins. */\n\n  /* Hide spacer/sizing rows used in NBME table HTML */\n  .uworld-question-content tr[style*="height:1px"],\n  .uworld-question-content tr[style*="height: 1px"],\n  .uworld-question-content tr[style*="height:3px"],\n  .uworld-question-content tr[style*="height: 3px"],\n  .uworld-explanation-content tr[style*="height:1px"],\n  .uworld-explanation-content tr[style*="height: 1px"],\n  .uworld-explanation-content tr[style*="height:3px"],\n  .uworld-explanation-content tr[style*="height: 3px"] {\n    display: none !important;\n  }\n\n  /* Make anchor tags selectable and prevent link-drag behavior */\n  .uworld-question-content a,\n  .uworld-explanation-content a {\n    user-select: text !important;\n    -webkit-user-select: text !important;\n    -webkit-user-drag: none;\n  }\n`, [ themeTokens ]), {user: user} = et(), userId = user?.id || "anonymous", questionContentRef = i.useRef(null), mingmingNavScrollRef = i.useRef(null), mingmingNavCurrentRef = i.useRef(null), [mingmingNavFollow, setMingmingNavFollow] = i.useState(0), aiQuestionContainerRef = i.useRef(null), rootRef = i.useRef(null), createdObjectUrlsRef = i.useRef([]), transientStateRef = i.useRef(readTransientCache(sessionId)), transientRestoredRef = i.useRef(!1), {showMobileNav: _, setShowMobileNav: P} = useSwipeNavigation({
+    }(), pageThemeColors = "mingming" === currentAppearance ? MINGMING_PAGE_THEMES[loadUiPreferences().mingmingPageTheme] : null, pageIsDark = pageThemeColors ? pageThemeColors.isDark : isDark, mediaStylesCss = i.useMemo(() => `\n  .uworld-question-content img,\n  .uworld-explanation-content img {\n    max-width: 60% !important;\n    max-height: 350px;\n    width: auto !important;\n    height: auto !important;\n    display: block;\n    margin: 2em auto;\n    border-radius: 8px;\n    box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.15);\n    transition: transform 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), box-shadow 0.3s ease;\n    border: 3px solid ${themeTokens.accent || themeTokens.border};\n    cursor: zoom-in;\n    background-color: ${themeTokens.contentBg};\n    padding: 4px;\n    object-fit: contain;\n  }\n\n  .uworld-question-content img:hover,\n  .uworld-explanation-content img:hover {\n    transform: scale(1.02);\n    box-shadow: 0 20px 40px -12px rgba(0, 0, 0, 0.25);\n  }\n\n  .uworld-answer-content img {\n    max-width: 100% !important;\n    max-height: 200px !important;\n    width: auto !important;\n    height: auto !important;\n    display: block;\n    margin: 1em 0;\n    border-radius: 6px;\n    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);\n    border: 2px solid ${themeTokens.border};\n    cursor: zoom-in;\n    background-color: ${themeTokens.contentBg};\n    padding: 2px;\n    object-fit: contain;\n  }\n\n  .uworld-answer-content img:hover {\n    transform: scale(1.05);\n    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);\n    transition: all 0.2s ease;\n  }\n\n  @media (max-width: 768px) {\n    .uworld-question-content img,\n    .uworld-explanation-content img {\n      max-width: 85vw !important;\n      max-height: 400px;\n      box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.1);\n    }\n  }\n\n  .uworld-question-content,\n  .uworld-question-content *,\n  .uworld-explanation-content,\n  .uworld-explanation-content * {\n    color: ${themeTokens.contentText} !important;\n    -webkit-font-smoothing: antialiased;\n    -moz-osx-font-smoothing: grayscale;\n    text-rendering: optimizeLegibility;\n    font-weight: 400;\n  }\n\n  .uworld-question-content strong,\n  .uworld-explanation-content strong,\n  .uworld-question-content b,\n  .uworld-explanation-content b {\n    font-weight: 600 !important;\n  }\n\n  /* Tables are styled in qbank.css: article-style frames, shaded header\n     rows, zebra stripes and no inner grid, shared by both skins. */\n\n  /* Hide spacer/sizing rows used in NBME table HTML */\n  .uworld-question-content tr[style*="height:1px"],\n  .uworld-question-content tr[style*="height: 1px"],\n  .uworld-question-content tr[style*="height:3px"],\n  .uworld-question-content tr[style*="height: 3px"],\n  .uworld-explanation-content tr[style*="height:1px"],\n  .uworld-explanation-content tr[style*="height: 1px"],\n  .uworld-explanation-content tr[style*="height:3px"],\n  .uworld-explanation-content tr[style*="height: 3px"] {\n    display: none !important;\n  }\n\n  /* Make anchor tags selectable and prevent link-drag behavior */\n  .uworld-question-content a,\n  .uworld-explanation-content a {\n    user-select: text !important;\n    -webkit-user-select: text !important;\n    -webkit-user-drag: none;\n  }\n`, [ themeTokens ]), {user: user} = et(), userId = user?.id || "anonymous", questionContentRef = i.useRef(null), questionPaneScrollRef = i.useRef(null), answerReportRef = i.useRef(null), answerScrollHandledRef = i.useRef(new Set), answerScrollSuppressRef = i.useRef(!1), mingmingNavScrollRef = i.useRef(null), mingmingNavCurrentRef = i.useRef(null), [mingmingNavFollow, setMingmingNavFollow] = i.useState(0), aiQuestionContainerRef = i.useRef(null), rootRef = i.useRef(null), createdObjectUrlsRef = i.useRef([]), transientStateRef = i.useRef(readTransientCache(sessionId)), transientRestoredRef = i.useRef(!1), {showMobileNav: _, setShowMobileNav: P} = useSwipeNavigation({
         edge: "right",
         enabled: isMobile
     }), [currentQuestionIndex, setCurrentQuestionIndex] = i.useState(0), [questions, setQuestions] = i.useState([]), [answersByQuestionId, setAnswersByQuestionId] = i.useState({}), [selectedAnswerByIndex, setSelectedAnswerByIndex] = i.useState({}), [answeredByIndex, setAnsweredByIndex] = i.useState({}), [submittedInExam, setSubmittedInExam] = i.useState({}), [markedQuestionIndexes, setMarkedQuestionIndexes] = i.useState(new Set), [isLoadingQuestions, setIsLoadingQuestions] = i.useState(!0), [showResults, setShowResults] = i.useState(!1), [finalTotalTime, setFinalTotalTime] = i.useState(0), [isResuming, setIsResuming] = i.useState(!!resumeSessionId || !!readTransientCache(sessionId)), [activeSessionId, setActiveSessionId] = i.useState(null), [scoringResult, setScoringResult] = i.useState(void 0), [isReviewMode, setIsReviewMode] = i.useState(!1), [reviewQueue, setReviewQueue] = i.useState([]), [reviewPosition, setReviewPosition] = i.useState(0), [loadedQuestionCount, setLoadedQuestionCount] = i.useState(0), [isLoadingMore, setIsLoadingMore] = i.useState(!1), [elapsedTime, setElapsedTime] = i.useState(0), totalTimeRef = i.useRef(0), [isTimerPaused, setIsTimerPaused] = i.useState(!1), [isEndBlockModalOpen, setIsEndBlockModalOpen] = i.useState(!1), [timeSpentByIndex, setTimeSpentByIndex] = i.useState({}), [isMediaViewerOpen, setIsMediaViewerOpen] = i.useState(!1), [clickedMedia, setClickedMedia] = i.useState(null), [isMediaGalleryOpen, setIsMediaGalleryOpen] = i.useState(!1), [mediaGalleryItems, setMediaGalleryItems] = i.useState([]), [mediaGalleryIndex, setMediaGalleryIndex] = i.useState(0), [mediaViewedIndexes, setMediaViewedIndexes] = i.useState(new Set), [questionAudioFiles, setQuestionAudioFiles] = i.useState([]), [explanationAudioFiles, setExplanationAudioFiles] = i.useState([]), [referencesByQuestionId, setReferencesByQuestionId] = i.useState({}), [referencesReadyKey, setReferencesReadyKey] = i.useState(""), [referencesError, setReferencesError] = i.useState(null), [isLibraryArticleOpen, setIsLibraryArticleOpen] = i.useState(!1), [libraryArticleTitle, setLibraryArticleTitle] = i.useState(), [studyRecommendations, setStudyRecommendations] = i.useState([]), [studyRecommendationInfo, setStudyRecommendationInfo] = i.useState({ message: "", libraryName: "", topics: [] }), [studyRecommendationLibraryConfig, setStudyRecommendationLibraryConfig] = i.useState(null), aiStudyPicks = useAiStudyPicks({ recommendations: studyRecommendations, topics: studyRecommendationInfo.topics, libraryName: studyRecommendationInfo.libraryName }), [eliminatedAnswers, Je] = i.useState({}), toggleEliminatedAnswer = (e, t) => {
@@ -21476,7 +21477,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             setQuestionTimes: setTimeSpentByIndex,
             setEliminatedAnswers: Je,
             setActiveSessionId: setActiveSessionId
-        }), transientRestoredRef.current = !0, transientStateRef.current = null, removeTransientCache(sessionId), setIsResuming(!1), it.success(`Switched to MingMing style — question ${payload.currentQuestionIndex + 1}`), 
+        }), answerScrollSuppressRef.current = !!payload.showResults?.[payload.currentQuestionIndex], transientRestoredRef.current = !0, transientStateRef.current = null, removeTransientCache(sessionId), setIsResuming(!1), it.success(`Switched to MingMing style — question ${payload.currentQuestionIndex + 1}`), 
         setTimeout(() => $t(), 200), setTimeout(() => $t(), 600);
     }, [ questions ]), i.useEffect(() => {
         (async () => {
@@ -21540,7 +21541,8 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                 const u = t.current_question;
                 let x;
                 x = null != u && u > 0 ? Math.min(u, questions.length - 1) : i >= 0 ? Math.min(i + 1, questions.length - 1) : 0, 
-                setSelectedAnswerByIndex(r), setAnsweredByIndex(a), setMarkedQuestionIndexes(n), setTimeSpentByIndex(o), setCurrentQuestionIndex(x), setActiveSessionId(resumeSessionId), setIsResuming(!1), t.completed_at ? (setShowResults(!0),
+                answerScrollSuppressRef.current = !!a[x],
+                 setSelectedAnswerByIndex(r), setAnsweredByIndex(a), setMarkedQuestionIndexes(n), setTimeSpentByIndex(o), setCurrentQuestionIndex(x), setActiveSessionId(resumeSessionId), setIsResuming(!1), t.completed_at ? (setShowResults(!0),
                 it.success("Session loaded for review")) : it.success(`Session resumed! Continuing from question ${x + 1}`);
             } catch (e) {
                 at.error("Error restoring session state", {
@@ -22236,6 +22238,26 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             if (sr) { sr.scrollTop = 0; sr.querySelectorAll(".overflow-y-auto,.overflow-auto").forEach(e => { e.scrollTop = 0; }); }
         }
     }, [ currentQuestionIndex, answeredByIndex ]), i.useEffect(() => {
+        // After a question is answered, bring the result badge under the
+        // choices (correct/incorrect, time spent, version) into view inside the
+        // left question pane's own scroller - nearest-block, never the window,
+        // never a focus move. Review navigation and restored answers are not
+        // answer transitions.
+        if (!isAnswered || isReviewMode) return;
+        const key = `${currentQuestionIndex}:${currentQuestion?.id ?? ""}`;
+        if (answerScrollSuppressRef.current) return answerScrollSuppressRef.current = !1, void answerScrollHandledRef.current.add(key);
+        if (answerScrollHandledRef.current.has(key)) return;
+        const container = questionPaneScrollRef.current, report = answerReportRef.current;
+        if (!container || !report) return;
+        answerScrollHandledRef.current.add(key);
+        const delta = nearestBlockScrollDelta(container.getBoundingClientRect(), report.getBoundingClientRect(), container.clientHeight);
+        if (0 === delta) return;
+        const behavior = scrollBehaviorForReducedMotion("function" == typeof globalThis?.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches);
+        "function" == typeof container.scrollBy ? container.scrollBy({
+            top: delta,
+            behavior: behavior
+        }) : container.scrollTop += delta;
+    }, [ isAnswered, currentQuestionIndex, currentQuestion?.id, isReviewMode ]), i.useEffect(() => {
         // Prev/next navigation only: keep the focused serial visible in the
         // compact question navigator. Other renders leave the sidebar where
         // the user scrolled it.
@@ -22840,6 +22862,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                     ref: questionContentRef,
                     className: `flex-1 flex ${splitScreenExplanations ? "flex-row" : "flex-col"} overflow-hidden`,
                     children: [ s.jsxs("div", {
+                    ref: questionPaneScrollRef,
                     className: (splitScreenExplanations ? "flex-1 min-w-0" : "") + " overflow-y-auto overflow-x-hidden",
                     style: {
                         backgroundColor: themeTokens.bg,
@@ -22938,6 +22961,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                                     }, e.id))
                                 })
                             }), s.jsx(ReviewCorrectnessBadge, {
+                                containerRef: answerReportRef,
                                 isCorrect: isAnswerCorrect,
                                 answerPercent: currentQuestion.answer_percent,
                                 timeSpent: timeSpentByIndex[currentQuestionIndex] || 0,
