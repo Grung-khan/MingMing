@@ -22,7 +22,11 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; script-src 'self' 'sha256-q5f2U6CI5lB9n+8qxk3CFTqh7+B5nHkkZ1mMuouNfUA='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: mingming-local: http://mingming-local.localhost; media-src 'self' data: blob: mingming-local: http://mingming-local.localhost; font-src 'self' data: blob: mingming-local: http://mingming-local.localhost; connect-src 'self' ipc: http://ipc.localhost mingming-local: http://mingming-local.localhost https://generativelanguage.googleapis.com https://api.github.com https://eutils.ncbi.nlm.nih.gov; worker-src 'self' blob:; object-src 'none'; base-uri 'self'",
+      "dangerousDisableAssetCspModification": [
+        "style-src"
+      ],
+      "devCsp": "default-src 'self'; script-src 'self' 'sha256-q5f2U6CI5lB9n+8qxk3CFTqh7+B5nHkkZ1mMuouNfUA='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: mingming-local: http://mingming-local.localhost; media-src 'self' data: blob: mingming-local: http://mingming-local.localhost; font-src 'self' data: blob: mingming-local: http://mingming-local.localhost; connect-src 'self' ipc: http://ipc.localhost mingming-local: http://mingming-local.localhost https://generativelanguage.googleapis.com https://api.github.com https://eutils.ncbi.nlm.nih.gov http://localhost:5123 ws://localhost:5123; worker-src 'self' blob:; object-src 'none'; base-uri 'self'"
     }
   },
   "bundle": {
