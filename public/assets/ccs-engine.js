@@ -950,6 +950,7 @@ export function enterFinalPhase(state, now) {
 }
 
 function finishPlain(state, dx, ctx) {
+  if (isObj(state) && state.phase === "done") return scoreFor(ctx, state);
   state.dx = dx || "";
   state.phase = "done";
   state.log.push({ t: state.t, k: "sys", m: "Case ended. Your diagnosis: " + (dx || "(none)") });
@@ -982,8 +983,11 @@ function advanceToNextResultWith(ctx, s) {
     if (!o.x && !o.text && (t === null || o.ready < t)) t = o.ready;
   });
   if (t === null) {
-    const ne = nextEventTime(ctx, s, s.t, Number.isFinite(s.c && s.c.end) ? s.c.end : Infinity);
-    t = ne ? ne[0] : s.c && Number.isFinite(s.c.end) ? s.c.end : s.t + 1;
+    const hasFiniteEnd = Number.isFinite(s.c && s.c.end);
+    const ne = nextEventTime(ctx, s, s.t, hasFiniteEnd ? s.c.end : Infinity);
+    if (ne) t = ne[0];
+    else if (hasFiniteEnd) t = s.c.end;
+    else return false; // open-ended, nothing pending, no event: true no-op
   }
   advance(ctx, s, Math.max(1, t - s.t), false);
   return true;

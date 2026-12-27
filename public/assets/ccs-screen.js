@@ -871,6 +871,13 @@ export default function CCSScreen({ onBack, onNavigateToResources, onChromeHidde
             if (typeof window !== "undefined" && typeof window.confirm === "function") {
                 if (!window.confirm("Start a new exam run? Your in-progress exam will be replaced.")) return;
             }
+        } else if (examRun && Object.keys(examRun.results || {}).length > 0) {
+            // Completed exam run: summary/debrief is visible — never destroy without user action.
+            if (typeof window !== "undefined" && typeof window.confirm === "function") {
+                if (!window.confirm("Start a new exam run? Your completed exam summary will be replaced.")) return;
+            } else {
+                return; // fail closed: no confirm surface
+            }
         } else {
             // No exam run in progress, but a single-case active snapshot would be
             // destroyed by this exam start (it clears the active key below). Guard

@@ -458,6 +458,9 @@ export class CCSAdapter extends BaseSessionAdapter {
             ? Math.min(100, Math.floor(requested))
             : 100;
 
+        const like = `%${text}%`;
+        const exactId = /^\d+$/.test(text) ? Number(text) : null;
+
         let rows = [];
         let useFts = Boolean(info.hasFts);
         if (useFts) {
@@ -467,21 +470,37 @@ export class CCSAdapter extends BaseSessionAdapter {
                 try {
                     rows = rowsOf(await engineQuery(
                         info.dbId,
-                        `SELECT ${SUMMARY_SELECT} FROM Cases WHERE id IN (SELECT case_id FROM CasesFts WHERE CasesFts MATCH ?) ORDER BY rank ASC, id ASC LIMIT ?`,
-                        [match, max]
+                        `SELECT ${SUMMARY_SELECT} FROM Cases
+                         WHERE id IN (SELECT case_id FROM CasesFts WHERE CasesFts MATCH ?)
+                            OR CAST(id AS TEXT) LIKE ? COLLATE NOCASE
+                         ORDER BY rank ASC, id ASC LIMIT ?`,
+                        [match, like, max]
                     ));
                 } catch {
                     rows = [];
                     useFts = false;
                 }
+            } else {
+                useFts = false;
             }
         }
         if (!useFts) {
-            const like = `%${text}%`;
             rows = rowsOf(await engineQuery(
                 info.dbId,
-                `SELECT ${SUMMARY_SELECT} FROM Cases WHERE system LIKE ? COLLATE NOCASE OR search_text LIKE ? COLLATE NOCASE ORDER BY rank ASC, id ASC LIMIT ?`,
-                [like, like, max]
+                `SELECT ${SUMMARY_SELECT} FROM Cases
+                 WHERE CAST(id AS TEXT) LIKE ? COLLATE NOCASE
+                    OR system LIKE ? COLLATE NOCASE
+                    OR search_text LIKE ? COLLATE NOCASE
+                 ORDER BY rank ASC, id ASC LIMIT ?`,
+                [like, like, like, max]
+            ));
+        }
+        // Safety net: direct id lookup for banks where text indexes miss the id.
+        if (!rows.length && exactId != null) {
+            rows = rowsOf(await engineQuery(
+                info.dbId,
+                `SELECT ${SUMMARY_SELECT} FROM Cases WHERE id = ? LIMIT ?`,
+                [exactId, max]
             ));
         }
         return rows.map(summaryFromRow);

@@ -783,9 +783,10 @@ test('endNow, finish and timed final-phase helpers', () => {
   assert.equal(sc.total, 100);
   assert.equal(sc.dxOk, true);
   assert.equal(s.log[s.log.length - 1].m, 'Case ended. Your diagnosis: Synthetic diagnosis');
-  ENGINE.finish(s, '');
-  assert.equal(s.dx, '');
-  assert.equal(s.log[s.log.length - 1].m, 'Case ended. Your diagnosis: (none)');
+  const sc2 = ENGINE.finish(s, '');
+  assert.equal(s.dx, 'Synthetic diagnosis', 'double finish must not overwrite diagnosis');
+  assert.equal(s.log[s.log.length - 1].m, 'Case ended. Your diagnosis: Synthetic diagnosis');
+  assert.deepEqual(sc2, sc, 'double finish returns same score');
 
   // Timed case: 10 minute window, final phase starts inside last 120 seconds.
   const timed = ENGINE.start(makeCase(), { durationMinutes: 10, now: 1000000, learningMode: 'exam' });
@@ -965,8 +966,9 @@ test('advanceAsNeeded without finite end advances to next result/event', () => {
   assert.deepEqual(ENGINE.advanceAsNeeded(s), { advancedTo: 40, moved: true });
   assert.equal(s.fired[0], 40);
   assert.equal(s.phase, 'run', 'no finite end, so reaching an event does not enter final phase');
-  // Nothing pending and no further event: advanceToNextResult logic advances one minute.
-  assert.deepEqual(ENGINE.advanceAsNeeded(s), { advancedTo: 41, moved: true });
+  // Nothing pending and no further event: open-ended case is a true no-op (B8).
+  assert.deepEqual(ENGINE.advanceAsNeeded(s), { advancedTo: 40, moved: false });
+  assert.equal(s.t, 40);
 });
 
 test('malformed / missing optional case data never throws', () => {

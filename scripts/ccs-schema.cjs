@@ -521,10 +521,13 @@ function checkRoute(env, value, path, label = 'route') {
 /**
  * Deterministic search_text derivation for Cases.search_text / CasesFts.
  * Deliberately excludes dx/dxk so search cannot reveal the debrief diagnosis.
+ * Includes case id so id searches work on newly built indexes (adapter also
+ * matches id directly for banks built before this field was included).
  */
 function deriveSearchText(payload) {
   if (!isPlainObject(payload)) return '';
   const parts = [];
+  if (isInteger(payload.id)) parts.push(String(payload.id));
   if (isString(payload.sys)) parts.push(payload.sys);
   if (isString(payload.loc)) parts.push(payload.loc);
   if (Array.isArray(payload.pt) && isString(payload.pt[0])) parts.push(payload.pt[0]);
