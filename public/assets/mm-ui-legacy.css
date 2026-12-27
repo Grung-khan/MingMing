@@ -870,6 +870,7 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
   border-right:1px solid var(--border-color);
 }
 .mm-app-sidebar-footer {
+  padding:clamp(8px,1.5vh,16px);
   border-top:1px solid color-mix(in srgb,var(--border-color) 50%,transparent);
 }
 /* Keep header, secondary links and footer fixed; only the nav scrolls on
@@ -877,10 +878,42 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
 .mm-app-sidebar > :not(nav) {
   flex-shrink:0;
 }
+/* Height-tolerant sizing: buttons shrink with the viewport height so the
+   whole menu (8 main links + About/Telegram + footer) fits on laptop screens
+   without a scrollbar; the nav overflow is only a fallback for tiny windows. */
+.mm-app-sidebar > div:first-child {
+  padding:clamp(10px,2vh,20px) clamp(16px,2vw,20px) clamp(4px,0.8vh,8px);
+}
+.mm-app-sidebar h2 {
+  font-size:clamp(17px,2.4vh,20px);
+  line-height:1.25;
+}
+.mm-app-sidebar > .mm-nav-group {
+  margin-bottom:clamp(4px,1vh,8px);
+  padding:clamp(3px,0.65vh,5.6px);
+  gap:clamp(2px,0.55vh,4px);
+}
+.mm-app-sidebar nav .mm-nav-group {
+  padding:clamp(3px,0.65vh,5.6px);
+  gap:clamp(2px,0.55vh,4px);
+}
+.mm-app-sidebar nav .mm-nav-group > button {
+  padding-top:clamp(6px,1.45vh,12px);
+  padding-bottom:clamp(6px,1.45vh,12px);
+  font-size:clamp(13.5px,2vh,15px);
+  line-height:1.25;
+}
+.mm-app-sidebar > .mm-nav-group button {
+  padding-top:clamp(5px,1.15vh,10px);
+  padding-bottom:clamp(5px,1.15vh,10px);
+  font-size:clamp(13px,1.8vh,14px);
+  line-height:1.25;
+}
 /*index.html safety net forces nav->--bg-primary; drawer nav must match panel --nav-bg*/
 .mm-app-sidebar nav {
   flex:1 1 0%;
   min-height:0;
+  padding:clamp(6px,1.4vh,12px) 16px;
   overflow-y:auto;
   overscroll-behavior:contain;
   -webkit-overflow-scrolling:touch;

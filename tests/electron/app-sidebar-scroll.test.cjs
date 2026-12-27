@@ -39,6 +39,25 @@ test("AppSidebar nav is the only scrolling region between fixed header and foote
   assert.match(sidebarRule, /flex-direction:\s*column;/);
 });
 
+test("AppSidebar sizing adapts to viewport height before scrolling is needed", () => {
+  for (const selector of [
+    ".mm-app-sidebar > div:first-child",
+    ".mm-app-sidebar h2",
+    ".mm-app-sidebar > .mm-nav-group",
+    ".mm-app-sidebar nav .mm-nav-group > button",
+    ".mm-app-sidebar > .mm-nav-group button",
+    ".mm-app-sidebar-footer",
+  ]) {
+    assert.match(cssRule(selector), /clamp\(/, `${selector} must scale with viewport height`);
+  }
+  const navButtons = cssRule(".mm-app-sidebar nav .mm-nav-group > button");
+  assert.match(navButtons, /padding-top:\s*clamp\(6px,1\.45vh,12px\);/);
+  assert.match(navButtons, /padding-bottom:\s*clamp\(6px,1\.45vh,12px\);/);
+  assert.match(navButtons, /line-height:\s*1\.25;/);
+  const navRule = cssRule(".mm-app-sidebar nav");
+  assert.match(navRule, /padding:\s*clamp\(6px,1\.4vh,12px\) 16px;/);
+});
+
 test("AppSidebar nav wrapper can grow past the viewport instead of clipping", () => {
   assert.match(sidebar, /a\.jsx\("nav", \{\s*className: "flex-1 px-4 py-3"/);
   assert.match(sidebar, /className: "flex min-h-full flex-col space-y-1\.5"/);
