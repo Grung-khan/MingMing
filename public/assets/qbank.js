@@ -1133,8 +1133,8 @@ function useHighlightSync(config) {
 }
 
 function htmlToPlainText(e) {
-    const t = document.createElement("div");
-    return t.innerHTML = e, t.textContent || t.innerText || "";
+    const t = new DOMParser().parseFromString(String(e ?? ""), "text/html");
+    return t.body.textContent || t.body.innerText || "";
 }
 
 function truncateSentence(e, t) {
@@ -1190,8 +1190,7 @@ function chatModeForIntent(e) {
 function extractHtmlTableSummary(e) {
     const t = e.tableSummary ?? function(e) {
         if (!e.includes("<table")) return null;
-        const t = document.createElement("div");
-        t.innerHTML = e;
+        const t = new DOMParser().parseFromString(String(e ?? ""), "text/html").body;
         const s = t.querySelectorAll("table");
         if (0 === s.length) return null;
         const r = [];
@@ -1205,8 +1204,7 @@ function extractHtmlTableSummary(e) {
             }), r.push(`Table ${s.length > 1 ? t + 1 : ""}:\n${n.join("\n")}`);
         }), r.join("\n\n");
     }(e.questionText) ?? void 0, s = e.hasImage ?? /<img\b/i.test(e.questionText), r = e.imageUrls ?? function(e) {
-        const t = document.createElement("div");
-        t.innerHTML = e;
+        const t = new DOMParser().parseFromString(String(e ?? ""), "text/html").body;
         const s = t.querySelectorAll("img"), r = [];
         return s.forEach(e => {
             const t = e.getAttribute("src");
@@ -4561,8 +4559,7 @@ function AiWalkthroughControls({onClick: onClick, isLoading: isLoading, isActive
                         a.text("Question", o, l), l += 2, a.setDrawColor(...PDF_CHART_COLORS.primary), a.setLineWidth(.8), 
                         a.line(o, l, 46, l), l += 6;
                         const c = function(e) {
-                            const t = document.createElement("div");
-                            t.innerHTML = e;
+                            const t = new DOMParser().parseFromString(String(e ?? ""), "text/html").body;
                             const s = t.querySelectorAll("table"), r = [];
                             return s.forEach(e => {
                                 const t = [];
@@ -4575,8 +4572,8 @@ function AiWalkthroughControls({onClick: onClick, isLoading: isLoading, isActive
                                 }), t.length > 0 && r.push(t);
                             }), r;
                         }(e), d = function(e) {
-                            const t = document.createElement("div");
-                            return t.innerHTML = e, t.querySelectorAll("img").forEach(e => e.remove()), t.querySelectorAll("figure").forEach(e => e.remove()), 
+                            const t = new DOMParser().parseFromString(String(e ?? ""), "text/html").body;
+                            return t.querySelectorAll("img").forEach(e => e.remove()), t.querySelectorAll("figure").forEach(e => e.remove()), 
                             t.querySelectorAll("table").forEach(e => e.remove()), NormalizeUnicodeChars(t.textContent || t.innerText || "");
                         }(e).trim();
                         a.setFont("helvetica", "normal"), a.setFontSize(10), a.setTextColor(...PDF_CHART_COLORS.text);
@@ -4590,8 +4587,8 @@ function AiWalkthroughControls({onClick: onClick, isLoading: isLoading, isActive
                                 const t = NormalizeUnicodeChars(e.label), s = NormalizeUnicodeChars(function(e) {
                                     let t = e.replace(/<img[^>]*>/gi, "");
                                     t = t.replace(/<figure[^>]*>[\s\S]*?<\/figure>/gi, "");
-                                    const s = document.createElement("div");
-                                    return s.innerHTML = t, NormalizeUnicodeChars(s.textContent || s.innerText || "");
+                                    const s = new DOMParser().parseFromString(String(t ?? ""), "text/html").body;
+                                    return NormalizeUnicodeChars(s.textContent || s.innerText || "");
                                 }(e.text)), r = e.isCorrect;
                                 r ? (a.setFillColor(16, 185, 129), a.circle(24, l + 2.2, 1.5, "F"), a.setFont("helvetica", "bold"), 
                                 a.setTextColor(16, 185, 129)) : (a.setDrawColor(180, 180, 190), a.setLineWidth(.4), 
@@ -12368,8 +12365,7 @@ function ArticleReaderModal({isOpen: isOpen, onClose: onClose, initialArticleTit
                 let r = remapLibraryAssetPrefix(s.htmlContent || s.content || "");
                 const a = libraryResourceIdRef.current;
                 a && (r = await processImagesInHtml(r, a));
-                const n = document.createElement("div");
-                n.innerHTML = r;
+                const n = new DOMParser().parseFromString(String(r ?? ""), "text/html").body;
                 const i = n.querySelector("img");
                 i?.src && (setClickedImage({
                     url: i.src,
@@ -22815,15 +22811,13 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                                     filename: o
                                 }), c.startsWith("blob:") && createdObjectUrlsRef.current.push(c);
                             }
-                        }, n = document.createElement("div");
-                        n.innerHTML = currentQuestion.question_text;
+                        }, n = new DOMParser().parseFromString(String(currentQuestion.question_text ?? ""), "text/html").body;
                         const o = n.querySelectorAll("img");
                         for (let l = 0; l < o.length; l++) {
                             const e = o[l];
                             await a(e.getAttribute("src") || e.src, e.alt || `Question Image ${l + 1} `);
                         }
-                        const i = document.createElement("div");
-                        i.innerHTML = currentQuestion.explanation;
+                        const i = new DOMParser().parseFromString(String(currentQuestion.explanation ?? ""), "text/html").body;
                         const d = i.querySelectorAll("img");
                         for (let l = 0; l < d.length; l++) {
                             const e = d[l];

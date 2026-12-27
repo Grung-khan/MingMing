@@ -941,8 +941,8 @@ const NotebookRichEditor = r.forwardRef(({value: value, onChange: onChange, plac
         if (!e) return;
         const r = e.innerHTML;
         if (maxLength && function(e) {
-            const t = document.createElement("div");
-            return t.innerHTML = gt(e || "", "BASIC"), (t.textContent || "").length;
+            const t = new DOMParser().parseFromString(String(gt(e || "", "BASIC") ?? ""), "text/html").body;
+            return (t.textContent || "").length;
         }(r) > maxLength) return e.innerHTML = lastHtmlRef.current, void function(e) {
             const t = document.createRange();
             t.selectNodeContents(e), t.collapse(!1);
@@ -1089,8 +1089,7 @@ const WALKTHROUGH_MODE_LABELS = {
         ke.generatedContent && (z(ke.generatedContent.front), R(ke.generatedContent.back), 
         $("front"), setTimeout(() => {
             if (!I?.questionText) return;
-            const e = document.querySelectorAll('.question-text img, .question-content img, [class*="question"] img, .prose img'), t = document.createElement("div");
-            t.innerHTML = I.questionText;
+            const e = document.querySelectorAll('.question-text img, .question-content img, [class*="question"] img, .prose img'), t = new DOMParser().parseFromString(String(I.questionText ?? ""), "text/html").body;
             const r = t.querySelectorAll("img"), n = new Set;
             r.forEach(e => {
                 const t = e.getAttribute("src");
@@ -3055,8 +3054,7 @@ function collapseBoldParagraphs(e) {
 function probeCollapsibleSections(html) {
     if (!html || "string" != typeof html || "undefined" == typeof document) return !1;
     try {
-        const root = document.createElement("div");
-        root.innerHTML = html;
+        const root = new DOMParser().parseFromString(String(html ?? ""), "text/html").body;
         const sections = Array.from(root.querySelectorAll("section")).filter(sec => !/\bheader\b/i.test(sec.className) && sec.querySelector("h2, h3"));
         if (sections.length >= 2) return !0;
         // Fallback: flat h2/h3 sequence in a single container (same structure
@@ -3149,8 +3147,7 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
                 const e = t.subsections.find(e => e.id === a.subsectionId);
                 e && (r = e.content);
             } else t?.content && (r = t.content);
-            const n = document.createElement("div");
-            n.innerHTML = r;
+            const n = new DOMParser().parseFromString(String(r ?? ""), "text/html").body;
             const o = n.textContent || "", s = articleHighlightsStore.createTextAnchor(o, a.startOffset, a.endOffset);
             articleHighlightsStore.saveHighlight({
                 id: a.id,
@@ -3851,8 +3848,8 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
     }, [ article.id, readerProfile, markupState, onSectionProbe ]);
     const rewriteLocalImages = r.useCallback(e => {
         if (!databaseConfig?.path.startsWith("local:") || "undefined" == typeof document) return e;
-        const t = document.createElement("div");
-        return t.innerHTML = e, t.querySelectorAll("img").forEach(e => {
+        const t = new DOMParser().parseFromString(String(e ?? ""), "text/html").body;
+        return t.querySelectorAll("img").forEach(e => {
             const t = e.getAttribute("src");
             t && t.startsWith("local:") && (e.setAttribute("data-local-src", t), e.setAttribute("src", localImagePlaceholder));
         }), t.innerHTML;
@@ -3863,8 +3860,7 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
         // the content qualifies (≥2 section+h2/h3 groups).
         const n = function(e, capable) {
             if (!capable || !e || "undefined" == typeof document) return e;
-            const r = document.createElement("div");
-            r.innerHTML = e;
+            const r = new DOMParser().parseFromString(String(e ?? ""), "text/html").body;
             if (!probeCollapsibleSections(e)) return e;
             const n = (e, t, r) => {
                 e.classList.add("mm-collapsible-section"), t.classList.add("mm-section-heading");
@@ -4007,8 +4003,7 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
                     e && (o = e.content);
                 } else n.content && (o = n.content);
                 if (!o) return void Se.error("Content not found", new Error("Content HTML is empty"), "ArticleContent.handleHighlight");
-                const a = collapseBoldParagraphs(o), s = document.createElement("div");
-                s.innerHTML = a;
+                const a = collapseBoldParagraphs(o), s = new DOMParser().parseFromString(String(a ?? ""), "text/html").body;
                 const i = s.textContent || "";
                 let l = -1;
                 const c = selectedRange.subsectionId ? document.getElementById(selectedRange.subsectionId) : document.getElementById(selectedRange.sectionId);
