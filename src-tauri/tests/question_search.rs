@@ -15,7 +15,7 @@ use mingming_lib::db_commands::search_questions_database;
 use mingming_lib::db_pool::DbPool;
 
 fn installed(id: &str) -> bool {
-    mingming_lib::db_commands::resolve_path_for_test(id).is_file()
+    mingming_lib::db_commands::resolve_path_for_test(id).map(|p| p.is_file()).unwrap_or(false)
 }
 
 #[test]

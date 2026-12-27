@@ -624,7 +624,8 @@ fn row_map(names: &[String], row: &rusqlite::Row<'_>) -> rusqlite::Result<Map<St
 
 /// The blocking half of qbank_question_meta.
 fn meta_rows(pool: &DbPool, req: &QbankMetaRequest) -> Result<Vec<QbankQuestionMeta>, String> {
-    pool.with_conn(&req.db_id, &resolve_path_with(pool, &req.db_id), |conn| {
+    let path = resolve_path_with(pool, &req.db_id)?;
+    pool.with_conn(&req.db_id, &path, |conn| {
         let cols = question_columns(conn)?;
         if !has_col(&cols, "id") {
             return Ok(vec![]);
@@ -758,7 +759,8 @@ pub async fn qbank_question_meta(
 /// in the question HTML — never the id order (several banks number a set in
 /// reverse) and never the row order.
 fn set_rows(pool: &DbPool, req: &QbankSetsRequest) -> Result<Vec<QbankSetRow>, String> {
-    pool.with_conn(&req.db_id, &resolve_path_with(pool, &req.db_id), |conn| {
+    let path = resolve_path_with(pool, &req.db_id)?;
+    pool.with_conn(&req.db_id, &path, |conn| {
         let cols = question_columns(conn)?;
         if !has_col(&cols, "id") {
             return Ok(vec![]);
@@ -863,7 +865,8 @@ fn question_rows(
     pool: &DbPool,
     req: &QbankQuestionRequest,
 ) -> Result<Vec<QbankQuestion>, String> {
-    pool.with_conn(&req.db_id, &resolve_path_with(pool, &req.db_id), |conn| {
+    let path = resolve_path_with(pool, &req.db_id)?;
+    pool.with_conn(&req.db_id, &path, |conn| {
         let cols = question_columns(conn)?;
         if !has_col(&cols, "id") {
             return Ok(vec![]);
@@ -1159,7 +1162,8 @@ fn csv_first_component(v: Option<&Value>) -> String {
 /// getSystems: a subject name matching no Subject bails with an empty page,
 /// the name list keeps the Systems table's ORDER BY name.
 fn systems(pool: &DbPool, req: &QbankSystemsRequest) -> Result<Vec<String>, String> {
-    pool.with_conn(&req.db_id, &resolve_path_with(pool, &req.db_id), |conn| {
+    let path = resolve_path_with(pool, &req.db_id)?;
+    pool.with_conn(&req.db_id, &path, |conn| {
 
         let filtered = !req.subjects.is_empty();
         let resolved: Vec<String> = if filtered {
@@ -1244,7 +1248,8 @@ pub async fn qbank_systems(
 /// nowhere, exactly like the JS loop's `if (name)` skip. The key order of the
 /// emitted JS objects follows first-seen order.
 fn category_counts(pool: &DbPool, db_id: &str) -> Result<Value, String> {
-    pool.with_conn(db_id, &resolve_path_with(pool, db_id), |conn| {
+    let path = resolve_path_with(pool, db_id)?;
+    pool.with_conn(db_id, &path, |conn| {
         let mut by_subject: Map<String, Value> = Map::new();
         let mut by_system: Map<String, Value> = Map::new();
 
@@ -1340,7 +1345,8 @@ pub async fn qbank_category_counts(
 /// { id, subject, system } per question, names resolved from the first CSV
 /// component through the same flat maps the question reader uses.
 fn category_map(pool: &DbPool, db_id: &str) -> Result<Vec<Value>, String> {
-    pool.with_conn(db_id, &resolve_path_with(pool, db_id), |conn| {
+    let path = resolve_path_with(pool, db_id)?;
+    pool.with_conn(db_id, &path, |conn| {
         let cols = question_columns(conn)?;
         let mut select = String::from("SELECT id");
         let has_sub = has_col(&cols, "subId");
@@ -1405,7 +1411,8 @@ fn answer_choices_rows(
     pool: &DbPool,
     req: &QbankAnswerChoicesRequest,
 ) -> Result<Vec<QbankAnswerChoice>, String> {
-    pool.with_conn(&req.db_id, &resolve_path_with(pool, &req.db_id), |conn| {
+    let path = resolve_path_with(pool, &req.db_id)?;
+    pool.with_conn(&req.db_id, &path, |conn| {
 
         if req.question_ids.is_empty() {
             return Ok(vec![]);

@@ -15,7 +15,9 @@ use mingming_lib::db_commands::resolve_path_for_test;
 use mingming_lib::db_pool::DbPool;
 
 fn installed(id: &str) -> bool {
-    mingming_lib::db_commands::resolve_path_for_test(id).is_file()
+    mingming_lib::db_commands::resolve_path_for_test(id)
+        .map(|p| p.is_file())
+        .unwrap_or(false)
 }
 
 /// The same expectations as tests/electron/resource-id.test.cjs - if the two
@@ -43,14 +45,16 @@ fn the_importer_sanitizes_a_name_the_same_way_the_renderer_does() {
 fn a_folder_whose_name_differs_only_in_separators_is_still_found() {
     // The bank that broke: imported before the two sanitizers were made to
     // agree, so the folder is underscored and the id is dashed.
-    let base = mingming_lib::db_commands::resolve_path_for_test("local:__nothing__");
+    let base = mingming_lib::db_commands::resolve_path_for_test("local:__nothing__")
+        .unwrap_or_else(|e| panic!("resolve base: {e}"));
     let base = base.parent().unwrap().to_path_buf();
     let underscored = base.join("kmu_2nd_year_pulseprep");
     if !underscored.is_dir() {
         eprintln!("skip (the underscored folder is not installed)");
         return;
     }
-    let resolved = resolve_path_for_test("local:kmu-2nd-year-pulseprep");
+    let resolved = resolve_path_for_test("local:kmu-2nd-year-pulseprep")
+        .unwrap_or_else(|e| panic!("resolve: {e}"));
     assert!(
         resolved.is_file(),
         "the resolver must find the folder whose name differs only in separators: got {}",
@@ -69,7 +73,7 @@ fn a_bank_that_is_installed_still_resolves_by_its_exact_id() {
             eprintln!("skip {id} (not installed)");
             continue;
         }
-        let p = resolve_path_for_test(id);
+        let p = resolve_path_for_test(id).unwrap_or_else(|e| panic!("{id}: {e}"));
         assert!(p.is_file(), "{id} must resolve to a file: {}", p.display());
     }
 }

@@ -17,7 +17,7 @@ use mingming_lib::qbank::{
 use serde_json::json;
 
 fn installed(id: &str) -> bool {
-    resolve_path_for_test(id).is_file()
+    resolve_path_for_test(id).map(|p| p.is_file()).unwrap_or(false)
 }
 
 fn req(db_id: &str) -> QbankQuestionRequest {
@@ -61,7 +61,7 @@ fn the_meta_read_covers_every_question_without_html() {
     let meta = question_meta_database(&pool, id).unwrap();
     assert!(!meta.is_empty(), "{id}: the meta read returned nothing");
 
-    let conn = rusqlite::Connection::open(resolve_path_for_test(id)).unwrap();
+    let conn = rusqlite::Connection::open(resolve_path_for_test(id).unwrap()).unwrap();
     let total: i64 = conn
         .query_row("SELECT COUNT(*) FROM Questions", [], |r| r.get(0))
         .unwrap();
@@ -95,7 +95,7 @@ fn the_meta_read_matches_the_difficulty_formula_in_sql() {
         .filter_map(|m| m.question_id.parse::<i64>().ok().map(|i| (i, m)))
         .collect();
 
-    let conn = rusqlite::Connection::open(resolve_path_for_test(id)).unwrap();
+    let conn = rusqlite::Connection::open(resolve_path_for_test(id).unwrap()).unwrap();
     let sql = format!(
         "SELECT q.id, COALESCE(q.pplTaken, 0), COALESCE(q.corrTaken, 0), {DIFFICULTY_CASE} FROM Questions q"
     );
@@ -200,7 +200,7 @@ fn the_full_read_orders_and_pages_like_the_javascript_reader() {
     unbounded.limit = None;
     let all = questions_database(&pool, &unbounded).unwrap();
     assert!(all.len() <= 5000, "{id}: the 5000-row default cap must hold");
-    let total = rusqlite::Connection::open(resolve_path_for_test(id))
+    let total = rusqlite::Connection::open(resolve_path_for_test(id).unwrap())
         .unwrap()
         .query_row("SELECT COUNT(*) FROM Questions", [], |r| r.get::<_, i64>(0))
         .unwrap() as usize;
@@ -219,7 +219,7 @@ fn the_ids_branch_returns_only_the_asked_questions() {
         eprintln!("skip {id} (not installed)");
         return;
     }
-    let conn = rusqlite::Connection::open(resolve_path_for_test(id)).unwrap();
+    let conn = rusqlite::Connection::open(resolve_path_for_test(id).unwrap()).unwrap();
     let ids: Vec<i64> = conn
         .prepare("SELECT id FROM Questions ORDER BY id LIMIT 3")
         .unwrap()
@@ -251,7 +251,7 @@ fn a_discipline_filter_returns_only_that_discipline() {
         eprintln!("skip {id} (not installed)");
         return;
     }
-    let conn = rusqlite::Connection::open(resolve_path_for_test(id)).unwrap();
+    let conn = rusqlite::Connection::open(resolve_path_for_test(id).unwrap()).unwrap();
     let name: Option<String> = conn
         .query_row("SELECT name FROM Subjects ORDER BY id LIMIT 1", [], |r| r.get(0))
         .ok();
@@ -332,7 +332,7 @@ fn the_systems_list_matches_the_javascript_first_component_set() {
         eprintln!("skip {id} (not installed)");
         return;
     }
-    let conn = rusqlite::Connection::open(resolve_path_for_test(id)).unwrap();
+    let conn = rusqlite::Connection::open(resolve_path_for_test(id).unwrap()).unwrap();
     // The JS algorithm: scan every sysId, keep the FIRST component, and name
     // whatever the Systems table carries with that id.
     let sql = "SELECT CAST(sysId AS TEXT) FROM Questions";
@@ -382,7 +382,7 @@ fn the_filtered_systems_list_respects_the_subject_filter() {
         eprintln!("skip {id} (not installed)");
         return;
     }
-    let conn = rusqlite::Connection::open(resolve_path_for_test(id)).unwrap();
+    let conn = rusqlite::Connection::open(resolve_path_for_test(id).unwrap()).unwrap();
     let name: Option<String> = conn
         .query_row("SELECT name FROM Subjects ORDER BY id LIMIT 1", [], |r| r.get(0))
         .ok();
@@ -453,7 +453,7 @@ fn the_category_counts_sum_the_group_by_groups() {
     let by_system = counts["bySystem"].as_object().unwrap();
     assert!(!by_subject.is_empty() && !by_system.is_empty(), "{id}: both axes populated");
 
-    let conn = rusqlite::Connection::open(resolve_path_for_test(id)).unwrap();
+    let conn = rusqlite::Connection::open(resolve_path_for_test(id).unwrap()).unwrap();
     let subject_total: i64 = by_subject
         .values()
         .map(|v| v.as_i64().unwrap_or(0))
@@ -481,7 +481,7 @@ fn the_category_map_agrees_with_the_reader_join() {
         return;
     }
     let rows = category_map_database(&pool, id).unwrap();
-    let conn = rusqlite::Connection::open(resolve_path_for_test(id)).unwrap();
+    let conn = rusqlite::Connection::open(resolve_path_for_test(id).unwrap()).unwrap();
     let total: i64 = conn
         .query_row("SELECT COUNT(*) FROM Questions", [], |r| r.get(0))
         .unwrap();
@@ -666,7 +666,7 @@ fn the_batched_answer_choices_match_getanswerchoices() {
         return;
     }
     // Pick 5 questions that have answers
-    let conn = rusqlite::Connection::open(resolve_path_for_test(id)).unwrap();
+    let conn = rusqlite::Connection::open(resolve_path_for_test(id).unwrap()).unwrap();
     let qids: Vec<i64> = conn
         .prepare("SELECT q.id FROM Questions q JOIN Answers a ON a.qId = q.id GROUP BY q.id ORDER BY q.id LIMIT 5")
         .unwrap()
@@ -770,7 +770,7 @@ fn the_batched_amboss_rewrites_with_media_e() {
         eprintln!("skip {id} (not installed)");
         return;
     }
-    let conn = rusqlite::Connection::open(resolve_path_for_test(id)).unwrap();
+    let conn = rusqlite::Connection::open(resolve_path_for_test(id).unwrap()).unwrap();
     let qids: Vec<i64> = conn
         .prepare("SELECT q.id FROM Questions q JOIN Answers a ON a.qId = q.id GROUP BY q.id ORDER BY q.id LIMIT 3")
         .unwrap()
@@ -795,7 +795,7 @@ fn the_batched_amboss_rewrites_with_media_e() {
 
     // Local AMBOSS: text is decoded, never rewritten (the interceptor
     // normalises at render). Check the raw DB text decoded matches.
-    let conn2 = rusqlite::Connection::open(resolve_path_for_test(id)).unwrap();
+    let conn2 = rusqlite::Connection::open(resolve_path_for_test(id).unwrap()).unwrap();
     let local_req = QbankAnswerChoicesRequest {
         db_id: id.to_string(),
         question_ids: qids.iter().map(|i| json!(i)).collect(),

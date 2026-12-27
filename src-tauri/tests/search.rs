@@ -18,7 +18,7 @@ use mingming_lib::db_pool::DbPool;
 use std::path::Path;
 
 fn installed(id: &str) -> bool {
-    mingming_lib::db_commands::resolve_path_for_test(id).is_file()
+    mingming_lib::db_commands::resolve_path_for_test(id).map(|p| p.is_file()).unwrap_or(false)
 }
 
 fn search(pool: &DbPool, id: &str, query: &str) -> Vec<serde_json::Value> {
@@ -112,8 +112,8 @@ fn a_question_bank_search_finds_questions() {
 #[test]
 fn searching_a_database_that_is_not_installed_fails_cleanly() {
     let pool = DbPool::new(4);
-    let path = mingming_lib::db_commands::resolve_path_for_test("local:no-such-library");
-    assert!(!Path::new(&path).is_file());
+    let path = mingming_lib::db_commands::resolve_path_for_test("local:no-such-library").unwrap();
+    assert!(!path.is_file());
     let err = search_database(&pool, "local:no-such-library", "x", 20);
     assert!(err.is_err(), "a missing database must fail");
     assert!(err.unwrap_err().contains("not found"));

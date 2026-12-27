@@ -15,7 +15,7 @@ use mingming_lib::db_pool::DbPool;
 use std::path::Path;
 
 fn installed(id: &str) -> bool {
-    resolve_path_for_test(id).is_file()
+    resolve_path_for_test(id).map(|p| p.is_file()).unwrap_or(false)
 }
 
 fn search(pool: &DbPool, id: &str, query: &str, limit: u32) -> Vec<serde_json::Value> {
@@ -82,8 +82,8 @@ fn the_toc_search_of_a_library_without_a_toc_table_is_empty() {
 #[test]
 fn a_missing_database_fails_cleanly() {
     let pool = DbPool::new(4);
-    let path = resolve_path_for_test("local:no-such-library");
-    assert!(!Path::new(&path).is_file());
+    let path = resolve_path_for_test("local:no-such-library").unwrap();
+    assert!(!path.is_file());
     let req = TocSearchRequest {
         db_id: "local:no-such-library".to_string(),
         query: "x".to_string(),

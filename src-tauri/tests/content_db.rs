@@ -8,7 +8,7 @@ use mingming_lib::db_pool::DbPool;
 use std::path::Path;
 
 fn installed(id: &str) -> bool {
-    resolve_path_for_test(id).is_file()
+    resolve_path_for_test(id).map(|p| p.is_file()).unwrap_or(false)
 }
 
 async fn query_rows(
@@ -16,7 +16,8 @@ async fn query_rows(
     db_id: &str,
     sql: &str,
 ) -> Result<Vec<serde_json::Value>, String> {
-    query_rows_at(pool, db_id, &resolve_path_for_test(db_id), sql).await
+    let path = resolve_path_for_test(db_id)?;
+    query_rows_at(pool, db_id, &path, sql).await
 }
 
 async fn query_rows_at(
@@ -99,7 +100,7 @@ async fn article_libraries_query_through_pool() {
 #[tokio::test]
 async fn visualdx_registers_both_databases() {
     let pool = DbPool::new(4);
-    let base = mingming_lib::user_data::resolve_local_databases_dir().join("visualdx-core");
+    let base = mingming_lib::paths::local_databases_dir().join("visualdx-core");
     if !base.is_dir() {
         eprintln!("skip visualdx-core (not installed)");
         return;
@@ -134,7 +135,7 @@ async fn visualdx_registers_both_databases() {
 #[tokio::test]
 async fn pool_evicts_beyond_capacity() {
     let pool = DbPool::new(1);
-    let base = mingming_lib::user_data::resolve_local_databases_dir();
+    let base = mingming_lib::paths::local_databases_dir();
     if !base.join("uworld-step2-2025").is_dir() || !base.join("amboss-library").is_dir() {
         eprintln!("skip eviction test (needs two libraries)");
         return;

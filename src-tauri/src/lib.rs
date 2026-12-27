@@ -190,7 +190,6 @@ pub fn run() {
             user_data::ud_mark_migrated,
             user_data::ud_info,
             db_commands::db_query,
-            db_commands::db_exec,
             db_commands::db_register,
             db_commands::db_close,
             db_commands::db_list,

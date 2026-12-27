@@ -1,6 +1,6 @@
 // src-tauri/src/db_commands.rs
-// Content-DB query commands (db_query, db_exec, db_register, db_close, db_list,
-// db_search, db_search_questions, db_toc_search)
+// Content-DB query commands (db_query, db_register, db_close, db_list,
+// db_search, db_search_questions, db_toc_search, db_toc_index).
 
 use crate::db_pool::DbPool;
 use crate::paths::local_databases_dir;
@@ -22,12 +22,6 @@ pub struct QueryRequest {
     pub db_id: String,
     pub sql: String,
     pub params: Vec<serde_json::Value>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct ExecRequest {
-    pub db_id: String,
-    pub sql: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -102,31 +96,42 @@ pub struct RegisterRequest {
 /// Resolve a db_id to its SQLite file path.
 /// Order: pool registry (db_register) → direct file → folder with same-named
 /// db → folder containing any sqlite-ish file.
-pub(crate) fn resolve_path_with(pool: &DbPool, db_id: &str) -> std::path::PathBuf {
+///
+/// Renderer-supplied ids must use the `local:` scheme and a plain resource
+/// name (no path separators, no `..`, no NUL). Resolved files must live inside
+/// the local-databases root (symlink escapes are rejected).
+pub(crate) fn resolve_path_with(pool: &DbPool, db_id: &str) -> Result<std::path::PathBuf, String> {
     if let Some(p) = pool.known_path(db_id) {
-        return p;
+        return Ok(p);
     }
     resolve_path(db_id)
 }
 
 /// Heuristic resolution when a db_id was never registered explicitly.
-fn resolve_path(db_id: &str) -> std::path::PathBuf {
+fn resolve_path(db_id: &str) -> Result<std::path::PathBuf, String> {
     if !db_id.starts_with("local:") {
-        return std::path::Path::new(db_id).to_path_buf();
+        return Err(format!("db id must use the local: scheme: {db_id}"));
     }
-    let name = db_id.strip_prefix("local:").unwrap_or(db_id);
+    let name = db_id.strip_prefix("local:").unwrap_or("");
+    if name.is_empty() {
+        return Err("db id must use the local: scheme: local:".to_string());
+    }
+    if name.contains('/') || name.contains('\\') || name.contains("..") || name.contains('\0') {
+        return Err(format!("db id must use the local: scheme: {db_id}"));
+    }
+
     let base = local_databases_dir();
     let direct = base.join(name);
     let folder_name_lower = name.to_lowercase();
 
     // 1. Direct file at base root (with/without extension)
     if direct.is_file() {
-        return direct;
+        return confine_resolved_path(&base, &direct);
     }
     for ext in &[ ".db", ".sqlite", ".sqlite3" ] {
         let p = base.join(format!("{name}{ext}"));
         if p.is_file() {
-            return p;
+            return confine_resolved_path(&base, &p);
         }
     }
 
@@ -135,7 +140,7 @@ fn resolve_path(db_id: &str) -> std::path::PathBuf {
     for ext in &[ ".db", ".sqlite", ".sqlite3" ] {
         let p = folder.join(format!("{name}{ext}"));
         if p.is_file() {
-            return p;
+            return confine_resolved_path(&base, &p);
         }
     }
 
@@ -147,7 +152,7 @@ fn resolve_path(db_id: &str) -> std::path::PathBuf {
         if let Some(primary) = crate::resource_manifest::primary_db_for_folder(&folder) {
             let p = folder.join(&primary);
             if p.is_file() {
-                return p;
+                return confine_resolved_path(&base, &p);
             }
         }
     }
@@ -159,7 +164,7 @@ fn resolve_path(db_id: &str) -> std::path::PathBuf {
     //    whose stem matches the folder name, then alphabetical.
     if folder.is_dir() {
         if let Some(p) = db_file_in_folder(&folder, &folder_name_lower) {
-            return p;
+            return confine_resolved_path(&base, &p);
         }
     }
 
@@ -172,7 +177,7 @@ fn resolve_path(db_id: &str) -> std::path::PathBuf {
     //    "kmu-2nd-year-pulseprep"). Comparing the names without their
     //    separators finds it, so an existing import does not have to be
     //    redone.
-    let wanted = normalize_separators(&name);
+    let wanted = normalize_separators(name);
     if !wanted.is_empty() {
         if let Ok(entries) = std::fs::read_dir(&base) {
             let mut hits: Vec<std::path::PathBuf> = entries
@@ -192,14 +197,37 @@ fn resolve_path(db_id: &str) -> std::path::PathBuf {
                     .unwrap_or("")
                     .to_lowercase();
                 if let Some(p) = db_file_in_folder(&hit, &hit_name) {
-                    return p;
+                    return confine_resolved_path(&base, &p);
                 }
             }
         }
     }
 
-    // Fallback: direct path (open surfaces a clear error)
-    direct
+    // Fallback: direct path (open surfaces a clear error). The lexical join is
+    // under the root; canonicalization only applies when the file exists.
+    confine_resolved_path(&base, &direct)
+}
+
+/// Require a resolved content-db path to live inside the local-databases root.
+///
+/// If the file exists, canonicalize it so a symlinked resource folder/file
+/// pointing outside the root is rejected. If it does not exist, the lexical
+/// join is already under the root (callers only ever join under `base`) and is
+/// returned so the pool surfaces "content db not found".
+fn confine_resolved_path(base: &std::path::Path, candidate: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    if candidate.exists() {
+        let canon = candidate
+            .canonicalize()
+            .map_err(|e| format!("failed to resolve db path: {e}"))?;
+        let canon_base = base
+            .canonicalize()
+            .map_err(|e| format!("failed to resolve local databases dir: {e}"))?;
+        if !canon.starts_with(&canon_base) {
+            return Err("db path escapes the local-databases root".to_string());
+        }
+        return Ok(canon);
+    }
+    Ok(candidate.to_path_buf())
 }
 
 /// Find the database file inside a resource folder.
@@ -756,7 +784,8 @@ pub fn search_questions_database(
     query: &str,
     limit: u32,
 ) -> Result<QuestionSearchResult, String> {
-    pool.with_conn(db_id, &resolve_path_with(pool, db_id), |conn| {
+    let path = resolve_path_with(pool, db_id)?;
+    pool.with_conn(db_id, &path, |conn| {
         search_questions(conn, query, limit)
     })
 }
@@ -769,7 +798,8 @@ pub async fn db_search_questions(
 ) -> Result<QuestionSearchResult, String> {
     let pool = pool.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        pool.with_conn(&req.db_id, &resolve_path_with(pool.as_ref(), &req.db_id), |conn| {
+        let path = resolve_path_with(pool.as_ref(), &req.db_id)?;
+        pool.with_conn(&req.db_id, &path, |conn| {
             search_questions(conn, &req.query, req.limit)
         })
     })
@@ -813,9 +843,58 @@ pub(crate) fn json_params_to_rusqlite(params: Vec<serde_json::Value>) -> Vec<Box
 /// The blocking half of db_query. Runs on the blocking pool, never on the
 /// async runtime: a query that scans a 69 MB bank would otherwise stall
 /// every other command behind it.
+
+fn sql_starts_with_attach_or_detach(sql: &str) -> bool {
+    let mut s = sql.trim_start();
+    // Skip leading line/block comments.
+    loop {
+        if s.starts_with("--") {
+            match s.find('\n') {
+                Some(pos) => { s = s[pos + 1..].trim_start(); continue; }
+                None => return false,
+            }
+        } else if s.starts_with("/*") {
+            match s.find("*/") {
+                Some(pos) => { s = s[pos + 2..].trim_start(); continue; }
+                None => return false,
+            }
+        } else {
+            break;
+        }
+    }
+    let head: String = s.chars().take(7).flat_map(|c| c.to_uppercase()).collect();
+    head.starts_with("ATTACH") || head.starts_with("DETACH")
+}
+/// Row/byte caps for renderer-supplied db_query. Largest legit results:
+/// whole-bank `SELECT id, subId, sysId FROM Questions` (a few thousand narrow
+/// rows) and a single article/document row (a few MB). 20k rows / 32 MiB leaves
+/// headroom for real banks while stopping an unbounded dump.
+const MAX_QUERY_ROWS: usize = 20_000;
+const MAX_QUERY_BYTES: usize = 32 * 1024 * 1024;
+
 fn query_rows(pool: &DbPool, req: &QueryRequest) -> Result<Vec<serde_json::Value>, String> {
-    pool.with_conn(&req.db_id, &resolve_path_with(pool, &req.db_id), |conn| {
+    query_rows_with_limits(pool, req, MAX_QUERY_ROWS, MAX_QUERY_BYTES)
+}
+
+/// The read-only query path, with explicit caps so tests can exercise the
+/// limit without building a 20k-row fixture.
+fn query_rows_with_limits(
+    pool: &DbPool,
+    req: &QueryRequest,
+    max_rows: usize,
+    max_bytes: usize,
+) -> Result<Vec<serde_json::Value>, String> {
+    let path = resolve_path_with(pool, &req.db_id)?;
+    pool.with_conn(&req.db_id, &path, |conn| {
         let mut stmt = conn.prepare(&req.sql).map_err(|e| e.to_string())?;
+
+        // Renderer SQL is read-only. The writable pool exists so Rust can build
+        // indexes/FTS; the renderer must never write through it.
+        // ATTACH/DETACH are connection-level side effects that sqlite3_stmt_readonly
+        // may classify as read-only, but they can mount other files.
+        if !stmt.readonly() || sql_starts_with_attach_or_detach(&req.sql) {
+            return Err("WRITE_NOT_ALLOWED: db_query only runs read-only SQL".to_string());
+        }
 
         let params = json_params_to_rusqlite(req.params.clone());
         let cols: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
@@ -831,8 +910,22 @@ fn query_rows(pool: &DbPool, req: &QueryRequest) -> Result<Vec<serde_json::Value
             .map_err(|e| e.to_string())?;
 
         let mut out = Vec::new();
+        let mut total_bytes: usize = 0;
         for r in rows {
-            out.push(r.map_err(|e| e.to_string())?);
+            let value = r.map_err(|e| e.to_string())?;
+            // Pragmatic size check: serialize this row once to count bytes.
+            // Bounded by max_rows/max_bytes, so this stays cheap in practice.
+            total_bytes += serde_json::to_vec(&value).map(|b| b.len()).unwrap_or(0);
+            out.push(value);
+            if out.len() > max_rows || total_bytes > max_bytes {
+                return Err(format!(
+                    "QUERY_TOO_LARGE: result exceeds cap (rows {}, bytes {}, cap {} rows / {} bytes)",
+                    out.len(),
+                    total_bytes,
+                    max_rows,
+                    max_bytes
+                ));
+            }
         }
         Ok(out)
     })
@@ -849,23 +942,6 @@ pub async fn db_query(
         .map_err(|e| format!("db_query task failed: {e}"))?
 }
 
-fn exec_statement(pool: &DbPool, req: &ExecRequest) -> Result<u64, String> {
-    pool.with_conn(&req.db_id, &resolve_path_with(pool, &req.db_id), |conn| {
-        let n = conn.execute(&req.sql, []).map_err(|e| e.to_string())?;
-        Ok(n as u64)
-    })
-}
-
-#[command]
-pub async fn db_exec(
-    pool: State<'_, Arc<DbPool>>,
-    req: ExecRequest,
-) -> Result<u64, String> {
-    let pool = pool.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || exec_statement(&pool, &req))
-        .await
-        .map_err(|e| format!("db_exec task failed: {e}"))?
-}
 
 /// Which file a registration should actually open.
 ///
@@ -907,14 +983,16 @@ fn effective_db_path(
 /// Resolve a `db_register` path against the local-databases root.
 ///
 /// The renderer builds relative paths as `local-databases/<name>/<primaryDb>`
-/// (settings-config.js), which already carries the root folder's own name.
-/// Joining that verbatim under the root doubled the segment
+/// (settings-config.js) / `VisualDxWorkflow.js` / `DatabaseReaderAdapter.js`),
+/// which already carries the root folder's own name. Joining that verbatim
+/// under the root doubled the segment
 /// (`.../local-databases/local-databases/<name>/...`), so a relative path is
 /// normalized first: a leading `./` and one leading `local-databases`
 /// component are stripped before the join.
 ///
-/// Absolute paths are returned unchanged - a caller may name a file outside
-/// the root, and that is existing behaviour.
+/// Absolute paths are rejected. Every real renderer caller sends a relative
+/// path under the local-databases root; allowing absolute paths would let the
+/// renderer register (and then query) any readable SQLite file on the machine.
 ///
 /// A relative path that climbs out of the root with `..` is rejected: the pool
 /// would otherwise open a database the content root does not own.
@@ -925,7 +1003,10 @@ pub(crate) fn normalize_register_path(
     use std::path::Component;
 
     if raw.is_absolute() {
-        return Ok(raw.to_path_buf());
+        return Err(format!(
+            "database path must be relative to the local-databases root: {}",
+            raw.display()
+        ));
     }
 
     let mut components = raw.components().peekable();
@@ -968,12 +1049,16 @@ pub(crate) fn normalize_register_path(
 }
 
 fn register_database(pool: &DbPool, req: &RegisterRequest) -> Result<String, String> {
-    // Accept an absolute path, or a path relative to the local-databases root.
+    // Accept a path relative to the local-databases root. Absolute paths and
+    // root escapes are rejected by normalize_register_path.
     let path =
         normalize_register_path(&local_databases_dir(), std::path::Path::new(&req.path))?;
     if !path.is_file() {
         return Err(format!("database file not found: {}", path.display()));
     }
+    // Canonicalize and confine (blocks a symlinked folder/file pointing outside
+    // the local-databases root).
+    let path = confine_resolved_path(&local_databases_dir(), &path)?;
 
     let (db_path, db_stem_override) = effective_db_path(&path, req.db_id.is_some());
 
@@ -1025,7 +1110,10 @@ pub async fn db_list(
     let ids = pool.list();
     let mut out = Vec::new();
     for id in ids {
-        let path = resolve_path_with(pool, &id);
+        let path = match resolve_path_with(pool, &id) {
+            Ok(p) => p,
+            Err(_) => continue,
+        };
         let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
         out.push(DbInfo { id, path: path.to_string_lossy().into_owned(), size });
     }
@@ -1040,7 +1128,8 @@ pub fn search_database(
     query: &str,
     limit: u32,
 ) -> Result<Vec<serde_json::Value>, String> {
-    pool.with_conn(db_id, &resolve_path_with(pool, db_id), |conn| {
+    let path = resolve_path_with(pool, db_id)?;
+    pool.with_conn(db_id, &path, |conn| {
         search_rows(conn, query, limit)
     })
 }
@@ -1143,7 +1232,8 @@ pub(crate) fn toc_search_rows(
 }
 
 pub fn toc_search(pool: &DbPool, req: &TocSearchRequest) -> Result<Vec<serde_json::Value>, String> {
-    pool.with_conn(&req.db_id, &resolve_path_with(pool, &req.db_id), |conn| {
+    let path = resolve_path_with(pool, &req.db_id)?;
+    pool.with_conn(&req.db_id, &path, |conn| {
         toc_search_rows(conn, &req.query, req.limit, req.offset)
     })
 }
@@ -1243,7 +1333,8 @@ fn distinct_parent_ids(conn: &Connection, toc_columns: &[String], non_anchor_onl
 /// - `tocColumns` / `docsColumns`  the real columns, so the caller can select
 ///                    `section`, `audience`, … without guessing
 pub fn toc_index(pool: &DbPool, req: &TocIndexRequest) -> Result<serde_json::Value, String> {
-    pool.with_conn(&req.db_id, &resolve_path_with(pool, &req.db_id), |conn| {
+    let path = resolve_path_with(pool, &req.db_id)?;
+    pool.with_conn(&req.db_id, &path, |conn| {
         let toc_columns = table_columns(conn, "TOC");
         if toc_columns.is_empty() {
             return Ok(serde_json::json!({
@@ -1341,21 +1432,59 @@ mod resolve_tests {
             if !base.join(id.trim_start_matches("local:")).exists() {
                 continue; // library not installed on this machine
             }
-            let p = resolve_path(id);
+            let p = resolve_path(id).unwrap_or_else(|e| panic!("{id}: {e}"));
             assert!(p.ends_with(needle), "{id}: got {} want {needle}", p.display());
         }
     }
 
     #[test]
     fn missing_db_falls_back_to_direct_path() {
-        let p = resolve_path("local:definitely-not-a-real-db-xyz");
+        let p = resolve_path("local:definitely-not-a-real-db-xyz").unwrap();
         assert!(p.ends_with("definitely-not-a-real-db-xyz"));
     }
 
     #[test]
-    fn absolute_paths_pass_through() {
-        let p = resolve_path("/tmp/some/absolute/path.db");
-        assert_eq!(p.to_string_lossy(), "/tmp/some/absolute/path.db");
+    fn rejects_non_local_id() {
+        let err = resolve_path("/tmp/some/absolute/path.db").unwrap_err();
+        assert!(err.contains("local:"), "{err}");
+    }
+
+    #[test]
+    fn rejects_absolute_path_id() {
+        let err = resolve_path("C:\\Windows\\system32\\config.db").unwrap_err();
+        assert!(err.contains("local:"), "{err}");
+    }
+
+    #[test]
+    fn rejects_empty_local_name() {
+        let err = resolve_path("local:").unwrap_err();
+        assert!(err.contains("local:"), "{err}");
+    }
+
+    #[test]
+    fn rejects_dotdot_name() {
+        let err = resolve_path("local:..").unwrap_err();
+        assert!(err.contains("local:"), "{err}");
+    }
+
+    #[test]
+    fn rejects_slash_name() {
+        let err = resolve_path("local:a/b").unwrap_err();
+        assert!(err.contains("local:"), "{err}");
+    }
+
+    #[test]
+    fn rejects_backslash_and_nul_name() {
+        let err = resolve_path("local:a\\b").unwrap_err();
+        assert!(err.contains("local:"), "{err}");
+        let err = resolve_path("local:a\0b").unwrap_err();
+        assert!(err.contains("local:"), "{err}");
+    }
+
+    #[test]
+    fn accepts_valid_local_name() {
+        let p = resolve_path("local:bank-a").unwrap();
+        assert!(p.ends_with("bank-a"));
     }
 }
 
@@ -1414,9 +1543,16 @@ mod register_path_tests {
     /// End-to-end for the VisualDX layout: a folder whose manifest declares one
     /// primaryDb while shipping a second, explicitly registered DB. The register
     /// must open the named file, and the pool must resolve the id to that file.
+    ///
+    /// The path is relative to the local-databases root (real callers always
+    /// send relative paths; absolute paths are rejected).
     #[test]
     fn register_opens_the_named_db_in_a_multi_db_folder() {
-        let dir = temp_resource_folder("multi");
+        let base = crate::paths::local_databases_dir();
+        let folder_name = format!("mm-register-multi-{}", std::process::id());
+        let dir = base.join(&folder_name);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
         let main = dir.join("VisualDX.db");
         let search = dir.join("fcontentsearch.db");
         let conn = rusqlite::Connection::open(&main).unwrap();
@@ -1432,15 +1568,16 @@ mod register_path_tests {
         let pool = crate::db_pool::DbPool::new(4);
         let db_id = format!("fcontentsearch-test-{}", std::process::id());
         let req = super::RegisterRequest {
-            path: search.to_string_lossy().into_owned(),
+            path: format!("{folder_name}/fcontentsearch.db"),
             db_id: Some(db_id.clone()),
             schema: serde_json::json!({}),
         };
 
         let registered = super::register_database(&pool, &req).unwrap();
         assert_eq!(registered, format!("local:{db_id}"));
-        assert_eq!(pool.known_path(&registered).unwrap(), search);
-        assert_ne!(pool.known_path(&registered).unwrap(), main);
+        let known = pool.known_path(&registered).unwrap();
+        assert!(known.ends_with("fcontentsearch.db"));
+        assert!(!known.ends_with("VisualDX.db"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1507,11 +1644,11 @@ mod register_normalize_tests {
     }
 
     #[test]
-    fn absolute_path_is_unchanged() {
+    fn absolute_path_is_rejected() {
         let abs: PathBuf = std::env::temp_dir().join("some").join("absolute").join("path.db");
         assert!(abs.is_absolute());
-        let p = normalize_register_path(root(), &abs).unwrap();
-        assert_eq!(p, abs);
+        let err = normalize_register_path(root(), &abs).unwrap_err();
+        assert!(err.contains("relative"), "{err}");
     }
 }
 
@@ -1543,7 +1680,7 @@ mod fts_query_tests {
 }
 
 /// Test/FFI hook: the heuristic resolver used when a db_id was never registered.
-pub fn resolve_path_for_test(db_id: &str) -> std::path::PathBuf {
+pub fn resolve_path_for_test(db_id: &str) -> Result<std::path::PathBuf, String> {
     resolve_path(db_id)
 }
 
@@ -1584,5 +1721,177 @@ mod search_order_tests {
         let result = search_questions(&conn, "needle", 50).unwrap();
         assert_eq!(result.total, 2);
         assert_eq!(result.ids, vec![30, 10]);
+    }
+}
+
+#[cfg(test)]
+mod query_safety_tests {
+    use super::*;
+    use crate::paths::local_databases_dir;
+    use std::fs;
+
+    fn make_fixture() -> (String, String, DbPool) {
+        let base = local_databases_dir();
+        fs::create_dir_all(&base).unwrap();
+        let folder_name = format!("mm-s2-test-{}-{}", std::process::id(), std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos());
+        let dir = base.join(&folder_name);
+        fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("fixture.db");
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE Items (id INTEGER PRIMARY KEY, name TEXT);
+             INSERT INTO Items (id, name) VALUES (1, 'alpha');
+             INSERT INTO Items (id, name) VALUES (2, 'beta');
+             INSERT INTO Items (id, name) VALUES (3, 'gamma');",
+        )
+        .unwrap();
+        drop(conn);
+
+        let pool = DbPool::new(4);
+        let db_id = format!("s2-test-{}", std::process::id());
+        let registered = register_database(
+            &pool,
+            &RegisterRequest {
+                path: format!("{folder_name}/fixture.db"),
+                db_id: Some(db_id.clone()),
+                schema: serde_json::json!({}),
+            },
+        )
+        .unwrap();
+        (folder_name, registered, pool)
+    }
+
+    fn cleanup(folder_name: &str) {
+        let _ = fs::remove_dir_all(local_databases_dir().join(folder_name));
+    }
+
+    #[test]
+    fn db_query_select_and_pragma_read_work() {
+        let (folder, db_id, pool) = make_fixture();
+        let rows = query_rows_with_limits(
+            &pool,
+            &QueryRequest {
+                db_id: db_id.clone(),
+                sql: "SELECT id, name FROM Items ORDER BY id".to_string(),
+                params: vec![],
+            },
+            MAX_QUERY_ROWS,
+            MAX_QUERY_BYTES,
+        )
+        .unwrap();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0]["name"], "alpha");
+
+        let pragma = query_rows_with_limits(
+            &pool,
+            &QueryRequest {
+                db_id: db_id.clone(),
+                sql: "PRAGMA table_info(Items)".to_string(),
+                params: vec![],
+            },
+            MAX_QUERY_ROWS,
+            MAX_QUERY_BYTES,
+        )
+        .unwrap();
+        assert!(!pragma.is_empty());
+
+        cleanup(&folder);
+    }
+
+    #[test]
+    fn db_query_rejects_writes() {
+        let (folder, db_id, pool) = make_fixture();
+        let cases = [
+            "CREATE TABLE hacked(x TEXT)",
+            "INSERT INTO Items (id, name) VALUES (9, 'x')",
+            "UPDATE Items SET name = 'x' WHERE id = 1",
+            "DELETE FROM Items WHERE id = 1",
+            "ATTACH DATABASE ':memory:' AS other",
+        ];
+        for sql in cases {
+            let res = query_rows_with_limits(
+                &pool,
+                &QueryRequest {
+                    db_id: db_id.clone(),
+                    sql: sql.to_string(),
+                    params: vec![],
+                },
+                MAX_QUERY_ROWS,
+                MAX_QUERY_BYTES,
+            );
+            assert!(res.is_err(), "{sql}: expected WRITE_NOT_ALLOWED, got {:?}", res);
+            let err = res.unwrap_err();
+            assert!(err.contains("WRITE_NOT_ALLOWED"), "{sql}: {err}");
+        }
+        cleanup(&folder);
+    }
+
+    #[test]
+    fn db_query_enforces_row_and_byte_caps() {
+        let (folder, db_id, pool) = make_fixture();
+        let err = query_rows_with_limits(
+            &pool,
+            &QueryRequest {
+                db_id: db_id.clone(),
+                sql: "SELECT id, name FROM Items ORDER BY id".to_string(),
+                params: vec![],
+            },
+            2,
+            MAX_QUERY_BYTES,
+        )
+        .unwrap_err();
+        assert!(err.contains("QUERY_TOO_LARGE"), "{err}");
+
+        let err = query_rows_with_limits(
+            &pool,
+            &QueryRequest {
+                db_id: db_id.clone(),
+                sql: "SELECT id, name FROM Items ORDER BY id".to_string(),
+                params: vec![],
+            },
+            MAX_QUERY_ROWS,
+            8,
+        )
+        .unwrap_err();
+        assert!(err.contains("QUERY_TOO_LARGE"), "{err}");
+        cleanup(&folder);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn register_rejects_symlink_escape() {
+        use std::os::unix::fs::symlink;
+
+        let base = local_databases_dir();
+        fs::create_dir_all(&base).unwrap();
+        let outside = std::env::temp_dir().join(format!("mm-s2-outside-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&outside);
+        fs::create_dir_all(&outside).unwrap();
+        let outside_db = outside.join("escape.db");
+        let conn = Connection::open(&outside_db).unwrap();
+        conn.execute_batch("CREATE TABLE t(x TEXT);").unwrap();
+        drop(conn);
+
+        let link_name = format!("mm-s2-link-{}", std::process::id());
+        let link_path = base.join(&link_name);
+        let _ = fs::remove_dir_all(&link_path);
+        let _ = fs::remove_file(&link_path);
+        symlink(&outside, &link_path).unwrap();
+
+        let pool = DbPool::new(2);
+        let err = register_database(
+            &pool,
+            &RegisterRequest {
+                path: format!("{link_name}/escape.db"),
+                db_id: Some(format!("s2-escape-{}", std::process::id())),
+                schema: serde_json::json!({}),
+            },
+        )
+        .unwrap_err();
+        assert!(err.contains("escapes the local-databases root"), "{err}");
+
+        let _ = fs::remove_file(&link_path);
+        let _ = fs::remove_dir_all(&outside);
     }
 }
