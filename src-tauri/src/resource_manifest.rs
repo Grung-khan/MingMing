@@ -1,7 +1,7 @@
 //! resource_manifest.rs — v0.15 resource manifests (manifest.json inside the
 //! resource folder, beside the .db file).
 //!
-//! Rule set (docs/superpowers/plans/2026-11-01-resource-manifest-plan.md):
+//! Rule set:
 //! - The manifest is OPTIONAL. A folder without one imports exactly as the
 //!   pre-v0.15 name-sniffing pipeline did — the fallback mandate.
 //! - A folder WITH one must satisfy the schema: required fields present,

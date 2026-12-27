@@ -26,7 +26,6 @@
 //
 // This module is pure: no DOM, no database, no adapter. The index it consumes
 // is built once per open database by the Rust `db_toc_index` command.
-// See docs/superpowers/plans/2026-11-16-publisher-neutral-reader-plan.md §2.3.
 
 export const TOC_KIND = {
     ANCHOR: "anchor",

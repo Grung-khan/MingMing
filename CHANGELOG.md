@@ -62,7 +62,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 - Added CCS case-bank schema reference: `docs/CCS_CASE_DATABASE.md`.
 - Published CCS schema in the releases repo docs.
-- Added StartTest parity review/plan: `docs/superpowers/plans/2026-12-26-ccs-starttest-parity-plan.md`.
 
 ### Downloads
 
@@ -387,8 +386,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 - **Reader text-size controls.** AMBOSS library body text now follows the reader Text size setting; Lexi drug reader has a Reading settings side menu; Text size scale extended to 28px with px labels; AMBOSS font size fixed; Lexi reader gets full side menu with highlighting.
-- **User-imported content fonts.** Settings → Preferences → Content font accepts `.woff2/.woff/.ttf/.otf` files (regular/bold/italic detected from names). Applied only to article and quiz content; app chrome untouched. Native files live in app-data `MingMing/fonts/` via Rust commands; web/PWA stores them in IndexedDB. No fonts bundled. Plan: `docs/superpowers/plans/2026-12-05-user-content-fonts.md`.
-- **Web/PWA content DB support (Rust WASM).** `dbInvoke` now falls back to a browser WASM DB worker when `window.__TAURI__` is absent, so `npm run dev` and static PWA builds can open content databases. Uses official `sqlite-wasm` with `opfs-sahpool` (no COOP/COEP headers; Safari 16.4+) plus an in-memory + IndexedDB fallback for WebKit. Rust pure logic is shared via `wasm/mm-core` + `wasm/mm-web-core`; build artifacts via `npm run build:wasm`. Plan: `docs/superpowers/plans/2026-12-03-pwa-ios-wasm-plan.md`.
+- **User-imported content fonts.** Settings → Preferences → Content font accepts `.woff2/.woff/.ttf/.otf` files (regular/bold/italic detected from names). Applied only to article and quiz content; app chrome untouched. Native files live in app-data `MingMing/fonts/` via Rust commands; web/PWA stores them in IndexedDB. No fonts bundled.
+- **Web/PWA content DB support (Rust WASM).** `dbInvoke` now falls back to a browser WASM DB worker when `window.__TAURI__` is absent, so `npm run dev` and static PWA builds can open content databases. Uses official `sqlite-wasm` with `opfs-sahpool` (no COOP/COEP headers; Safari 16.4+) plus an in-memory + IndexedDB fallback for WebKit. Rust pure logic is shared via `wasm/mm-core` + `wasm/mm-web-core`; build artifacts via `npm run build:wasm`.
 - **PWA update + storage controls.** Web builds check a deployed `version.json` and offer a voluntary "Update now" reload (clears SW caches); Settings → Browser storage shows usage/quota and lets you delete imported databases; native release modal no longer suggests .exe/.apk downloads on the web.
 - **Web/PWA BYO database import.** Web import now accepts `.db/.sqlite/.sqlite3/.zip` files into browser storage (OPFS/IndexedDB) instead of the old folder-picker flow. ZIP manifests/media are preserved; imported DBs are discoverable after reload.
 - **Lexi page colours.** The Lexi drug reader now exposes the shared Page color picker and applies the selected theme through `page-themes.js`, like the article reader and MingMing/NBME quiz skins.
@@ -537,7 +536,7 @@ Contract notes: `docs/READER_TYPOGRAPHY_AND_HIGHLIGHTS.md`.
 - **Qbank home list regression fixed:** `manifest.platform || manifest.adapter` folded the adapter (`"qbank"`) into platform, so manifest banks resolved to `"qbank"` (neither a known platform nor `"other"`) and fell out of the list — only cached banks showed. `manifest.platform` is now used when present; otherwise the legacy name sniff drives platform (`0429972`).
 
 ### Docs
-- `docs/superpowers/plans/2026-11-16-publisher-neutral-reader-plan.md` added (plan). `docs/ADAPTER_AND_SESSION_MODE_AUDIT.md`, `docs/DATABASE_LIFECYCLE.md`, `ROADMAP.md` updated for the capability-driven model and post-phase reader fixes.
+- `docs/ADAPTER_AND_SESSION_MODE_AUDIT.md`, `docs/DATABASE_LIFECYCLE.md`, `ROADMAP.md` updated for the capability-driven model and post-phase reader fixes.
 - `docs/OPEN_SOURCE_PUBLISHER_TARGETING_AUDIT.md` added (readonly investigation of publisher-targeting / non-generalized code for open-source readiness) and scheduled for remediation in `ROADMAP.md` v0.14.10 (R1–R10).
 
 ## [0.14.8] - 2026-11-14
@@ -760,7 +759,7 @@ module-graph bundling / SVG icon follow-ups.
 
 ### Added
 - **Reader text-size controls.** AMBOSS library body text now follows the reader Text size setting; Lexi drug reader has a Reading settings side menu; Text size scale extended to 28px with px labels; AMBOSS font size fixed; Lexi reader gets full side menu with highlighting.
-- **User-imported content fonts.** Settings → Preferences → Content font accepts `.woff2/.woff/.ttf/.otf` files (regular/bold/italic detected from names). Applied only to article and quiz content; app chrome untouched. Native files live in app-data `MingMing/fonts/` via Rust commands; web/PWA stores them in IndexedDB. No fonts bundled. Plan: `docs/superpowers/plans/2026-12-05-user-content-fonts.md`.
+- **User-imported content fonts.** Settings → Preferences → Content font accepts `.woff2/.woff/.ttf/.otf` files (regular/bold/italic detected from names). Applied only to article and quiz content; app chrome untouched. Native files live in app-data `MingMing/fonts/` via Rust commands; web/PWA stores them in IndexedDB. No fonts bundled.
 - **Linux arm64 deb/rpm build.** `npm run tauri:build:linux:arm64` cross-builds arm64 bundles from an amd64 host (`ARM64_SYSROOT` supported for an extracted sysroot).
 - **Accent-coloured bold text in explanations.** Bold / strong words in the
   question explanations now render in the theme accent colour, matching the

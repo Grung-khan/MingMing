@@ -5,8 +5,7 @@ const path = require('path');
 
 // Regression guards for the v0.15 manifest-first adapter routing.
 //
-// adapterKeyFor() resolves the adapter key in this order (approved
-// 2026-11-01, docs/superpowers/plans/2026-11-01-resource-manifest-plan.md):
+// adapterKeyFor() resolves the adapter key in this order:
 //   0. resource.manifest.adapter -> explicit registry key
 //   1. Lexi-Drugs / AccessMedicine platform names
 //   2. type library/book -> article

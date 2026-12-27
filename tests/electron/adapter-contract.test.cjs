@@ -136,7 +136,6 @@ test('every question-bank method is owned by the merged reader exactly once', ()
 });
 
 test('getQuestionIds and getQuestions are shared by every question bank', () => {
-  // Phase 3 of docs/superpowers/specs/2026-10-17-question-bank-reader-plan.md.
   // NBME used to keep a private getQuestionIds shim that delegated to its own
   // getQuestions, because that method had no difficulty filter while UWorld and
   // AMBOSS did. Merging getQuestions retired the reason for the shim, so all
@@ -207,7 +206,6 @@ test('question-bank analytics belong to QuestionBankAdapter, not the registry', 
 });
 
 test('the registry routes every question-bank key to the merged reader', () => {
-  // Phase 6 of docs/superpowers/specs/2026-10-17-question-bank-reader-plan.md.
   // Distinct instances, one class: separate instances keep one bank's cached
   // column map from ever being read for another.
   const cfg = fs.readFileSync(path.join(process.cwd(), 'public', 'assets', 'settings-config.js'), 'utf8');

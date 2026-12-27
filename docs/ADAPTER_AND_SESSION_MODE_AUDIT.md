@@ -318,8 +318,7 @@ ambiguous `snMode`/`anMode`); the prop it feeds is `appearanceMode`.
 ## 5. Adapter interface split — DONE (see §2.4 for the result)
 
 Originally briefed as "proposed, not implemented". It shipped in seven commits
-between 2026-10-16 and now, tracked in
-`docs/superpowers/specs/2026-10-16-adapter-contract-split-plan.md`.
+between 2026-10-16 and now.
 
 Two findings from the investigation changed the plan before any code was written:
 

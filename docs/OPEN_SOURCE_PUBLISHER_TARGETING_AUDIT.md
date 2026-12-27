@@ -124,7 +124,6 @@ and skin-only CSS class prefixes. The external-domain trust list in
 ## References
 
 - `docs/ADAPTER_AND_SESSION_MODE_AUDIT.md` (namespaces, manifest/adapter split)
-- `docs/superpowers/plans/2026-11-16-publisher-neutral-reader-plan.md` (phases 1–9, partial)
 - `CHANGELOG.md` (`[Unreleased]` publisher-neutral reader notes, follow-ups)
 - `ROADMAP.md` (v0.14.10 schedule entry)
 - `AGENTS.md` (adapter rules, manifest/capability direction)

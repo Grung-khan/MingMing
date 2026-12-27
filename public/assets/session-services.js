@@ -106,8 +106,7 @@ export class BaseSessionAdapter {
 }
 
 // ---------------------------------------------------------------------------
-// Contract split (2026-10-16 — docs/superpowers/specs/
-//   2026-10-16-adapter-contract-split-plan.md)
+// Contract split (2026-10-16)
 //
 // The registry used to dispatch against ONE flat 15-method surface, which made
 // real adapters look broken: a library adapter scored "8/15" simply for lacking
@@ -167,11 +166,10 @@ export class QuestionBankAdapter extends BaseSessionAdapter {
 
     // --- shared question-bank implementation (hoisted 2026-10-16) ---
     // These five were byte-identical in UWorld/Amboss/Nbme; Phase B of
-    // docs/superpowers/specs/2026-10-16-adapter-contract-split-plan.md moved
-    // them here verbatim so the Amboss/Nbme clone no longer exists.
+    // the contract split moved them here verbatim so the Amboss/Nbme clone
+    // no longer exists.
 
-    // Column introspection (2026-10-17, Phase 1 of
-    // docs/superpowers/specs/2026-10-17-question-bank-reader-plan.md).
+    // Column introspection (2026-10-17, Phase 1).
     //
     // SQLite rejects a query at PREPARE time if it names a column that does not
     // exist ("no such column: parentQId"), so a reader that selects every
@@ -208,8 +206,8 @@ export class QuestionBankAdapter extends BaseSessionAdapter {
         return t.every(e => r.includes(e));
     }
 
-    // One difficulty calculator for every question bank (2026-10-17, Phase 2 of
-    // docs/superpowers/specs/2026-10-17-question-bank-reader-plan.md). This was
+    // One difficulty calculator for every question bank (2026-10-17, Phase 2).
+    // This was
     // byte-identical in UWorld and AMBOSS; it now lives here so NBME computes it
     // too instead of hardcoding a constant.
     //
@@ -240,8 +238,7 @@ export class QuestionBankAdapter extends BaseSessionAdapter {
     }
 
     // -------------------------------------------------------------------------
-    // Merged question reader (2026-10-17, Phase 3 of
-    // docs/superpowers/specs/2026-10-17-question-bank-reader-plan.md)
+    // Merged question reader (2026-10-17, Phase 3)
     //
     // Replaces three near-identical copies that were 96% similar (UWorld,
     // AMBOSS, NBME). All four installed banks carry the same Questions schema,
@@ -329,9 +326,8 @@ export class QuestionBankAdapter extends BaseSessionAdapter {
     }
 
     // Turn a normalised row into the question object every session screen
-    // consumes. Merged 2026-10-17 (Phase 4 of
-    // docs/superpowers/specs/2026-10-17-question-bank-reader-plan.md) from three
-    // per-bank copies. `platform` is data here, not a class identity.
+    // consumes. Merged 2026-10-17 (Phase 4) from three per-bank copies.
+    // `platform` is data here, not a class identity.
     adaptQuestion(e, t, r, s) {
         const o = !(!e.mediaName || !e.mediaName.trim()) || !(!e.otherMedias || !String(e.otherMedias).trim());
         const l = t.path.startsWith("local:") || !0 === t.isLocal, d = this.mediaDirFor(t, l);

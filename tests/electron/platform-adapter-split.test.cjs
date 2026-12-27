@@ -6,7 +6,7 @@ const path = require('path');
 // Guard: `adapter` and `platform` are different vocabularies and must stay
 // different fields in every discovery path.
 //
-// Root cause this prevents (docs/superpowers/plans/2026-11-16-publisher-neutral-reader-plan.md §2.1):
+// Root cause this prevents:
 // manifest-driven discovery (v0.14.5+) wrote the ADAPTER value into `platform`,
 // so every installed library resolved to platform "article" and every
 // platform-keyed presentation gate became dead code (isAmboss, isUpToDate,

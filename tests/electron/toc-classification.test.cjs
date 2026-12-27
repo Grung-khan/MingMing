@@ -15,7 +15,6 @@ const path = require('path');
 //
 // These fixtures pin the derived rule (anchor / group / article / unavailable)
 // and, above all, pin that `leaf` is never consulted.
-// See docs/superpowers/plans/2026-11-16-publisher-neutral-reader-plan.md §1/§2.3.
 
 const MODULE = path.join(process.cwd(), 'public', 'assets', 'toc-classify.js');
 

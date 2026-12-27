@@ -4,8 +4,7 @@
 /**
  * CCS schema v1 — shared validator, read-model derivation and DDL.
  *
- * This module owns the single-file, many-cases CCS database contract described
- * in docs/superpowers/plans/2026-12-24-ccs-exam-adapter-plan.md §3.
+ * This module owns the single-file, many-cases CCS database contract.
  *
  * Schema summary
  * --------------

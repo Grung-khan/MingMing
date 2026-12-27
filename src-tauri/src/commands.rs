@@ -582,8 +582,7 @@ pub async fn list_local_databases() -> Result<Value, String> {
                             // the same field. Folding the adapter into `platform`
                             // is what made every platform-keyed presentation gate
                             // dead (isAmboss, isUpToDate, qbank statuses, media
-                            // dirs) — see
-                            // docs/superpowers/plans/2026-11-16-publisher-neutral-reader-plan.md §2.1.
+                            // dirs).
                             // `platform` is optional metadata; routing reads the
                             // adapter.
                             if let Some(ad) = m["adapter"].as_str() {
