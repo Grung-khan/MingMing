@@ -484,16 +484,15 @@ fn compact_file(path: &Path) -> Result<AiCacheCompactResult, String> {
 
     // Index of the newest occurrence of every key.
     let mut newest_index: HashMap<(String, String), usize> = HashMap::new();
-    let mut unkeyed = 0usize;
     for (i, entry) in entries.iter().enumerate() {
-        match entry_key(entry) {
-            Some(key) => {
-                newest_index.insert(key, i);
-            }
-            None => unkeyed += 1,
+        if let Some(key) = entry_key(entry) {
+            newest_index.insert(key, i);
         }
     }
     // Keep only the newest occurrence of each key, in file order.
+    // Rows with no recognized identity key (no cacheKey and no qid/promptHash)
+    // are not loadable by any known version, so they are dropped like malformed
+    // lines. Well-formed legacy rows (qid+promptHash, no cacheKey) ARE keyed.
     let mut kept_entries: Vec<serde_json::Value> = Vec::new();
     for (i, entry) in entries.into_iter().enumerate() {
         if let Some(key) = entry_key(&entry) {
@@ -503,7 +502,8 @@ fn compact_file(path: &Path) -> Result<AiCacheCompactResult, String> {
         }
     }
     let kept = kept_entries.len();
-    let dropped = malformed + unkeyed + (total - kept);
+    // (total - kept) counts both unkeyed rows and older duplicate rows.
+    let dropped = malformed + (total - kept);
 
     // In the same folder, so the rename is atomic on one filesystem.
     let tmp = path.with_file_name(format!("{CACHE_FILE}.tmp-{}", std::process::id()));
@@ -921,6 +921,77 @@ mod tests {
         assert!(!cache.exists());
         // Idempotent: a missing file is removed:false, not an error.
         assert!(!clear_file(&cache).unwrap().removed);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn compact_preserves_legacy_rows_with_payload_intact() {
+        let root = temp_root("compact-legacy-preserve");
+        let (_db, cache) = bank(&root);
+
+        // Hand-written JSONL: old-shape lines (no cacheKey) mixed with
+        // current-format lines and one malformed line. Legacy rows must survive
+        // compaction with their payload intact; only the malformed line is
+        // dropped.
+        let legacy_a = r#"{"qid":"q-legacy-1","promptHash":"hash-a","text":"legacy answer one","model":"model-a","createdAt":1000}"#;
+        let legacy_b = r#"{"qid":"q-legacy-2","promptHash":"hash-b","text":"legacy answer two","model":"model-b","createdAt":2000,"references":["ref-1"]}"#;
+        let current = r#"{"qid":"q-current-1","promptHash":"hash-c","cacheKey":"bank::q-current-1::hash-c::model-c::ctx","text":"current answer","model":"model-c","createdAt":3000}"#;
+        let malformed = "{not json";
+        let content = format!("{legacy_a}\n{malformed}\n{legacy_b}\n{current}\n");
+        std::fs::write(&cache, content).unwrap();
+
+        let c = compact_file(&cache).unwrap();
+        assert_eq!(c.kept, 3, "all well-formed rows (2 legacy + 1 current) must be kept");
+        assert_eq!(c.dropped, 1, "only the malformed line may be dropped");
+
+        let read = read_entries(&cache).unwrap();
+        assert_eq!(read.len(), 3);
+
+        // Legacy rows: payload intact (text/model/createdAt/references preserved).
+        let a: Vec<_> = read.iter().filter(|e| e["qid"] == json!("q-legacy-1")).collect();
+        assert_eq!(a.len(), 1);
+        assert_eq!(a[0]["promptHash"], json!("hash-a"));
+        assert_eq!(a[0]["text"], json!("legacy answer one"));
+        assert_eq!(a[0]["model"], json!("model-a"));
+        assert_eq!(a[0]["createdAt"], json!(1000));
+        assert!(a[0].get("cacheKey").is_none(), "legacy row must not gain a fabricated cacheKey");
+
+        let b: Vec<_> = read.iter().filter(|e| e["qid"] == json!("q-legacy-2")).collect();
+        assert_eq!(b.len(), 1);
+        assert_eq!(b[0]["text"], json!("legacy answer two"));
+        assert_eq!(b[0]["references"], json!(["ref-1"]));
+
+        // Current-format row unchanged.
+        let cur: Vec<_> = read.iter().filter(|e| e["qid"] == json!("q-current-1")).collect();
+        assert_eq!(cur.len(), 1);
+        assert_eq!(cur[0]["cacheKey"], json!("bank::q-current-1::hash-c::model-c::ctx"));
+        assert_eq!(cur[0]["text"], json!("current answer"));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn compact_drops_unkeyed_object_but_keeps_keyed_legacy_neighbors() {
+        let root = temp_root("compact-unkeyed-neighbor");
+        let (_db, cache) = bank(&root);
+
+        // An object with no cacheKey and no qid/promptHash has no identity and
+        // is not loadable by any version -> dropped. Its well-formed legacy
+        // neighbors must still survive.
+        let legacy = r#"{"qid":"q1","promptHash":"h1","text":"keep me"}"#;
+        let unkeyed = r#"{"text":"no identity","model":"m"}"#;
+        let content = format!("{legacy}\n{unkeyed}\n");
+        std::fs::write(&cache, content).unwrap();
+
+        let c = compact_file(&cache).unwrap();
+        assert_eq!(c.kept, 1);
+        assert_eq!(c.dropped, 1);
+
+        let read = read_entries(&cache).unwrap();
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0]["qid"], json!("q1"));
+        assert_eq!(read[0]["text"], json!("keep me"));
+        assert!(read[0].get("cacheKey").is_none());
         let _ = std::fs::remove_dir_all(&root);
     }
 
