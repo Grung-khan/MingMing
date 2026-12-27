@@ -8,6 +8,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ---
 
+## [0.16.1] - 2026-12-27
+
+### Changed
+
+- Sidebar spacing and button sizing scale with viewport height (`clamp()`), so the full menu fits on laptop/landscape screens; the nav only scrolls as a fallback on very short windows, with the footer pinned.
+- CCS tab landing pages follow the shared tab layout: standard content padding, count-line spacing, shared `.mm-tab-grid` / `.mm-tab-card` styling for case cards, and shared resource-card footer, fallback-icon and badge conventions.
+
+### Fixed
+
+- MingMing question navigator scrolls the full distance to the current serial on prev/next, including far-away serials, and leaves the sidebar alone on unrelated renders.
+- MingMing split-pane left view scrolls to the post-answer stats badge after submitting an answer; restore/review paths stay put.
+- Both scrolls now write `scrollTop` directly so WebKitGTK re-render relayout cannot cancel them mid-animation.
+- Short landscape/laptop screens can reach the bottom of the app sidebar instead of clipping it off-screen.
+
+### Downloads
+
+| Platform | File | Download |
+|---|---|---|
+| Android | `MingMing-0.16.1.apk` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.16.1/MingMing-0.16.1.apk) |
+| Windows | `MingMing_0.16.1_x64-setup.exe` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.16.1/MingMing_0.16.1_x64-setup.exe) |
+| Linux (deb) | `MingMing_0.16.1_amd64.deb` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.16.1/MingMing_0.16.1_amd64.deb) |
+| Linux (rpm) | `MingMing-0.16.1-1.x86_64.rpm` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.16.1/MingMing-0.16.1-1.x86_64.rpm) |
+| Linux arm64 (deb) | `MingMing_0.16.1_arm64.deb` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.16.1/MingMing-0.16.1_arm64.deb) |
+
 ## [0.16.0] - 2026-12-26
 
 ### Added
