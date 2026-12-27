@@ -24,7 +24,6 @@ notes and database schema docs live in
 - [Building](#building)
 - [Tests](#tests)
 - [Project layout](#project-layout)
-- [Releasing](#releasing)
 - [License](#license)
 
 ## Using MingMing
@@ -139,20 +138,6 @@ runtime behaviour, drive the app (`npm run dev` or `npm run tauri:dev`).
 | `scripts/` | Vendor/build/version/release tooling |
 | `docs/` | Internal architecture and development notes |
 | `tests/electron/` | Node test-runner suite (name kept from the Electron era) |
-
-## Releasing
-
-Releases are built and published by `.github/workflows/release.yml` when a `v*`
-tag is pushed (or via `workflow_dispatch`), and are published to
-**[MingMing-releases](https://github.com/Grung-khan/MingMing-releases)**:
-
-```bash
-npm run version:bump:patch
-# update CHANGELOG.md
-git add -A && git commit -m "Release vX.Y.Z"
-git tag vX.Y.Z
-git push origin master vX.Y.Z
-```
 
 ## License
 
