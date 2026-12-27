@@ -57,7 +57,7 @@ import { toastApi as it } from "./toast.js";
 
 import { qbankSessionService as It, parseExamScope as Tt } from "./qbankSessionService.js";
 
-import { APPEARANCE as Pk, PLATFORM as Pv, isAppearance as Py } from "./platform-keys.js";
+import { APPEARANCE as Pk, PLATFORM as Pv, isAppearance as Py, DB_TYPE as Pdb, ADAPTER_KEY as Pad } from "./platform-keys.js";
 
 import { resolveQbankCapabilities as qbankCapsFor, QBANK_CAPABILITY as QbCap } from "./reader-capabilities.js";
 
@@ -389,11 +389,12 @@ const QbankHomeScreen = ({onBack: onBack, onOpenQuestionBank: onOpenQuestionBank
                 };
                 const isLibraryManifest = m => !!(m && (m.type === "library" || ["article","uptodate","lexi-drugs","visualdx","access-medicine"].includes(String(m.adapter || ""))));
                 const isFlashcardManifest = m => !!(m && (m.type === "flashcard" || String(m.adapter || "") === "flashcard"));
-                // Manifest-only: library/flashcard manifest => not a qbank. No manifest => qbank
+                const isCCSManifest = m => !!(m && (String(m.type || "").toLowerCase() === Pdb.CCS || String(m.adapter || "").toLowerCase() === Pad.CCS || String(m.category || "").toLowerCase() === "ccs-cases" || m.is_ccs === true));
+                // Manifest-only: library/flashcard/CCS manifest => not a qbank. No manifest => qbank
                 // (no name sniffing). Manifest type/adapter is authoritative.
                 const a = t.filter(e => {
                     const mf = findLocalManifest(e) || e.manifest || e;
-                    return !isLibraryManifest(mf) && !isFlashcardManifest(mf);
+                    return !isLibraryManifest(mf) && !isFlashcardManifest(mf) && !isCCSManifest(mf) && !isCCSManifest(e);
                 }), n = function() {
                     try {
                         const e = localStorage.getItem(METADATA_CACHE_KEY);
@@ -485,7 +486,7 @@ const QbankHomeScreen = ({onBack: onBack, onOpenQuestionBank: onOpenQuestionBank
                     // v0.15: manifest type/adapter is authoritative - never list a
                     // library (lexi-drugs/article/uptodate/...) or flashcard as a question bank.
                     const mf2chk = effMf2 || findLocalManifest(e) || e.manifest || e;
-                    if (isLibraryManifest(mf2chk) || isFlashcardManifest(mf2chk)) continue;
+                    if (isLibraryManifest(mf2chk) || isFlashcardManifest(mf2chk) || isCCSManifest(mf2chk) || isCCSManifest(e)) continue;
                     d.push({
                         id: e.resourceId,
                         name: (effMf2 && effMf2.displayName) || (e.manifest && e.manifest.displayName) || e.display_name || e.displayName || e.name || t,
