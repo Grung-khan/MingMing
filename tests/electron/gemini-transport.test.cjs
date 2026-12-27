@@ -156,7 +156,11 @@ test('non-streaming detailed call returns text, usage and finishReason', async (
   assert.deepEqual(result.usage, { promptTokenCount: 4, candidatesTokenCount: 2, totalTokenCount: 6 });
   assert.equal(result.finishReason, 'STOP');
   assert.equal(result.truncated, false);
-  assert.match(calls[0].url, /:generateContent\?key=/);
+  assert.doesNotMatch(calls[0].url, /[?&]key=/);
+  assert.doesNotMatch(calls[0].url, /key%3D/);
+  assert.equal(calls[0].init.headers['x-goog-api-key'], API_KEY);
+  assert.equal(calls[0].init.headers['Content-Type'], 'application/json');
+  assert.match(calls[0].url, /:generateContent$/);
   assert.equal(result.model, calls[0].url.match(/models\/([^:]+):/)[1]);
   assert.equal(calls[0].body.generationConfig.maxOutputTokens, 2048, 'detailed default cap is 2048');
 });
@@ -189,7 +193,10 @@ test('SSE stream emits tokens in order and returns the full text', async () => {
   assert.equal(result.finishReason, 'STOP');
   assert.deepEqual(result.usage, { totalTokenCount: 9 });
   assert.equal(result.truncated, false);
-  assert.match(calls[0].url, /:streamGenerateContent\?alt=sse&key=/);
+  assert.match(calls[0].url, /:streamGenerateContent\?alt=sse$/);
+  assert.doesNotMatch(calls[0].url, /[?&]key=/);
+  assert.equal(calls[0].init.headers['x-goog-api-key'], API_KEY);
+  assert.equal(calls[0].init.headers['Content-Type'], 'application/json');
 });
 
 test('malformed SSE lines are ignored', async () => {
@@ -262,7 +269,12 @@ test('model fallback still works on an HTTP error', async () => {
   assert.equal(result.text, 'fallback answer');
   assert.equal(calls.length, 2);
   assert.notEqual(calls[0].url, calls[1].url, 'the retry uses the next model in the chain');
-  assert.match(calls[1].url, /:generateContent\?key=/);
+  for (const call of calls) {
+    assert.doesNotMatch(call.url, /[?&]key=/);
+    assert.doesNotMatch(call.url, /key%3D/);
+    assert.equal(call.init.headers['x-goog-api-key'], API_KEY);
+  }
+  assert.match(calls[1].url, /:generateContent$/);
 });
 
 test('maxOutputTokens defaults to 2048 and an override is sent', async () => {
@@ -304,8 +316,12 @@ test('mid-stream failure before any token retries once non-streamed on the next 
   const result = await client.generateChatResponseDetailed('p', [], { stream: true, onToken: () => {} });
   assert.equal(result.text, 'fallback answer');
   assert.equal(calls.length, 2);
-  assert.match(calls[0].url, /:streamGenerateContent\?alt=sse&key=/);
-  assert.match(calls[1].url, /:generateContent\?key=/);
+  assert.match(calls[0].url, /:streamGenerateContent\?alt=sse$/);
+  assert.match(calls[1].url, /:generateContent$/);
+  for (const call of calls) {
+    assert.doesNotMatch(call.url, /[?&]key=/);
+    assert.equal(call.init.headers['x-goog-api-key'], API_KEY);
+  }
 });
 
 // ---------------------------------------------------------------
@@ -638,4 +654,72 @@ test('the API key never appears in a surfaced error', async () => {
       return true;
     }
   );
+});
+
+test('listRemoteModels sends key in header, not URL (and keeps pageToken)', async () => {
+  const client = await loadClient();
+  const calls = stubFetch([
+    jsonResponse({
+      models: [
+        { name: 'models/gemini-2.5-flash', displayName: 'Gemini 2.5 Flash', supportedGenerationMethods: ['generateContent'] },
+      ],
+      nextPageToken: 'page-2',
+    }),
+    jsonResponse({
+      models: [
+        { name: 'models/gemini-2.5-flash-lite', displayName: 'Gemini 2.5 Flash Lite', supportedGenerationMethods: ['generateContent'] },
+      ],
+    }),
+  ]);
+
+  const models = await client.listRemoteModels(true);
+
+  assert.equal(calls.length, 2);
+  assert.match(calls[0].url, /^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/models$/);
+  assert.match(calls[1].url, /^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/models\?pageToken=page-2$/);
+  for (const call of calls) {
+    assert.doesNotMatch(call.url, /[?&]key=/);
+    assert.doesNotMatch(call.url, /key%3D/);
+    assert.equal(call.init.headers['x-goog-api-key'], API_KEY);
+  }
+  assert.deepEqual(models.map(m => m.id), ['gemini-2.5-flash', 'gemini-2.5-flash-lite']);
+});
+
+test('testApiKey sends key in header, not URL', async () => {
+  const client = await loadClient();
+  const calls = stubFetch([jsonResponse(okPayload('ok'))]);
+
+  const result = await client.testApiKey(API_KEY);
+
+  assert.deepEqual(result, { valid: true });
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /:generateContent$/);
+  assert.doesNotMatch(calls[0].url, /[?&]key=/);
+  assert.doesNotMatch(calls[0].url, /key%3D/);
+  assert.equal(calls[0].init.headers['x-goog-api-key'], API_KEY);
+  assert.equal(calls[0].init.headers['Content-Type'], 'application/json');
+});
+
+test('multi-key fallback sends each attempt its own key in the header (not URL)', async () => {
+  const SECOND_KEY = 'AIzaSy_second_key_1234567890';
+  const client = await loadClient({
+    enabled: true,
+    apiKey: API_KEY,
+    additionalApiKeys: [SECOND_KEY],
+  });
+  const calls = stubFetch([
+    jsonResponse({ error: { message: 'quota exhausted' } }, 429),
+    jsonResponse(okPayload('second key answered')),
+  ]);
+
+  const result = await client.generateChatResponseDetailed('p', [], {});
+
+  assert.equal(result.text, 'second key answered');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].init.headers['x-goog-api-key'], API_KEY);
+  assert.equal(calls[1].init.headers['x-goog-api-key'], SECOND_KEY);
+  for (const call of calls) {
+    assert.doesNotMatch(call.url, /[?&]key=/);
+    assert.doesNotMatch(call.url, /key%3D/);
+  }
 });

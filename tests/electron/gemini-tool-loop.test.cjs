@@ -145,8 +145,12 @@ test('two-step loop: functionCall round, then a text answer', async () => {
   }));
 
   assert.equal(calls.length, 2, 'one fetch per tool round plus the final answer');
-  assert.match(calls[0].url, /:generateContent\?key=/);
-  assert.match(calls[1].url, /:generateContent\?key=/);
+  assert.match(calls[0].url, /:generateContent$/);
+  assert.match(calls[1].url, /:generateContent$/);
+  for (const call of calls) {
+    assert.doesNotMatch(call.url, /[?&]key=/);
+    assert.equal(call.init.headers['x-goog-api-key'], API_KEY);
+  }
   assert.deepEqual(calls[0].body.tools, [{ functionDeclarations: TOOLS }]);
   assert.deepEqual(calls[1].body.tools, [{ functionDeclarations: TOOLS }], 'tools are sent on every round');
 
@@ -257,7 +261,9 @@ test('tools force the non-streaming endpoint even when stream is true', async ()
     onToken: () => assert.fail('onToken must not fire while tools are active'),
   }));
 
-  assert.match(calls[0].url, /:generateContent\?key=/);
+  assert.match(calls[0].url, /:generateContent$/);
+  assert.doesNotMatch(calls[0].url, /[?&]key=/);
+  assert.equal(calls[0].init.headers['x-goog-api-key'], API_KEY);
   assert.doesNotMatch(calls[0].url, /streamGenerateContent/);
   assert.equal(result.text, 'non-streamed answer');
   assert.equal(result.toolRounds, 0);
@@ -397,7 +403,9 @@ test('without tools the non-streaming path is unchanged', async () => {
 
   const result = await client.generateChatResponseDetailed('p', [], {});
 
-  assert.match(calls[0].url, /:generateContent\?key=/);
+  assert.match(calls[0].url, /:generateContent$/);
+  assert.doesNotMatch(calls[0].url, /[?&]key=/);
+  assert.equal(calls[0].init.headers['x-goog-api-key'], API_KEY);
   assert.equal(calls[0].body.tools, undefined, 'no tools key when tools are omitted');
   assert.equal(result.text, 'hello');
   assert.equal(result.toolRounds, 0);
@@ -419,7 +427,9 @@ test('without tools the streaming path is unchanged', async () => {
     onToken: token => tokens.push(token),
   });
 
-  assert.match(calls[0].url, /:streamGenerateContent\?alt=sse&key=/);
+  assert.match(calls[0].url, /:streamGenerateContent\?alt=sse$/);
+  assert.doesNotMatch(calls[0].url, /[?&]key=/);
+  assert.equal(calls[0].init.headers['x-goog-api-key'], API_KEY);
   assert.deepEqual(tokens, ['Hel', 'lo']);
   assert.equal(result.text, 'Hello');
   assert.equal(result.toolRounds, 0);

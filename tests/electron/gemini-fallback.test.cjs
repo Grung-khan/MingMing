@@ -90,7 +90,7 @@ const okPayload = text => ({
 });
 
 const modelOf = call => call.url.match(/models\/([^:]+):/)[1];
-const keyOf = call => decodeURIComponent(call.url.match(/[?&]key=([^&]+)/)[1]);
+const keyOf = call => call.init.headers['x-goog-api-key'];
 const rateLimited = (message = 'quota exhausted') => jsonResponse({ error: { code: 429, message } }, 429);
 const forbidden = (message = 'forbidden for this key') => jsonResponse({ error: { code: 403, message } }, 403);
 const serverError = (message = 'server exploded') => jsonResponse({ error: { message } }, 500);
@@ -108,7 +108,9 @@ test('429 on model 1 falls back to model 2 on the same key and does not bench it
 
   assert.equal(result.text, 'second model answered');
   assert.equal(calls.length, 2);
-  assert.match(calls[0].url, /:generateContent\?key=/);
+  assert.match(calls[0].url, /:generateContent$/);
+  assert.doesNotMatch(calls[0].url, /[?&]key=/);
+  assert.equal(calls[0].init.headers['x-goog-api-key'], API_KEY);
   assert.notEqual(modelOf(calls[1]), modelOf(calls[0]), 'the retry uses the next model');
   assert.equal(keyOf(calls[1]), keyOf(calls[0]), 'the same key is tried again first');
   assert.equal(client.rateLimitedKeys.size, 0, 'one 429 must not bench the key');

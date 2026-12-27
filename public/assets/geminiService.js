@@ -21,14 +21,22 @@ import { LS_KEYS as n } from "./constants.js";
 import { logger as i } from "./logger.js";
 import { notifyStorageWriteFailure } from "./helpers.js";
 
+function parseHtmlDocument(e) {
+    const html = String(e ?? "");
+    if ("undefined" != typeof DOMParser) return (new DOMParser).parseFromString(html, "text/html");
+    const body = document.createElement("div");
+    body.innerHTML = html;
+    return { body: body, querySelectorAll: body.querySelectorAll.bind(body) };
+}
+
 function htmlToText(e) {
-    const t = document.createElement("div");
-    return t.innerHTML = e, t.textContent || t.innerText || "";
+    const t = parseHtmlDocument(e).body;
+    return t.textContent || t.innerText || "";
 }
 
 function stripHtmlToText(e) {
-    const t = document.createElement("div");
-    return t.innerHTML = e, t.textContent || t.innerText || "";
+    const t = parseHtmlDocument(e).body;
+    return t.textContent || t.innerText || "";
 }
 
 const DEFAULT_MAX_OUTPUT_TOKENS = 2048, TRUNCATING_FINISH_REASON = "MAX_TOKENS",
@@ -610,8 +618,8 @@ const GeminiClientClass = class e {
         try {
             let pageToken = "";
             for (let page = 0; page < 3 && collected.size < 200; page += 1) {
-                const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`,
-                    response = await fetch(url, { signal: controller.signal });
+                const url = `https://generativelanguage.googleapis.com/v1beta/models${pageToken ? `?pageToken=${encodeURIComponent(pageToken)}` : ""}`,
+                    response = await fetch(url, { signal: controller.signal, headers: { "x-goog-api-key": key } });
                 if (401 === response.status || 403 === response.status) throw new Error("Invalid or unauthorized Gemini API key.");
                 if (!response.ok) throw new Error(`Could not load Gemini models (HTTP ${response.status}).`);
                 const payload = await response.json(),
@@ -700,8 +708,7 @@ const GeminiClientClass = class e {
         }
     }
     extractImageUrls(e) {
-        const t = document.createElement("div");
-        t.innerHTML = e;
+        const t = parseHtmlDocument(e);
         const n = t.querySelectorAll("img"), i = [];
         return n.forEach(e => {
             const t = e.getAttribute("src");
@@ -723,10 +730,11 @@ const GeminiClientClass = class e {
                 data: i.data
             }
         });
-        const o = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${e}:generateContent?key=${n}`, {
+        const o = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${e}:generateContent`, {
             method: "POST",
             headers: {
-                "Content-Type": "application/json"
+                "Content-Type": "application/json",
+                "x-goog-api-key": n
             },
             body: JSON.stringify({
                 contents: [ {
@@ -806,8 +814,7 @@ const GeminiClientClass = class e {
         const n = function(e) {
             const t = stripHtmlToText(e.questionText), n = e.explanation ? stripHtmlToText(e.explanation) : "", i = e.choices.map(e => `${e.label}. ${stripHtmlToText(e.text)}${e.isCorrect ? " (CORRECT)" : ""}`).join("\n"), a = function(e) {
                 if (!e.includes("<table")) return null;
-                const t = document.createElement("div");
-                t.innerHTML = e;
+                const t = parseHtmlDocument(e);
                 const n = t.querySelectorAll("table");
                 if (0 === n.length) return null;
                 const i = [];
@@ -823,8 +830,7 @@ const GeminiClientClass = class e {
             }(e.questionText), s = (o = e.questionText, /<img\b/i.test(o) || !!e.hasImage);
             var o;
             const r = function(e) {
-                const t = document.createElement("div");
-                t.innerHTML = e;
+                const t = parseHtmlDocument(e);
                 const n = t.querySelectorAll("img"), i = [];
                 return n.forEach(e => {
                     const t = e.getAttribute("alt"), n = e.getAttribute("title"), a = e.closest("figure")?.querySelector("figcaption")?.textContent, s = a || t || n;
@@ -935,8 +941,7 @@ const GeminiClientClass = class e {
             }(t, n);
             return `${a}\n\n${function(e) {
                 const t = htmlToText(e.questionText), n = e.explanation ? htmlToText(e.explanation) : "", i = e.choices.map(e => `${e.label}. ${htmlToText(e.text)}${e.isCorrect ? " (CORRECT)" : ""}`).join("\n"), a = /<img\b/i.test(e.questionText), s = function(e) {
-                    const t = document.createElement("div");
-                    t.innerHTML = e;
+                    const t = parseHtmlDocument(e);
                     const n = t.querySelectorAll("img"), i = [];
                     return n.forEach(e => {
                         const t = e.getAttribute("alt"), n = e.getAttribute("title"), a = e.closest("figure")?.querySelector("figcaption")?.textContent, s = a || t || n;
@@ -1053,10 +1058,11 @@ const GeminiClientClass = class e {
             role: "user",
             parts: [ { text: "Follow the instructions in the system prompt." } ]
         });
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${e}:generateContent?key=${a}`, {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${e}:generateContent`, {
             method: "POST",
             headers: {
-                "Content-Type": "application/json"
+                "Content-Type": "application/json",
+                "x-goog-api-key": a
             },
             signal: o.signal,
             body: JSON.stringify({
@@ -1154,7 +1160,7 @@ const GeminiClientClass = class e {
         Array.isArray(o.extraContents) && contents.push(...o.extraContents);
         const tools = Array.isArray(o.tools) && o.tools.length > 0 ? o.tools : null,
             stream = !!o.stream && !tools,
-            url = stream ? `https://generativelanguage.googleapis.com/v1beta/models/${e}:streamGenerateContent?alt=sse&key=${a}` : `https://generativelanguage.googleapis.com/v1beta/models/${e}:generateContent?key=${a}`;
+            url = stream ? `https://generativelanguage.googleapis.com/v1beta/models/${e}:streamGenerateContent?alt=sse` : `https://generativelanguage.googleapis.com/v1beta/models/${e}:generateContent`;
         i.info("AI request", {
             model: e,
             tools: tools ? tools.length : 0,
@@ -1165,7 +1171,8 @@ const GeminiClientClass = class e {
         const response = await fetch(url, {
             method: "POST",
             headers: {
-                "Content-Type": "application/json"
+                "Content-Type": "application/json",
+                "x-goog-api-key": a
             },
             body: JSON.stringify({
                 systemInstruction: {
@@ -1549,10 +1556,11 @@ const GeminiClientClass = class e {
     }
     async testApiKey(e) {
         try {
-            const t = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL_CHAIN[0]}:generateContent?key=${e}`, {
+            const t = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL_CHAIN[0]}:generateContent`, {
                 method: "POST",
                 headers: {
-                    "Content-Type": "application/json"
+                    "Content-Type": "application/json",
+                    "x-goog-api-key": e
                 },
                 body: JSON.stringify({
                     contents: [ {

@@ -69,12 +69,13 @@ function jsonResponse(payload, status = 200) {
   };
 }
 
-// Routes every request through a handler and records the URLs it saw.
+// Routes every request through a handler and records the URL + init it saw.
 function stubFetch(handler) {
   const calls = [];
-  setGlobal('fetch', async url => {
-    calls.push(String(url));
-    return handler(String(url), calls.length);
+  setGlobal('fetch', async (url, init = {}) => {
+    const entry = { url: String(url), init };
+    calls.push(entry);
+    return handler(entry, calls.length);
   });
   return calls;
 }
@@ -108,7 +109,7 @@ const PAGE_TWO = {
   ],
 };
 
-const pagedHandler = url => (url.includes('pageToken=page-2') ? jsonResponse(PAGE_TWO) : jsonResponse(PAGE_ONE));
+const pagedHandler = entry => (entry.url.includes('pageToken=page-2') ? jsonResponse(PAGE_TWO) : jsonResponse(PAGE_ONE));
 
 test('listRemoteModels filters, strips models/, dedupes and follows one page token', async () => {
   const client = await loadClient();
@@ -121,8 +122,12 @@ test('listRemoteModels filters, strips models/, dedupes and follows one page tok
   );
   assert.equal(models.find(entry => entry.id === 'gemini-2.5-flash').displayName, 'Gemini 2.5 Flash');
   assert.equal(calls.length, 2, 'the second page is fetched through nextPageToken');
-  assert.match(calls[0], /\/v1beta\/models\?key=/);
-  assert.match(calls[1], /pageToken=page-2/);
+  assert.match(calls[0].url, /\/v1beta\/models$/);
+  assert.doesNotMatch(calls[0].url, /[?&]key=/);
+  assert.equal(calls[0].init.headers['x-goog-api-key'], API_KEY);
+  assert.match(calls[1].url, /\/v1beta\/models\?pageToken=page-2$/);
+  assert.doesNotMatch(calls[1].url, /[?&]key=/);
+  assert.equal(calls[1].init.headers['x-goog-api-key'], API_KEY);
 });
 
 test('the discovered list is cached for the session and force refetches it', async () => {
@@ -156,7 +161,7 @@ test('a 403 throws the short message and never includes the key', async () => {
 test('a network failure throws a short message without the key', async () => {
   const client = await loadClient();
   setGlobal('fetch', async () => {
-    throw new TypeError(`fetch failed for https://example.test/?key=${API_KEY}`);
+    throw new TypeError(`fetch failed for https://example.test/ (leaked ${API_KEY})`);
   });
   await assert.rejects(client.listRemoteModels(), error => {
     assert.ok(!error.message.includes(API_KEY), 'the key is not in the error');

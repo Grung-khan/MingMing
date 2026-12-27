@@ -109,7 +109,7 @@ const rateLimited = ({ headers = {}, details } = {}) =>
 const serverError = (message = 'server exploded') => jsonResponse({ error: { message } }, 500);
 
 const modelOf = call => call.url.match(/models\/([^:]+):/)[1];
-const keyOf = call => decodeURIComponent(call.url.match(/[?&]key=([^&]+)/)[1]);
+const keyOf = call => call.init.headers['x-goog-api-key'];
 
 // Records every delay the fallback loop would have slept, while sleeping none.
 function recorder() {
