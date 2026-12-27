@@ -696,6 +696,7 @@ const QbankSessionService = class QbankSessionServiceImpl {
                 }, "qbankSessionService");
             }
             this.removeAnswersFromLocalStorage(e);
+            this.cleanupSessionArtifacts(e);
             n.info("Removed session from localStorage cache", {
                 sessionId: e
             }, "qbankSessionService");
@@ -715,6 +716,38 @@ const QbankSessionService = class QbankSessionServiceImpl {
                 sessionId: e
             }, "qbankSessionService");
         } catch {}
+    }
+    removePendingAnswersForSession(e) {
+        try {
+            let changed = !1;
+            for (const [k, v] of this.pendingAnswers) if (v && v.session_id === e) {
+                this.pendingAnswers.delete(k), changed = !0;
+            }
+            if (changed) {
+                this.savePendingAnswers();
+                return;
+            }
+            const raw = this.readScoped(this.PENDING_ANSWERS_KEY);
+            if (!raw) return;
+            const obj = JSON.parse(raw);
+            let dirty = !1;
+            for (const [k, v] of Object.entries(obj)) if (v && v.session_id === e) {
+                delete obj[k], dirty = !0;
+            }
+            if (dirty) this.writeScoped(this.PENDING_ANSWERS_KEY, JSON.stringify(obj)) || n.warn("Failed to rewrite pending answers for session", {
+                sessionId: e
+            }, "qbankSessionService");
+        } catch (t) {
+            n.warn("Failed to remove pending answers for session", t, "qbankSessionService");
+        }
+    }
+    cleanupSessionArtifacts(e) {
+        // Every per-session key family this service writes (satellite keys;
+        // session-cache/active-list rows are managed by the caller).
+        i.removeItem(this.scopedCompositeKey(this.QUESTION_ORDER_KEY, e));
+        i.removeItem(this.scopedCompositeKey("qbank_session_time", e));
+        i.removeItem(this.scopedCompositeKey("usmle_exam_state", e));
+        this.removePendingAnswersForSession(e);
     }
     removeAnswerRowsForSessionsWhere(e) {
         // Per-bank reset used to rewrite the answers blob, dropping every
@@ -857,22 +890,34 @@ const QbankSessionService = class QbankSessionServiceImpl {
     async deleteSessionsForBank(e, t) {
         const s = "other" !== e ? [ e, "other" ] : [ e ];
         try {
-            const e = this.readScoped(this.SESSION_CACHE_KEY);
-            if (e) {
-                const r = JSON.parse(e), i = new Set(s);
-                let o = !1;
-                for (const [e, s] of Object.entries(r)) i.has(s.platform) && s.question_bank === t && (delete r[e],
-                o = !0);
-                o && !this.writeScoped(this.SESSION_CACHE_KEY, JSON.stringify(r)) && n.warn("Failed to rewrite sessions for bank", {
-                    bankId: t
-                }, "qbankSessionService");
+            const raw = this.readScoped(this.SESSION_CACHE_KEY);
+            if (raw) {
+                const cache = JSON.parse(raw), platforms = new Set(s);
+                const toDelete = [];
+                for (const [id, sess] of Object.entries(cache)) if (platforms.has(sess.platform) && sess.question_bank === t) toDelete.push(id);
+                if (toDelete.length > 0) {
+                    for (const id of toDelete) {
+                        this.removeAnswersFromLocalStorage(id);
+                        this.cleanupSessionArtifacts(id);
+                        delete cache[id];
+                    }
+                    this.writeScoped(this.SESSION_CACHE_KEY, JSON.stringify(cache)) || n.warn("Failed to rewrite sessions for bank", {
+                        bankId: t
+                    }, "qbankSessionService");
+                    const activeRaw = this.readScoped(this.ACTIVE_SESSIONS_KEY);
+                    if (activeRaw) {
+                        const removed = new Set(toDelete);
+                        const next = JSON.parse(activeRaw).filter(sess => !removed.has(sess.id));
+                        this.writeScoped(this.ACTIVE_SESSIONS_KEY, JSON.stringify(next)) || n.warn("Failed to rewrite active sessions for bank", {
+                            bankId: t
+                        }, "qbankSessionService");
+                    }
+                    if (this.activeSessionId && toDelete.includes(this.activeSessionId)) this.activeSessionId = null;
+                }
             }
-        } catch {}
-        // The old answers-blob block here was provably dead (its condition
-        // ended in "&& !1", so it never rewrote anything); with one row per
-        // answer there is no blob to walk, and the original behaviour —
-        // answers of deleted sessions stay until deleteSession/removeAnswers
-        // is called — is preserved.
+        } catch (err) {
+            n.warn("Failed to delete sessions for bank", err, "qbankSessionService");
+        }
     }
     invalidateProgressCache(e) {
         if (e) try {
