@@ -1901,7 +1901,7 @@ const readerContentTypeLabel = e => {
         })), 
         t && (e = e.filter(e => e.title.toLowerCase().includes(t.toLowerCase()) || e.author.toLowerCase().includes(t.toLowerCase()) || e.category.toLowerCase().includes(t.toLowerCase()) || e.description.toLowerCase().includes(t.toLowerCase()))), 
         [ ...e ].sort((e, t) => t.popularity - e.popularity);
-    }, [ D, t, c, l, he, u ]), ge = e => {
+    }, [ D, t, c, l, he, u ]), openReaderFor = e => {
         if (y(e), e._isVisualDX) re(!0); else {
             if (T(e) && e._databaseConfig) {
                 const t = e._databaseConfig;
@@ -1914,6 +1914,9 @@ const readerContentTypeLabel = e => {
     };
     // Quick Resume from Home: open the library straight into its reader; the
     // reader itself reopens the last article (LAST_OPENED_ARTICLE).
+    // Route through the same adapter-aware resolver as the click path so a
+    // quick-resumed drug-reference/topic-screen library lands on its own home
+    // screen, not the generic article reader.
     const quickResumeOpened = s.useRef(!1);
     s.useEffect(() => {
         if (quickResumeOpened.current || !initialLibraryId || !D.length) return;
@@ -1921,10 +1924,7 @@ const readerContentTypeLabel = e => {
         if (!item) return;
         quickResumeOpened.current = !0;
         onQuickResumeConsumed && onQuickResumeConsumed();
-        const config = item._databaseConfig;
-        const adapter = String(config && (config.manifest && config.manifest.adapter || config.adapter || config.platform) || "").toLowerCase();
-        if (!config || "visualdx" === adapter) ge(item);
-        else y(item), h(!0);
+        openReaderFor(item);
     }, [ D, initialLibraryId ]);
     const fe = (e, t) => {
         v(e), h(!0);
@@ -2125,7 +2125,7 @@ const readerContentTypeLabel = e => {
                         className: "mm-tab-grid mm-tab-grid-library",
                         children: pe.map(e => r.jsx(We, {
                             item: e,
-                            onOpen: ge
+                            onOpen: openReaderFor
                         }, e.id))
                     }) ]
                 })
