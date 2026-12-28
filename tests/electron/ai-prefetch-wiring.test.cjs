@@ -256,7 +256,7 @@ test('disk persistence reacts to the setting, retries a failed read and reports 
   // remount the session.
   assert.match(hook, /const \[persistenceEnabled, setPersistenceEnabled\] = i\.useState\(\(\) => geminiClient\.getSettings\(\)\.persistExplanations === !0\)/);
   assert.match(hook, /const sync = \(\) => setPersistenceEnabled\(geminiClient\.getSettings\(\)\.persistExplanations === !0\);/);
-  assert.match(hook, /setInterval\(sync, 1000\)/);
+  assert.match(hook, /const unsubscribe = subscribeAiSettingsPoll\(sync\);/, 're-reads via the shared AI-settings poller');
   assert.match(hook, /globalThis\.addEventListener\?\.\("focus", sync\)/);
 
   // Load when turned on mid-session, and retry on the next question/toggle.

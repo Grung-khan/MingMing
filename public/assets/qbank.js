@@ -1391,6 +1391,33 @@ function qbankOnlineSourcesEnabled() {
     return geminiClient.getSettings().onlineSources === !0 && isAiLibraryAvailable();
 }
 
+// WHY(shared poll): the AI settings store is non-reactive - getSettings()
+// re-reads localStorage and saveSettings() emits no event, and the
+// cross-document "storage" event never fires in the document that wrote.
+// Settings is a same-window modal over a still-mounted qbank screen, so a
+// toggle there signals neither a remount nor a window focus. The hooks below
+// that mirror one setting therefore share this single ref-counted 1s poller
+// (previously one interval per hook, at 1s/2s/3s) and keep their focus
+// fast-paths; an unchanged value bails out in React, so an idle tick costs
+// only the settings re-read. A throwing subscriber must not starve the rest,
+// which independent intervals guaranteed before.
+let aiSettingsPollSubs = null, aiSettingsPollTimer = null;
+function subscribeAiSettingsPoll(sync) {
+    aiSettingsPollSubs || (aiSettingsPollSubs = new Set());
+    aiSettingsPollSubs.add(sync);
+    aiSettingsPollTimer || (aiSettingsPollTimer = setInterval(() => {
+        aiSettingsPollSubs.forEach(fn => {
+            try { fn(); } catch {}
+        });
+    }, 1000));
+    return () => {
+        aiSettingsPollSubs.delete(sync);
+        if (0 === aiSettingsPollSubs.size && aiSettingsPollTimer) {
+            clearInterval(aiSettingsPollTimer), aiSettingsPollTimer = null;
+        }
+    };
+}
+
 // One confined online session per enabled span, shared by the whole chat. The
 // setting is re-read on an interval and on window focus (Settings is a modal,
 // so the screen is never remounted), but the session object is rebuilt only
@@ -1407,18 +1434,19 @@ function useQbankOnlineSession(scopeKey) {
         setOnlineKey(readOnlineKey());
     }, [ scopeKey ]);
     // Settings are not reactive and the Settings modal does not remount this
-    // screen: poll the toggle and re-read it when the window regains focus.
-    // An unchanged value is returned as-is, so React bails out of the update
-    // and the session keyed below is reused; only a flip rebuilds it.
+    // screen: share the AI-settings poll (subscribeAiSettingsPoll) and re-read
+    // it when the window regains focus. An unchanged value is returned as-is,
+    // so React bails out of the update and the session keyed below is reused;
+    // only a flip rebuilds it.
     i.useEffect(() => {
         const sync = () => setOnlineKey(current => {
             const next = readOnlineKey();
             return next === current ? current : next;
         });
-        const timer = setInterval(sync, 2e3);
+        const unsubscribe = subscribeAiSettingsPoll(sync);
         window.addEventListener("focus", sync);
         return () => {
-            clearInterval(timer);
+            unsubscribe();
             window.removeEventListener("focus", sync);
         };
     }, []);
@@ -1898,14 +1926,15 @@ function useAiExplanation({ context: context, bankKey: bankKey, dbId: dbId, refe
     i.useEffect(() => () => {
         abortRef.current && abortRef.current.abort();
     }, []);
-    // The setting can change while the session stays mounted, so it is polled
-    // (and re-read when the window regains focus) instead of captured once.
+    // The setting can change while the session stays mounted, so it shares the
+    // AI-settings poll (subscribeAiSettingsPoll) and is re-read when the window
+    // regains focus, instead of being captured once.
     i.useEffect(() => {
         const sync = () => setPersistenceEnabled(geminiClient.getSettings().persistExplanations === !0);
-        const timer = setInterval(sync, 1000);
+        const unsubscribe = subscribeAiSettingsPoll(sync);
         globalThis.addEventListener?.("focus", sync);
         return () => {
-            clearInterval(timer);
+            unsubscribe();
             globalThis.removeEventListener?.("focus", sync);
         };
     }, []);
@@ -2546,10 +2575,7 @@ function useAIWalkthroughController(options) {
         return () => clearInterval(pollTimer);
     }, [ isLoading, showWalkthrough, aiSteps ]), i.useEffect(() => {
         setIsAIAvailable(geminiClient.isAvailable());
-        const availabilityTimer = setInterval(() => {
-            setIsAIAvailable(geminiClient.isAvailable());
-        }, 3e3);
-        return () => clearInterval(availabilityTimer);
+        return subscribeAiSettingsPoll(() => setIsAIAvailable(geminiClient.isAvailable()));
     }, []), i.useEffect(() => {
         !function() {
             if (aiHighlightStylesInjected) return;

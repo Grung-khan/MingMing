@@ -111,9 +111,9 @@ test('AI availability starts from the client and the poll refreshes it', () => {
     'the chat machine'
   );
   assert.equal(
-    (src.match(/setInterval\(\(\) => \{\s*setIsAIAvailable\(geminiClient\.isAvailable\(\)\);\s*\}, 3e3\)/g) || []).length,
+    (src.match(/return subscribeAiSettingsPoll\(\(\) => setIsAIAvailable\(geminiClient\.isAvailable\(\)\)\);/g) || []).length,
     1,
-    'the walkthrough 3s refresh stays'
+    'the walkthrough availability refresh rides the shared AI-settings poller'
   );
   assert.equal(
     (chat.match(/setInterval\(\(\) => \{\s*setIsAIAvailable\(client\.isAvailable\(\)\);\s*\}, 3e3\)/g) || []).length,

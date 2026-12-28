@@ -519,9 +519,9 @@ test('the online setting is re-read on an interval and on focus, without a quest
     assert.match(body, /const sync = \(\) => setOnlineKey\(current => \{/);
     assert.match(body, /const next = readOnlineKey\(\);/);
     assert.match(body, /return next === current \? current : next;/, 'an unchanged value keeps the state, so nothing re-renders');
-    assert.match(body, /const timer = setInterval\(sync, 2e3\);/, 'polled while the screen is mounted');
+    assert.match(body, /const unsubscribe = subscribeAiSettingsPoll\(sync\);/, 'polled while the screen is mounted (shared AI-settings poller)');
     assert.match(body, /window\.addEventListener\("focus", sync\);/, 'and re-read when Settings closes back to the window');
-    assert.match(body, /clearInterval\(timer\);/);
+    assert.match(body, /unsubscribe\(\);/);
     assert.match(body, /window\.removeEventListener\("focus", sync\);/);
 });
 

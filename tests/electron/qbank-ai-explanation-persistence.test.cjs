@@ -29,7 +29,7 @@ test('persistence is re-read while the session stays mounted', () => {
 
     assert.match(hook, /const \[persistenceEnabled, setPersistenceEnabled\] = i\.useState/);
     assert.match(hook, /const sync = \(\) => setPersistenceEnabled\(geminiClient\.getSettings\(\)\.persistExplanations === !0\);/);
-    assert.match(hook, /setInterval\(sync, 1000\)/);
+    assert.match(hook, /const unsubscribe = subscribeAiSettingsPoll\(sync\);/, 're-reads via the shared AI-settings poller');
     assert.match(hook, /globalThis\.addEventListener\?\.\("focus", sync\)/);
     assert.match(hook, /globalThis\.removeEventListener\?\.\("focus", sync\)/);
     // The load itself re-reads the setting instead of trusting a stale tick.
