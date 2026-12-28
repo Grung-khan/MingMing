@@ -136,6 +136,7 @@ public/assets/*-[A-Z0-9]*.js
 !public/assets/local-storage-service.js
 !public/assets/platform-keys.js
 !public/assets/resource-event-emitter.js
+!public/assets/resource-event-queue.js
 !public/assets/runtime-bridge.js
 !public/assets/runtime-tauri.js
 !public/assets/session-services.js

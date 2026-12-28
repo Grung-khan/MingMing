@@ -112,23 +112,28 @@ import { isValidUserId as Wr, parseUserIdFromJson as Vr, getUserId as Gr, getPro
 
 import { ResourceEventEmitter as us, resourceEventEmitter as ms } from "./resource-event-emitter.js";
 
-// Event replay for late listeners — caches resourceDeleted events and
+// Event replay for late listeners — queues resourceDeleted events and
 // replays them to callbacks registered after emission. Migrated
 // from fix_myqbanks.js patchCoreModules() (F6); downloadComplete replay
-// dropped with the download pipeline.
-const __pendingEvents = [];
+// dropped with the download pipeline. Bounded/compacted (latest per
+// resource+type, capped) in resource-event-queue.js; queued deletes for
+// resources back in the catalog are pruned on catalogRefreshed.
+import { ResourceEventQueue } from "./resource-event-queue.js";
+const __pendingEvents = new ResourceEventQueue();
 const originalMsOn = ms.on.bind(ms);
 const originalMsEmit = ms.emit.bind(ms);
 ms.emit = function(event) {
     if (event && event.type === "resourceDeleted") {
-        __pendingEvents.push(event);
+        __pendingEvents.enqueue(event);
+    } else if (event && event.type === "catalogRefreshed") {
+        __pendingEvents.prunePresent(event.data && event.data.newResources);
     }
     return originalMsEmit(event);
 };
 ms.on = function(type, callback) {
     const unsub = originalMsOn(type, callback);
     if (type === "resourceDeleted") {
-        for (const event of __pendingEvents) {
+        for (const event of __pendingEvents.replay(type)) {
             if (event.type === type && event.resourceId) {
                 try { callback(event); } catch (e) {}
             }
