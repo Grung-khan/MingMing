@@ -117,7 +117,7 @@ const HomeScreen = React.memo(({onStartSetup: onStartSetup, onQuickResume: onQui
         }) ]
     });
     return jsxRuntime.jsx("div", {
-        className: "flex flex-col items-center justify-start flex-1 w-full px-3 sm:px-4 md:px-6 lg:px-8 pt-1 pb-2 sm:pt-2 sm:pb-3 md:pt-3 md:pb-4 relative bg-[var(--bg-primary)] text-[var(--text-primary)]",
+        className: "mm-home-screen flex flex-col items-center justify-start flex-1 w-full px-3 sm:px-4 md:px-6 lg:px-8 pt-1 pb-2 sm:pt-2 sm:pb-3 md:pt-3 md:pb-4 relative bg-[var(--bg-primary)] text-[var(--text-primary)]",
         children: [ jsxRuntime.jsx("div", {
             className: "absolute inset-0 pointer-events-none opacity-10 sm:opacity-15",
             children: jsxRuntime.jsx("div", {
@@ -140,7 +140,7 @@ const HomeScreen = React.memo(({onStartSetup: onStartSetup, onQuickResume: onQui
         }), jsxRuntime.jsx("div", {
             className: "home-card-grid w-full max-w-6xl grid gap-3 sm:gap-4 md:gap-5 lg:gap-6 animate-scale-in relative z-10 px-1 sm:px-2 md:px-4",
             style: {
-                gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))"
+                gridTemplateColumns: "repeat(auto-fill, minmax(min(280px, 100%), 1fr))"
             },
             children: [ quickResumeCard, homeCards.map((card, index) => {
                 return jsxRuntime.jsx("div", {

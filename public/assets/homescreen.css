@@ -5,6 +5,8 @@
   font-weight:700;
   line-height:1.2;
   text-align:center !important;
+  padding-top:8px !important;
+  margin-bottom:0 !important;
 }
 .mm-greeting-name {
   background:linear-gradient(135deg, var(--accent-primary), #FFB74D);
@@ -48,11 +50,6 @@
     transform:translateY(0);
   }
 }
-/*Greeting heading - minimal top padding*/
-.mm-greeting {
-  padding-top:8px !important;
-  margin-bottom:0 !important;
-}
 @media (max-width: 640px) {
   .mm-greeting {
     padding-top:30px !important;
@@ -67,6 +64,8 @@
 .home-card-grid {
   flex:1 1 auto !important;
   align-self:stretch !important;
+  align-items:stretch !important;
+  gap:16px !important;
   width:100% !important;
   max-width:720px !important;
   margin:0 auto !important;
@@ -78,62 +77,32 @@
     padding:20px 24px 32px !important;
   }
 }
-/*Glassmorphism cards - fixed dimensions*/
+/*Card inner layout - content-driven height; surface styling is owned by the
+  later runtime patch layer, which already overrides every surface and
+  fixed-height declaration that used to be duplicated here.*/
 .home-card-grid > div > div {
   position:relative;
   overflow:hidden;
-  border-radius:20px;
   padding:20px;
-  height:160px !important;
-  max-height:160px !important;
-  min-height:160px !important;
   display:flex;
   flex-direction:column;
   cursor:pointer;
   user-select:none;
   -webkit-tap-highlight-color:transparent;
-  background:var(--card-bg, rgba(22, 27, 34, 0.55));
-  backdrop-filter:blur(12px);
-  -webkit-backdrop-filter:blur(12px);
-  border:none !important;
-  box-shadow:0 4px 12px rgba(0, 0, 0, 0.08) !important;
-  transition:transform 200ms ease-out, box-shadow 200ms ease-out;
-  animation:mm-card-enter 400ms ease-out both;
   flex-shrink:0 !important;
 }
 @media (max-width: 640px) {
   .home-card-grid > div > div {
-    height:130px !important;
-    max-height:130px !important;
-    min-height:130px !important;
     padding:16px;
-  }
-}
-@keyframes mm-card-enter {
-  from {
-    opacity:0;
-    transform:scale(0.95) translateY(12px);
-  }
-  to {
-    opacity:1;
-    transform:scale(1) translateY(0);
   }
 }
 /*Card icon container*/
 /*Card title*/
 /*Card description*/
 /*Card chevron*/
-/*Card grid layout*/
-.home-card-grid {
-  gap:16px !important;
-  width:100% !important;
-  max-width:720px !important;
-  margin:0 auto !important;
-  align-items:stretch !important;
-}
 /*Card stagger delays*/
 /*Center app name in toolbar*/
-h1[class*="font-black"][class*="tracking-tighter"] {
+.mm-home-screen h1[class*="font-black"][class*="tracking-tighter"] {
   position:absolute !important;
   left:50% !important;
   transform:translateX(-50%) !important;
@@ -145,21 +114,21 @@ h1[class*="font-black"][class*="tracking-tighter"] {
   text-align:center !important;
 }
 @media (max-width: 640px) {
-  h1[class*="font-black"][class*="tracking-tighter"] {
+  .mm-home-screen h1[class*="font-black"][class*="tracking-tighter"] {
     font-size:2.1rem !important;
   }
 }
 /*Settings gear icon*/
-button[class*="hover:scale-105"] {
+.mm-home-screen button[class*="hover:scale-105"] {
   gap:0.5rem !important;
 }
-button[class*="hover:scale-105"] img[alt="Settings"] {
+.mm-home-screen button[class*="hover:scale-105"] img[alt="Settings"] {
   width:28px !important;
   height:28px !important;
   font-size:28px !important;
 }
 @media (min-width: 640px) {
-  h1[class*="font-black"][class*="tracking-tighter"] {
+  .mm-home-screen h1[class*="font-black"][class*="tracking-tighter"] {
     font-size:2rem !important;
   }
 }
