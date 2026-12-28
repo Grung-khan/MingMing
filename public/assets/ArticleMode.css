@@ -34,10 +34,10 @@
   word-wrap:break-word;
   overflow-wrap:anywhere;
 }
-/*Highlights keep their inline background and always paint their text black,
-   like every other highlight surface in the app.*/
+/*Highlights keep their inline background and always paint their text with the
+   shared highlight ink token, like every other highlight surface in the app.*/
 .lexi-drug-content mark[data-highlight] {
-  color:#000 !important;
+  color:var(--mm-ai-highlight-fg) !important;
 }
 /*Neutralise inline colours from the source database at zero specificity, so the
    semantic Lexi rules below (headings, links, tables, code…) still win. Never
@@ -252,7 +252,7 @@
   .lexi-drug-content {
     font-size:.95rem;
     line-height:1.7;
-    padding:0 !important;
+    padding:0;
   }
   .lexi-drug-content h1 {
     font-size:1.25rem;

@@ -18,30 +18,26 @@
      positive success / high-yield state
      mark     reader emphasis marker (search or emphasis, NOT a user highlight)
      nav-target current scroll target in the navigation rail */
-  --reader-callout-border:#c7daf8;
-  --reader-callout-bg:linear-gradient(180deg,#eef5ff,#e4eefc);
-  --reader-callout-text:#325b93;
-  --reader-positive:#00897b;
+  --reader-callout-border:color-mix(in srgb, var(--accent-primary) 40%, var(--reader-border-color));
+  --reader-callout-bg:color-mix(in srgb, var(--accent-primary) 12%, var(--reader-bg-secondary));
+  --reader-callout-text:var(--content-link);
+  --reader-positive:var(--correct);
   --reader-positive-soft:color-mix(in srgb, var(--reader-positive) 6%, transparent);
   --reader-positive-muted:color-mix(in srgb, var(--reader-positive) 12%, transparent);
   --reader-positive-border:color-mix(in srgb, var(--reader-positive) 45%, transparent);
-  --reader-mark-bg:#fff59d;
-  --reader-mark-text:#000;
+  --reader-mark-bg:var(--mm-ai-highlight-bg);
+  --reader-mark-text:var(--mm-ai-highlight-fg);
   --reader-nav-target:var(--accent-success, #22c55e);
   --font-serif:"Merriweather", "Georgia", "Cambria", "Times New Roman", serif;
   --font-sans:"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", sans-serif;
   --font-mono:"SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
-  background-color:var(--reader-bg-primary) !important;
-  color:var(--reader-text-primary) !important;
+  background-color:var(--reader-bg-primary);
+  color:var(--reader-text-primary);
 }
-/* The reader applies its colour theme to the content area itself. */
-.article-content-area.theme-dark {
-  --reader-callout-border:#60a5fa47;
-  --reader-callout-bg:linear-gradient(180deg,#1e40af2e,#1e293bb8);
-  --reader-callout-text:#dbeafe;
-  --reader-mark-bg:#fff59d4d;
-  --reader-mark-text:#fff;
-}
+/* Callout and mark colours derive from the app tokens above, so they follow
+   the surface in every reader appearance; no per-appearance override block
+   is needed (the old theme-dark overrides pinned light values that broke
+   contrast when the reader appearance and the app theme disagreed). */
 .article-header {
   padding:24px 24px 8px;
   max-width:none;
@@ -74,12 +70,12 @@
   font-size:1.05rem;
   line-height:1.7;
   color:var(--reader-text-primary);
-  background-color:transparent !important;
+  background-color:transparent;
   padding:8px 24px 48px;
-  max-width:none !important;
+  max-width:none;
   width:100%;
-  margin:0 !important;
-  box-sizing:border-box !important;
+  margin:0;
+  box-sizing:border-box;
   -webkit-font-smoothing:antialiased;
   -moz-osx-font-smoothing:grayscale;
   text-rendering:optimizeLegibility;
@@ -350,14 +346,14 @@
   border-radius:0 8px 8px 0;
 }
 .highlighted-text {
-  background-color:var(--highlight-bg);
+  background-color:var(--highlight-bg, var(--mm-ai-highlight-bg));
   border-radius:2px;
   padding:2px 0;
   box-decoration-break:clone;
   -webkit-box-decoration-break:clone;
 }
 .article-content-area mark[data-highlight] {
-  color:#000;
+  color:var(--mm-ai-highlight-fg);
   font-weight:inherit;
   border-radius:2px;
   padding:2px 0;
@@ -366,7 +362,7 @@
   display:inline;
 }
 .article-content-area mark[data-highlight]:not([style*=background-color]) {
-  background-color:var(--highlight-bg, #fff59d);
+  background-color:var(--highlight-bg, var(--mm-ai-highlight-bg));
 }
 @media (max-width:768px) {
   .article-title {
@@ -389,10 +385,10 @@
   color:var(--reader-text-primary) !important;
 }
 .article-content-area mark:not([style*=background-color]) {
-  background-color:var(--highlight-bg, #fff59d);
+  background-color:var(--highlight-bg, var(--mm-ai-highlight-bg));
 }
 .article-content-area mark {
-  color:#000;
+  color:var(--mm-ai-highlight-fg);
 }
 .article-content-area [style*=background]:not(mark[data-highlight]) {
   background-color:transparent !important;
@@ -454,7 +450,7 @@
 }
 /* AMBOSS-only callout extras; the shared base lives with .mm-callout below. */
 .article-content-area .amboss-callout {
-  box-shadow:inset 0 1px #ffffffbf;
+  box-shadow:inset 0 1px color-mix(in srgb, var(--reader-bg-primary) 75%, transparent);
 }
 .article-content-area .amboss-callout:before {
   content:"";
@@ -593,11 +589,11 @@
   margin:.75em auto 0;
   max-width:680px;
   padding:.75em 1em;
-  border-left:3px solid var(--reader-accent-primary, #3b82f6);
-  background-color:var(--reader-bg-secondary, rgba(0, 0, 0, .04));
+  border-left:3px solid var(--reader-accent-primary);
+  background-color:var(--reader-bg-secondary);
   border-radius:0 6px 6px 0;
   font-size:.82rem;
-  color:var(--reader-text-secondary, #4b5563);
+  color:var(--reader-text-secondary);
   line-height:1.55;
 }
 .article-content-area .amboss-caption-title {
@@ -605,7 +601,7 @@
   font-weight:700;
   font-size:.88rem;
   margin-bottom:.35em;
-  color:var(--reader-text-primary, #111827);
+  color:var(--reader-text-primary);
 }
 .article-content-area .amboss-caption-desc {
   display:block;
@@ -622,7 +618,7 @@
   font-style:italic;
 }
 .theme-dark .article-content-area .amboss-image-caption {
-  background-color:#ffffff0a;
+  background-color:color-mix(in srgb, var(--reader-text-primary) 4%, transparent);
 }
 .amboss-toggle-bar {
   display:flex;
