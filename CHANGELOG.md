@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+---
+
+## [0.16.2] - 2026-12-28
+
 ### Security
 
 - Renderer filesystem access is confined: media/database reads can only reach files inside the app's content roots (path traversal and symlink escapes rejected), raw arbitrary read/list/write/delete commands were removed, chunked imports have a total-size cap with startup cleanup, and the external-link opener only accepts http/https URLs.
@@ -30,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - Memory hygiene: the resource-event replay queue is bounded and pruned when resources reappear, the image cache has a byte budget with revoke-on-replace and a real `dispose()`, and the keyboard caret has a proper destroy/disable lifecycle (its observer keeps running no longer).
 - AI settings observation in question sessions consolidated from three interval pollers into one shared ref-counted poller (same behaviour, less wake-up churn).
 - Removed dead surface: two unused Tauri commands, six unused exports, dead npm scripts, and the misspelled gate `--skip taurlint` key (now `--skip tauri-lint`).
+- Page colours in session/article side settings are now filtered by app-theme category: light app themes offer only whitish page colours, dark app themes only dark page colours (plus the follow-app option in both). A stored colour from the other category falls back to follow-app until you pick again — switching themes back restores it.
 
 ### Fixed
 
@@ -42,6 +47,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - Rate-limit handling: selecting an API key no longer clears all cooldowns when every key is limited; existing retry/cooldown machinery governs waiting.
 - Online sources: result budgets charge the serialized payload actually sent (previously title-text only, so caps were undercounted), NCBI metadata is delimited as untrusted data, and abort signals now abandon in-flight online results instead of applying them.
 - AI cache: clearing is scoped to one bank across memory and disk consistently (previously disk/memory could diverge or clear different banks), dead legacy walkthrough bulk APIs were pruned, and sidecar compaction no longer double-counts dropped rows (well-formed legacy rows were verified preserved).
+- AI pane toolbar: the grounding and prefetch buttons no longer render as solid white blocks (icon and fill shared one accent token — white-on-white in modern-dark, blue-on-blue in classic dark); both now share the standard ghost/tinted icon-button treatment at a consistent size. The chat entry field border and disabled send button are visible again, and toolbar/composer controls gained proper focus rings.
+- Homescreen cards: equal heights within a row, Quick Resume promoted above the card grid as a centered hero row that expands horizontally when both an article and a bank resume exist, and themed corner radii/shadows restored on cards after the stylesheet reconciliation.
+
+### Downloads
+
+| Platform | File | Download |
+|---|---|---|
+| Android | `MingMing-0.16.2.apk` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.16.2/MingMing-0.16.2.apk) |
+| Windows | `MingMing_0.16.2_x64-setup.exe` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.16.2/MingMing_0.16.2_x64-setup.exe) |
+| Linux (deb) | `MingMing_0.16.2_amd64.deb` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.16.2/MingMing_0.16.2_amd64.deb) |
+| Linux (rpm) | `MingMing-0.16.2-1.x86_64.rpm` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.16.2/MingMing-0.16.2-1.x86_64.rpm) |
+| Linux arm64 (deb) | `MingMing_0.16.2_arm64.deb` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/v0.16.2/MingMing_0.16.2_arm64.deb) |
 
 ---
 
