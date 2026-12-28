@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [0.16.2] - 2026-12-28
 
+> ⚠️ **Before updating, export a backup of your progress** (Settings → Data export), and keep the exported file somewhere safe until you've used this release for a while. This release changes how session progress is stored internally (elapsed time and exam state now live in their own scoped records, migrated automatically from the old format) and tightens how unrecognized resources are handled (a resource without a manifest or a recognizable legacy shape now refuses to open instead of being guessed). Your existing progress migrates in place and nothing is deleted by the update itself — but if anything looks missing after updating, restore from your backup and let us know what happened.
+
 ### Security
 
 - Renderer filesystem access is confined: media/database reads can only reach files inside the app's content roots (path traversal and symlink escapes rejected), raw arbitrary read/list/write/delete commands were removed, chunked imports have a total-size cap with startup cleanup, and the external-link opener only accepts http/https URLs.
