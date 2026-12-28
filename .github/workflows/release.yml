@@ -10,7 +10,29 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build vendor bundles
+        run: npm run build-vendor
+
+      - name: Run gate
+        run: npm run gate
+
   linux-arm64:
+    needs: gate
     runs-on: ubuntu-24.04-arm
     steps:
       - name: Checkout
@@ -55,7 +77,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: linux-arm64
+    needs: [gate, linux-arm64]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
