@@ -70,7 +70,7 @@ test('the composer keeps the content pad and clips sideways overflow', () => {
   const mount = src.slice(start, src.indexOf('mm-ai-composer-row', start));
   assert.match(mount, /paddingInline: "var\(--mm-exp-pad\)"/);
   assert.doesNotMatch(mount, /backgroundColor: "var\(--mm-exp-surface\)"/, 'the strip paints no surface');
-  assert.match(src, /mm-ai-composer-field[^"]*rounded-lg border[\s\S]{0,200}backgroundColor: "var\(--mm-exp-surface\)"/, 'the field is the elevated surface');
+  assert.match(src, /mm-ai-composer-field[^"]*rounded-lg border[\s\S]{0,400}backgroundColor: "var\(--mm-exp-surface\)"/, 'the field is the elevated surface');
 });
 
 test('the Explanation tab content uses the same pad as the AI tab', () => {

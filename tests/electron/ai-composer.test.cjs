@@ -264,7 +264,7 @@ test('source: the field is the one elevated surface and owns the send button', (
 
     // The field carries the border and the surface, like the qbank composer.
     const field = source.slice(source.indexOf('mm-ai-composer-field'), source.indexOf('mm-ai-composer-input'));
-    assert.match(field, /borderColor: "var\(--mm-exp-border\)"/);
+    assert.match(field, /borderColor: "color-mix\(in srgb, var\(--mm-exp-border\) 55%, var\(--mm-exp-fg\) 45%\)"/);
     assert.match(field, /backgroundColor: "var\(--mm-exp-surface\)"/);
 
     // The textarea is edge-to-edge inside the field and clears the button.

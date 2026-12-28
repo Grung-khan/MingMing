@@ -932,7 +932,7 @@ export function AiComposer({ value, onChange, onSend, onStop, isLoading, disable
                         className: "mm-ai-composer-field relative flex flex-1 items-center min-w-[120px] rounded-lg border",
                         style: {
                             minHeight: "38px",
-                            borderColor: "var(--mm-exp-border)",
+                            borderColor: "color-mix(in srgb, var(--mm-exp-border) 55%, var(--mm-exp-fg) 45%)",
                             backgroundColor: "var(--mm-exp-surface)"
                         },
                         children: [
@@ -1009,7 +1009,7 @@ export function AiComposer({ value, onChange, onSend, onStop, isLoading, disable
                                         transform: "translateY(-50%)",
                                         width: "32px",
                                         height: "32px",
-                                        background: canSend ? "var(--mm-exp-accent)" : "var(--mm-exp-surface)",
+                                        background: canSend ? "var(--mm-exp-accent)" : "color-mix(in srgb, var(--mm-exp-fg) 10%, var(--mm-exp-surface))",
                                         color: canSend ? "var(--mm-exp-accent-ink, var(--mm-accent-ink, #fff))" : "var(--mm-exp-muted)",
                                         cursor: canSend ? "pointer" : "default"
                                     },

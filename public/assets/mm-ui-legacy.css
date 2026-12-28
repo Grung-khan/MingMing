@@ -4961,6 +4961,23 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 .mm-ai-tab-action,
 .mm-ai-library-power {
   background: transparent;
+  /* One chrome for every AI-pane icon button: a transparent 1px border is
+     reserved at rest so the active state's border never shifts the box, and
+     the radius is the shared control token in every theme family. The box
+     is fixed by the 32px rules below (never stretched by the flex row);
+     .mm-ai-tab-action keeps min-width only because reader-pane text
+     buttons ("Clear") share the class and must stay content-sized. */
+  border: 1px solid transparent;
+  border-radius: var(--mm-radius-control, 8px);
+  align-self: center;
+  flex-shrink: 0;
+}
+.mm-ai-library-power {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
 }
 /* Icon-only tab actions keep a 32px touch target at every width. */
 .mm-ai-tab-action {
@@ -4976,8 +4993,31 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 .mm-ai-library-power:not([data-library-active='true']):hover:not(:disabled) {
   background: color-mix(in srgb, var(--mm-exp-fg) 10%, transparent);
 }
+/* Engaged toggles (prefetch, library grounding) share one recipe: an accent
+   tint plus a stronger accent border, with the pane foreground as the icon
+   colour. The former solid accent fill rendered as a blank white square in
+   modern-dark (its accent is near-white) and, on the grounding button, the
+   icon was painted in the same accent colour as its fill. aria-pressed
+   (prefetch) and data-library-active (grounding) carry the state. */
+.mm-ai-tab-action[aria-pressed='true']:hover:not(:disabled),
+.mm-ai-library-power[data-library-active='true']:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--mm-exp-accent) 28%, transparent);
+}
+/* Same foreground ring recipe as .mm-explanation-tab:focus-visible and
+   .mm-ai-diagnostics-summary:focus-visible. */
+.mm-ai-tab-action:focus-visible,
+.mm-ai-library-power:focus-visible,
+.mm-ai-composer-action:focus-visible,
+.mm-ai-suggestion:focus-visible,
+.mm-ai-mini-action:focus-visible {
+  outline: 2px solid var(--mm-exp-fg);
+  outline-offset: 2px;
+}
 .mm-ai-composer-input {
   max-height: 6rem;
+  /* The textarea sets no line-height of its own; pin one so single-line text
+     sits at a predictable height inside the centred field in every theme. */
+  line-height: 1.4;
 }
 .mm-ai-composer-input::placeholder {
   color: var(--mm-exp-muted);
@@ -5028,12 +5068,14 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
   background: var(--nav-bg, var(--bg-secondary));
   color: var(--text-primary);
 }
-/* The active library toggle is a filled accent control, not accent text: the
-   accent alone is 2.7:1 on the light surface, but the pair with its ink is
-   covered by the contrast matrix. */
-.mm-ai-library-power[data-library-active='true'] {
-  color: var(--mm-exp-accent-ink);
-  background: var(--mm-exp-accent);
+/* The active library toggle shares the prefetch recipe above: accent tint
+   and border, pane-foreground icon. A solid accent fill is near-white in
+   modern-dark and read as a blank square there. */
+.mm-ai-library-power[data-library-active='true'],
+.mm-ai-tab-action[aria-pressed='true'] {
+  color: var(--mm-exp-fg);
+  background: color-mix(in srgb, var(--mm-exp-accent) 18%, transparent);
+  border-color: color-mix(in srgb, var(--mm-exp-accent) 55%, transparent);
 }
 .mm-ai-library-power[data-library-active='false'] {
   color: var(--mm-exp-muted);

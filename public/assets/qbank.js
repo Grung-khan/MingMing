@@ -4133,7 +4133,7 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                     className: "mm-ai-composer-field relative flex flex-1 items-center min-w-[120px] rounded-lg border",
                     style: {
                         minHeight: "36px",
-                        borderColor: "var(--mm-exp-border)",
+                        borderColor: "color-mix(in srgb, var(--mm-exp-border) 55%, var(--mm-exp-fg) 45%)",
                         backgroundColor: "var(--mm-exp-surface)"
                     },
                     children: [ s.jsx("textarea", {
@@ -4211,7 +4211,7 @@ function AiTabContent({messages: chatMessages = [], isLoading: isLoading = !1, e
                             transform: "translateY(-50%)",
                             width: "32px",
                             height: "32px",
-                            background: draft.trim() && !isLoading && !libraryBusy && isAIAvailable ? "var(--mm-exp-accent)" : "var(--mm-exp-surface)",
+                            background: draft.trim() && !isLoading && !libraryBusy && isAIAvailable ? "var(--mm-exp-accent)" : "color-mix(in srgb, var(--mm-exp-fg) 10%, var(--mm-exp-surface))",
                             color: draft.trim() && !isLoading && !libraryBusy && isAIAvailable ? "var(--mm-exp-accent-ink, var(--primary-foreground, #fff))" : "var(--mm-exp-muted)",
                             cursor: draft.trim() && !isLoading && !libraryBusy && isAIAvailable ? "pointer" : "default"
                         },
@@ -4273,11 +4273,8 @@ function AiTabActions({messages: messages = [], isAIAvailable: isAIAvailable = !
             "aria-label": "Always use AI explanation for this bank",
             title: "Always use AI explanation for this bank",
             className: "mm-ai-tab-action inline-flex items-center justify-center w-8 h-8 rounded-lg transition-colors disabled:opacity-40",
-            style: prefetchEnabled ? {
-                background: "var(--mm-exp-accent)",
-                color: "var(--mm-exp-accent-ink, var(--primary-foreground, #fff))"
-            } : {
-                color: "var(--mm-exp-muted)"
+            style: {
+                color: prefetchEnabled ? "var(--mm-exp-fg)" : "var(--mm-exp-muted)"
             },
             children: [ s.jsx(SparkleIcon, {
                 className: "w-4 h-4"
@@ -4364,11 +4361,11 @@ function AiTabActions({messages: messages = [], isAIAvailable: isAIAvailable = !
                 className: "mm-ai-library-power inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md transition-colors disabled:opacity-40",
                 "data-library-active": libraryActive,
                 style: {
-                    color: libraryActive ? "var(--mm-exp-accent)" : "var(--mm-exp-muted)"
+                    color: libraryActive ? "var(--mm-exp-fg)" : "var(--mm-exp-muted)"
                 },
                 title: libraryActive ? "Library grounding on" : "Library grounding off",
                 children: [ s.jsx("svg", {
-                    className: "w-3.5 h-3.5",
+                    className: "w-4 h-4",
                     fill: "none",
                     viewBox: "0 0 24 24",
                     stroke: "currentColor",

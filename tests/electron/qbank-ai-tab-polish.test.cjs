@@ -204,7 +204,7 @@ test('the library power toggle is accent only for an enabled selection', () => {
   assert.match(power, /"aria-checked": !!libraryEnabled/);
   assert.match(power, /"aria-pressed": !!libraryEnabled/);
   assert.match(power, /"data-library-active": libraryActive/);
-  assert.match(power, /color: libraryActive \? "var\(--mm-exp-accent\)" : "var\(--mm-exp-muted\)"/);
+  assert.match(power, /color: libraryActive \? "var\(--mm-exp-fg\)" : "var\(--mm-exp-muted\)"/);
   assert.match(power, /title: libraryActive \? "Library grounding on" : "Library grounding off"/);
   assert.doesNotMatch(power, /var\(--incorrect\)|#ef4444|#dc2626|\bred\b/);
 });
