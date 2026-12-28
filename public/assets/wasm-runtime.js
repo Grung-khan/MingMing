@@ -1,6 +1,7 @@
 // Browser-side invoke transport. The DB worker exposes the same command
 // names/argument shapes as Tauri; dbInvoke falls back to wasmInvoke when the
 // Tauri global is absent (Vite dev server and static PWA).
+import { logger } from "./logger.js";
 
 let worker = null;
 let sequence = 0;
@@ -26,11 +27,32 @@ function rejectPending(error) {
     pending.clear();
 }
 
+// The worker stamps storageMode/storageReason/storageErrorName on every
+// reply envelope (see db-worker.js). Surface an OPFS fallback or a failed
+// cross-tab storage lock here, on the main thread's logger, once per
+// distinct decision -- reasons/counts only, never database content. The
+// set is cleared when a crashed worker is replaced so a fresh worker's
+// decision is reported again.
+const seenStorageDecisions = new Set();
+
+function noteStorageDecision(storageMode, storageReason, storageErrorName) {
+    if (!storageReason) return;
+    const key = `${storageMode || ""}|${storageReason}|${storageErrorName || ""}`;
+    if (seenStorageDecisions.has(key)) return;
+    seenStorageDecisions.add(key);
+    logger.warn(`PWA DB storage fallback: ${storageReason}`, {
+        storageMode: storageMode || null,
+        storageReason,
+        storageErrorName: storageErrorName || null,
+    }, "WasmRuntime");
+}
+
 function ensureWorker() {
     if (worker) return worker;
     worker = new Worker(new URL("./db-worker.js", import.meta.url), { type: "module" });
     worker.addEventListener("message", (event) => {
-        const { id, ok, result, error, stack } = event.data || {};
+        const { id, ok, result, error, stack, storageMode, storageReason, storageErrorName } = event.data || {};
+        noteStorageDecision(storageMode, storageReason, storageErrorName);
         const entry = pending.get(id);
         if (!entry) return;
         pending.delete(id);
@@ -50,6 +72,7 @@ function ensureWorker() {
         // a fresh one, and fail everything that was waiting on it.
         try { worker?.terminate(); } catch (_) {}
         worker = null;
+        seenStorageDecisions.clear();
         rejectPending(new Error(event.message || "WASM worker crashed"));
     });
     return worker;

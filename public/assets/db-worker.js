@@ -4,12 +4,18 @@
 import sqlite3InitModule from "../wasm/sqlite3.mjs";
 import initCore, { ping, query, calculate_difficulty, correct_percentage } from "../wasm/mm_web_core.js";
 import { openIdb } from "./idb-connection.js";
-import { searchRows, searchQuestions, tocSearch, tocIndex } from "./db-worker-queries.js";
+import { searchRows, searchQuestions, tocSearch, tocIndex, aiSearchRows, aiTocSearchRows, tocChildrenRows, readDocumentRows, qbankSystems } from "./db-worker-queries.js";
 import { decodeHtmlEntities } from "./html-utils.js";
 
 let sqlite3 = null;
 let pool = null;
 let storageMode = "opfs";
+// Stable reason code for the storage decision actually taken (OPFS fallback
+// or a missing/failed cross-tab lock). Carried on every reply envelope so
+// wasm-runtime.js can logger.warn it on the main thread, where the app's
+// diagnostics live; this worker's own logger would never be seen there.
+let storageReason = null;
+let storageErrorName = null;
 let coreReady = false;
 const dbs = new Map();
 let activeDb = null;
@@ -18,8 +24,20 @@ function stripLocal(id) {
     return String(id || "").replace(/^local:/, "").replace(/\.sqlite3$/, "");
 }
 
+function setStorageReason(reason, error) {
+    storageReason = reason;
+    storageErrorName = error ? String(error.name || "Error") : null;
+    console.warn(`[mm-wasm] storage fallback: ${reason}`, { reason, errorName: storageErrorName });
+}
+
+function setLockReason(reason, error) {
+    // A lock problem never overrides an OPFS fallback already recorded in init.
+    if (storageReason) return;
+    setStorageReason(reason, error);
+}
+
 function resourceIdFrom(args) {
-    const raw = String(args.dbId || args.path || "");
+    const raw = String(args.dbId || args.db_id || args.path || "");
     const fromDbId = stripLocal(raw);
     if (raw === fromDbId) {
         const match = raw.match(/^local-databases\/([^/]+)\//);
@@ -162,7 +180,7 @@ async function importBytes(id, bytes, schema = null, baseUrl = "") {
     }
     dbs.set(id, { db, schema });
     try { await idbPut(`size:${id}`, written); } catch (_) {}
-    return { id, name: dbName(id), written, storageMode, baseUrl };
+    return { id, name: dbName(id), written, storageMode, storageReason, storageErrorName, baseUrl };
 }
 
 async function fetchDatabase(path, baseUrl) {
@@ -186,14 +204,14 @@ function useDb(dbId) {
 
 let lockHeld = false;
 async function acquireStorageLock() {
-    if (!navigator.locks?.request) return;
+    if (!navigator.locks?.request) { setLockReason("web-lock-unavailable"); return; }
     try {
         await navigator.locks.request("mingming-pwa-db", { ifAvailable: true }, async (lock) => {
             lockHeld = !!lock;
-            if (!lock) { console.warn("[mm-wasm] another tab holds the PWA DB lock; OPFS writes may conflict"); return; }
+            if (!lock) { setLockReason("web-lock-held-by-other-tab"); return; }
             await new Promise(() => {}); // hold for worker lifetime
         });
-    } catch (e) { console.warn("[mm-wasm] lock request failed", e); }
+    } catch (e) { setLockReason("web-lock-request-failed", e); }
 }
 
 async function init() {
@@ -212,14 +230,15 @@ async function init() {
         } catch (error) {
             // Safari/WebKit can throw UnknownError from OPFS. Fall back to an
             // in-memory DB serialized to IndexedDB after writes.
-            console.warn("[mm-wasm] opfs-sahpool unavailable, using IndexedDB fallback", error);
+            setStorageReason("opfs-sahpool-unavailable", error);
             storageMode = "idb";
         }
     } else {
+        setStorageReason("opfs-sahpool-unsupported");
         storageMode = "idb";
     }
     coreReady = true;
-    return { ok: true, ping: ping(), sqliteVersion: sqlite3.version.libVersion, storageMode };
+    return { ok: true, ping: ping(), sqliteVersion: sqlite3.version.libVersion, storageMode, storageReason, storageErrorName };
 }
 
 function rowsFromJson(text) {
@@ -229,12 +248,18 @@ function rowsFromJson(text) {
 
 async function handle(cmd, args = {}) {
     const baseUrl = args.__baseUrl || "";
+    // dbInvoke sends camelCase on this path, but the AI library tools unwrap
+    // their { req: { db_id, parent_id, doc_id } } before calling dbInvoke, so
+    // snake_case keys arrive here too. Accept both spellings for every command.
+    for (const [snake, camel] of [["db_id", "dbId"], ["parent_id", "parentId"], ["doc_id", "docId"], ["question_ids", "questionIds"], ["media_dir", "mediaDir"], ["is_local", "isLocal"]]) {
+        if (args[camel] === undefined && args[snake] !== undefined) args[camel] = args[snake];
+    }
     switch (cmd) {
         case "init":
-            return { ok: true, ping: ping(), sqliteVersion: sqlite3?.version?.libVersion || null, storageMode };
+            return { ok: true, ping: ping(), sqliteVersion: sqlite3?.version?.libVersion || null, storageMode, storageReason, storageErrorName };
 
         case "ping":
-            return { pong: ping(), storageMode };
+            return { pong: ping(), storageMode, storageReason, storageErrorName };
 
         case "import_database": {
             if (!args.bytes) throw new Error("missing database bytes");
@@ -269,6 +294,9 @@ async function handle(cmd, args = {}) {
             return rowsFromJson(query(args.sql || "", JSON.stringify(args.params || [])));
         }
 
+        // PWA-only by design: S2 removed db_exec from the Tauri/Rust surface,
+        // but the web worker is the only store here and writes persist via
+        // persistDb. Not drift — do not "align" this one away.
         case "db_exec": {
             const id = stripLocal(args.dbId);
             useDb(args.dbId);
@@ -291,7 +319,9 @@ async function handle(cmd, args = {}) {
         }
 
         case "db_list": {
-            return Array.from(dbs.keys()).map((id) => ({ db_id: `local:${id}`, path: dbName(id) }));
+            // Rust DbInfo is { id, path, size }; size is not tracked in memory
+            // here (storage_breakdown carries per-resource bytes instead).
+            return Array.from(dbs.keys()).map((id) => ({ id: `local:${id}`, db_id: `local:${id}`, path: dbName(id) }));
         }
 
         case "delete_database": {
@@ -358,7 +388,7 @@ async function handle(cmd, args = {}) {
 
         case "qbank_systems": {
             useDb(args.dbId);
-            return systems(args.subjects || []);
+            return qbankSystems(activeDb, args.subjects || []);
         }
 
         case "qbank_category_counts": {
@@ -393,8 +423,35 @@ async function handle(cmd, args = {}) {
 
         case "db_toc_index": {
             useDb(args.dbId);
-            return tocIndex(activeDb);
+            return { dbId: args.dbId, ...tocIndex(activeDb) };
         }
+
+        case "db_ai_search": {
+            useDb(args.dbId);
+            return aiSearchRows(activeDb, args.query || "", args.limit ?? 20);
+        }
+
+        case "db_ai_toc_search": {
+            useDb(args.dbId);
+            return aiTocSearchRows(activeDb, args.query || "", args.limit ?? 20, args.offset ?? 0);
+        }
+
+        case "db_ai_toc_children": {
+            useDb(args.dbId);
+            return tocChildrenRows(activeDb, args.parentId, args.limit ?? 500);
+        }
+
+        case "db_ai_read_document": {
+            useDb(args.dbId);
+            return readDocumentRows(activeDb, args.docId);
+        }
+
+        case "qbank_questions":
+            // Intentional divergence: the full session read stays in Rust; on
+            // this path session-services catches it and uses its JS fallback
+            // reader over db_query. The "unsupported" prefix keeps the worker
+            // console at debug level instead of an error per session load.
+            throw new Error("unsupported wasm command: qbank_questions (web/PWA uses the JS fallback reader)");
 
         case "export_anki":
             throw new Error("Anki export is not yet available in the web/PWA build. Use the desktop app.");
@@ -477,17 +534,6 @@ function questionSets() {
         questionType: hasType ? num(r.questionType, 0) : 0,
         itemIndex: hasParent ? parseItemIndex(r.setQuestion) : 0
     }));
-}
-
-function systems(subjects) {
-    try {
-        const sub = new Set((Array.isArray(subjects) ? subjects : []).map(String));
-        const rows = activeDb.selectObjects("SELECT id, name FROM Systems ORDER BY name");
-        return rows
-            .filter((r) => sub.size === 0 || sub.has(String(r.id)) || sub.has(String(r.name)))
-            .map((r) => r.name)
-            .filter(Boolean);
-    } catch { return []; }
 }
 
 function categoryCounts() {
@@ -577,11 +623,11 @@ self.addEventListener("message", async (event) => {
     try {
         await init();
         const result = await handle(cmd, args);
-        self.postMessage({ id, ok: true, result: safeClone(result) });
+        self.postMessage({ id, ok: true, result: safeClone(result), storageMode, storageReason, storageErrorName });
     } catch (error) {
         const msg = String(error?.message || error);
         if (msg.startsWith("unsupported wasm command:")) console.debug("[mm-wasm]", msg);
         else console.error("[mm-wasm] command failed", cmd, error?.stack || error);
-        self.postMessage({ id, ok: false, error: msg, stack: error?.stack || "" });
+        self.postMessage({ id, ok: false, error: msg, stack: error?.stack || "", storageMode, storageReason, storageErrorName });
     }
 });

@@ -13,7 +13,8 @@
 //
 // Exports: quoteFtsQuery, escapeLike, objectExists, columnExists,
 //          tableColumns, isFtsTable, ensureFtsTable, searchRows,
-//          searchQuestions, tocSearch, tocIndex
+//          searchQuestions, tocSearch, tocIndex, aiSearchRows,
+//          aiTocSearchRows, tocChildrenRows, readDocumentRows, qbankSystems
 // Imports: none
 // ----------------------------------------------------------------
 
@@ -284,4 +285,180 @@ export function tocIndex(db) {
         }
     }
     return { tocColumns, docsColumns, parents, branchParents, docIds, titles };
+}
+
+// ---------------------------------------------------------------------------
+// AI library reads (ports of ai_library.rs) and qbank_systems (qbank.rs).
+// Same rule as above: fixed SQL shapes, real column names discovered from
+// PRAGMA, caller values always bound as params.
+// ---------------------------------------------------------------------------
+
+function quoteIdent(name) {
+    return `"${String(name).replace(/"/g, '""')}"`;
+}
+
+function firstColumn(columns, candidates) {
+    for (const candidate of candidates) {
+        const hit = columnNamed(columns, candidate);
+        if (hit) return hit;
+    }
+    return null;
+}
+
+function missingColumnError(table, role, candidates) {
+    return new Error(`${table} has no ${role} column (tried: ${candidates.join(", ")})`);
+}
+
+const DOC_ID_COLUMNS = ["id"];
+const DOC_TITLE_COLUMNS = ["title", "name"];
+const DOC_CONTENT_COLUMNS = ["content", "doc", "text", "body"];
+
+function docsRoleColumns(db) {
+    const columns = tableColumns(db, "Docs");
+    if (!columns.length) throw new Error("Docs table missing");
+    const id = firstColumn(columns, DOC_ID_COLUMNS);
+    if (!id) throw missingColumnError("Docs", "id", DOC_ID_COLUMNS);
+    const title = firstColumn(columns, DOC_TITLE_COLUMNS);
+    if (!title) throw missingColumnError("Docs", "title", DOC_TITLE_COLUMNS);
+    const content = firstColumn(columns, DOC_CONTENT_COLUMNS);
+    if (!content) throw missingColumnError("Docs", "content", DOC_CONTENT_COLUMNS);
+    return { id, title, content };
+}
+
+// Bounded LIKE scan over Docs for a library with no usable search index
+// (ai_library.rs text_scan_rows): excerpt around the first match, capped.
+const AI_TEXT_SCAN_MAX_DOCS = 20000;
+const AI_TEXT_SCAN_LIMIT_MAX = 20;
+
+function aiTextScanRows(db, query, limit) {
+    if (!objectExists(db, "Docs")) {
+        return { available: false, results: [], reason: "search index not available" };
+    }
+    const count = num(firstValue(select(db, 'SELECT COUNT(*) AS n FROM "Docs"')[0]), 0);
+    if (count > AI_TEXT_SCAN_MAX_DOCS) {
+        return {
+            available: false,
+            results: [],
+            reason: `search index not available and the library is too large for a text scan (${count} documents)`,
+        };
+    }
+    const cols = docsRoleColumns(db);
+    const lim = Math.min(AI_TEXT_SCAN_LIMIT_MAX, Math.max(1, num(limit, 20)));
+    const pattern = `%${escapeLike(query)}%`;
+    const sql = `SELECT ${quoteIdent(cols.id)} AS id, ${quoteIdent(cols.title)} AS title,
+            CASE WHEN pos > 0 THEN substr(content, max(1, pos - 200), 1200) ELSE substr(content, 1, 400) END AS content
+         FROM (
+             SELECT ${quoteIdent(cols.id)} AS id, ${quoteIdent(cols.title)} AS title, ${quoteIdent(cols.content)} AS content,
+                    instr(lower(${quoteIdent(cols.content)}), lower(?)) AS pos
+             FROM "Docs"
+             WHERE ${quoteIdent(cols.content)} LIKE ? ESCAPE '\\'
+             LIMIT ?
+         )`;
+    const rows = select(db, sql, [query, pattern, lim]).map((row) => ({ id: row.id, title: row.title, content: row.content }));
+    return { available: true, results: rows, reason: "text scan" };
+}
+
+export function aiSearchRows(db, query, limit) {
+    if (objectExists(db, "Search") || objectExists(db, "docs_fts")) {
+        return { available: true, results: searchRows(db, query, limit) };
+    }
+    return aiTextScanRows(db, query, limit);
+}
+
+export function aiTocSearchRows(db, query, limit, offset) {
+    if (!objectExists(db, "TOC")) throw new Error("TOC table missing");
+    return tocSearch(db, query, limit, offset);
+}
+
+export function tocChildrenRows(db, parentId, limit) {
+    const columns = tableColumns(db, "TOC");
+    if (!columns.length) throw new Error("TOC table missing");
+    const id = columnNamed(columns, "id");
+    if (!id) throw new Error("TOC has no id column");
+    const name = columnNamed(columns, "name");
+    if (!name) throw new Error("TOC has no name column");
+    const parent = columnNamed(columns, "parentId");
+    if (!parent) throw new Error("TOC has no parentId column");
+    const doc = columnNamed(columns, "docId");
+    const leaf = columnNamed(columns, "leaf");
+    const lim = Math.min(1000, Math.max(1, num(limit, 500)));
+    let selectList = `${quoteIdent(id)} AS id, ${quoteIdent(name)} AS name, ${quoteIdent(parent)} AS parentId`;
+    if (doc) selectList += `, ${quoteIdent(doc)} AS docId`;
+    if (leaf) selectList += `, ${quoteIdent(leaf)} AS leaf`;
+    const sql = `SELECT ${selectList} FROM "TOC" WHERE ${quoteIdent(parent)} = ? ORDER BY ${quoteIdent(id)} LIMIT ?`;
+    return select(db, sql, [parentId, lim]);
+}
+
+function validateDocId(docId) {
+    const trimmed = String(docId ?? "").trim();
+    const isInteger = /^[+-]?\d+$/.test(trimmed);
+    if (!trimmed || (isInteger && Number(trimmed) <= 0)) {
+        throw new Error(`invalid doc id: ${trimmed} (use a document id from the library results)`);
+    }
+    return trimmed;
+}
+
+export function readDocumentRows(db, docId) {
+    const id = validateDocId(docId);
+    const cols = docsRoleColumns(db);
+    const sql = `SELECT ${quoteIdent(cols.id)} AS id, ${quoteIdent(cols.title)} AS title, ${quoteIdent(cols.content)} AS content FROM "Docs" WHERE ${quoteIdent(cols.id)} = ? LIMIT 1`;
+    const rows = select(db, sql, [id]);
+    if (!rows.length) throw new Error(`document not found: ${id}`);
+    return { id: rows[0].id, title: rows[0].title, content: rows[0].content };
+}
+
+// qbank_systems port (qbank.rs systems() / the JS getSystemsFallback):
+// subject names resolve through Subjects, then only systems some question
+// of those subjects actually carries (first CSV component) are returned,
+// in Systems ORDER BY name.
+// Rust resolve_filter_ids keeps only ids that parse as i64 (to_i64):
+// numeric ids normalize ("007" -> "7"), anything else is dropped, so a
+// TEXT subject id can never match a Questions.subId first component.
+function integerIdText(value) {
+    if (typeof value === "number") return Number.isInteger(value) ? String(value) : null;
+    if (typeof value === "bigint") return value.toString();
+    if (typeof value === "string") {
+        const trimmed = value.trim();
+        return /^[+-]?\d+$/.test(trimmed) ? String(Number(trimmed)) : null;
+    }
+    return null;
+}
+
+export function qbankSystems(db, subjects) {
+    try {
+        const wanted = (Array.isArray(subjects) ? subjects : []).map(String);
+        let resolved = null;
+        if (wanted.length) {
+            const placeholders = wanted.map(() => "?").join(",");
+            const rows = select(db, `SELECT id FROM Subjects WHERE name IN (${placeholders})`, wanted);
+            resolved = new Set();
+            for (const row of rows) {
+                const id = integerIdText(firstValue(row));
+                if (id !== null) resolved.add(id);
+            }
+            if (!resolved.size) return [];
+        }
+        const rows = resolved
+            ? select(db, "SELECT subId, sysId FROM Questions")
+            : select(db, "SELECT sysId FROM Questions");
+        const active = new Set();
+        for (const row of rows) {
+            if (resolved) {
+                const firstSub = String(row.subId ?? "").split(",")[0];
+                if (!resolved.has(firstSub)) continue;
+            }
+            const firstSys = String(row.sysId ?? "").split(",")[0];
+            if (firstSys) active.add(firstSys);
+        }
+        if (!active.size) return [];
+        const names = [];
+        for (const row of select(db, "SELECT id, name FROM Systems ORDER BY name")) {
+            const key = String(row.id ?? "");
+            // Rust pushes "" for a missing/non-string name (as_str().unwrap_or_default()).
+            if (active.delete(key)) names.push(typeof row.name === "string" ? row.name : "");
+        }
+        return names;
+    } catch {
+        return [];
+    }
 }

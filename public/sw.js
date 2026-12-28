@@ -1,3 +1,11 @@
+// Dev/Vite source SW -- there is NO cache storage and no precache here, so
+// nothing can go stale: it only serves /local-databases/ imports from
+// IndexedDB (network fallback otherwise). The shipped PWA sw.js is a
+// different artifact: scripts/build-pwa.cjs overwrites this file in dist/
+// with a Workbox generateSW precache whose per-file revisions are content
+// hashes (and excludes version.json, so update checks stay fresh). Do not
+// add cache names here expecting them to ship -- versioning lives in the
+// generated precache manifest, not in a static string in this source.
 self.skipWaiting();
 
 self.addEventListener('activate', () => {
