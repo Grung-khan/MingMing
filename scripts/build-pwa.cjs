@@ -65,19 +65,14 @@ async function main() {
 
   // Minify all JS files in the build output
   const jsFiles = [];
-  function collectJsFiles(dir) {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const fullPath = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        collectJsFiles(fullPath);
-      } else if (entry.isFile() && entry.name.endsWith('.js') && entry.name !== 'sw.js') {
-        jsFiles.push(fullPath);
-      }
-    }
-  }
-  collectJsFiles(DEST);
+  collectJsFiles(DEST, jsFiles);
 
+  const skipped = [];
   for (const filePath of jsFiles) {
+    if (isPreMinifiedArtifact(filePath)) {
+      skipped.push(filePath);
+      continue;
+    }
     let content = fs.readFileSync(filePath, 'utf8');
     const relPath = path.relative(DEST, filePath);
 
@@ -93,6 +88,10 @@ async function main() {
     } else if (result.error) {
       throw new Error('Minification failed for ' + relPath + ': ' + result.error.message);
     }
+  }
+  if (skipped.length) {
+    console.log('[build-pwa] Skipped ' + skipped.length + ' pre-minified artifacts (Terser corrupts esbuild export interop):');
+    for (const f of skipped) console.log('  - ' + path.relative(DEST, f));
   }
 
   // Generate proper PNG icons from icon.png
@@ -228,7 +227,34 @@ function copyDir(src, dest, excludeFn) {
   }
 }
 
-main().catch(err => {
-  console.error('[FAIL] Build script error:', err.message || err);
-  process.exit(1);
-});
+// Predicate duplicated from scripts/minify-for-release.cjs (source of truth for
+// the skip rule). minify-for-release.cjs currently exports only minifyForRelease
+// and matches vendor.js exactly; we widen here to cover vendor*.js and generated
+// chunk-*.js as required by the PWA build (T2). Keep in sync if the canonical
+// predicate changes.
+function isPreMinifiedArtifact(file) {
+  const base = path.basename(file);
+  if (/^vendor.*\.js$/i.test(base)) return true;
+  if (/^chunk-.*\.js$/i.test(base)) return true;
+  return false;
+}
+
+function collectJsFiles(dir, out) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      collectJsFiles(fullPath, out);
+    } else if (entry.isFile() && entry.name.endsWith('.js') && entry.name !== 'sw.js') {
+      out.push(fullPath);
+    }
+  }
+}
+
+if (require.main === module) {
+  main().catch(err => {
+    console.error('[FAIL] Build script error:', err.message || err);
+    process.exit(1);
+  });
+}
+
+module.exports = { isPreMinifiedArtifact, collectJsFiles };
