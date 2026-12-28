@@ -11,6 +11,38 @@
         return _runtime;
       })();
 
+      // Explicit lifecycle handle for the reversible installs in this
+      // classic script. WHY: boot auto-installs exactly as before;
+      // __MM_BOOTSTRAP__.dispose() (idempotent) is the teardown for
+      // tests/HMR/shutdown. Sections register closured teardowns for
+      // listeners/fetch patches they own. One-shot work with no
+      // inverse — the runtime promise above, the stale-service-worker
+      // sweep, navigator.storage.persist() — is deliberately not
+      // reversed: there is nothing live to undo.
+      window.__MM_BOOTSTRAP__ = (function() {
+        var teardowns = [];
+        var disposed = false;
+        return {
+          registerTeardown: function(fn) {
+            if (typeof fn !== 'function') return;
+            // Late registration (incl. from a teardown running right now):
+            // a disposed registry never iterates again, so run it now or
+            // it would silently leak.
+            if (disposed) { try { fn(); } catch (e) {} return; }
+            teardowns.push(fn);
+          },
+          isDisposed: function() { return disposed; },
+          dispose: function() {
+            if (disposed) return;
+            disposed = true;
+            for (var i = teardowns.length - 1; i >= 0; i--) {
+              try { teardowns[i](); } catch (e) {}
+            }
+            teardowns = [];
+          }
+        };
+      })();
+
       // Atmosphere (the sparkle dot field painted by the theme CSS) follows
       // the motion preference: off under reduced motion, live on change.
       (function() {
@@ -22,6 +54,11 @@
         apply();
         if (mq.addEventListener) mq.addEventListener('change', apply);
         else if (mq.addListener) mq.addListener(apply);
+        window.__MM_BOOTSTRAP__.registerTeardown(function() {
+          if (mq.removeEventListener) mq.removeEventListener('change', apply);
+          else if (mq.removeListener) mq.removeListener(apply);
+          document.documentElement.removeAttribute('data-atmosphere');
+        });
       })();
 
       // Kill stale service workers immediately, but keep the current app's
@@ -185,7 +222,7 @@
           return { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
                    svg: 'image/svg+xml', webp: 'image/webp', ico: 'image/x-icon' }[ext] || 'application/octet-stream';
         }
-        window.fetch = async function() {
+        var installedFetch = async function() {
           var args = arguments;
           var input = args[0];
           var url = typeof input === 'string' ? input : (input && input.url) || '';
@@ -243,12 +280,19 @@
           }
           return originalFetch.apply(window, args);
         };
+        window.fetch = installedFetch;
+        window.__MM_BOOTSTRAP__.registerTeardown(function() {
+          // Only unwrap when this layer is still head of the chain:
+          // later layers (local-resource-resolver) wrap this fetch and
+          // own the head, so restoring here would break their chain.
+          if (window.fetch === installedFetch) window.fetch = originalFetch;
+        });
 
         // <img src> subresource requests bypass the patched window.fetch, so
         // imported icons/media that live only in the PWA blob store fail with
         // a 404 on static hosting. On error, re-fetch through the interceptor
         // above and swap in an object URL from the returned blob.
-        document.addEventListener('error', async function (e) {
+        async function onImgBlobError(e) {
           var img = e.target;
           if (!img || img.tagName !== 'IMG' || img.dataset.mmBlobFixed) return;
           var src = img.getAttribute('src') || '';
@@ -265,7 +309,11 @@
               if (prev && objUrl) setTimeout(function () { try { URL.revokeObjectURL(objUrl); } catch (_) {} }, 1000);
             }, { once: true });
           } catch (_) {}
-        }, true);
+        }
+        document.addEventListener('error', onImgBlobError, true);
+        window.__MM_BOOTSTRAP__.registerTeardown(function() {
+          document.removeEventListener('error', onImgBlobError, true);
+        });
       })();
 
     // ------------------------------------------------------------------
@@ -280,7 +328,7 @@
       const isTauriRuntime = Boolean(window.__TAURI__);
 
       if ('serviceWorker' in navigator && !isElectronRuntime && !isTauriRuntime) {
-        window.addEventListener('load', () => {
+        function registerSwOnLoad() {
           navigator.serviceWorker
             .register('./sw.js')
             .then(registration => {
@@ -289,6 +337,10 @@
             .catch(registrationError => {
               console.log('SW registration failed (non-critical): ', registrationError);
             });
+        }
+        window.addEventListener('load', registerSwOnLoad);
+        window.__MM_BOOTSTRAP__.registerTeardown(function() {
+          window.removeEventListener('load', registerSwOnLoad);
         });
       } else {
         console.log('[App] Skipping service worker registration (Electron, Tauri, or file protocol)');
@@ -335,4 +387,13 @@
   } else {
     start();
   }
+  // The loader self-tears-down once content lands (disconnect +
+  // clearTimeout above); this covers dispose() before that point:
+  // take the loader off screen and stop the watchers.
+  window.__MM_BOOTSTRAP__.registerTeardown(function() {
+    remove();
+    clearTimeout(ceiling);
+    document.removeEventListener('DOMContentLoaded', start);
+    if (obs) { try { obs.disconnect(); } catch (e) {} obs = null; }
+  });
 })();

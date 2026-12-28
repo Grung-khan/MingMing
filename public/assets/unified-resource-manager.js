@@ -77,12 +77,27 @@ const catalogLoaderService = new (class {
 // Don't re-enter loadCatalogResources here: settings-config dispatches this
 // at the end of loadCatalogResources, and calling back into it causes a
 // Firefox sync recursion loop.
-window.addEventListener("local-resources-ready", () => {
+// Named + flag-guarded so dispose() can remove exactly this listener
+// and initialize() can re-install it after teardown (see class below);
+// installed at import as before — boot behavior unchanged.
+const onLocalResourcesReady = () => {
     const resources = window.__LOCAL_RESOURCES__ || catalogLoaderService._cache || [];
     catalogLoaderService._cache = resources;
     catalogLoaderService._loading = null;
     ms.emitCatalogRefreshed(resources.length, resources);
-});
+};
+let catalogBridgeInstalled = false;
+function installCatalogBridge() {
+    if (catalogBridgeInstalled || typeof window === "undefined") return;
+    window.addEventListener("local-resources-ready", onLocalResourcesReady);
+    catalogBridgeInstalled = true;
+}
+function uninstallCatalogBridge() {
+    if (!catalogBridgeInstalled) return;
+    catalogBridgeInstalled = false;
+    if (typeof window !== "undefined") window.removeEventListener("local-resources-ready", onLocalResourcesReady);
+}
+installCatalogBridge();
 
 // Keep catalog reads in one module: catalogLoaderService (above) is the only
 // reader of loadCatalogResources(); the deprecated on-disk forward stub for it
@@ -344,7 +359,13 @@ const importedResourceHelpers = {
     buildImportedResource,
 };
 // Published for fix_myqbanks + other classic/global consumers.
-window.__MM_IMPORTED_RESOURCES_HELPERS__ = importedResourceHelpers;
+// Guarded so initialize() can re-publish after dispose() unpublishes.
+function publishImportedResourceHelpers() {
+    if (typeof window !== "undefined" && !window.__MM_IMPORTED_RESOURCES_HELPERS__) {
+        window.__MM_IMPORTED_RESOURCES_HELPERS__ = importedResourceHelpers;
+    }
+}
+publishImportedResourceHelpers();
 
 const UnifiedResourceManager = class e {
     constructor() {
@@ -355,12 +376,30 @@ const UnifiedResourceManager = class e {
     }
     async initialize() {
         if (!this.isInitialized) try {
-            await Br.initialize(), this.isInitialized = !0;
+            // installCatalogBridge/publishImportedResourceHelpers are
+            // no-ops on the boot path (already installed/published at
+            // import); they restore the wiring after dispose().
+            await Br.initialize(), this.isInitialized = !0, installCatalogBridge(), publishImportedResourceHelpers();
         } catch (e) {
             throw Xe.error("Failed to initialize Unified Resource Manager", {
                 error: e
             }), e;
         }
+    }
+    // Teardown symmetry for initialize() (this class's lifecycle
+    // idiom). Removes the catalog bridge listener, clears the catalog
+    // cache, and unpublishes the helpers global — only if it still
+    // points at ours. WHY the singleton is not reset: importers hold
+    // the live `unifiedResourceManager` binding, so nulling the
+    // instance would orphan them; isInitialized=false routes the next
+    // ensureInitialized() back through initialize() above. Idempotent.
+    dispose() {
+        uninstallCatalogBridge();
+        catalogLoaderService.clearCache();
+        if (typeof window !== "undefined" && window.__MM_IMPORTED_RESOURCES_HELPERS__ === importedResourceHelpers) {
+            delete window.__MM_IMPORTED_RESOURCES_HELPERS__;
+        }
+        this.isInitialized = false;
     }
     async getResources(e) {
         return await this.ensureInitialized(), catalogLoaderService.getResources(e);

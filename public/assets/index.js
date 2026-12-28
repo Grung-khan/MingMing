@@ -38,10 +38,17 @@ import "./local-resource-resolver.js";
 
 import "./app-shortcuts.js";
 import { attachCardTilt } from "./card-tilt.js";
-// One delegated listener drives the 3D tilt on every screen.
+// One delegated listener drives the 3D tilt on every screen. The
+// detach handle is owned by the lifecycle block at the bottom of
+// this module (installAppLifecycle/uninstallAppLifecycle), which
+// auto-installs at import exactly as this inline attach did.
+let __detachCardTilt = null;
+function __attachCardTiltOnReady() {
+    __detachCardTilt = attachCardTilt(document.body);
+}
 if (typeof document !== "undefined") {
-    if (document.body) attachCardTilt(document.body);
-    else document.addEventListener("DOMContentLoaded", () => attachCardTilt(document.body), { once: true });
+    if (document.body) __attachCardTiltOnReady();
+    else document.addEventListener("DOMContentLoaded", __attachCardTiltOnReady, { once: true });
 }
 
 import { LS_KEYS as He, Z_LAYER } from "./constants.js";
@@ -405,10 +412,71 @@ applyContentFontOnBoot();
 
 export { importContentFonts, deleteContentFont, setContentFontEnabled, currentContentFont, listContentFonts, selectContentFont, previewFontFamily, releaseFontPreviewFaces, Gr as getUserId, Zr as getProgressScopeId, resolveErrorKind, ms as resourceEventEmitter, useDeviceViewport, Un as platformDetector, xa as NAV_MODES, et as safeAsyncTuple, tt as logError, Qs as UPDATE_MESSAGES, assetUrl, Yr as getElectronAPI, Ai as dataExportService, cn, it as initSoundSettings, DEFAULT_SOUND_SETTINGS, ct as saveSoundSettings, iconPath, Gn as questionBankProgressService, si as useTheme, iconUrl, Ur as groupByThenFlatten, ai as getThemeColors, jn as processQbankHtml, On as decodeHtmlEntities, En as ARTICLE_DATABASES, Xs as BOOKMARK_MESSAGES, vi as Dialog, _i as DialogContent, xi as DialogHeader, Ei as DialogTitle, Ii as DialogFooter, ki as DialogDescription, Tn as BaseSessionAdapter, Lb as LibraryAdapter, Qb as QuestionBankAdapter, Sheet, SheetContent, SheetTitle, SheetDescription, Nr as cacheService, ro as localResourceLoader, ks as offlineSession, at as safeLocalStorage, He as LS_KEYS, Kr as isElectron, Jr as getPlatformInfo, logger, bs as unifiedResourceManager, qn as unifiedDatabaseService, toastApi, AppToaster, Z_LAYER, useHaptics, LoadingScreen };
 
+// === Module lifecycle (barrel-owned installs) ======================
+// WHY: this barrel auto-installs side effects at import (card tilt
+// above, keyboard caret below, plus chains owned by other modules).
+// Boot behavior is unchanged — installs still run at import — but
+// the installs THIS barrel owns now have an explicit, idempotent
+// teardown handle for tests/HMR/shutdown:
+//   installAppLifecycle()    re-attaches tilt + caret after teardown
+//   uninstallAppLifecycle()  detaches tilt, destroys the keyboard
+//                            caret, disposes the image cache singleton
+// Deliberately left auto-init-only (no reversible owner here):
+//   - local-resource-resolver fetch patch: that module owns its
+//     install (installLocalFetchResolver) and exposes no uninstall;
+//     window.fetch is a wrapped chain over bootstrap.js's layer, so
+//     restoring it here would unwrap more than this barrel installed.
+//   - resource-event replay patch above: owns ms.on/ms.emit.
+//   - modulepreload MutationObserver: Vite-generated polyfill above.
+//   - applyContentFontOnBoot()/initNotes(): one-shot boot work whose
+//     effects persist by design (style element, migrated data);
+//     reversing them would corrupt boot state, and neither module
+//     offers a teardown contract.
+import { initKeyboardCaret, destroyKeyboardCaret } from "./keyboard-caret.js";
+import { ImageCacheService, imageCacheService } from "./ImageCacheService.js";
+
+// Tilt attached above and the caret init below already auto-installed
+// at import, so the lifecycle starts in the installed state.
+let __appLifecycleInstalled = true;
+
+export function installAppLifecycle() {
+    if (__appLifecycleInstalled) return;
+    __appLifecycleInstalled = true;
+    if (typeof document !== "undefined") {
+        if (document.body) __attachCardTiltOnReady();
+        else document.addEventListener("DOMContentLoaded", __attachCardTiltOnReady, { once: true });
+    }
+    initKeyboardCaret();
+    // WHY getInstance() here: dispose() below kills the singleton
+    // other modules captured by binding; a fresh instance serves
+    // future getInstance() callers. Existing holders keep the
+    // disposed binding until reload — acceptable because teardown
+    // is a test/HMR/shutdown path, never a runtime toggle.
+    if (imageCacheService.disposed) ImageCacheService.getInstance();
+}
+
+export function uninstallAppLifecycle() {
+    if (!__appLifecycleInstalled) return;
+    __appLifecycleInstalled = false;
+    if (typeof document !== "undefined") document.removeEventListener("DOMContentLoaded", __attachCardTiltOnReady);
+    if (__detachCardTilt) {
+        try { __detachCardTilt(); } catch (e) {}
+        __detachCardTilt = null;
+    }
+    destroyKeyboardCaret();
+    // WHY getInstance() here (not the imported binding): after an
+    // uninstall+install cycle the live singleton is the fresh instance
+    // installAppLifecycle created, while the `imageCacheService`
+    // binding still points at the first (already disposed) one.
+    // Disposing the binding would miss the live instance on the
+    // second teardown and leak its cleanup interval.
+    ImageCacheService.getInstance().dispose();
+}
+
 // Keyboard cursor (Settings -> Preferences). The module attaches its listeners
 // once and stays inert until the preference is on; nothing here touches the
-// boot path when the toggle is off.
-import { initKeyboardCaret } from "./keyboard-caret.js";
+// boot path when the toggle is off. destroyKeyboardCaret() is wired into
+// uninstallAppLifecycle() above — its first production caller.
 initKeyboardCaret();
 
 // Notebook: one-time legacy import into notes.db (no-op on web/dev or when
