@@ -46,7 +46,7 @@ async function main() {
     process.exit(2);
   }, 150000);
   const server = spawn("npx", ["vite", "--port", String(PORT), "--strictPort"], {
-    cwd: ROOT, stdio: ["ignore", "ignore", "pipe"],
+    cwd: ROOT, stdio: ["ignore", "ignore", "pipe"], detached: true,
   });
   server.stderr.on("data", () => {});
   let browser = null;
@@ -84,10 +84,19 @@ async function main() {
       console.log(importErrors.slice(0, 10).join("\n"));
       process.exitCode = 1;
     }
+  } catch (e) {
+    console.error(e.message);
+    process.exitCode = 1;
   } finally {
-    clearTimeout(watchdog);
+    // Cleanup is bounded, then exit explicitly: the spawned vite child
+    // (via the npx shim) keeps this process's event loop alive if only
+    // SIGTERM'd, which previously hung CI past every internal timeout.
+    // Kill the whole detached process group, and keep the watchdog armed
+    // until the exit below so a hung cleanup still terminates the run.
     if (browser) await withTimeout(browser.close().catch(() => {}), 10000, "browser.close").catch(() => {});
-    server.kill("SIGTERM");
+    try { process.kill(-server.pid, "SIGKILL"); } catch { try { server.kill("SIGKILL"); } catch {} }
+    clearTimeout(watchdog);
+    process.exit(process.exitCode || 0);
   }
 }
 
