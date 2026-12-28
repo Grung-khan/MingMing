@@ -69,6 +69,17 @@ test('every release build/publish job is gated', () => {
   assert.match(publishNeeds, /\blinux-arm64\b/, 'publish must still need linux-arm64');
 });
 
+test('pwa deployment ships alongside the release builds, gated like the rest', () => {
+  const pwa = jobBlock(release, 'deploy-pwa');
+  assert.ok(pwa, 'release.yml must define a deploy-pwa job');
+  assert.match(needsOf(pwa), /\bgate\b/, 'deploy-pwa must need gate');
+  assert.match(pwa, /targets:\s*wasm32-unknown-unknown/, 'deploy-pwa must set up the wasm32 target (prebuild:pwa runs build:wasm)');
+  assert.match(pwa, /wasm-bindgen-cli --version 0\.2\.130 --locked/, 'wasm-bindgen-cli must match the Cargo.lock pin');
+  assert.match(pwa, /GH_TOKEN:\s*\$\{\{\s*secrets\.ACTIONS_TOKEN\s*\}\}/, 'gh-pages push must authenticate with the release token');
+  assert.match(pwa, /npm run deploy:pwa/, 'deploy-pwa must run the repo deploy script');
+  assert.doesNotMatch(pwa, /continue-on-error\s*:\s*true/i, 'deploy-pwa must not continue on error');
+});
+
 test('gate is not skippable', () => {
   const block = jobBlock(release, 'gate');
   assert.ok(block, 'gate job must exist');

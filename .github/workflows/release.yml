@@ -31,6 +31,44 @@ jobs:
       - name: Run gate
         run: npm run gate
 
+  deploy-pwa:
+    needs: gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # prebuild:pwa runs build-vendor + build:wasm (package.json). build:wasm
+      # requires Rust, the wasm32 target, and wasm-bindgen-cli matching the
+      # version pinned in wasm/mm-web-core/Cargo.lock (0.2.130).
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-bindgen-cli (matches Cargo.lock 0.2.130)
+        run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+
+      # npm run deploy:pwa = build:pwa + gh-pages push to
+      # Grung-khan/MingMing-pwa (gh-pages branch). gh-pages shells out to
+      # git over https, so authenticate via insteadOf with the release token
+      # (same secret the publish job uses as GH_TOKEN).
+      - name: Deploy PWA to gh-pages
+        env:
+          GH_TOKEN: ${{ secrets.ACTIONS_TOKEN }}
+        run: |
+          git config --global url."https://x-access-token:${GH_TOKEN}@github.com/".insteadOf "https://github.com/"
+          npm run deploy:pwa
+
   linux-arm64:
     needs: gate
     runs-on: ubuntu-24.04-arm
