@@ -17,7 +17,7 @@
 //
 // Imports: logger.js only (must not import index.js — helpers.js
 // imports this module, index.js loads helpers.js).
-// Exports: userDataRepository, initUserDataRepository, repositoryReady.
+// Exports: userDataRepository, repositoryReady.
 // Used by: helpers.js (safeLocalStorage choke point), DatabaseReaderAdapter.js,
 //          ui-components.js (export/reset), image-observers.js (via
 //          window.__MM_USER_DATA__ bridge).
@@ -485,4 +485,4 @@ if (typeof window !== "undefined") {
     };
 }
 
-export { userDataRepository, initUserDataRepository, repositoryReady };
+export { userDataRepository, repositoryReady };

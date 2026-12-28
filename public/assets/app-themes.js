@@ -12,8 +12,8 @@
 //      see docs/THEMES.md) to mm-ui-legacy.css,
 //   3. run npm run gate (tests/electron/app-themes.test.cjs checks both).
 //
-// Exports: APP_THEMES, APP_THEME_FAMILIES, DEFAULT_APP_THEME, getAppTheme,
-//          normalizeAppTheme, isDarkTheme, applyAppTheme
+// Exports: APP_THEMES, APP_THEME_FAMILIES, DEFAULT_APP_THEME, isDarkTheme,
+//          applyAppTheme
 // Imports: none (leaf module)
 // Used by: ui-components.js, UserSettings.js, index.js
 // ----------------------------------------------------------------
@@ -97,10 +97,6 @@ function getAppTheme(id) {
     return APP_THEMES.find(theme => theme.id === id) || APP_THEMES.find(theme => theme.id === DEFAULT_APP_THEME);
 }
 
-function normalizeAppTheme(id) {
-    return getAppTheme(id).id;
-}
-
 function isDarkTheme(id) {
     return !!getAppTheme(id).isDark;
 }
@@ -122,8 +118,6 @@ export {
     APP_THEMES,
     APP_THEME_FAMILIES,
     DEFAULT_APP_THEME,
-    getAppTheme,
-    normalizeAppTheme,
     isDarkTheme,
     applyAppTheme
 };

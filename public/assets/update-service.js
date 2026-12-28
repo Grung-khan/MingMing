@@ -4,7 +4,7 @@
 // Used by update-checker.js (startup modal) and the About modal so the
 // endpoint, the 8 s abort and the asset choice exist once.
 //
-// Exports: RELEASE_API, fetchLatestRelease, pickAsset
+// Exports: fetchLatestRelease, pickAsset
 // Imports: none (leaf module)
 // ----------------------------------------------------------------
 
@@ -45,4 +45,4 @@ function pickAsset(assets) {
     return m ? m.browser_download_url : null;
 }
 
-export { RELEASE_API, fetchLatestRelease, pickAsset };
+export { fetchLatestRelease, pickAsset };

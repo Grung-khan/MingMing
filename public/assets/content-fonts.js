@@ -288,7 +288,7 @@ export async function selectFont(id) {
 // Rebuild @font-face rules from stored bytes. Blob URLs are revoked first so
 // repeated applies never leak memory. Only the active font is injected —
 // selecting another font swaps the family at runtime without needing reload.
-export async function applyContentFont() {
+async function applyContentFont() {
     for (const url of urls) {
         try { URL.revokeObjectURL(url); } catch (_) {}
     }

@@ -188,4 +188,3 @@ export function defaultToggleState(profile) {
     return out;
 }
 
-export { ROLE_CLASS };

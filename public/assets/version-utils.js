@@ -4,7 +4,7 @@
 // Moved out of update-checker.js so the PWA updater, the About modal
 // and the release check all compare versions the same way.
 //
-// Exports: parseVersion, isNewer
+// Exports: isNewer
 // Imports: none (leaf module)
 // ----------------------------------------------------------------
 
@@ -29,4 +29,4 @@ function isNewer(latest, current) {
     return false;
 }
 
-export { parseVersion, isNewer };
+export { isNewer };
