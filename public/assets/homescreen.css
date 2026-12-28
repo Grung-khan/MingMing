@@ -102,6 +102,7 @@
 /*Card surface (moved from mm-ui-legacy.css; single source). Selector targets
   real card inners (role=button wrapper) and not quick-resume internals. */
 .home-card-grid > div[role="button"] {
+  display:grid !important;
   background:transparent !important;
   width:100% !important;
   max-width:620px !important;
