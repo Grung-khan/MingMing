@@ -434,24 +434,6 @@ pub async fn read_font_file(id: String, name: String) -> Result<tauri::ipc::Resp
 }
 
 #[tauri::command]
-pub async fn list_font_files(id: String) -> Result<Value, String> {
-    let id = safe_font_component(&id)?;
-    let dir = get_fonts_dir().join(id);
-    let mut names = Vec::new();
-    if dir.exists() {
-        for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
-            if let Ok(entry) = entry {
-                if entry.path().is_file() {
-                    names.push(entry.file_name().to_string_lossy().to_string());
-                }
-            }
-        }
-    }
-    names.sort();
-    Ok(json!(names))
-}
-
-#[tauri::command]
 pub async fn delete_font_files(id: String) -> Result<(), String> {
     let id = safe_font_component(&id)?;
     let dir = get_fonts_dir().join(id);

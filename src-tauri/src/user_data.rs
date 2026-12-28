@@ -505,14 +505,3 @@ pub fn ud_mark_migrated(state: State<UserDataState>, group: String) -> Result<()
     })
 }
 
-/// Store location, for debugging/status display.
-#[tauri::command]
-pub fn ud_info(state: State<UserDataState>) -> Result<String, String> {
-    let dir = state
-        .1
-        .lock()
-        .ok()
-        .and_then(|g| g.clone())
-        .unwrap_or_else(internal_dir);
-    Ok(dir.join("user-data.sqlite").to_string_lossy().into_owned())
-}
