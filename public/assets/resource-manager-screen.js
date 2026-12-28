@@ -2,7 +2,7 @@
 // resource-manager-screen.js — installed resources & storage
 // ----------------------------------------------------------------
 // One place to import, refresh, inspect and delete installed resources.
-// Groups: Notebook, Libraries, Question Banks, Flashcards. Shows real
+// Groups: Notebook, Libraries, Question Banks, Flashcards, Unknown / Other. Shows real
 // on-disk usage on Tauri (browser storage estimates on the web) and
 // permanently deletes a resource plus its saved progress after a warning.
 //
@@ -64,21 +64,22 @@ const resourceId = resource => String(resource?.id || resource?.resourceId || ""
 const isNotebook = resource => resourceId(resource).toLowerCase() === NOTEBOOK_ID || resource?.manifest?.resourceId === NOTEBOOK_ID;
 const resourceType = resource => String(resource?.manifest?.type || resource?.type || "").toLowerCase();
 const resourceAdapter = resource => String(resource?.manifest?.adapter || resource?.adapter || "").toLowerCase();
-const isLibrary = resource => ["library", "book", "libraries"].includes(resourceType(resource)) || ["article", "uptodate", "lexi-drugs", "visualdx", "access-medicine"].includes(resourceAdapter(resource));
+const isLibrary = resource => ["library", "book", "libraries"].includes(resourceType(resource)) || ["article", "uptodate", "lexi-drugs", "access-medicine"].includes(resourceAdapter(resource));
 const isCCS = resource => resourceType(resource) === "ccs" || resourceAdapter(resource) === "ccs";
 
 const GROUPS = [
     { id: "libraries", label: "Libraries", icon: LibraryBookIcon, match: r => !isNotebook(r) && isLibrary(r) },
     { id: "banks", label: "Question Banks", icon: BrainIcon, match: r => !isNotebook(r) && resourceType(r) === "qbank" },
     { id: "ccs", label: "CCS Cases", icon: BrainIcon, match: r => !isNotebook(r) && isCCS(r) },
-    { id: "flashcards", label: "Flashcards", icon: LayersIcon, match: r => !isNotebook(r) && resourceType(r) === "flashcard" },
-    { id: "notebook", label: "Notebook", icon: NotebookIcon, match: isNotebook }
+    { id: "flashcards", label: "Flashcards", icon: LayersIcon, match: r => !isNotebook(r) && (resourceType(r) === "flashcard" || resourceAdapter(r) === "flashcard") },
+    { id: "notebook", label: "Notebook", icon: NotebookIcon, match: isNotebook },
+    { id: "other", label: "Unknown / Other", icon: AlertIcon, match: () => true }
 ];
 
 const groupFor = resource => {
     const hit = GROUPS.find(g => g.match(resource));
     if (hit) return hit.id;
-    return "libraries";
+    return "other";
 };
 
 function ResourceRow({ resource, usage, onDetails, onDelete, integrity }) {

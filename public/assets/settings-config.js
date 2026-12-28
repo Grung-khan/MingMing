@@ -16,7 +16,7 @@ import { _ as I } from "./vendor.js";
 
 import { getRuntime, initRuntime } from './runtime-bridge.js';
 import { getProgressScopeId } from './platform.js';
-import { PLATFORM, DB_TYPE, ADAPTER_KEY, isLibraryType, familyForAdapterKey, familiesForMethod } from './platform-keys.js';
+import { PLATFORM, DB_TYPE, ADAPTER_KEY, isLibraryType, familyForAdapterKey, familiesForMethod, legacyPlatformFromName, legacyDbTypeFromName } from './platform-keys.js';
 
 const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = ["./vendor.js", "./ImageCacheService.js", "./deviceDisplay.js", "./ConfirmationModal.js", "./HomeScreen.js", "./SessionSetup.js", "./subjectDatabaseUtils.js", "./favoritesService.js", "./idUtils.js", "./SessionSetupWrapper.js", "./imageInterceptor.js", "./ImageViewer.js", "./progressService.js", "./ArticleMode.js", "./DatabaseReaderAdapter.js", "./shared-components.js", "./button.js", "./geminiService.js", "./FlashcardViewer.js", "./flashcardProgressService.js", "./dropdown-menu.js", "./switch.js", "./DatabaseReaderAdapter.css", "./LexiDrugsDatabaseAdapter.js", "./ArticleMode.css", "./UserSettings.js", "./qbank.js", "./qbankSessionService.js", "./crossBankAnalysisService.js", "./qbank.css", "./FlashcardModeWrapper.js", "./notebook-screen.js", "./resource-manager-screen.js"])) => i.map(i => d[i]);
 
@@ -415,13 +415,30 @@ const databaseRegistry = (() => {
             // default is not valid for libraries, which is why the resolver
             // takes the type into account.
             // Manifest keys decide identity/routing (no name sniffing). No manifest
-            // => qbank default (per manifest-only policy).
+            // with a legacy-recognizable name shape keeps the qbank default above;
+            // a resource with neither a recognized manifest type/adapter nor a
+            // legacy-recognizable name is UNKNOWN and fails closed below instead
+            // of being guessed as a qbank.
             const MANIFEST_TYPE_TO_DB_TYPE = {
                 qbank: DB_TYPE.QUESTION_BANK,
                 library: DB_TYPE.LIBRARY,
                 flashcard: DB_TYPE.FLASHCARD,
                 ccs: DB_TYPE.CCS,
             };
+            // Fail closed for truly unknown resources. Recognized means: a
+            // manifest declaring a known type or adapter, or (no manifest) a
+            // folder name the legacy sniffers recognize by an explicit token —
+            // derived from their outputs, since their fallthrough defaults
+            // (qbank type / uworld platform) are exactly the guess being
+            // refused here. Legacy-recognizable names keep the defaults below
+            // byte-identical.
+            const recognized = manifest
+                ? Boolean(MANIFEST_TYPE_TO_DB_TYPE[manifest.type]) || ["qbank", "article", "uptodate", "lexi-drugs", "access-medicine", "flashcard", "ccs", "visualdx"].includes(manifest.adapter)
+                : legacyPlatformFromName(name, DB_TYPE.LIBRARY) !== PLATFORM.OTHER || legacyDbTypeFromName(name) !== DB_TYPE.QUESTION_BANK;
+            if (!recognized) {
+                Xe.warn("Unrecognized resource: no recognized manifest or legacy shape; refusing to guess its type", { dbId: id }, "databaseRegistry");
+                throw new Error(`Unrecognized resource: ${id}`);
+            }
             const type = (manifest && MANIFEST_TYPE_TO_DB_TYPE[manifest.type]) || DB_TYPE.QUESTION_BANK;
             const PLATFORM_BY_ADAPTER = { "lexi-drugs":"lexi-drugs", "uptodate":"uptodate", "visualdx":"visualdx", "access-medicine":"access-medicine" };
             // `platform` is optional display metadata and NEVER the adapter key
