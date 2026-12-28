@@ -40,6 +40,7 @@ const GROUP_PREFIXES = {
     answers: [ "qbank_answers_cache", "qbank_pending_answers", "qbank_pending_progress" ],
     sessions: [
         "qbank_session_",
+        "usmle_exam_state",
         "qbank_active_sessions",
         "qbank_stats_cache",
         "qbank_subject_stats",

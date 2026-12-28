@@ -284,8 +284,12 @@ test('QB-25: updateCurrentQuestion writes the session blob once plus the time ro
 
   const blob = JSON.parse(ls.getItem(SCOPED));
   assert.equal(blob[sid].current_question, 3);
-  assert.equal(blob[sid].elapsed_time, 42, 'the blob carries the elapsed time too');
+  // Storage-writes unification: elapsed_time lives ONLY in the time row.
+  // The seeded legacy blob field (0) is migrated/stripped on this write,
+  // and the explicit 42 lands in the row — there is no second copy.
+  assert.equal(blob[sid].elapsed_time, undefined, 'the blob must not carry a duplicated elapsed_time');
   assert.equal(ls.getItem(`qbank_session_time_anonymous_${sid}`), '42');
+  assert.equal(service.getSessionTime(sid), 42, 'the row is the elapsed-time read source');
 });
 
 test('a rejected session write is reported, not treated as saved', async () => {

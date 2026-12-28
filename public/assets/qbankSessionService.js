@@ -338,7 +338,11 @@ const QbankSessionService = class QbankSessionServiceImpl {
         return null !== r && i.setItem(t, r), r;
     }
     writeScoped(e, t) {
-        return i.setItem(this.scopedKey(e), t);
+        // Same-value skip: callers stringify whole blobs on every update, and
+        // rewriting identical content is pure churn (and a spurious failure
+        // surface). An unchanged value reports success without a write.
+        const s = this.scopedKey(e);
+        return i.getItem(s) === t ? !0 : i.setItem(s, t);
     }
     removeScoped(e) {
         const t = i.removeItem(this.scopedKey(e)), s = i.removeItem(e);
@@ -352,7 +356,9 @@ const QbankSessionService = class QbankSessionServiceImpl {
         return null !== o && i.setItem(s, o), o;
     }
     writeScopedComposite(e, t, s) {
-        return i.setItem(this.scopedCompositeKey(e, t), s);
+        // Same-value skip, as in writeScoped.
+        const r = this.scopedCompositeKey(e, t);
+        return i.getItem(r) === s ? !0 : i.setItem(r, s);
     }
     extractErrorMessage(e) {
         if (e instanceof Error) return e.message;
@@ -438,16 +444,21 @@ const QbankSessionService = class QbankSessionServiceImpl {
         }) : null;
     }
     async updateCurrentQuestion(e, t, s) {
+        // Elapsed time has ONE writer: the qbank_session_time row. The
+        // patch field is routed there by updateSessionFieldInLocalStorage
+        // and never lands in the blob. It used to be merged into the blob
+        // as well, and the two copies diverged when completeSession
+        // updated only the blob. Readers fall back from a legacy blob
+        // elapsed_time to the row.
         const r = {
             current_question: t
         };
-        void 0 !== s && (r.elapsed_time = s), this.updateSessionFieldInLocalStorage(e, r),
-        void 0 !== s && this.saveSessionTime(e, s);
+        void 0 !== s && (r.elapsed_time = s), this.updateSessionFieldInLocalStorage(e, r);
     }
     saveSessionTime(e, t) {
-        // Only the time row: updateCurrentQuestion already merges
-        // elapsed_time into its single session-blob write, and writing the
-        // blob here too rewrote it twice per update.
+        // Only the time row. This row is the sole post-migration copy of
+        // elapsed_time; updateSessionFieldInLocalStorage strips any legacy
+        // blob copy (migrating its value here first) on the next blob write.
         try {
             this.writeScopedComposite("qbank_session_time", e, String(t)) || n.warn("Failed to save session time", {
                 sessionId: e
@@ -466,15 +477,57 @@ const QbankSessionService = class QbankSessionServiceImpl {
         try {
             const s = this.readScoped(this.SESSION_CACHE_KEY);
             if (!s) return;
-            const r = JSON.parse(s);
-            r[e] && (r[e] = {
-                ...r[e],
-                ...t,
+            const r = JSON.parse(s), cur = r[e];
+            if (!cur) return;
+            // elapsed_time and usmle_exam_state live in their scoped rows,
+            // never in the blob. A legacy blob copy is migrated on this
+            // write and then dropped: elapsed migrates blob-first (the blob
+            // was the authoritative copy readers preferred, and
+            // completeSession updated only it), while the exam state
+            // migrates only when no row exists yet (the row was written
+            // first and readers preferred it, so a stale blob copy must
+            // never overwrite a newer row).
+            const patch = {
+                ...t
+            }, explicitElapsed = patch.elapsed_time, explicitUsmle = patch.usmle_exam_state;
+            delete patch.elapsed_time, delete patch.usmle_exam_state;
+            // Pre-write side values: a changed explicit elapsed/exam value
+            // is a real change (the 15s heartbeat tick on the same
+            // question), so it must still bump last_active_at below even
+            // when every patch field is unchanged.
+            const sideBefore = void 0 !== explicitElapsed ? this.getSessionTime(e) : null;
+            const usmleBefore = void 0 !== explicitUsmle ? this.readScopedComposite("usmle_exam_state", e) : null;
+            let migrated = !1;
+            if (void 0 !== cur.elapsed_time) {
+                // An explicit patch value (written below) wins over the
+                // legacy blob copy; without one, the blob value migrates.
+                void 0 === explicitElapsed && this.saveSessionTime(e, cur.elapsed_time);
+                delete cur.elapsed_time, migrated = !0;
+            }
+            void 0 !== explicitElapsed && this.saveSessionTime(e, explicitElapsed);
+            if (void 0 !== cur.usmle_exam_state) {
+                const u = cur.usmle_exam_state;
+                delete cur.usmle_exam_state, migrated = !0;
+                void 0 === explicitUsmle && null === this.readScopedComposite("usmle_exam_state", e) && this.writeScopedComposite("usmle_exam_state", e, "string" == typeof u ? u : JSON.stringify(u));
+            }
+            void 0 !== explicitUsmle && this.writeScopedComposite("usmle_exam_state", e, "string" == typeof explicitUsmle ? explicitUsmle : JSON.stringify(explicitUsmle));
+            const keys = Object.keys(patch);
+            const sideChanged = void 0 !== explicitElapsed && String(explicitElapsed) !== String(sideBefore) || void 0 !== explicitUsmle && ("string" == typeof explicitUsmle ? explicitUsmle : JSON.stringify(explicitUsmle)) !== usmleBefore;
+            // Dirty check: a patch whose values are all already stored — and
+            // whose side-row values did not move — must not rewrite the blob
+            // (nor bump last_active_at). An empty patch with no side values
+            // is the explicit resume touch and always falls through; a
+            // changed elapsed still bumps last_active_at (heartbeat) but
+            // lands only in the time row.
+            if (!migrated && !sideChanged && (keys.length > 0 ? !keys.some(k => JSON.stringify(cur[k]) !== JSON.stringify(patch[k])) : void 0 !== explicitElapsed || void 0 !== explicitUsmle)) return;
+            r[e] = {
+                ...cur,
+                ...patch,
                 // Quick Resume: the last time this session was touched.
                 last_active_at: (new Date).toISOString()
             }, this.writeScoped(this.SESSION_CACHE_KEY, JSON.stringify(r)) || n.warn("Failed to update session field", {
                 sessionId: e
-            }, "qbankSessionService"));
+            }, "qbankSessionService");
         } catch {}
     }
     async getAllSessions(e, t) {
@@ -587,7 +640,24 @@ const QbankSessionService = class QbankSessionServiceImpl {
         try {
             const t = this.readScoped(this.SESSION_CACHE_KEY), s = t ? JSON.parse(t) : {};
             if (!e.id) return !1;
-            s[e.id] = e;
+            // elapsed_time / usmle_exam_state are stripped into their scoped
+            // rows (the sole copies); the blob record never carries them.
+            // A record read back from a legacy blob migrates its values the
+            // same way updateSessionFieldInLocalStorage does.
+            const rec = {
+                ...e
+            };
+            if (void 0 !== rec.elapsed_time) {
+                this.saveSessionTime(rec.id, rec.elapsed_time), delete rec.elapsed_time;
+            }
+            if (void 0 !== rec.usmle_exam_state) {
+                const u = rec.usmle_exam_state;
+                delete rec.usmle_exam_state;
+                null === this.readScopedComposite("usmle_exam_state", rec.id) && this.writeScopedComposite("usmle_exam_state", rec.id, "string" == typeof u ? u : JSON.stringify(u));
+            }
+            // Unchanged record: skip the whole-blob rewrite.
+            if (s[e.id] && JSON.stringify(s[e.id]) === JSON.stringify(rec)) return !0;
+            s[e.id] = rec;
             if (!this.writeScoped(this.SESSION_CACHE_KEY, JSON.stringify(s))) return n.error("Session NOT saved (storage rejected the write)", {
                 sessionId: e.id
             }, "qbankSessionService"), !1;
@@ -600,8 +670,16 @@ const QbankSessionService = class QbankSessionServiceImpl {
     }
     getSessionFromLocalStorage(e) {
         try {
-            const t = this.readScoped(this.SESSION_CACHE_KEY);
-            return t && JSON.parse(t)[e] || null;
+            const t = this.readScoped(this.SESSION_CACHE_KEY), rec = t && JSON.parse(t)[e] || null;
+            // Read-through: elapsed_time lives in the time row now, so a
+            // record without the legacy blob field reports the row value.
+            // A legacy blob field, when present, is left alone — it was the
+            // copy readers preferred and may be newer than the row.
+            if (rec && void 0 === rec.elapsed_time) {
+                const row = this.getSessionTime(e);
+                row > 0 && (rec.elapsed_time = row);
+            }
+            return rec;
         } catch (t) {
             return n.warn("Failed to get session from localStorage", t, "qbankSessionService"),
             null;
@@ -609,11 +687,14 @@ const QbankSessionService = class QbankSessionServiceImpl {
     }
     cacheAnswerToLocalStorage(e, t) {
         try {
-            // One row per answer — no whole-blob parse/rewrite.
-            this.liftAnswersBlob(), i.setItem(this.answerRowKey(e, t.question_id), JSON.stringify(t)) || n.error("Answer NOT saved (storage rejected the write)", {
+            // One row per answer — no whole-blob parse/rewrite. An identical
+            // row is not rewritten.
+            this.liftAnswersBlob();
+            const key = this.answerRowKey(e, t.question_id), val = JSON.stringify(t);
+            i.getItem(key) !== val && (i.setItem(key, val) || n.error("Answer NOT saved (storage rejected the write)", {
                 sessionId: e,
                 questionId: t.question_id
-            }, "qbankSessionService");
+            }, "qbankSessionService"));
         } catch (s) {
             n.warn("Failed to cache answer to localStorage", s, "qbankSessionService");
         }
@@ -671,10 +752,13 @@ const QbankSessionService = class QbankSessionServiceImpl {
                 answered_at: (new Date).toISOString(),
                 ...s
             };
-            i.setItem(r, JSON.stringify(l)) || n.error("Answer update NOT saved (storage rejected the write)", {
+            // Same-value skip: re-applying the stored values (e.g. a repeated
+            // mark toggle at the same value) must not rewrite the row.
+            const serialized = JSON.stringify(l);
+            c !== serialized && (i.setItem(r, serialized) || n.error("Answer update NOT saved (storage rejected the write)", {
                 sessionId: e,
                 questionId: t
-            }, "qbankSessionService");
+            }, "qbankSessionService"));
         } catch (r) {
             n.warn("Failed to upsert answer field in localStorage", r, "qbankSessionService");
         }
@@ -843,34 +927,43 @@ const QbankSessionService = class QbankSessionServiceImpl {
         return this.loadSessionQuestionOrder(e);
     }
     async clearAllLocalData() {
-        this.resetInProgress = !0, n.info("clearAllLocalData: wiping all local session and in-memory state", {}, "qbankSessionService"),
-        this.activeSessionId = null, this.pendingAnswers.clear(), this.syncInProgress = !1;
-        // Wipe DATA only. The old loop matched every key containing "qbank"
-        // or "question_bank", which also deleted the qbank preferences
-        // (appearance map, library map, quiz settings, filter presets,
-        // session max questions). shouldWipeQbankKey knows the data families.
-        let t = 0;
+        this.resetInProgress = !0;
         try {
-            t = wipeQbankDataKeys(localStorage);
-        } catch (error) {
-            n.error("clearAllLocalData: qbank key wipe failed", error, "qbankSessionService");
+            n.info("clearAllLocalData: wiping all local session and in-memory state", {}, "qbankSessionService"),
+            this.activeSessionId = null, this.pendingAnswers.clear(), this.syncInProgress = !1;
+            // Wipe DATA only. The old loop matched every key containing "qbank"
+            // or "question_bank", which also deleted the qbank preferences
+            // (appearance map, library map, quiz settings, filter presets,
+            // session max questions). shouldWipeQbankKey knows the data families.
+            let t = 0;
+            try {
+                t = wipeQbankDataKeys(localStorage);
+            } catch (error) {
+                n.error("clearAllLocalData: qbank key wipe failed", error, "qbankSessionService");
+            }
+            // ROADMAP — Reset Progress: awaited wipe (see clearGroupsForReset in
+            // the repository). These three groups are also covered by the big
+            // wipe later in the reset flow; this call keeps the qbank-local
+            // state (sessions, pending answers, caches) dropped before anything
+            // below reads it.
+            try { await UdRepo.clearGroupsForReset([ "progress", "answers", "sessions" ]); } catch (error) { n.error("clearAllLocalData: repository wipe failed", error, "qbankSessionService"); }
+            n.info(`clearAllLocalData: removed ${t} localStorage keys`, {}, "qbankSessionService");
+        } finally {
+            // Every exit clears the flag. It used to stay true forever after
+            // this call, wedging any later reset that consulted it.
+            this.resetInProgress = !1;
         }
-        // ROADMAP — Reset Progress: awaited wipe (see clearGroupsForReset in
-        // the repository). These three groups are also covered by the big
-        // wipe later in the reset flow; this call keeps the qbank-local
-        // state (sessions, pending answers, caches) dropped before anything
-        // below reads it.
-        try { await UdRepo.clearGroupsForReset([ "progress", "answers", "sessions" ]); } catch (error) { n.error("clearAllLocalData: repository wipe failed", error, "qbankSessionService"); }
-        n.info(`clearAllLocalData: removed ${t} localStorage keys`, {}, "qbankSessionService");
     }
     saveUSMLEExamState(e, t) {
         try {
-            const s = JSON.stringify(t);
-            this.writeScopedComposite("usmle_exam_state", e, s) || n.error("USMLE exam state NOT saved (storage rejected the write)", {
+            // The scoped usmle_exam_state row is the ONLY copy. The blob used
+            // to carry a second copy, and every exam save rewrote the whole
+            // session blob to maintain it. loadUSMLEExamState still falls
+            // back to a legacy blob copy when no row exists, and the blob
+            // helpers above strip (and migrate) that copy on their next write.
+            this.writeScopedComposite("usmle_exam_state", e, JSON.stringify(t)) || n.error("USMLE exam state NOT saved (storage rejected the write)", {
                 sessionId: e
-            }, "qbankSessionService"), this.updateSessionFieldInLocalStorage(e, {
-                usmle_exam_state: s
-            });
+            }, "qbankSessionService");
         } catch {}
     }
     loadUSMLEExamState(e) {

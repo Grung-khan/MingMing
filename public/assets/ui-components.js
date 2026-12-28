@@ -1229,7 +1229,7 @@ const BACKUP_CATEGORY_GROUPS = {
         // first and rewrote the SESSION id, collapsing every session onto
         // "<uid>_<uid>" — the import wrote rows no per-session read could find,
         // so restored sessions came back with no answer history.
-        const i = [ "qbank_session_cache_", "qbank_answers_cache_", "qbank_active_sessions_", "qbank_progress_cache_", "qbank_stats_cache_", "qbank_pending_answers_", "qbank_pending_progress_", "qbank_session_qorder_", "qbank_session_time_", "qbank_progress_", "qbank_scoped_migration_done_", "qbank_session_epc_impact_cache_", "qbank_subject_stats_", "highlight_v1_", "articleProgress_" ];
+        const i = [ "qbank_session_cache_", "qbank_answers_cache_", "qbank_active_sessions_", "qbank_progress_cache_", "qbank_stats_cache_", "qbank_pending_answers_", "qbank_pending_progress_", "qbank_session_qorder_", "qbank_session_time_", "usmle_exam_state_", "qbank_progress_", "qbank_scoped_migration_done_", "qbank_session_epc_impact_cache_", "qbank_subject_stats_", "highlight_v1_", "articleProgress_" ];
         for (const a of i) if (e.startsWith(a)) {
             const r = e.slice(a.length), s = r.indexOf("_");
             return -1 === s ? a + t : a + t + r.slice(s);

@@ -30,6 +30,7 @@ const QBANK_DATA_FAMILIES = Object.freeze([
     "qbank_pending_progress",
     "qbank_session_qorder",
     "qbank_session_time",
+    "usmle_exam_state",
     "qbank_progress",
     "qbank_scoped_migration_done",
     "qbank_session_epc_impact_cache",

@@ -66,6 +66,7 @@ pub const GROUP_PREFIXES: &[(&str, &[&str])] = &[
         "sessions",
         &[
             "qbank_session_",
+            "usmle_exam_state",
             "qbank_active_sessions",
             "qbank_stats_cache",
             "qbank_subject_stats",
@@ -119,6 +120,7 @@ const RESCOPE_PREFIXES: &[&str] = &[
     "qbank_pending_progress_",
     "qbank_session_qorder_",
     "qbank_session_time_",
+    "usmle_exam_state_",
     "qbank_progress_",
     "qbank_scoped_migration_done_",
     "qbank_session_epc_impact_cache_",
