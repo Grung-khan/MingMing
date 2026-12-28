@@ -16,8 +16,6 @@
     "preview": "vite preview --host",
     "generate-db-index": "node scripts/generate-db-index.cjs",
     "serve": "vite --host",
-    "mock-server": "node mock-server/server.js",
-    "legacy-server": "node server.cjs",
     "test:electron": "node --test tests/electron/*.test.cjs",
     "pretest:electron": "npm run build-vendor",
     "version:bump:patch": "npm version patch --no-git-tag-version && node scripts/sync-version.cjs",

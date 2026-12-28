@@ -12,7 +12,7 @@
 //   3. imports:   scripts/check-imports.cjs     (module import validity)
 //   4. barrelimports: scripts/check-barrel-imports.cjs (leaf symbols stay out of ./index.js)
 //   5. mapdeps:   scripts/check-mapdeps.cjs     (catalog/index exist-check)
-//   6. taurilint: scripts/tauri-lint.cjs        (scheme/dev-route tripwires)
+//   6. tauri-lint: scripts/tauri-lint.cjs        (scheme/dev-route tripwires)
 //   7. reacttypes: scripts/check-react-types.cjs (jsx-type/tdz/unref guard)
 //   8. tests:     npm run test:electron         (node:test suite in tests/electron/)
 //
@@ -53,7 +53,7 @@ run("2/8 export contracts (check-exports)", "exports", process.execPath, ["scrip
 run("3/8 module imports (check-imports)", "imports", process.execPath, ["scripts/check-imports.cjs"]);
 run("4/8 barrel imports (check-barrel-imports)", "barrelimports", process.execPath, ["scripts/check-barrel-imports.cjs"]);
 run("5/8 mapDeps integrity (check-mapdeps)", "mapdeps", process.execPath, ["scripts/check-mapdeps.cjs"]);
-run("6/8 Tauri runtime tripwires (tauri-lint)", "taurlint", process.execPath, ["scripts/tauri-lint.cjs"]);
+run("6/8 Tauri runtime tripwires (tauri-lint)", "tauri-lint", process.execPath, ["scripts/tauri-lint.cjs"]);
 run("7/8 React-shape guard (react-types)", "reacttypes", process.execPath, ["scripts/check-react-types.cjs"]);
 run("8/8 unit tests (test:electron)", "tests", "npm", ["run", "test:electron"]);
 
