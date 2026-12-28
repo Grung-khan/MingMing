@@ -59,10 +59,12 @@ test('Home renders one compact Continue card with both actions and a dismiss', (
   assert.match(home, /onQuickResume && onQuickResume\(item\)/);
 });
 
-test('the sub-buttons stay side by side at every width', () => {
-  assert.match(legacyCss, /grid-auto-flow:column/);
-  assert.match(legacyCss, /grid-auto-columns:1fr/);
-  assert.doesNotMatch(legacyCss, /minmax\(210px/);
+test('the sub-buttons stay side by side (flex row, equal shares; stack <=640px)', () => {
+  const homeCss = read(path.join('public', 'assets', 'homescreen.css'));
+  assert.match(homeCss, /\.mm-qr-list\s*\{[^}]*display:flex/);
+  assert.match(homeCss, /\.mm-qr-item\s*\{[^}]*flex:1 1 0/);
+  assert.doesNotMatch(homeCss, /grid-auto-flow/);
+  assert.doesNotMatch(legacyCss, /\.mm-qr-list\s*\{[^}]*display:grid/);
 });
 
 test('Quick Resume hands the target to the right screen', () => {

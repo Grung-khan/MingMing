@@ -104,7 +104,7 @@ const HomeScreen = React.memo(({onStartSetup: onStartSetup, onQuickResume: onQui
     });
     const quickResumeCard = hasResume && jsxRuntime.jsxs("div", {
         key: "quick-resume",
-        className: "mm-quick-resume",
+        className: "mm-quick-resume" + (resume.session && resume.article ? " mm-quick-resume--two" : ""),
         children: [ jsxRuntime.jsxs("div", {
             className: "mm-qr-list",
             children: [ resume.session && renderResumeItem(resume.session, BrainIcon), resume.article && renderResumeItem(resume.article, LibraryBookIcon) ]
@@ -137,12 +137,15 @@ const HomeScreen = React.memo(({onStartSetup: onStartSetup, onQuickResume: onQui
                     children: displayName
                 }) ]
             })
+        }), hasResume && jsxRuntime.jsx("div", {
+            className: "mm-quick-resume-row",
+            children: quickResumeCard
         }), jsxRuntime.jsx("div", {
             className: "home-card-grid w-full max-w-6xl grid gap-3 sm:gap-4 md:gap-5 lg:gap-6 animate-scale-in relative z-10 px-1 sm:px-2 md:px-4",
             style: {
                 gridTemplateColumns: "repeat(auto-fill, minmax(min(280px, 100%), 1fr))"
             },
-            children: [ quickResumeCard, homeCards.map((card, index) => {
+            children: homeCards.map((card, index) => {
                 return jsxRuntime.jsx("div", {
                     onClick: () => handleCardClick(card.id),
                     role: "button",
@@ -178,7 +181,7 @@ const HomeScreen = React.memo(({onStartSetup: onStartSetup, onQuickResume: onQui
                         }) ]
                     })
                 }, card.id);
-            }) ]
+            })
         }) ]
     });
 });

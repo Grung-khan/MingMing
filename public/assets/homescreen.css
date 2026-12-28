@@ -188,3 +188,237 @@ div:has(.home-card-grid) {
     font-size:2rem !important;
   }
 }
+/*Quick Resume (moved from mm-ui-legacy.css; single source). The row sits
+  above the card grid, centered, at the grid's own max-width and horizontal
+  padding so its edges line up with the grid. One resume keeps the former
+  620px card cap (the same cap as the home cards); two resumes drop the cap
+  (mm-quick-resume--two) and expand to the full row content width, each
+  sub-button flex:1 1 0. Below 640px (the homescreen mobile breakpoint) the
+  two sub-buttons stack inside the former 300px card. Surface, padding,
+  type and shadows are the former legacy values verbatim; only the
+  grid-item sizing/reset declarations are gone, because the card is no
+  longer a .home-card-grid item and the generic grid-descendant rules that
+  needed resetting no longer match it.*/
+.mm-quick-resume-row {
+  display:flex;
+  justify-content:center;
+  flex:0 0 auto;
+  position:relative;
+  z-index:10;
+  width:100%;
+  max-width:720px;
+  margin:0 auto;
+  padding:16px 16px 0;
+}
+@media (min-width: 640px) {
+  .mm-quick-resume-row {
+    padding:20px 24px 0;
+  }
+}
+.mm-quick-resume-row > .mm-quick-resume {
+  position:relative;
+  isolation:isolate;
+  overflow:visible;
+  display:flex;
+  flex-direction:row;
+  align-items:center;
+  gap:6px;
+  flex:1 1 0;
+  max-width:620px;
+  min-width:0 !important;
+  padding:6px;
+  border-radius:16px;
+  border:1px solid color-mix(in srgb,var(--accent-primary) 26%,var(--border-color));
+  color:var(--text-primary);
+  background:
+    radial-gradient(130% 160% at 0% 0%,color-mix(in srgb,var(--accent-primary) 9%,transparent),transparent 58%),
+    var(--bg-secondary) !important;
+  box-shadow:
+    0 8px 22px -16px color-mix(in srgb,var(--accent-primary) 60%,transparent),
+    0 1px 2px rgba(0,0,0,.06),
+    inset 0 1px 0 rgba(255,255,255,.06) !important;
+}
+.mm-quick-resume-row > .mm-quick-resume.mm-quick-resume--two {
+  max-width:none;
+}
+/* Soft static reflections instead of the old travelling gold sheen. */
+.mm-quick-resume-row > .mm-quick-resume::before {
+  content:"";
+  position:absolute;
+  inset:0;
+  z-index:-1;
+  border-radius:inherit;
+  pointer-events:none;
+  background:radial-gradient(80% 100% at 100% 0%,rgba(255,255,255,.05),transparent 60%);
+}
+.mm-quick-resume-row > .mm-quick-resume::after {
+  content:"";
+  position:absolute;
+  inset:0;
+  z-index:-1;
+  border-radius:inherit;
+  pointer-events:none;
+  border:1px solid color-mix(in srgb,var(--accent-primary) 12%,transparent);
+}
+/* Sub-buttons sit side by side, one equal column each. */
+.mm-qr-list {
+  position:relative;
+  z-index:1;
+  flex:1;
+  min-width:0;
+  display:flex;
+  flex-direction:row;
+  gap:6px;
+  padding:0 !important;
+  margin:0 !important;
+  border:0 !important;
+  border-radius:0 !important;
+  background:transparent !important;
+  box-shadow:none !important;
+  overflow:visible !important;
+  cursor:default;
+}
+.mm-qr-item {
+  position:relative;
+  z-index:1;
+  display:flex;
+  align-items:center;
+  gap:7px;
+  flex:1 1 0;
+  width:100%;
+  min-width:0;
+  padding:6px 7px;
+  border-radius:12px;
+  border:1px solid color-mix(in srgb,var(--accent-primary) 18%,var(--border-color));
+  color:var(--text-primary);
+  text-align:left;
+  cursor:pointer;
+  overflow:hidden;
+  background:transparent;
+  transition:background .16s ease,border-color .16s ease,transform .16s ease;
+}
+.mm-qr-item:hover {
+  transform:translateY(-1px);
+  border-color:color-mix(in srgb,var(--accent-primary) 42%,var(--border-color));
+  background:color-mix(in srgb,var(--accent-primary) 8%,transparent);
+}
+.mm-qr-item:active {
+  transform:translateY(0) scale(.995);
+}
+.mm-qr-icon {
+  position:relative;
+  flex:none;
+  width:30px;
+  height:30px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  border-radius:9px;
+  overflow:hidden;
+  color:var(--accent-primary);
+  border:1px solid color-mix(in srgb,var(--accent-primary) 30%,var(--border-color));
+  background:
+    radial-gradient(circle at 30% 22%,rgba(255,255,255,.35),rgba(255,255,255,0) 45%),
+    color-mix(in srgb,var(--accent-primary) 14%,var(--bg-tertiary));
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.18),
+    0 1px 3px rgba(0,0,0,.14);
+}
+/* Reflective streak over the icon tile. */
+.mm-qr-icon::after {
+  content:"";
+  position:absolute;
+  left:-30%;
+  top:-60%;
+  width:160%;
+  height:120%;
+  pointer-events:none;
+  background:linear-gradient(115deg,rgba(255,255,255,.35) 20%,rgba(255,255,255,0) 45%);
+  transform:rotate(-8deg);
+}
+.mm-qr-icon svg {
+  position:relative;
+  z-index:1;
+}
+.mm-qr-text {
+  position:relative;
+  z-index:1;
+  flex:1;
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  gap:1px;
+}
+.mm-qr-title {
+  font-size:13.5px;
+  line-height:1.3;
+  font-weight:800;
+  color:var(--text-primary);
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.mm-qr-text small {
+  font-size:10.5px;
+  line-height:1.3;
+  font-weight:600;
+  color:var(--text-secondary);
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.mm-qr-arrow {
+  position:relative;
+  z-index:1;
+  flex:none;
+  color:var(--text-tertiary);
+}
+.mm-qr-dismiss {
+  /* Straddles the card's top-right border so it never squeezes content. */
+  position:absolute;
+  top:-9px;
+  right:-9px;
+  z-index:2;
+  width:19px;
+  height:19px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  border-radius:999px;
+  border:1px solid color-mix(in srgb,var(--accent-primary) 32%,var(--border-color));
+  background:var(--bg-secondary);
+  color:var(--text-secondary);
+  cursor:pointer;
+  box-shadow:0 1px 3px rgba(0,0,0,.18);
+  transition:background .15s ease,color .15s ease,transform .15s ease;
+}
+.mm-qr-dismiss:hover {
+  background:color-mix(in srgb,var(--accent-primary) 12%,var(--bg-secondary));
+  color:var(--text-primary);
+  transform:scale(1.06);
+}
+@media (max-width:640px) {
+  .mm-quick-resume-row > .mm-quick-resume {
+    max-width:300px;
+    padding:5px;
+  }
+  .mm-quick-resume-row > .mm-quick-resume.mm-quick-resume--two {
+    max-width:300px;
+  }
+  .mm-qr-list {
+    flex-direction:column;
+    gap:5px;
+  }
+  .mm-qr-item {
+    /* Column direction: basis auto (content height), not 0, or the items
+       would size against an indefinite container height and collapse. */
+    flex:1 1 auto;
+    gap:5px;
+    padding:5px 6px;
+  }
+  .mm-qr-icon {
+    width:24px;
+    height:24px;
+    border-radius:7px;
+  }
+}
