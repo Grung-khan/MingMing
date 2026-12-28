@@ -65,12 +65,15 @@
   flex:1 1 auto !important;
   align-self:stretch !important;
   align-items:stretch !important;
+  justify-content:center !important;
+  align-content:start !important;
   gap:16px !important;
   width:100% !important;
   max-width:720px !important;
   margin:0 auto !important;
   padding:16px 16px 24px !important;
   overflow-y:auto !important;
+  background:transparent !important;
 }
 @media (min-width: 640px) {
   .home-card-grid {
@@ -94,6 +97,58 @@
 @media (max-width: 640px) {
   .home-card-grid > div > div {
     padding:16px;
+  }
+}
+/*Card surface (moved from mm-ui-legacy.css; single source). Selector targets
+  real card inners (role=button wrapper) and not quick-resume internals. */
+.home-card-grid > div[role="button"] {
+  background:transparent !important;
+  width:100% !important;
+  max-width:620px !important;
+  margin-left:auto !important;
+  margin-right:auto !important;
+  padding:0 !important;
+}
+.home-card-grid > div[role="button"] > div {
+  background:var(--bg-secondary) !important;
+  border:1px solid var(--border-color) !important;
+  box-shadow:0 1px 3px rgba(0,0,0,0.08) !important;
+  backdrop-filter:none !important;
+  -webkit-backdrop-filter:none !important;
+  border-radius:16px !important;
+  animation:none !important;
+  transition:transform .2s ease,box-shadow .2s ease !important;
+  height:auto !important;
+  max-height:none !important;
+}
+.home-card-grid > div[role="button"] > div::before {
+  display:none !important;
+}
+.home-card-grid > div[role="button"] > div:hover {
+  box-shadow:0 8px 32px rgba(255,154,60,0.12),0 2px 8px rgba(0,0,0,0.1) !important;
+  border-color:color-mix(in srgb,var(--accent-primary) 50%,transparent) !important;
+}
+.home-card-grid [class*="p-2.5"] {
+  padding:0 !important;
+  position:relative !important;
+}
+div:has(> .home-card-grid),
+div:has(.home-card-grid) {
+  padding-left:0 !important;
+  padding-right:0 !important;
+}
+@media (max-width: 640px) {
+  .home-card-grid h3 {
+    font-size:17px !important;
+    font-weight:700 !important;
+    line-height:1.35 !important;
+  }
+  .home-card-grid p {
+    font-size:13px !important;
+    line-height:1.45 !important;
+  }
+  .home-card-grid > div[role="button"] {
+    max-width:300px !important;
   }
 }
 /*Card icon container*/

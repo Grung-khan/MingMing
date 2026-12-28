@@ -23,10 +23,6 @@ img[alt="Settings"] {
   width:2rem !important;
   height:2rem !important;
 }
-.home-card-grid [class*="p-2.5"] {
-  padding:1.25rem !important;
-  position:relative !important;
-}
 /*---- Resource tab grid & cards (ui-components / qbank) ----*/
 .mm-tab-grid {
   display:grid;
@@ -600,27 +596,7 @@ body {
 [style*="radial-gradient"][style*="accent-primary"] {
   display:none !important;
 }
-.home-card-grid,
-.home-card-grid>div,
-.home-card-grid>div>div {
-  background:transparent !important;
-}
-.home-card-grid>div>div {
-  background:var(--bg-secondary) !important;
-  border:1px solid var(--border-color) !important;
-  box-shadow:0 1px 3px rgba(0,0,0,0.08) !important;
-  backdrop-filter:none !important;
-  -webkit-backdrop-filter:none !important;
-  border-radius:16px !important;
-  animation:none !important;
-  transition:transform .2s ease,box-shadow .2s ease !important;
-  height:auto !important;
-  min-height:100px !important;
-  max-height:none !important;
-}
-.home-card-grid>div>div::before {
-  display:none !important;
-}
+/*---- Homescreen card/grid: single source is homescreen.css (reconciled) ----*/
 /* Autohide scrollbars: transparent until hover/scroll interaction (fixes persistent scrollbar on Android). */
 html,
 body,
@@ -730,64 +706,6 @@ header .safe-header::before,
 .safe-header::before {
   display:none !important;
   content:none !important;
-}
-@media (max-width:640px) {
-  .home-card-grid h3 {
-    font-size:17px !important;
-    font-weight:700 !important;
-    line-height:1.35 !important;
-  }
-  .home-card-grid p {
-    font-size:13px !important;
-    line-height:1.45 !important;
-  }
-}
-.home-card-grid [class*="p-2.5"] {
-  padding:0 !important;
-  position:relative !important;
-}
-div:has(> .home-card-grid),
-div:has(.home-card-grid) {
-  padding-left:0 !important;
-  padding-right:0 !important;
-}
-.home-card-grid {
-  width:100% !important;
-  max-width:80rem !important;
-  margin-left:auto !important;
-  margin-right:auto !important;
-  margin-top:1rem !important;
-  margin-bottom:0 !important;
-  padding-left:0 !important;
-  padding-right:0 !important;
-  grid-template-columns:repeat(auto-fit,minmax(360px,620px)) !important;
-  justify-content:center !important;
-  align-content:start !important;
-  align-self:flex-start !important;
-}
-.home-card-grid>div[role="button"] {
-  width:100% !important;
-  max-width:620px !important;
-  margin-left:auto !important;
-  margin-right:auto !important;
-  padding:0 !important;
-}
-.home-card-grid>div>div {
-  border:1px solid var(--border-color) !important;
-  box-shadow:0 1px 3px rgba(0,0,0,0.08) !important;
-}
-.home-card-grid>div>div:hover {
-  box-shadow:0 8px 32px rgba(255,154,60,0.12),0 2px 8px rgba(0,0,0,0.1) !important;
-  border-color:color-mix(in srgb,var(--accent-primary) 50%,transparent) !important;
-}
-@media (max-width:640px) {
-  .home-card-grid {
-    grid-template-columns:repeat(auto-fit,minmax(240px,300px)) !important;
-    justify-content:center !important;
-  }
-  .home-card-grid>div[role="button"] {
-    max-width:300px !important;
-  }
 }
 [class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3"],
 [class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-4"],
