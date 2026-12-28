@@ -6,6 +6,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Security
+
+- Renderer filesystem access is confined: media/database reads can only reach files inside the app's content roots (path traversal and symlink escapes rejected), raw arbitrary read/list/write/delete commands were removed, chunked imports have a total-size cap with startup cleanup, and the external-link opener only accepts http/https URLs.
+- Content databases: only `local:` resource ids resolve, registration rejects absolute paths and root escapes, the arbitrary-SQL `db_exec` command was removed, `db_query` now enforces read-only statements (writes and ATTACH rejected in Rust) with row/byte result caps.
+- Added a Content Security Policy for the desktop webview (previously none): scripts limited to app assets plus the hashed inline theme bootstrap, connections limited to the Gemini, release-check and opt-in online-source endpoints plus the local content scheme.
+- The Gemini API key is now sent in the `x-goog-api-key` request header instead of the URL query string.
+- Untrusted study content is parsed inertly (DOMParser) so reading a question or article can no longer trigger subresource/network fetches during parsing.
+- Independent-review mode now strips answer keys inside the AI context builder itself, so no caller can accidentally leak correct answers to the model.
+
+### Added
+
+- Web/PWA parity: the WASM worker now implements the AI library commands (`db_ai_*`), full TOC index echo, and Rust-accurate system listing — AI library grounding works on the web build too. Storage fallback reasons (OPFS/lock contention) are now surfaced in diagnostics instead of failing silently.
+- Accessibility: stack-aware focus trap with focus restoration for nested dialogs, dialog `aria-labelledby` labelling, visible `:focus-visible` rings, `aria-current` navigation state, polite live regions for status text, and a ref-counted scroll lock so stacked overlays no longer unlock scroll under each other.
+- Release pipeline safety: the release workflow now runs the full gate before building or publishing anything, and CI additionally builds the PWA, asserts Tauri staging completeness (including a vendor-facade corruption tripwire), smoke-boots the app headlessly, and builds the WASM core.
+
+### Changed
+
+- Unknown resources fail closed: a folder that is neither a declared resource nor a recognizable legacy layout no longer gets guessed as a question bank; it logs a warning, refuses to open, and appears under an "Unknown / Other" group in the resource manager.
+- Reader/list screens: large-library root tables of contents now page completely by keyset cursor (categories in full, articles incrementally) instead of showing only the first page or eagerly scanning the whole tree; the legacy library adapter gained the same paging/search contract (its hard 50-row truncation is gone).
+- Theming: the app theme now wins over OS light/dark mismatches (the `prefers-color-scheme` blocks that leaked dark styling and hammer icons into the wrong theme are retired), reader highlight/callout colors derive from theme tokens (worst-case highlight contrast was ~1:1 under mismatch, now 5.5:1+), and homescreen cards have a single styling source with correctly scoped header rules.
+- Session storage: elapsed time and exam state have one owning row each (no divergent blob copies), unchanged writes are skipped, in-progress exam state now survives backup/restore, and a stuck reset flag that could wedge Reset Progress is fixed.
+- Memory hygiene: the resource-event replay queue is bounded and pruned when resources reappear, the image cache has a byte budget with revoke-on-replace and a real `dispose()`, and the keyboard caret has a proper destroy/disable lifecycle (its observer keeps running no longer).
+- AI settings observation in question sessions consolidated from three interval pollers into one shared ref-counted poller (same behaviour, less wake-up churn).
+- Removed dead surface: two unused Tauri commands, six unused exports, dead npm scripts, and the misspelled gate `--skip taurlint` key (now `--skip tauri-lint`).
+
+### Fixed
+
+- Session completion now actually runs EPC recalculation (it previously threw on a destructuring mistake and was silently swallowed — and would have stored impact under the wrong key).
+- Deleting all sessions for a bank removes every per-session artifact (answers, order, time, exam state, pending answers, active references) instead of orphaning them; single-session delete/abandon now cleans satellites too.
+- Linked question sets are never split by client-side status filtering in any bank type (the Amboss-style branch used raw slicing).
+- Question-load races: forced reloads bump a load token so a stale in-flight response can no longer overwrite newer session state or clear its loading flags; a failed Amboss session start now resets its started flag so retry works.
+- CCS: restoring an expired final phase no longer mints a fresh final window; opening a different case while a run is active now asks for confirmation instead of silently overwriting the resume snapshot (exam starts protect single-case and completed-summary state too); exam advance surfaces and skips missing cases instead of silently completing the whole run; case search matches numeric ids on old and new banks; open-ended advance is a true no-op; double-finish is idempotent at the engine level.
+- Quick Resume from Home now lands drug-reference and topic-screen libraries on their own home screens (it previously always opened the generic reader).
+- Rate-limit handling: selecting an API key no longer clears all cooldowns when every key is limited; existing retry/cooldown machinery governs waiting.
+- Online sources: result budgets charge the serialized payload actually sent (previously title-text only, so caps were undercounted), NCBI metadata is delimited as untrusted data, and abort signals now abandon in-flight online results instead of applying them.
+- AI cache: clearing is scoped to one bank across memory and disk consistently (previously disk/memory could diverge or clear different banks), dead legacy walkthrough bulk APIs were pruned, and sidecar compaction no longer double-counts dropped rows (well-formed legacy rows were verified preserved).
+
 ---
 
 ## [0.16.1] - 2026-12-27
