@@ -2638,9 +2638,7 @@ const AppSidebar = s.memo(({currentMode: e, setGameMode: t, isOpen: r, onClose: 
     const [c, d] = s.useState(false);
     const TELEGRAM_URL = "https://t.me/mingming_khan";
     const openTelegram = () => {
-        if (window.electronAPI && typeof window.electronAPI.openExternalUrl === "function") {
-            window.electronAPI.openExternalUrl(TELEGRAM_URL);
-        } else if (typeof window.getRuntime === "function" && window.getRuntime() && typeof window.getRuntime().openExternalUrl === "function") {
+        if (typeof window.getRuntime === "function" && window.getRuntime() && typeof window.getRuntime().openExternalUrl === "function") {
             window.getRuntime().openExternalUrl(TELEGRAM_URL);
         } else {
             window.open(TELEGRAM_URL, "_blank", "noopener,noreferrer");
@@ -2648,9 +2646,7 @@ const AppSidebar = s.memo(({currentMode: e, setGameMode: t, isOpen: r, onClose: 
         n();
     };
     const openExternal = (url) => {
-        if (window.electronAPI && typeof window.electronAPI.openExternalUrl === "function") {
-            window.electronAPI.openExternalUrl(url);
-        } else if (typeof window.getRuntime === "function" && window.getRuntime() && typeof window.getRuntime().openExternalUrl === "function") {
+        if (typeof window.getRuntime === "function" && window.getRuntime() && typeof window.getRuntime().openExternalUrl === "function") {
             window.getRuntime().openExternalUrl(url);
         } else {
             window.open(url, "_blank", "noopener,noreferrer");
