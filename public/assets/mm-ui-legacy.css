@@ -312,7 +312,17 @@ img[alt="Settings"] {
 .mm-notes-icon-btn:focus-visible,
 .mm-rm-sort-btn:focus-visible,
 .mm-theme-card:focus-visible,
-.mm-tab-card:focus-visible {
+.mm-tab-card:focus-visible,
+.mm-about2-close:focus-visible,
+.mm-about2-btn:focus-visible,
+.mm-about2-mini-btn:focus-visible,
+.mm-about2-back:focus-visible,
+.mm-about2-inline-btn:focus-visible,
+.mm-about2-version-row select:focus-visible,
+.mm-nb-note-main:focus-visible,
+.mm-icon-btn:focus-visible,
+.mm-nb-reader-edit:focus-visible,
+.mm-nb-subgroup-toggle:focus-visible {
   outline:2px solid var(--accent-primary);
   outline-offset:2px;
 }
@@ -4132,6 +4142,10 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 .mm-about2-overlay {
   position: fixed;
   inset: 0;
+  /* No CSS layer variables exist in this stylesheet; this literal is the
+     CSS-owned twin of Z_LAYER.importModal in constants.js (keep in sync).
+     Inline style would also trip the [style*="z-index: 9999"] theme
+     safety net below, so the layer stays in CSS. */
   z-index: 9999;
   display: flex;
   align-items: center;

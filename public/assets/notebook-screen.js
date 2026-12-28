@@ -180,7 +180,7 @@ export function NotebookScreen({ onBack }) {
                                 onChange: value => setTopicFilter(value == null ? "" : value)
                             }) })
                         ] }),
-                        error && jsx("p", { className: "mm-nb-error", children: error }),
+                        error && jsx("p", { className: "mm-nb-error", "aria-live": "polite", children: error }),
                         loading && notes.length === 0 && jsx("div", { className: "mm-skeleton-stack", "aria-hidden": "true", children: [0, 1, 2].map(i => jsx("div", { className: "mm-skeleton", style: { height: 42 } }, i)) }),
                         !loading && notes.length === 0 && jsx(TabEmptyState, {
                             icon: jsx(NotebookIcon, { size: 32 }),
@@ -203,6 +203,7 @@ export function NotebookScreen({ onBack }) {
                                 return jsx("div", { key: subId || "_", className: "mm-nb-subgroup", children: [
                                     subName && jsx("h3", { className: "mm-nb-subgroup-title", children: jsx("button", {
                                         type: "button",
+                                        className: "mm-nb-subgroup-toggle",
                                         "aria-expanded": !isCollapsed,
                                         onClick: () => toggleSubgroup(key),
                                         style: { display: "flex", alignItems: "center", gap: 4, padding: 0, border: 0, background: "transparent", color: "inherit", font: "inherit", cursor: "pointer" },
@@ -220,10 +221,13 @@ export function NotebookScreen({ onBack }) {
                                         jsx("div", { className: "mm-nb-note-actions", children: [
                                             jsx("button", { type: "button", className: "mm-icon-btn", title: "Open in reader", "aria-label": "Open in reader", onClick: () => openReader(note.id), children: jsx(ChevronRightIcon, { size: 16 }) }),
                                             jsx("button", { type: "button", className: "mm-icon-btn", title: "Edit note", "aria-label": "Edit note", onClick: () => setEditor({ open: true, noteId: note.id }), children: jsx(PencilIcon, { size: 15 }) }),
+                                            // Confirm swaps the trigger out for Cancel/Confirm, so focus would
+                                            // be lost to <body>. Land it on Cancel (the safe choice) once, on
+                                            // mount only — the dataset guard stops re-renders stealing it back.
                                             deleteId === note.id
                                                 ? jsx(React.Fragment, { children: [
                                                     jsx("button", { type: "button", className: "mm-icon-btn", title: "Confirm delete", "aria-label": "Confirm delete", onClick: () => removeNote(note.id), children: jsx(CheckIcon, { size: 15 }) }),
-                                                    jsx("button", { type: "button", className: "mm-icon-btn", title: "Cancel", "aria-label": "Cancel", onClick: () => setDeleteId(null), children: jsx(XIcon, { size: 15 }) })
+                                                    jsx("button", { type: "button", className: "mm-icon-btn", title: "Cancel", "aria-label": "Cancel", ref: el => { if (el && !el.dataset.confirmFocusDone) { el.dataset.confirmFocusDone = "1"; el.focus(); } }, onClick: () => setDeleteId(null), children: jsx(XIcon, { size: 15 }) })
                                                 ] })
                                                 : jsx("button", { type: "button", className: "mm-icon-btn", title: "Delete note", "aria-label": "Delete note", onClick: () => setDeleteId(note.id), children: jsx(TrashIcon, { size: 15 }) })
                                         ] })

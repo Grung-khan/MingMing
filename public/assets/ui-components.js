@@ -2218,6 +2218,41 @@ function useFocusTrap(ref, onClose, active = true) {
     }, [ref, onClose, active]);
 }
 
+// Ref-counted scroll lock for overlays. Several overlays can be open at
+// once (About above the sidebar drawer, import over settings); the page
+// behind must stay locked until the LAST one closes, and releasing the
+// same overlay twice must not unlock early. Holders are opaque
+// per-instance tokens (one per effect run), so a double release — e.g.
+// React StrictMode remount cleanup after unmount — is a no-op. Previous
+// overflow values are saved on first acquire and restored at zero, the
+// same body/documentElement toggle other screens use inline.
+const scrollLockHolders = new Set();
+let scrollLockPreviousOverflow = null;
+function acquireScrollLock(token) {
+    if (!token || scrollLockHolders.has(token)) return;
+    if (scrollLockHolders.size === 0) {
+        const docEl = document.documentElement;
+        const body = document.body;
+        scrollLockPreviousOverflow = {
+            documentElement: docEl ? docEl.style.overflow : "",
+            body: body ? body.style.overflow : ""
+        };
+        if (docEl) docEl.style.overflow = "hidden";
+        if (body) body.style.overflow = "hidden";
+    }
+    scrollLockHolders.add(token);
+}
+function releaseScrollLock(token) {
+    if (!token || !scrollLockHolders.delete(token)) return;
+    if (scrollLockHolders.size === 0 && scrollLockPreviousOverflow) {
+        const docEl = document.documentElement;
+        const body = document.body;
+        if (docEl) docEl.style.overflow = scrollLockPreviousOverflow.documentElement;
+        if (body) body.style.overflow = scrollLockPreviousOverflow.body;
+        scrollLockPreviousOverflow = null;
+    }
+}
+
 const AboutModal = ({onClose, openExternal}) => {
     const [view, setView] = s.useState("main");
     const [doc, setDoc] = s.useState({ kind: null, status: "idle", text: "", title: "", cachedAt: null, url: "" });
@@ -2410,6 +2445,14 @@ const AboutModal = ({onClose, openExternal}) => {
     // Focus trap + Esc, so the dialog behaves like a dialog.
     useFocusTrap(modalRef, onClose);
 
+    // Lock page scroll while open. The per-run token + shared counter
+    // keep the lock held when About closes over a still-open drawer.
+    s.useEffect(() => {
+        const token = {};
+        acquireScrollLock(token);
+        return () => releaseScrollLock(token);
+    }, []);
+
     // The trigger button unmounts with its view, so move focus into the
     // new view (title on sub-views, close button back on main). The
     // prev-view guard keeps the mount render owned by the focus trap.
@@ -2438,7 +2481,7 @@ const AboutModal = ({onClose, openExternal}) => {
     });
 
     const renderDoc = () => {
-        if (doc.status === "loading") return a.jsx("p", { className: "mm-about2-muted", children: "Loading…" });
+        if (doc.status === "loading") return a.jsx("p", { className: "mm-about2-muted", "aria-live": "polite", children: "Loading…" });
         if (doc.status === "error") return a.jsxs("div", { className: "mm-about2-error", children: [
             a.jsx("p", { children: "Could not load this document. Check your connection and try again." }),
             a.jsxs("div", { className: "mm-about2-error-actions", children: [
@@ -2503,14 +2546,14 @@ const AboutModal = ({onClose, openExternal}) => {
             children: "×"
         }),
         a.jsxs("div", { className: "mm-about2-identity", children: [
-            a.jsxs("div", { className: "mm-about2-brand", children: [ a.jsx("span", { children: "Ming" }), "Ming" ] }),
+            a.jsxs("div", { className: "mm-about2-brand", id: "mm-about2-brand-title", children: [ a.jsx("span", { children: "Ming" }), "Ming" ] }),
             a.jsxs("div", { className: "mm-about2-version-line", children: [
                 a.jsx("span", { className: "mm-about2-version", children: "v" + version }),
                 a.jsx("span", { className: "mm-about2-diag", children: platform + " · " + shell })
             ] })
         ] }),
         a.jsx("p", { className: "mm-about2-desc", children: "Free, offline-first medical study companion. Your data stays on your device." }),
-        a.jsxs("div", { className: "mm-about2-update", children: [
+        a.jsxs("div", { className: "mm-about2-update", "aria-live": "polite", children: [
             a.jsx("button", {
                 type: "button",
                 className: "mm-about2-mini-btn",
@@ -2559,7 +2602,7 @@ const AboutModal = ({onClose, openExternal}) => {
     const subView = a.jsxs(s.Fragment, { children: [
         a.jsxs("div", { className: "mm-about2-subhead", children: [
             backButton,
-            a.jsx("span", { ref: viewTitleRef, tabIndex: -1, className: "mm-about2-title", children: viewTitle })
+            a.jsx("span", { ref: viewTitleRef, tabIndex: -1, className: "mm-about2-title", id: "mm-about2-view-title", children: viewTitle })
         ] }),
         a.jsx("div", { className: "mm-about2-body", children:
             view === "features" ? a.jsx("div", { className: "mm-about2-features", children: featureList.map(([title, text]) => a.jsxs("div", { className: "mm-about2-feature", children: [
@@ -2582,7 +2625,8 @@ const AboutModal = ({onClose, openExternal}) => {
             className: "mm-about2-modal",
             role: "dialog",
             "aria-modal": "true",
-            "aria-label": "About MingMing",
+            // Labelledby the visible title: brand on main, view title on sub-views.
+            "aria-labelledby": view === "main" ? "mm-about2-brand-title" : "mm-about2-view-title",
             children: view === "main" ? mainView : subView
         })
     });
@@ -2626,6 +2670,14 @@ const AppSidebar = s.memo(({currentMode: e, setGameMode: t, isOpen: r, onClose: 
         }
     }, [ r, mounted ]);
     useFocusTrap(sbRef, n, r);
+    // Same ref-counted lock as About, which opens above this drawer:
+    // closing About must not unlock scroll while the drawer is open.
+    s.useEffect(() => {
+        if (!r) return;
+        const token = {};
+        acquireScrollLock(token);
+        return () => releaseScrollLock(token);
+    }, [r]);
     if (!mounted) return null;
     return a.jsxs(a.Fragment, { children: [
         a.jsx("div", { className: `fixed inset-0 z-[${Z_LAYER.sidebar}] flex`, children: [
@@ -2637,7 +2689,7 @@ const AppSidebar = s.memo(({currentMode: e, setGameMode: t, isOpen: r, onClose: 
                 ] }),
                 a.jsx("nav", { className: "flex-1 px-4 py-3", children: a.jsxs("div", { className: "flex min-h-full flex-col space-y-1.5", children: [
                     a.jsxs("div", { className: "mm-nav-group", children: [
-                        [{mode: NAV_MODES.Home, label: "Home"}, {mode: NAV_MODES.ArticleReview, label: "Libraries"}, {mode: NAV_MODES.Qbanks, label: "Qbanks"}, {mode: NAV_MODES.CCS, label: "Clinical Cases"}, {mode: NAV_MODES.Flashcards, label: "Flashcards"}, {mode: NAV_MODES.Notebook, label: "Notebook"}, {mode: NAV_MODES.ResourceManagement, label: "Resources"}, {mode: NAV_MODES.Profile, label: "Settings"}].map(({mode: r, label: s}) => a.jsx("button", { onClick: () => { t(r); n(); }, className: "mm-nav-item w-full px-4 py-3 rounded-xl text-[15px] font-medium text-left " + (e === r ? "mm-nav-item-active" : ""), style: { color: e === r ? "var(--accent-primary)" : "var(--text-secondary)" }, children: s }, r))
+                        [{mode: NAV_MODES.Home, label: "Home"}, {mode: NAV_MODES.ArticleReview, label: "Libraries"}, {mode: NAV_MODES.Qbanks, label: "Qbanks"}, {mode: NAV_MODES.CCS, label: "Clinical Cases"}, {mode: NAV_MODES.Flashcards, label: "Flashcards"}, {mode: NAV_MODES.Notebook, label: "Notebook"}, {mode: NAV_MODES.ResourceManagement, label: "Resources"}, {mode: NAV_MODES.Profile, label: "Settings"}].map(({mode: r, label: s}) => a.jsx("button", { onClick: () => { t(r); n(); }, "aria-current": e === r ? "page" : void 0, className: "mm-nav-item w-full px-4 py-3 rounded-xl text-[15px] font-medium text-left " + (e === r ? "mm-nav-item-active" : ""), style: { color: e === r ? "var(--accent-primary)" : "var(--text-secondary)" }, children: s }, r))
                     ] })
                 ] }) }),
                 a.jsxs("div", { className: "mx-4 mb-2 mm-nav-group", children: [
@@ -2842,6 +2894,14 @@ const ImportProgressModal = ({ isOpen, phase, detail, done, total, currentFile, 
         else if (typeof onAbort === "function") onAbort();
     }, [canClose, onClose, onAbort]);
     useFocusTrap(dialogRef, requestClose, isOpen);
+    // Ref-counted lock (see acquireScrollLock): stays held if another
+    // overlay is open underneath, releases only at zero holders.
+    s.useEffect(() => {
+        if (!isOpen) return;
+        const token = {};
+        acquireScrollLock(token);
+        return () => releaseScrollLock(token);
+    }, [isOpen]);
     if (!isOpen) return null;
     const pct = total > 0 ? Math.round((done / total) * 100) : 0;
     const fileName = currentFile ? currentFile.split("/").pop() : "";
