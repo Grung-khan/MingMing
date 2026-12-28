@@ -1335,6 +1335,9 @@ function onKeyUp(event) {
 
 // ---- Lifecycle --------------------------------------------------
 
+let tracking = false;
+let booted = false;
+
 function schedulePlacement(delay) {
     window.clearTimeout(placementTimer);
     placementTimer = window.setTimeout(() => {
@@ -1399,77 +1402,187 @@ function onMutation() {
     }, 180);
 }
 
-function boot() {
+function clearTimers() {
+    window.clearTimeout(movingTimer);
+    movingTimer = 0;
+    window.clearTimeout(mutationTimer);
+    mutationTimer = 0;
+    window.clearTimeout(placementTimer);
+    placementTimer = 0;
+    if (overlayFrame) {
+        window.cancelAnimationFrame(overlayFrame);
+        overlayFrame = 0;
+    }
+}
+
+function stopBlink() {
+    if (blinkTimer) {
+        window.clearInterval(blinkTimer);
+        blinkTimer = 0;
+    }
+    blinkOn = true;
+}
+
+function clearTransientState() {
+    pointerDown = false;
+    shiftHeld = false;
+    keyboardSelecting = false;
+    cancelSelectToHighlight();
+    cancelHighlightRestore();
+    goalX = null;
+    anchor = null;
+}
+
+function removeCaretEl() {
+    if (caretEl) {
+        try { caretEl.remove(); } catch {}
+        caretEl = null;
+    }
+}
+
+function onPointerDown() {
+    clearMediaTarget();
+    pointerDown = true;
+    shiftHeld = false;
+    cancelSelectToHighlight();
+    cancelHighlightRestore();
+    keyboardSelecting = false;
+}
+
+function onPointerUp() {
+    pointerDown = false;
+    syncFromPointer();
+}
+
+function onPointerCancel() {
+    pointerDown = false;
+}
+
+function onMouseUp() {
+    pointerDown = false;
+    syncFromPointer();
+}
+
+function onWindowBlur() {
+    pointerDown = false;
+    // The Shift keyup never arrives once the window loses focus mid-gesture.
+    // Reset it here so the caret cannot stay solid / "selecting" forever, and
+    // drop the pending select-to-highlight before it can fire on a stale
+    // selection.
+    shiftHeld = false;
+    cancelSelectToHighlight();
+    keyboardSelecting = false;
+    // Do not hide on blur: WebKitGTK/Tauri reports spurious blurs and
+    // DevTools focus also blurs the webview. visibilitychange covers the
+    // real "tab hidden" case; a stale caret is harmless and the next
+    // selection/scroll/focus event repaints it.
+}
+
+function onWindowFocus() {
+    if (isEnabled()) schedulePlacement(0);
+    else hideOverlay();
+}
+
+function onVisibilityChange() {
+    if (document.hidden) hideOverlay();
+    else if (isEnabled()) schedulePlacement(0);
+}
+
+function onStorage(event) {
+    if (event.key !== PREF_STORE_KEY) return;
+    invalidatePrefCache();
+    shiftHeld = false;
+    cancelSelectToHighlight();
+    cancelHighlightRestore();
+    keyboardSelecting = false;
+    if (isEnabled()) startTracking();
+    else disableKeyboardCaret();
+}
+
+function onPrefChanged() {
+    invalidatePrefCache();
+    shiftHeld = false;
+    cancelSelectToHighlight();
+    cancelHighlightRestore();
+    keyboardSelecting = false;
+    if (isEnabled()) startTracking();
+    else disableKeyboardCaret();
+}
+
+function stopTracking() {
+    if (!tracking) {
+        hideOverlay();
+        clearMediaTarget();
+        clearTimers();
+        stopBlink();
+        return;
+    }
+    tracking = false;
+    if (observer) {
+        try { observer.disconnect(); } catch {}
+        observer = null;
+    }
+    window.removeEventListener("keydown", onKeyDown, true);
+    window.removeEventListener("keyup", onKeyUp, true);
+    document.removeEventListener("selectionchange", onSelectionChange);
+    document.removeEventListener("scroll", scheduleOverlay, true);
+    window.removeEventListener("resize", scheduleOverlay);
+    document.removeEventListener("pointerdown", onPointerDown, true);
+    document.removeEventListener("pointerup", onPointerUp, true);
+    document.removeEventListener("pointercancel", onPointerCancel, true);
+    document.removeEventListener("mouseup", onMouseUp, true);
+    window.removeEventListener("blur", onWindowBlur);
+    clearMediaTarget();
+    clearTransientState();
+    clearTimers();
+    stopBlink();
+    hideOverlay();
+}
+
+function startTracking() {
+    if (!started || !booted) return;
+    if (!isEnabled()) {
+        disableKeyboardCaret();
+        return;
+    }
+    if (tracking) {
+        schedulePlacement(0);
+        return;
+    }
+    tracking = true;
     ensureCaretEl();
     startBlink();
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("keyup", onKeyUp, true);
-    window.addEventListener("focus", () => {
-        if (isEnabled()) schedulePlacement(0);
-        else hideOverlay();
-    });
-    document.addEventListener("visibilitychange", () => {
-        if (document.hidden) hideOverlay();
-        else if (isEnabled()) schedulePlacement(0);
-    });
     document.addEventListener("selectionchange", onSelectionChange);
     document.addEventListener("scroll", scheduleOverlay, true);
     window.addEventListener("resize", scheduleOverlay);
-    document.addEventListener("pointerdown", () => {
-        clearMediaTarget();
-        pointerDown = true;
-        shiftHeld = false;
-        cancelSelectToHighlight();
-        cancelHighlightRestore();
-        keyboardSelecting = false;
-    }, true);
-    const releasePointer = () => {
-        pointerDown = false;
-        syncFromPointer();
-    };
-    document.addEventListener("pointerup", releasePointer, true);
-    document.addEventListener("pointercancel", () => {
-        pointerDown = false;
-    }, true);
-    document.addEventListener("mouseup", releasePointer, true);
-    window.addEventListener("blur", () => {
-        pointerDown = false;
-        // The Shift keyup never arrives once the window loses focus mid-gesture.
-        // Reset it here so the caret cannot stay solid / "selecting" forever, and
-        // drop the pending select-to-highlight before it can fire on a stale
-        // selection.
-        shiftHeld = false;
-        cancelSelectToHighlight();
-        keyboardSelecting = false;
-        // Do not hide on blur: WebKitGTK/Tauri reports spurious blurs and
-        // DevTools focus also blurs the webview. visibilitychange covers the
-        // real "tab hidden" case; a stale caret is harmless and the next
-        // selection/scroll/focus event repaints it.
-    });
-    window.addEventListener("storage", event => {
-        if (event.key !== PREF_STORE_KEY) return;
-        invalidatePrefCache();
-        shiftHeld = false;
-        cancelSelectToHighlight();
-        cancelHighlightRestore();
-        keyboardSelecting = false;
-        if (isEnabled()) schedulePlacement(0);
-        else hideOverlay();
-    });
-    window.addEventListener("mm-keyboard-caret-changed", () => {
-        invalidatePrefCache();
-        shiftHeld = false;
-        cancelSelectToHighlight();
-        cancelHighlightRestore();
-        keyboardSelecting = false;
-        if (isEnabled()) schedulePlacement(0);
-        else hideOverlay();
-    });
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("pointerup", onPointerUp, true);
+    document.addEventListener("pointercancel", onPointerCancel, true);
+    document.addEventListener("mouseup", onMouseUp, true);
+    window.addEventListener("blur", onWindowBlur);
     if (document.body && typeof MutationObserver === "function") {
         observer = new MutationObserver(onMutation);
         observer.observe(document.body, { childList: true, subtree: true });
     }
-    if (isEnabled()) schedulePlacement(0);
+    schedulePlacement(0);
+}
+
+function boot() {
+    if (booted || typeof document === "undefined") return;
+    booted = true;
+    window.addEventListener("focus", onWindowFocus);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("mm-keyboard-caret-changed", onPrefChanged);
+    if (isEnabled()) startTracking();
+}
+
+function onDomContentLoaded() {
+    document.removeEventListener("DOMContentLoaded", onDomContentLoaded);
+    if (!started || booted) return;
+    boot();
 }
 
 // After submitting an answer the quiz screen focuses the explanation. Put the
@@ -1514,6 +1627,37 @@ export function initKeyboardCaret() {
     if (started || typeof window === "undefined" || typeof document === "undefined") return;
     started = true;
     if (document.body) boot();
-    else document.addEventListener("DOMContentLoaded", boot, { once: true });
+    else document.addEventListener("DOMContentLoaded", onDomContentLoaded, { once: true });
     window.addEventListener("mm:focus-caret-on-explanation", scheduleExplanationFocus);
+}
+
+export function disableKeyboardCaret() {
+    if (!started) return;
+    restoreGeneration += 1;
+    stopTracking();
+}
+
+export function destroyKeyboardCaret() {
+    if (typeof window === "undefined" || typeof document === "undefined") {
+        started = false;
+        booted = false;
+        tracking = false;
+        return;
+    }
+    if (!started && !booted && !tracking) return;
+    document.removeEventListener("DOMContentLoaded", onDomContentLoaded);
+    window.removeEventListener("mm:focus-caret-on-explanation", scheduleExplanationFocus);
+    if (booted) {
+        window.removeEventListener("focus", onWindowFocus);
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+        window.removeEventListener("storage", onStorage);
+        window.removeEventListener("mm-keyboard-caret-changed", onPrefChanged);
+    }
+    stopTracking();
+    removeCaretEl();
+    prefCache = null;
+    restoreGeneration += 1;
+    started = false;
+    booted = false;
+    tracking = false;
 }
