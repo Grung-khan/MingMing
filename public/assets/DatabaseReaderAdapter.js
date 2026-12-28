@@ -65,7 +65,7 @@ import { imageCacheService as Ic } from "./ImageCacheService.js";
 
 import { Switch as wt } from "./switch.js";
 
-import { MINGMING_PAGE_THEMES, getPageThemeCssVars, buildPageThemeOptions, normalizePageTheme, readPageTheme, writePageTheme } from "./page-themes.js";
+import { MINGMING_PAGE_THEMES, getPageThemeCssVars, buildPageThemeOptions, readPageTheme, writePageTheme, getPageThemeCategory, resolveEffectivePageTheme } from "./page-themes.js";
 
 import { onOpenSettings as onOpenSettings, dispatchOpenSettings as dispatchOpenSettings, onAppBack as onAppBack, isTypingTarget as isAppShortcutTypingTarget, isDesktopShortcutPlatform as isAppShortcutDesktop, highlightDeletionAtSelection } from "./app-shortcuts.js";
 import { readKeyboardCaretEnabled } from "./keyboard-caret.js";
@@ -5130,7 +5130,7 @@ function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settin
         }
         setContentReady(!1);
     }, [isOpen]);
-    const {cssVars: cssVars} = Ve(), fontSizeMap = {
+    const {cssVars: cssVars, isDark: appIsDark} = Ve(), fontSizeMap = {
         xsmall: 12,
         small: 14,
         normal: 16,
@@ -5172,7 +5172,19 @@ function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settin
             border: cssVars.borderColor || "#e5e7eb"
         }
     };
-    const pageThemeColorsForModal = pageTheme && "theme" !== pageTheme ? MINGMING_PAGE_THEMES[normalizePageTheme(pageTheme)] : null;
+    // Effective (clamped) page theme for the modal: a stored colour from the
+    // other app-theme category reads as follow-app-theme here. Resolution
+    // only — nothing is written back, so the stored choice survives a
+    // round-trip through the other app-theme category. Options are likewise
+    // filtered to the current app theme's category (plus follow-app), so
+    // every consumer of this modal gets app-theme-appropriate colours even
+    // if it passed the full list.
+    const effectivePageTheme = resolveEffectivePageTheme(pageTheme, appIsDark);
+    const pageThemeColorsForModal = "theme" !== effectivePageTheme ? MINGMING_PAGE_THEMES[effectivePageTheme] : null;
+    const visiblePageThemeOptions = (pageThemeOptions || []).filter(option => {
+        const category = getPageThemeCategory(option.id);
+        return "neutral" === category || (appIsDark ? "dark" === category : "light" === category);
+    });
     const activePalette = pageThemeColorsForModal ? {
         bg: pageThemeColorsForModal.colors.bg,
         text: pageThemeColorsForModal.colors.text,
@@ -5184,7 +5196,7 @@ function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settin
         const el = pageThemeScrollRef.current;
         el && el.scrollBy({ left: dir * 220, behavior: "smooth" });
     };
-    const pageColorBlock = (pageThemeOption && pageThemeOptions && pageThemeOptions.length > 0) && n.jsxs(n.Fragment, {
+    const pageColorBlock = (pageThemeOption && visiblePageThemeOptions.length > 0) && n.jsxs(n.Fragment, {
                             children: [ n.jsx("div", {
                                 className: "mb-1.5",
                                 children: n.jsx("h3", {
@@ -5195,15 +5207,15 @@ function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settin
                                     children: "Page color"
                                 })
                             }), (() => {
-                                const ordered = [ ...pageThemeOptions ].sort((a, b) => (a.id === pageTheme ? -1 : b.id === pageTheme ? 1 : 0));
+                                const ordered = [ ...visiblePageThemeOptions ].sort((a, b) => (a.id === effectivePageTheme ? -1 : b.id === effectivePageTheme ? 1 : 0));
                                 const renderOption = option => n.jsxs("button", {
                                     onClick: () => onPageThemeChange?.(option.id),
                                     className: "flex items-center gap-2 py-2 px-3 rounded-md text-sm transition-all border text-left flex-shrink-0 whitespace-nowrap",
-                                    "aria-pressed": pageTheme === option.id,
+                                    "aria-pressed": effectivePageTheme === option.id,
                                     style: {
-                                        backgroundColor: pageTheme === option.id ? "var(--accent-primary, #2563eb)" : "transparent",
-                                        color: pageTheme === option.id ? "var(--mm-accent-ink, var(--primary-foreground, #ffffff))" : activePalette.text,
-                                        borderColor: pageTheme === option.id ? "var(--accent-primary, #2563eb)" : activePalette.border
+                                        backgroundColor: effectivePageTheme === option.id ? "var(--accent-primary, #2563eb)" : "transparent",
+                                        color: effectivePageTheme === option.id ? "var(--mm-accent-ink, var(--primary-foreground, #ffffff))" : activePalette.text,
+                                        borderColor: effectivePageTheme === option.id ? "var(--accent-primary, #2563eb)" : activePalette.border
                                     },
                                     children: [ n.jsx("span", {
                                         "aria-hidden": "true",
@@ -6133,7 +6145,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         listenForResize: !0,
         componentName: "MedicalLibraryViewer"
     });
-    Ve();
+    const {isDark: appIsDark} = Ve();
     const readerProfile = r.useMemo(() => resolveReaderProfile(databaseConfig?.manifest), [ databaseConfig?.manifest ]);
     const sectionSetting = readerProfile?.sections?.collapsible ?? "auto";
     const [sectionProbeAvailable, setSectionProbeAvailable] = r.useState(!1);
@@ -6975,7 +6987,10 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
             a.disconnect(), s.disconnect(), e && clearTimeout(e);
         };
     }, [ isMobile ]);
-    const pageThemeColors = MINGMING_PAGE_THEMES[normalizePageTheme(readerSettings.pageTheme)] || null;
+    // Clamp at resolution only: a wrong-category stored colour falls back to
+    // follow-app-theme for rendering; readerSettings.pageTheme (and storage)
+    // keep the stored value, so it returns when the app theme switches back.
+    const pageThemeColors = MINGMING_PAGE_THEMES[resolveEffectivePageTheme(readerSettings.pageTheme, appIsDark)] || null;
     return n.jsxs("div", {
         className: "h-screen flex flex-col medical-library-reader article-reader-container",
         "data-mobile": isMobile ? "true" : "false",
@@ -7210,8 +7225,8 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
                 });
             },
             pageThemeOption: true,
-            pageTheme: readerSettings.pageTheme || "theme",
-            pageThemeOptions: buildPageThemeOptions(),
+            pageTheme: resolveEffectivePageTheme(readerSettings.pageTheme, appIsDark),
+            pageThemeOptions: buildPageThemeOptions(appIsDark),
             onPageThemeChange: e => {
                 const next = writePageTheme(e);
                 setReaderSettings(t => {

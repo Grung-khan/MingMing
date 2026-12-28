@@ -35,7 +35,7 @@ import { resolveReaderCapabilities, READER_CAPABILITY } from "./reader-capabilit
 
 import { DRUG_SEARCH_PAGE_SIZE } from "./lexi-structure.js";
 
-import { MINGMING_PAGE_THEMES, getPageThemeCssVars, normalizePageTheme, buildPageThemeOptions, readPageTheme, writePageTheme } from "./page-themes.js";
+import { MINGMING_PAGE_THEMES, getPageThemeCssVars, resolveEffectivePageTheme, buildPageThemeOptions, readPageTheme, writePageTheme } from "./page-themes.js";
 
 import { onOpenSettings as onOpenSettings } from "./app-shortcuts.js";
 
@@ -676,7 +676,7 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
         style: {
             backgroundColor: "var(--bg-primary)",
             color: "var(--text-primary)",
-            ...getPageThemeCssVars(MINGMING_PAGE_THEMES[normalizePageTheme(lexiPageTheme)])
+            ...getPageThemeCssVars(MINGMING_PAGE_THEMES[resolveEffectivePageTheme(lexiPageTheme)])
         },
         children: [ r.jsxs("div", {
             className: "flex items-center gap-2 shrink-0",

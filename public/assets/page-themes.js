@@ -8,9 +8,19 @@
 // read-compat we also read legacy mingmingPageTheme from
 // MM_qbank_quiz_settings and pageTheme from MM_reader_settings.
 // Writes go to canonical + both legacy blobs (non-destructive).
+//
+// App-theme categories: page colours are offered according to the CURRENT
+// app theme — light page colours under light app themes, dark page colours
+// under dark app themes, plus the category-neutral follow-app entry
+// ("theme") always. Categorisation keys off each palette's own `isDark`
+// metadata (never the id), matched against the app theme's `isDark` from
+// app-themes.js. A stored colour from the wrong category clamps to
+// follow-app-theme at resolution time only (resolveEffectivePageTheme);
+// the stored preference is never overwritten by clamping.
 
 import { LS_KEYS } from "./constants.js";
 import { logger } from "./logger.js";
+import { isDarkTheme } from "./app-themes.js";
 
 const DEFAULT_PAGE_THEME = "theme";
 
@@ -221,6 +231,39 @@ function normalizePageTheme(id) {
     return id && Object.prototype.hasOwnProperty.call(MINGMING_PAGE_THEMES, id) ? id : DEFAULT_PAGE_THEME;
 }
 
+// Category of a page colour, from its palette metadata: "light"
+// (isDark:false), "dark" (isDark:true), or "neutral" for the follow-app
+// entry (null palette) — unknown ids normalize there too.
+function getPageThemeCategory(id) {
+    const palette = MINGMING_PAGE_THEMES[normalizePageTheme(id)];
+    return !palette ? "neutral" : palette.isDark ? "dark" : "light";
+}
+
+// The app-theme argument accepted by the helpers below: an app theme id
+// (resolved through app-themes.js `isDarkTheme`), a useTheme()-shaped
+// `{ isDark }` / `{ theme }` object, or a bare boolean. With no argument
+// the live app theme is read from <html data-theme> the same way
+// useTheme's getCurrentThemeName does, defaulting to the default (light)
+// app theme when there is no document.
+function appThemeIsDark(appTheme) {
+    if ("boolean" === typeof appTheme) return appTheme;
+    if (appTheme && "object" === typeof appTheme) return "isDark" in appTheme ? !!appTheme.isDark : isDarkTheme(appTheme.theme);
+    if ("string" === typeof appTheme && appTheme) return isDarkTheme(appTheme);
+    return isDarkTheme("undefined" === typeof document ? null : document.documentElement.getAttribute("data-theme"));
+}
+
+// Effective page theme for the current app theme: a stored colour from the
+// other category clamps to follow-app-theme ("theme") HERE, at resolution
+// time only. This never writes storage — the stored preference is left
+// untouched, so switching the app theme back restores the user's page
+// choice. Only an explicit picker pick (writePageTheme) writes.
+function resolveEffectivePageTheme(id, appTheme) {
+    const normalized = normalizePageTheme(id);
+    const category = getPageThemeCategory(normalized);
+    if ("neutral" === category) return normalized;
+    return (appThemeIsDark(appTheme) ? "dark" : "light") === category ? normalized : DEFAULT_PAGE_THEME;
+}
+
 function getPageThemeColors(id) {
     const key = normalizePageTheme(id);
     return MINGMING_PAGE_THEMES[key] || null;
@@ -325,8 +368,17 @@ function getPageThemeCssVars(pageThemeColors) {
     };
 }
 
-function buildPageThemeOptions() {
-    return Object.keys(MINGMING_PAGE_THEME_LABELS).map(id => ({
+// Picker options for the CURRENT app theme: the follow-app entry plus
+// only the page colours in the app theme's category (see header). Callers
+// pass their live useTheme value (id, isDark, or the whole hook result) so
+// options re-derive on app-theme change; with no argument the live
+// <html data-theme> is read (see appThemeIsDark).
+function buildPageThemeOptions(appTheme) {
+    const dark = appThemeIsDark(appTheme);
+    return Object.keys(MINGMING_PAGE_THEME_LABELS).filter(id => {
+        const category = getPageThemeCategory(id);
+        return "neutral" === category || (dark ? "dark" === category : "light" === category);
+    }).map(id => ({
         id,
         label: MINGMING_PAGE_THEME_LABELS[id],
         swatch: MINGMING_PAGE_THEME_SWATCHES[id]
@@ -396,5 +448,7 @@ export {
     getPageThemeCssVars,
     buildPageThemeOptions,
     readPageTheme,
-    writePageTheme
+    writePageTheme,
+    getPageThemeCategory,
+    resolveEffectivePageTheme
 };

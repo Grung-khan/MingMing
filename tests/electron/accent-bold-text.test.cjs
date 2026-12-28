@@ -92,5 +92,7 @@ test('the settings drawer renders the page colour picker when the skin allows it
 
   const qbank = readAsset('qbank.js');
   assert.match(qbank, /pageThemeOption: "mingming" === currentAppearance,/);
-  assert.match(qbank, /pageThemeOptions: buildPageThemeOptions\(\)/);
+  assert.match(qbank, /pageThemeOptions: buildPageThemeOptions\(isDark\)/);
+  assert.match(qbank, /pageThemeOptions: buildPageThemeOptions\(appIsDark\)/);
+  assert.doesNotMatch(qbank, /pageThemeOptions: buildPageThemeOptions\(\)/, 'page colours are filtered by app-theme category');
 });
