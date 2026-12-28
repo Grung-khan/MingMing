@@ -7,11 +7,13 @@ Your all-in-one study companion for medical exam preparation.
 MingMing is an offline-first medical study app for question banks, libraries and
 flashcards. It ships no content of its own — you import your own SQLite databases.
 
-This repository is the **source code**. Downloads, user documentation, release
-notes and database schema docs live in
-**[MingMing-releases](https://github.com/Grung-khan/MingMing-releases)**:
+This repository is the **source code**. Downloads and release notes live in
+its [Releases](https://github.com/Grung-khan/MingMing/releases) (mirrored to
+[MingMing-releases](https://github.com/Grung-khan/MingMing-releases) when
+available). User documentation and database schema docs live in
+MingMing-releases:
 
-- [Latest releases](https://github.com/Grung-khan/MingMing-releases/releases)
+- [Latest releases](https://github.com/Grung-khan/MingMing/releases)
 - [User guide](https://github.com/Grung-khan/MingMing-releases#readme)
 - [Database schema docs](https://github.com/Grung-khan/MingMing-releases/tree/master/docs)
   (qbank, article, flashcard, Lexi, UpToDate, VisualDX)
@@ -29,7 +31,7 @@ notes and database schema docs live in
 ## Using MingMing
 
 1. Install a release for Windows, Linux or Android, or open the PWA. The
-   download table is in the releases repo.
+   download table is on the Releases page.
 2. In the app, open **Settings → Import Database** and pick a resource ZIP
    (`.db` / `.sqlite` / `.sqlite3` / `.bin` files are also accepted by the web build).
 3. Open the imported resource under **Qbanks**, **Libraries** or **Flashcards**.

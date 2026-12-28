@@ -6,7 +6,14 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
-const RELEASE_REPO = 'Grung-khan/MingMing-releases';
+// Primary target is the code repo itself; MingMing-releases is a best-effort
+// mirror (it may be unavailable — e.g. DMCA-blocked — without failing the
+// release). Override with a comma-separated MM_RELEASE_REPO list.
+const PRIMARY_RELEASE_REPO = 'Grung-khan/MingMing';
+const MIRROR_RELEASE_REPO = 'Grung-khan/MingMing-releases';
+const RELEASE_REPOS = process.env.MM_RELEASE_REPO
+  ? process.env.MM_RELEASE_REPO.split(',').map(s => s.trim()).filter(Boolean)
+  : [PRIMARY_RELEASE_REPO, MIRROR_RELEASE_REPO];
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const version = pkg.version;
 const tag = `v${version}`;
@@ -191,33 +198,63 @@ const notesPath = path.join(distDir, `release-notes-${tag}.md`);
 fs.writeFileSync(notesPath, notes);
 const assetArgs = artifacts.map(a => `"${a}"`).join(' ');
 
-console.log(`\nCreating GitHub Release on ${RELEASE_REPO}: ${tag}`);
+console.log(`\nCreating GitHub Release ${tag} on: ${RELEASE_REPOS.join(', ')}`);
 console.log(`Assets:`);
 artifacts.forEach(a => console.log(`  ${path.basename(a)}`));
 console.log('');
 
-// Does a release with this tag already exist on the releases repo?
-let releaseExists = false;
-try {
-  execSync(`gh release view ${tag} --repo ${RELEASE_REPO}`, { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'] });
-  releaseExists = true;
-} catch (_) {}
-
-try {
-  if (releaseExists) {
-    // The release exists but its assets may be stale - replace them. This is
-    // how a bad release gets fixed: re-upload the correct binaries over the
-    // wrong ones instead of publishing a new version nobody needs.
-    console.log(`Release ${tag} already exists - replacing its assets.\n`);
-    execSync(`gh release upload ${tag} ${assetArgs} --repo ${RELEASE_REPO} --clobber`, { cwd: ROOT, stdio: 'inherit' });
-    execSync(`gh release edit ${tag} --repo ${RELEASE_REPO} --title "${title}" --notes-file "${notesPath}"`, { cwd: ROOT, stdio: 'inherit' });
-    console.log(`\nRelease updated: https://github.com/${RELEASE_REPO}/releases/tag/${tag}`);
-  } else {
-    const cmd = `gh release create ${tag} ${assetArgs} --repo ${RELEASE_REPO} --title "${title}" --notes-file "${notesPath}"`;
-    execSync(cmd, { cwd: ROOT, stdio: 'inherit' });
-    console.log(`\nRelease created: https://github.com/${RELEASE_REPO}/releases/tag/${tag}`);
+// Publish to one repo. Returns true on success. A mirror repo needs the tag
+// pushed first (gh would otherwise anchor the release at its default branch),
+// so push it best-effort; a blocked mirror fails there and is skipped by the
+// caller instead of failing the whole release.
+function publishToRepo(repo, isPrimary) {
+  if (!isPrimary) {
+    const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+    const url = token
+      ? `https://x-access-token:${token}@github.com/${repo}.git`
+      : `https://github.com/${repo}.git`;
+    try {
+      execSync(`git push "${url}" ${tag}`, { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'] });
+    } catch (_) {
+      console.error(`Warning: could not push tag ${tag} to ${repo} (mirror unavailable?).`);
+      return false;
+    }
   }
-} catch (e) {
-  console.error('Failed to create release.');
+
+  let releaseExists = false;
+  try {
+    execSync(`gh release view ${tag} --repo ${repo}`, { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'] });
+    releaseExists = true;
+  } catch (_) {}
+
+  try {
+    if (releaseExists) {
+      // The release exists but its assets may be stale - replace them. This is
+      // how a bad release gets fixed: re-upload the correct binaries over the
+      // wrong ones instead of publishing a new version nobody needs.
+      console.log(`Release ${tag} already exists on ${repo} - replacing its assets.\n`);
+      execSync(`gh release upload ${tag} ${assetArgs} --repo ${repo} --clobber`, { cwd: ROOT, stdio: 'inherit' });
+      execSync(`gh release edit ${tag} --repo ${repo} --title "${title}" --notes-file "${notesPath}"`, { cwd: ROOT, stdio: 'inherit' });
+      console.log(`\nRelease updated: https://github.com/${repo}/releases/tag/${tag}`);
+    } else {
+      const cmd = `gh release create ${tag} ${assetArgs} --repo ${repo} --title "${title}" --notes-file "${notesPath}"`;
+      execSync(cmd, { cwd: ROOT, stdio: 'inherit' });
+      console.log(`\nRelease created: https://github.com/${repo}/releases/tag/${tag}`);
+    }
+    return true;
+  } catch (e) {
+    console.error(`Failed to publish release on ${repo}.`);
+    return false;
+  }
+}
+
+let primaryFailed = false;
+for (let i = 0; i < RELEASE_REPOS.length; i++) {
+  const ok = publishToRepo(RELEASE_REPOS[i], i === 0);
+  if (!ok && i === 0) primaryFailed = true;
+  if (!ok && i > 0) console.error(`Warning: mirror ${RELEASE_REPOS[i]} skipped (best-effort).`);
+}
+if (primaryFailed) {
+  console.error('Failed to create release on the primary repo.');
   process.exit(1);
 }

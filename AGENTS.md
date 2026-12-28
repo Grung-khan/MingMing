@@ -121,7 +121,7 @@
 - A legacy single-blob row is still read and migrated into the row layout; the blob wins for the bank it covers (it is a full snapshot) but the rows keep what the blob does not have.
 - `settings-config.js` `questionBankProgressService` owns the layout. `helpers.safeLocalStorage.entriesWithPrefix()` is how the rows are enumerated.
 
-- **App is offline/free except three live network paths: Gemini AI** (user-provided API key, `geminiService.js`), **the startup update check** (`public/assets/update-checker.js` → `Grung-khan/MingMing-releases/releases/latest`; see `docs/UPDATE_CHECKER.md`), **and opt-in online sources** (NCBI, only when the user enables Online sources: only `eutils.ncbi.nlm.nih.gov` through the fixed `ncbi_request` Rust command in `src-tauri/src/ncbi.rs`, no API key or user identity, derived search terms only). Every user is owner. No server sync, auth, analytics, avatar, Supabase/Firebase/Sentry calls — all dead. Do NOT delete the Gemini AI path.
+- **App is offline/free except three live network paths: Gemini AI** (user-provided API key, `geminiService.js`), **the startup update check** (`public/assets/update-checker.js` via `update-service.js` → `Grung-khan/MingMing/releases/latest`, fallback `MingMing-releases`; see `docs/UPDATE_CHECKER.md`), **and opt-in online sources** (NCBI, only when the user enables Online sources: only `eutils.ncbi.nlm.nih.gov` through the fixed `ncbi_request` Rust command in `src-tauri/src/ncbi.rs`, no API key or user identity, derived search terms only). Every user is owner. No server sync, auth, analytics, avatar, Supabase/Firebase/Sentry calls — all dead. Do NOT delete the Gemini AI path.
 
 - **`_` is Device (Capacitor), `s` is React** — vendor aliases; true even though Capacitor is removed.
 - **`at` = `safeLocalStorage` from `helpers.js`** — NOT from `local-storage-service.js`.
@@ -146,7 +146,7 @@
 - `RELEASE.md` has the release checklist (Tauri-only).
 
 ## Release Workflow
-- Code repo (public): `Grung-khan/MingMing`. Public distribution repo: `Grung-khan/MingMing-releases` (README documents download + DB schema).
+- Code repo (public): `Grung-khan/MingMing` — **primary release target** since the MingMing-releases DMCA block. `Grung-khan/MingMing-releases` is a best-effort mirror (README documents DB schema); `scripts/create-release.cjs` publishes primary first, mirror failures warn only. Override with `MM_RELEASE_REPO`.
 - Release workflow reads `secrets.ACTIONS_TOKEN` for `GH_TOKEN`; `RELEASE.md` still says `GH_TOKEN` — the workflow file wins. Android: `ANDROID_KEYSTORE_BASE64` + store/key passwords.
 - Build artifacts (Tauri): Windows NSIS + Linux deb/rpm under `src-tauri/target/release/bundle/`; Android APK/AAB via `tauri:android:build*`.
 - `npm run release:public` creates the public GitHub Release via `scripts/create-release.cjs` — sources Windows NSIS, Linux deb/rpm, and the Tauri Android APK from `src-tauri/target/` + `src-tauri/gen/android/`.
@@ -154,10 +154,10 @@
 
   | Platform | File | Download |
   |---|---|---|
-  | Android | `MingMing-X.Y.Z.apk` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/vX.Y.Z/MingMing-X.Y.Z.apk) |
-  | Windows | `MingMing_X.Y.Z_x64-setup.exe` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/vX.Y.Z/MingMing_X.Y.Z_x64-setup.exe) |
-  | Linux (deb) | `MingMing_X.Y.Z_amd64.deb` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/vX.Y.Z/MingMing_X.Y.Z_amd64.deb) |
-  | Linux (rpm) | `MingMing-X.Y.Z-1.x86_64.rpm` | [Download](https://github.com/Grung-khan/MingMing-releases/releases/download/vX.Y.Z/MingMing-X.Y.Z-1.x86_64.rpm) |
+  | Android | `MingMing-X.Y.Z.apk` | [Download](https://github.com/Grung-khan/MingMing/releases/download/vX.Y.Z/MingMing-X.Y.Z.apk) |
+  | Windows | `MingMing_X.Y.Z_x64-setup.exe` | [Download](https://github.com/Grung-khan/MingMing/releases/download/vX.Y.Z/MingMing_X.Y.Z_x64-setup.exe) |
+  | Linux (deb) | `MingMing_X.Y.Z_amd64.deb` | [Download](https://github.com/Grung-khan/MingMing/releases/download/vX.Y.Z/MingMing_X.Y.Z_amd64.deb) |
+  | Linux (rpm) | `MingMing-X.Y.Z-1.x86_64.rpm` | [Download](https://github.com/Grung-khan/MingMing/releases/download/vX.Y.Z/MingMing-X.Y.Z-1.x86_64.rpm) |
 
 ## Key Commands
 | Command | What it does |

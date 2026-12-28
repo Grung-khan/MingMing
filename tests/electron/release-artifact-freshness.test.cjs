@@ -104,6 +104,22 @@ test('the freshness check covers the source that goes into the binary', () => {
   );
 });
 
+test('releases publish to the code repo primarily, mirror best-effort', () => {
+  const src = read('scripts/create-release.cjs');
+  const upd = read('public/assets/update-service.js');
+
+  assert.match(src, /PRIMARY_RELEASE_REPO = 'Grung-khan\/MingMing'/, 'primary release target must be the code repo');
+  assert.match(src, /MIRROR_RELEASE_REPO = 'Grung-khan\/MingMing-releases'/, 'the distribution repo stays as mirror');
+  assert.match(src, /function publishToRepo\(/, 'publishing must be per-repo so one failure cannot sink the other');
+  assert.match(src, /if \(!ok && i > 0\)/, 'mirror failure must warn and continue, not fail the release');
+  assert.match(src, /if \(primaryFailed\)[\s\S]*?process\.exit\(1\)/, 'only a primary failure may fail the release');
+
+  const mainIdx = upd.indexOf('repos/Grung-khan/MingMing/releases/latest');
+  const mirrorIdx = upd.indexOf('repos/Grung-khan/MingMing-releases/releases/latest');
+  assert.ok(mainIdx !== -1 && mirrorIdx !== -1, 'update lookup must cover both repos');
+  assert.ok(mainIdx < mirrorIdx, 'update lookup must try the code repo before the mirror');
+});
+
 test('an existing release is updated, not skipped', () => {
   const src = read('scripts/create-release.cjs');
 

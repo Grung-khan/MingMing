@@ -23798,7 +23798,7 @@ const SESSION_STATUS_LABELS = [ "Correct", "Incorrect", "Marked for Review", "No
             }), s.jsx("p", {
                 className: "text-[var(--text-secondary)] text-sm mb-6",
                 children: [ "If the issue persists, please ", s.jsx("a", {
-                    href: "https://github.com/Grung-Khan/MingMing-releases/issues",
+                    href: "https://github.com/Grung-Khan/MingMing/issues",
                     target: "_blank",
                     rel: "noopener noreferrer",
                     className: "underline text-[var(--accent-primary)]",

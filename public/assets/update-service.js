@@ -8,13 +8,25 @@
 // Imports: none (leaf module)
 // ----------------------------------------------------------------
 
-const RELEASE_API = "https://api.github.com/repos/Grung-khan/MingMing-releases/releases/latest";
+// Primary first (code repo releases); MingMing-releases mirror as fallback.
+const RELEASE_API = [
+    "https://api.github.com/repos/Grung-khan/MingMing/releases/latest",
+    "https://api.github.com/repos/Grung-khan/MingMing-releases/releases/latest",
+];
 
 async function fetchLatestRelease() {
+    for (const url of RELEASE_API) {
+        const release = await fetchFrom(url);
+        if (release) return release;
+    }
+    return null;
+}
+
+async function fetchFrom(apiUrl) {
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timer = controller ? setTimeout(function () { controller.abort(); }, 8000) : null;
     try {
-        const res = await fetch(RELEASE_API, {
+        const res = await fetch(apiUrl, {
             headers: { Accept: "application/vnd.github+json" },
             signal: controller ? controller.signal : undefined
         });

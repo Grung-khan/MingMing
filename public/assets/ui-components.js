@@ -2274,8 +2274,8 @@ const AboutModal = ({onClose, openExternal}) => {
     const REPO = "https://github.com/Grung-khan/MingMing";
     const RAW = "https://raw.githubusercontent.com/Grung-khan/MingMing/master";
     const WEBSITE = "https://grung-khan.github.io/MingMing-pwa/";
-    const RELEASES = "https://github.com/Grung-khan/MingMing-releases/releases";
-    const ISSUES = "https://github.com/Grung-khan/MingMing-releases/issues";
+    const RELEASES = "https://github.com/Grung-khan/MingMing/releases";
+    const ISSUES = "https://github.com/Grung-khan/MingMing/issues";
     const TELEGRAM = "https://t.me/mingming_khan";
     const DONATE = "https://buymeacoffee.com/mingmingapp";
 

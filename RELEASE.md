@@ -8,7 +8,9 @@ Releases are automated by the `Release` workflow
 - **Trigger:** push of a `v*` tag (or manual `workflow_dispatch`).
 - **Build:** Windows NSIS, Linux deb/rpm, Android APK (signed).
 - **Publish:** runs `npm run release:public`, which stages the artifacts and
-  creates/updates the GitHub Release on `Grung-khan/MingMing-releases`.
+  creates/updates the GitHub Release on `Grung-khan/MingMing` (primary),
+  best-effort mirrored to `Grung-khan/MingMing-releases`. Override targets
+  with `MM_RELEASE_REPO` (comma-separated).
 
 Required repository secrets (code repo → Settings → Secrets and variables →
 Actions):
