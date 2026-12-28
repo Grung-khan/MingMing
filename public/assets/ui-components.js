@@ -2181,14 +2181,23 @@ import { unifiedResourceManager as bs } from "./unified-resource-manager.js";
 // fetched on demand from the code repo (nothing is bundled twice).
 // Local focus trap: moves focus into the dialog, wraps Tab/Shift+Tab and
 // closes on Escape. Used by About, the sidebar drawer and the import modal.
+// Open traps are stacked in mount order so only the top overlay handles
+// Esc/Tab, and closing a trap returns focus to the element that had it
+// when the trap opened.
+const focusTrapStack = [];
 function useFocusTrap(ref, onClose, active = true) {
     s.useEffect(() => {
         if (!active) return;
         const root = ref.current;
+        const previouslyFocused = document.activeElement;
+        const entry = {};
+        focusTrapStack.push(entry);
+        const isTop = () => focusTrapStack[focusTrapStack.length - 1] === entry;
         const focusables = () => root ? Array.from(root.querySelectorAll("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")).filter(el => !el.disabled && el.offsetParent !== null) : [];
         const first = focusables()[0];
         if (first) first.focus();
         const onKey = event => {
+            if (!isTop()) return;
             if (event.key === "Escape") { event.preventDefault(); onClose(); return; }
             if (event.key !== "Tab") return;
             const list = focusables();
@@ -2198,7 +2207,14 @@ function useFocusTrap(ref, onClose, active = true) {
             else if (!event.shiftKey && document.activeElement === lastEl) { event.preventDefault(); firstEl.focus(); }
         };
         document.addEventListener("keydown", onKey, true);
-        return () => document.removeEventListener("keydown", onKey, true);
+        return () => {
+            document.removeEventListener("keydown", onKey, true);
+            const at = focusTrapStack.indexOf(entry);
+            if (at !== -1) focusTrapStack.splice(at, 1);
+            // Skip restore when the saved element is gone (unmounted with
+            // the page) or was inside this dialog (effect re-run capture).
+            if (previouslyFocused && document.contains(previouslyFocused) && !(root && root.contains(previouslyFocused)) && typeof previouslyFocused.focus === "function") previouslyFocused.focus();
+        };
     }, [ref, onClose, active]);
 }
 
@@ -2213,6 +2229,9 @@ const AboutModal = ({onClose, openExternal}) => {
         try { return localStorage.getItem(He.ABOUT_SEEN_VERSION) || ""; } catch { return ""; }
     });
     const modalRef = s.useRef(null);
+    const closeButtonRef = s.useRef(null);
+    const viewTitleRef = s.useRef(null);
+    const prevViewRef = s.useRef(view);
     const version = String(window.__APP_VERSION__ || "dev").replace(/^v/i, "");
     const semver = (version.match(/\d+\.\d+\.\d+/) || [version])[0];
     const unseen = seenVersion !== semver;
@@ -2391,6 +2410,16 @@ const AboutModal = ({onClose, openExternal}) => {
     // Focus trap + Esc, so the dialog behaves like a dialog.
     useFocusTrap(modalRef, onClose);
 
+    // The trigger button unmounts with its view, so move focus into the
+    // new view (title on sub-views, close button back on main). The
+    // prev-view guard keeps the mount render owned by the focus trap.
+    s.useEffect(() => {
+        if (prevViewRef.current === view) return;
+        prevViewRef.current = view;
+        const target = view === "main" ? closeButtonRef.current : viewTitleRef.current;
+        if (target) target.focus();
+    }, [view]);
+
     const backButton = a.jsx("button", {
         type: "button",
         className: "mm-about2-back",
@@ -2460,6 +2489,7 @@ const AboutModal = ({onClose, openExternal}) => {
     const mainView = [
         a.jsx("button", {
             type: "button",
+            ref: closeButtonRef,
             className: "mm-about2-close",
             // Close on pointer-down as well as click: the cross must never
             // depend on the click being delivered after a re-render.
@@ -2529,7 +2559,7 @@ const AboutModal = ({onClose, openExternal}) => {
     const subView = a.jsxs(s.Fragment, { children: [
         a.jsxs("div", { className: "mm-about2-subhead", children: [
             backButton,
-            a.jsx("span", { className: "mm-about2-title", children: viewTitle })
+            a.jsx("span", { ref: viewTitleRef, tabIndex: -1, className: "mm-about2-title", children: viewTitle })
         ] }),
         a.jsx("div", { className: "mm-about2-body", children:
             view === "features" ? a.jsx("div", { className: "mm-about2-features", children: featureList.map(([title, text]) => a.jsxs("div", { className: "mm-about2-feature", children: [
@@ -2635,11 +2665,11 @@ class ErrorBoundary extends s.Component {
             className: "min-h-screen bg-[var(--bg-primary)] flex items-center justify-center p-4",
             children: a.jsxs("div", {
                 className: "max-w-md w-full bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg p-6 shadow-lg",
-                children: [ a.jsx("h2", { className: "text-xl font-bold text-center text-[var(--text-primary)] mb-2", children: "Something went wrong" }),
-                    a.jsx("p", { className: "text-center text-[var(--text-secondary)] mb-4", children: "We encountered an unexpected error. Don't worry, your progress has been saved." }),
+                children: [ a.jsx("h2", { className: "text-xl font-bold text-center text-[var(--text-primary)] mb-2", children: this.props.modeName ? [ this.props.modeName, " Error" ] : "Something went wrong" }),
+                    a.jsx("p", { className: "text-center text-[var(--text-secondary)] mb-4", children: this.props.modeName ? "We encountered an issue loading " + this.props.modeName + ". Your progress has been saved and you can try again or return to the home screen." : "We encountered an unexpected error. Don't worry, your progress has been saved." }),
                     a.jsxs("div", { className: "flex gap-3", children: [
                         a.jsx("button", { onClick: this.resetErrorBoundary, className: "flex-1 px-4 py-2 bg-[var(--accent-primary)] text-white rounded-lg hover:bg-[var(--accent-primary)]/90 transition-colors font-medium", children: "Try Again" }),
-                        a.jsx("button", { onClick: () => { window.location.href = "/"; }, className: "flex-1 px-4 py-2 bg-[var(--bg-tertiary)] text-[var(--text-primary)] rounded-lg hover:bg-[var(--bg-tertiary)]/80 transition-colors font-medium border border-[var(--border-color)]", children: "Go Home" })
+                        a.jsx("button", { onClick: () => { this.resetErrorBoundary(); if (this.props.onReset) this.props.onReset(); else window.location.reload(); }, className: "flex-1 px-4 py-2 bg-[var(--bg-tertiary)] text-[var(--text-primary)] rounded-lg hover:bg-[var(--bg-tertiary)]/80 transition-colors font-medium border border-[var(--border-color)]", children: "Go Home" })
                     ] })
                 ]
             })
@@ -2649,7 +2679,7 @@ class ErrorBoundary extends s.Component {
     static getDerivedStateFromError(e) { return { hasError: !0, error: e }; }
     componentDidCatch(e, t) {
         Xe.error("ErrorBoundary caught an error", e, "ErrorBoundary");
-        try { tt(e, "ErrorBoundary", { componentStack: t.componentStack, severity: "high" }); } catch (r) {}
+        try { tt(e, "game" === this.props.mode ? `GameMode-${this.props.modeName}` : "ErrorBoundary", { componentStack: t.componentStack, severity: "high" }); } catch (r) {}
         this.props.onError && this.props.onError(e, t), this.setState({ errorInfo: t });
     }
     render() {
