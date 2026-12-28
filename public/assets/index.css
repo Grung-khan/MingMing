@@ -5048,7 +5048,9 @@ img {
 [data-theme=biohazard] .hammer-light,
 [data-theme=petri-dish] .hammer-light,
 [data-theme=surgical-scrub] .hammer-light,
-[data-theme=champion-gold] .hammer-light {
+[data-theme=champion-gold] .hammer-light,
+[data-theme=modern-dark] .hammer-light,
+[data-theme=khyber] .hammer-light {
   display:none !important;
 }
 [data-theme=dark] .hammer-dark,
@@ -5056,7 +5058,9 @@ img {
 [data-theme=biohazard] .hammer-dark,
 [data-theme=petri-dish] .hammer-dark,
 [data-theme=surgical-scrub] .hammer-dark,
-[data-theme=champion-gold] .hammer-dark {
+[data-theme=champion-gold] .hammer-dark,
+[data-theme=modern-dark] .hammer-dark,
+[data-theme=khyber] .hammer-dark {
   display:block !important;
 }
 .dark .hammer-light {
@@ -5065,20 +5069,15 @@ img {
 .dark .hammer-dark {
   display:block !important;
 }
-@media (prefers-color-scheme:dark) {
-  :root:not([data-theme=light]) {
-    --correct-answer-bg:#064e3b;
-    --wrong-answer-bg:#450a0a;
-    --answer-choice-text:#ffffff;
-    --hammer-filter:invert(1);
-  }
-  :root:not([data-theme=light]) .hammer-light {
-    display:none !important;
-  }
-  :root:not([data-theme=light]) .hammer-dark {
-    display:block !important;
-  }
-}
+/* Answer tokens (--correct-answer-bg, --wrong-answer-bg, --answer-choice-text,
+   --hammer-filter) are owned by the per-theme [data-theme] palette blocks:
+   [data-theme=dark] above in this file and :root[data-theme='<id>'] in
+   mm-ui-legacy.css for every registered theme. The OS color scheme must
+   never drive them: the block removed here forced the classic-dark token
+   values and the dark hammer onto every non-light app theme whenever the
+   OS was dark (including light themes), and left modern-dark/khyber on
+   the light hammer whenever the OS was light. Hammer visibility is the
+   [data-theme] rules above, now covering every dark theme. */
 .vdx-content {
   font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica Neue,Arial,sans-serif;
   word-wrap:break-word;
@@ -7068,81 +7067,88 @@ img {
     grid-template-columns:repeat(7,minmax(0,1fr));
   }
 }
-@media (prefers-color-scheme:dark) {
-  .dark\:border-gray-700 {
-    --tw-border-opacity:1;
-    border-color:rgb(55 65 81 / var(--tw-border-opacity, 1));
-  }
-  .dark\:bg-gray-700 {
-    --tw-bg-opacity:1;
-    background-color:rgb(55 65 81 / var(--tw-bg-opacity, 1));
-  }
-  .dark\:bg-gray-800 {
-    --tw-bg-opacity:1;
-    background-color:rgb(31 41 55 / var(--tw-bg-opacity, 1));
-  }
-  .dark\:bg-gray-800\/20 {
-    background-color:#1f293733;
-  }
-  .dark\:bg-input\/30 {
-    background-color:hsl(var(--input) / .3);
-  }
-  .dark\:bg-red-900\/20 {
-    background-color:#7f1d1d33;
-  }
-  .dark\:bg-red-900\/30 {
-    background-color:#7f1d1d4d;
-  }
-  .dark\:bg-yellow-900\/30 {
-    background-color:#713f124d;
-  }
-  .dark\:text-amber-400 {
-    --tw-text-opacity:1;
-    color:rgb(251 191 36 / var(--tw-text-opacity, 1));
-  }
-  .dark\:text-gray-300 {
-    --tw-text-opacity:1;
-    color:rgb(209 213 219 / var(--tw-text-opacity, 1));
-  }
-  .dark\:text-gray-400 {
-    --tw-text-opacity:1;
-    color:rgb(156 163 175 / var(--tw-text-opacity, 1));
-  }
-  .dark\:text-red-400 {
-    --tw-text-opacity:1;
-    color:rgb(248 113 113 / var(--tw-text-opacity, 1));
-  }
-  .dark\:text-red-400\/80 {
-    color:#f87171cc;
-  }
-  .dark\:text-white {
-    --tw-text-opacity:1;
-    color:rgb(255 255 255 / var(--tw-text-opacity, 1));
-  }
-  .dark\:hover\:bg-gray-600:hover {
-    --tw-bg-opacity:1;
-    background-color:rgb(75 85 99 / var(--tw-bg-opacity, 1));
-  }
-  .dark\:hover\:bg-gray-800\/50:hover {
-    background-color:#1f293780;
-  }
-  .dark\:hover\:bg-white\/10:hover {
-    background-color:#ffffff1a;
-  }
-  .dark\:hover\:bg-white\/20:hover {
-    background-color:#fff3;
-  }
-  .dark\:hover\:text-gray-300:hover {
-    --tw-text-opacity:1;
-    color:rgb(209 213 219 / var(--tw-text-opacity, 1));
-  }
-  .dark\:hover\:text-white:hover {
-    --tw-text-opacity:1;
-    color:rgb(255 255 255 / var(--tw-text-opacity, 1));
-  }
-  .dark\:data-\[state\=unchecked\]\:bg-input\/80[data-state=unchecked] {
-    background-color:hsl(var(--input) / .8);
-  }
+/* Tailwind dark: utilities follow the APP theme's isDark set from
+   app-themes.js (APP_THEMES), scoped below -- never the OS color scheme.
+   They were previously gated by a prefers-color-scheme media query, so a
+   dark OS leaked dark utilities into light app themes and a light OS
+   dropped them under dark app themes. Keep the scope list in sync with
+   the isDark entries in app-themes.js (guarded by
+   tests/electron/theme-token-leak.test.cjs). :where() contributes no
+   specificity, so each rule keeps the exact cascade weight it had inside
+   the old media query -- only the gating condition changes. */
+:where([data-theme=dark], [data-theme=surgical-scrub], [data-theme=champion-gold], [data-theme=modern-dark], [data-theme=khyber]) .dark\:border-gray-700 {
+  --tw-border-opacity:1;
+  border-color:rgb(55 65 81 / var(--tw-border-opacity, 1));
+}
+:where([data-theme=dark], [data-theme=surgical-scrub], [data-theme=champion-gold], [data-theme=modern-dark], [data-theme=khyber]) .dark\:bg-gray-700 {
+  --tw-bg-opacity:1;
+  background-color:rgb(55 65 81 / var(--tw-bg-opacity, 1));
+}
+:where([data-theme=dark], [data-theme=surgical-scrub], [data-theme=champion-gold], [data-theme=modern-dark], [data-theme=khyber]) .dark\:bg-gray-800 {
+  --tw-bg-opacity:1;
+  background-color:rgb(31 41 55 / var(--tw-bg-opacity, 1));
+}
+:where([data-theme=dark], [data-theme=surgical-scrub], [data-theme=champion-gold], [data-theme=modern-dark], [data-theme=khyber]) .dark\:bg-gray-800\/20 {
+  background-color:#1f293733;
+}
+:where([data-theme=dark], [data-theme=surgical-scrub], [data-theme=champion-gold], [data-theme=modern-dark], [data-theme=khyber]) .dark\:bg-input\/30 {
+  background-color:hsl(var(--input) / .3);
+}
+:where([data-theme=dark], [data-theme=surgical-scrub], [data-theme=champion-gold], [data-theme=modern-dark], [data-theme=khyber]) .dark\:bg-red-900\/20 {
+  background-color:#7f1d1d33;
+}
+:where([data-theme=dark], [data-theme=surgical-scrub], [data-theme=champion-gold], [data-theme=modern-dark], [data-theme=khyber]) .dark\:bg-red-900\/30 {
+  background-color:#7f1d1d4d;
+}
+:where([data-theme=dark], [data-theme=surgical-scrub], [data-theme=champion-gold], [data-theme=modern-dark], [data-theme=khyber]) .dark\:bg-yellow-900\/30 {
+  background-color:#713f124d;
+}
+:where([data-theme=dark], [data-theme=surgical-scrub], [data-theme=champion-gold], [data-theme=modern-dark], [data-theme=khyber]) .dark\:text-amber-400 {
+  --tw-text-opacity:1;
+  color:rgb(251 191 36 / var(--tw-text-opacity, 1));
+}
+:where([data-theme=dark], [data-theme=surgical-scrub], [data-theme=champion-gold], [data-theme=modern-dark], [data-theme=khyber]) .dark\:text-gray-300 {
+  --tw-text-opacity:1;
+  color:rgb(209 213 219 / var(--tw-text-opacity, 1));
+}
+:where([data-theme=dark], [data-theme=surgical-scrub], [data-theme=champion-gold], [data-theme=modern-dark], [data-theme=khyber]) .dark\:text-gray-400 {
+  --tw-text-opacity:1;
+  color:rgb(156 163 175 / var(--tw-text-opacity, 1));
+}
+:where([data-theme=dark], [data-theme=surgical-scrub], [data-theme=champion-gold], [data-theme=modern-dark], [data-theme=khyber]) .dark\:text-red-400 {
+  --tw-text-opacity:1;
+  color:rgb(248 113 113 / var(--tw-text-opacity, 1));
+}
+:where([data-theme=dark], [data-theme=surgical-scrub], [data-theme=champion-gold], [data-theme=modern-dark], [data-theme=khyber]) .dark\:text-red-400\/80 {
+  color:#f87171cc;
+}
+:where([data-theme=dark], [data-theme=surgical-scrub], [data-theme=champion-gold], [data-theme=modern-dark], [data-theme=khyber]) .dark\:text-white {
+  --tw-text-opacity:1;
+  color:rgb(255 255 255 / var(--tw-text-opacity, 1));
+}
+:where([data-theme=dark], [data-theme=surgical-scrub], [data-theme=champion-gold], [data-theme=modern-dark], [data-theme=khyber]) .dark\:hover\:bg-gray-600:hover {
+  --tw-bg-opacity:1;
+  background-color:rgb(75 85 99 / var(--tw-bg-opacity, 1));
+}
+:where([data-theme=dark], [data-theme=surgical-scrub], [data-theme=champion-gold], [data-theme=modern-dark], [data-theme=khyber]) .dark\:hover\:bg-gray-800\/50:hover {
+  background-color:#1f293780;
+}
+:where([data-theme=dark], [data-theme=surgical-scrub], [data-theme=champion-gold], [data-theme=modern-dark], [data-theme=khyber]) .dark\:hover\:bg-white\/10:hover {
+  background-color:#ffffff1a;
+}
+:where([data-theme=dark], [data-theme=surgical-scrub], [data-theme=champion-gold], [data-theme=modern-dark], [data-theme=khyber]) .dark\:hover\:bg-white\/20:hover {
+  background-color:#fff3;
+}
+:where([data-theme=dark], [data-theme=surgical-scrub], [data-theme=champion-gold], [data-theme=modern-dark], [data-theme=khyber]) .dark\:hover\:text-gray-300:hover {
+  --tw-text-opacity:1;
+  color:rgb(209 213 219 / var(--tw-text-opacity, 1));
+}
+:where([data-theme=dark], [data-theme=surgical-scrub], [data-theme=champion-gold], [data-theme=modern-dark], [data-theme=khyber]) .dark\:hover\:text-white:hover {
+  --tw-text-opacity:1;
+  color:rgb(255 255 255 / var(--tw-text-opacity, 1));
+}
+:where([data-theme=dark], [data-theme=surgical-scrub], [data-theme=champion-gold], [data-theme=modern-dark], [data-theme=khyber]) .dark\:data-\[state\=unchecked\]\:bg-input\/80[data-state=unchecked] {
+  background-color:hsl(var(--input) / .8);
 }
 .\[\&\:\:-ms-clear\]\:hidden::-ms-clear {
   display:none;
