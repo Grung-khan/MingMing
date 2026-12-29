@@ -1,7 +1,7 @@
 # Supplemental Article Library Schema
 
-The adapter value for this library variant is `uptodate` (and `type` is
-`library`). Same data family as the [Article Schema](schema-article.md)
+The adapter value for this library variant is `article-parts` (legacy
+`uptodate` also accepted on read; and `type` is `library`). Same data family as the [Article Schema](schema-article.md)
 with a small set of extras that this variant's UI mode reads.
 
 ## Folder layout

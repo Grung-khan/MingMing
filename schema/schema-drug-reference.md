@@ -1,7 +1,7 @@
 # Drug Reference Schema
 
-The adapter value for a drug reference of this family is `lexi-drugs`
-(and `type` is `library`). This is nothing like the `Docs`/`TOC` family —
+The adapter value for a drug reference of this family is `drug-reference`
+(legacy `lexi-drugs` also accepted on read; and `type` is `library`). This is nothing like the `Docs`/`TOC` family —
 it follows its own schema, and it cannot be mapped onto it.
 
 ## Folder layout

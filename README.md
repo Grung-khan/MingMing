@@ -18,8 +18,13 @@ available). Database schema docs live in this repo under
   (question bank, article, supplemental article, drug reference, clinical
   workflow, flashcard, CCS case bank, manifest template)
 
+## Disclaimer
+
+MingMing works only with user-supplied resources that conform to the published database schema in [`schema/`](schema/). This repository distributes no databases, ZIP files, or other content, and does not encourage obtaining or distributing branded or copyrighted material. Users may create their own databases (including with AI tools), acquire resources from sources of their own choosing, or create resources themselves; any copyright or other infringement arising from a user's resources is solely that user's responsibility. MingMing is not affiliated with, endorsed by, or sponsored by any publisher, exam board, or educational institution. Legacy compatibility tokens that remain in the code for older resources are literal routing/format identifiers only and imply no affiliation or endorsement.
+
 ## Contents
 
+- [Disclaimer](#disclaimer)
 - [Using MingMing](#using-mingming)
 - [Requirements](#requirements)
 - [Getting started](#getting-started)
@@ -144,16 +149,4 @@ runtime behaviour, drive the app (`npm run dev` or `npm run tauri:dev`).
 
 [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0).
 
-MingMing is an independent study tool. It is **not affiliated with, endorsed
-by, or sponsored by** any publisher, exam board, or educational institution
-(including, but not limited to, NBME, AMBOSS, UWorld, UpToDate, Lexicomp,
-AccessMedicine, or VisualDx). Product and company names are used only to
-describe the interface style a screen resembles, or as internal function and
-component names in the code. They do not indicate compatibility with any
-publisher's database: MingMing defines its own schema, and user-supplied
-resources must follow it. Names may be changed if a rights holder requires it.
-MingMing ships no content of its own; question banks, libraries and flashcard
-decks are supplied by the user, who is responsible for ensuring they have the
-right to use them.
-
-Third-party icon and asset credits: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+See [Disclaimer](#disclaimer). Third-party icon and asset credits: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

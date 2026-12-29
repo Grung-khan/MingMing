@@ -61,7 +61,7 @@ body:
         - Qbanks - quiz session
         - Qbanks - bank dashboard, filters or analytics
         - Libraries - article reader
-        - Libraries - Lexi or VisualDX
+        - Libraries - drug reference or clinical workflow
         - Flashcards
         - Settings / Preferences
         - Import or database management
@@ -73,9 +73,9 @@ body:
   - type: input
     id: resource
     attributes:
-      label: Resource name or link (if relevant)
-      description: The qbank, library or flashcard deck you were using, or a direct link to where you obtained it (Google Drive, Internet Archive, ...). Do not upload the database itself.
-      placeholder: "Resource name, or a link such as https://archive.org/details/..."
+      label: Resource name (if relevant)
+      description: The qbank, library or flashcard deck you were using. Resource name only — do not post links to obtained databases. Do not upload the database itself.
+      placeholder: "Resource name only"
     validations:
       required: false
 

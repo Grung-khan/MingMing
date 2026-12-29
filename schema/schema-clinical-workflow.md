@@ -1,6 +1,6 @@
 # Clinical Workflow Schema
 
-This is a **library-type clinical workflow** resource (manifest `type: "library"`, `adapter: "visualdx"`). It is not served by the generic article/library adapter: MingMing opens its databases and folder assets directly through `VisualDxWorkflow.js`.
+This is a **library-type clinical workflow** resource (manifest `type: "library"`, `adapter: "clinical-workflow"`; legacy `visualdx` also accepted on read). It is not served by the generic article/library adapter: MingMing opens its databases and folder assets directly through `ClinicalWorkflow.js`.
 
 Unlike other libraries, this resource is a **folder of databases, JSON configs, and image assets**. The workflow drives focus → body location → lesion/questionnaire → differential → condition detail/search.
 
@@ -11,7 +11,7 @@ local-databases/
   <resourceId>/
     manifest.json
     icon.png                     <- optional card icon (manifest "icon")
-    VisualDX.db                  <- primary clinical database (manifest "primaryDb")
+    VisualDX.db                  <- primary clinical database (manifest "primaryDb"; literal filename/id used by existing packages)
     fcontentsearch.db            <- full-text content index (manifest "searchDb", optional)
     focusAreaList.json           <- focus/workflow entry points
     modules/
@@ -25,13 +25,13 @@ local-databases/
     *.json                       <- additional lesion/distribution configs shipped by the package
 ```
 
-`manifest.json` fields (relevant): `resourceId`, `type: "library"`, `adapter: "visualdx"`, `primaryDb` (the main DB filename), optional `searchDb`. Assets are read off disk via the `local:` fetch bridge (`local:<resourceId>/<relative path>`), not from the IndexedDB resource store.
+`manifest.json` fields (relevant): `resourceId`, `type: "library"`, `adapter: "clinical-workflow"` (legacy `visualdx` also accepted on read), `primaryDb` (the main DB filename), optional `searchDb`. Assets are read off disk via the `local:` fetch bridge (`local:<resourceId>/<relative path>`), not from the IndexedDB resource store.
 
 ## Databases
 
 ### `VisualDX.db` (primary)
 
-The workflow registers this as `db_id: "VisualDX"` and queries the following tables/columns.
+The workflow registers this as `db_id: "VisualDX"` (manifest "primaryDb"; literal filename/id used by existing packages) and queries the following tables/columns.
 
 #### `Diagnoses`
 
@@ -187,6 +187,6 @@ Body-location map/config for a location type selected from the focus flow. Parse
 
 ## Notes
 
-- The workflow depends on the specific table/column names above (see `public/assets/VisualDxWorkflow.js`). A package that renames these columns or omits the queried tables will not render correctly.
+- The workflow depends on the specific table/column names above (see `public/assets/ClinicalWorkflow.js`). A package that renames these columns or omits the queried tables will not render correctly.
 - `diagnosesModulesId` is the stable key linking `DiagnosesModules`, `DiagnosesModulesFindings`, `Documents`, `Images`, and (via `URL`) search results.
 - Category finding ranges are derived from the service’s category id map over `Findings.id`; the exact category set is defined in code and must align with the shipped finding id ranges.

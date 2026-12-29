@@ -8,6 +8,8 @@ released under the same license.
 
 - The app ships **code only**. Never commit third-party content (question
   banks, libraries, flashcard decks) or copyrighted material.
+- See the [README Disclaimer](README.md#disclaimer): this project distributes no
+  databases or content, and responsibility for user-supplied resources rests solely with the user.
 - Keep changes focused: one concern per commit.
 - Run `npm run gate` before submitting; all gates must pass.
 - Keep your own authorship. Commits made by the maintainer's automation or
@@ -50,7 +52,7 @@ It checks syntax, export/import/mapDeps integrity, Tauri runtime tripwires and
 the unit tests. A PR that fails the gate will not be merged.
 
 For UI changes, include a screenshot or short recording and say which surface
-you tested (article reader, Lexi, a quiz screen, Preferences, ...). For
+you tested (article reader, a drug reference, a quiz screen, Preferences, ...). For
 question-bank changes, mention the bank/platform you tested with.
 
 ## Pull requests

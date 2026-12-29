@@ -63,5 +63,5 @@ See `package-lock.json` for the full dependency tree and their licenses
 ## Notes
 - The app ships no third-party content (question banks, libraries, or
   flashcard decks). Users supply their own resources.
-- The "AMBOSS"/"NBME"/"UWorld" style classes and adapter keys are
-  presentation/format identifiers, not endorsements.
+- Style/skin names and adapter keys are presentation/format identifiers, not endorsements.
+- Lab reference ranges shown in the app are standard adult reference values.

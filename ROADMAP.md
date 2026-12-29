@@ -30,11 +30,11 @@ Updated 2026-10-17. Companion docs: `CHANGELOG.md` (history), `docs/ARCHITECTURE
 
 ## P0 — Release state
 
-**Publisher-neutral library reader refactor (phases 1–9) — DONE on `master` (2026-11-16).** Commits `bdfc2d3` (plan), `a701183` (adapter/platform split), `39e2773` (`db_toc_index`/`toc-classify`), `bf1c837` (TOC consumers), `54e8d18`/`40f105d`/`2f88aea` (TOC/reader fixes), `7f1815c` (reader manifest/profile), `b8e4614` (capability-driven gating), `805a688` (CSS role rules), `036bf6d` (session-services generic), `36387c2` (qbank answered-hints de-publishered), `b8ada5a` (docs). Post-phase fixes: `94822d4` (TDZ), `8669c6b` (TOC subheadings scoped to loaded doc), `49df23a`/`6367289`/`48f39eb` (gallery thumbnails/interceptor timing, stale blob recovery). `npm run gate` green each commit. Manifest-driven/capability-driven; no built-in publisher markup profiles in code. **Follow-ups:** live-verify in `tauri:dev` across installed libraries (TOC/focus/sections/images; AMBOSS needs `manifest.reader`/assets declared to restore markup/media-dir specifics), remaining publisher-targeted behavior branches in `qbank.js` (article/library lookup, local-path handling), and phase-10 verification items as feasible.
+**Publisher-neutral library reader refactor (phases 1–9) — DONE on `master` (2026-11-16).** Commits `bdfc2d3` (plan), `a701183` (adapter/platform split), `39e2773` (`db_toc_index`/`toc-classify`), `bf1c837` (TOC consumers), `54e8d18`/`40f105d`/`2f88aea` (TOC/reader fixes), `7f1815c` (reader manifest/profile), `b8e4614` (capability-driven gating), `805a688` (CSS role rules), `036bf6d` (session-services generic), `36387c2` (qbank answered-hints de-publishered), `b8ada5a` (docs). Post-phase fixes: `94822d4` (TDZ), `8669c6b` (TOC subheadings scoped to loaded doc), `49df23a`/`6367289`/`48f39eb` (gallery thumbnails/interceptor timing, stale blob recovery). `npm run gate` green each commit. Manifest-driven/capability-driven; no built-in publisher markup profiles in code. **Follow-ups:** live-verify in `tauri:dev` across installed libraries (TOC/focus/sections/images; study-qbank needs `manifest.reader`/assets declared to restore markup/media-dir specifics), remaining publisher-targeted behavior branches in `qbank.js` (article/library lookup, local-path handling), and phase-10 verification items as feasible.
 
-**v0.14.8 prepared (2026-11-14)** — patch bump. Includes VisualDX fixes/separation, article reader sidebar redesign (TOC/Bookmarks/Search views, icon-only narrow toggle), scrollbar autohide, and Tauri-Android system back/gesture handling. **Not yet built or published.** Full entries: `CHANGELOG.md` §[0.14.8] (and [Unreleased] context now released).
+**v0.14.8 prepared (2026-11-14)** — patch bump. Includes clinical-workflow fixes/separation, article reader sidebar redesign (TOC/Bookmarks/Search views, icon-only narrow toggle), scrollbar autohide, and Tauri-Android system back/gesture handling. **Not yet built or published.** Full entries: `CHANGELOG.md` §[0.14.8] (and [Unreleased] context now released).
 
-- **Lexi-Drugs adapter/browser:** dynamic chapter/view/search resolution for Lexi-formatted products; split-field + assembled `getDrugDetail`; DB `media` blob handling; `SafeHtml` allows `blob:` for Lexi images. Browser defaults to **first listed chapter** (with articles), shows **all** by default, **All/letter/#** filter, header **“Lexi Browser”**.
+- **Drug-reference adapter/browser:** dynamic chapter/view/search resolution for drug-reference-formatted products; split-field + assembled `getDrugDetail`; DB `media` blob handling; `SafeHtml` allows `blob:` for drug-reference images. Browser defaults to **first listed chapter** (with articles), shows **all** by default, **All/letter/#** filter, header **“Drug Reference Browser”**.
 - **Done in 0.14.4 prep:** retired the temporary legacy-IndexedDB deletion cleanup (clients have loaded the current resources database v4).
 - **Still scheduled in the 0.14.4 series (ROADMAP):** launch perf follow-ups still open — bundle module graph (25 requests), `Flashcards.svg` (286 KB).
 
@@ -47,7 +47,7 @@ Updated 2026-10-17. Companion docs: `CHANGELOG.md` (history), `docs/ARCHITECTURE
 **v0.14.0–0.14.3** — shipped (see `CHANGELOG.md` §[0.14.3]/[0.14.2]/[0.14.1]/[0.14.0]).
 
 **v0.13.x** — shipped/prepared history retained in `CHANGELOG.md` (§0.13.8 back to 0.13.0) and git history. (Older detailed P0 checklist condensed 2026-11-08; see changelog/commits for specifics.)
-- [x] Manual check of the **UpToDate table of contents** — **verified working by the
+- [x] Manual check of the **article-parts table of contents** — **verified working by the
       user**, 2026-10-20. All 28 categories, the paged article tail, and the FTS-ranked
       search.
 - [ ] Build the distributables and cut the GitHub release (see `RELEASE.md`).
@@ -110,7 +110,7 @@ driving the real app):
   missing loading states, skeleton regressions.
 - Leftover chrome: dead buttons, duplicated controls, inconsistent headers
   (`ui-components.js` `AppSidebar` vs qbank `.mm-surface-header` bars).
-- Cosmetic-naming cleanup that is UI-facing (§P4 `UWorldSessionScreen` naming
+- Cosmetic-naming cleanup that is UI-facing (§P4 `ExamSessionScreen` naming
   may ride along if trivial).
 - **v0.14.3 — update checker fixes** (implemented 2026-11-08, pending the
   v0.14.3 version bump/release; reported 2026-11-07):
@@ -139,11 +139,11 @@ driving the real app):
   - **Content bold colour** = `#A6530D` on every content surface (article readers, qbank explanations, the cross-referenced table modal). Stems and answer choices keep their own colour; highlighted text and table headers keep theirs. The retired "Accent Bold in Explanations" preference (`mm-accent-bold`, `accentBoldOption`) is gone — bold is now a fixed content colour.
   - **Content link colour** = a blue (`#1a56db` light / `#79b8ff` on dark themes) with a real solid underline (`text-decoration: underline`, not the transparent border-bottom hack).
   - Tokens live in `mm-ui-legacy.css` (`--content-bold`, `--content-link`, `--content-link-hover`); shared rules in `qbank.css` "Content bold + content links" + per-reader CSS.
-- **v0.14.6 (done, expanded):** Page colour themes — **Paper** (default), **Soft gray**, **Dark** (not pure black), plus **App theme** (follow the app theme) and extended palettes. Canonical pref `LS_KEYS.PAGE_THEME` (`MM_page_theme`) with compat read/write to `MM_qbank_quiz_settings.mingmingPageTheme` and `MM_reader_settings.pageTheme`. Shared registry in `public/assets/page-themes.js`. Exposed globally in the article reader settings drawer and in qbank NBME/Mingming skins; **AMBOSS remains presentation-only** (no page-theme override).
-- **v0.14.6 (done):** eTG article reader — fixed double underline/chevrons (eTG no longer treated as Amboss) and relative `.html` cross-references now open the target article.
+- **v0.14.6 (done, expanded):** Page colour themes — **Paper** (default), **Soft gray**, **Dark** (not pure black), plus **App theme** (follow the app theme) and extended palettes. Canonical pref `LS_KEYS.PAGE_THEME` (`MM_page_theme`) with compat read/write to `MM_qbank_quiz_settings.mingmingPageTheme` and `MM_reader_settings.pageTheme`. Shared registry in `public/assets/page-themes.js`. Exposed globally in the article reader settings drawer and in qbank exam-qbank/Mingming skins; **study-qbank remains presentation-only** (no page-theme override).
+- **v0.14.6 (done):** guideline compendium article reader — fixed double underline/chevrons (guideline compendium no longer treated as study-qbank) and relative `.html` cross-references now open the target article.
 - **v0.14.6 (partial):** settings drawer reorganization — labels normalized, toggles accent-coloured, compact spacing. Full two-group JSX restructure pending.
-- **v0.14.7 (done) — linked question sets are one unit.** `parentQId` groups a shared-context set; `questionType` 6 marks the locked/sequential variant. A set is now one indivisible session unit: if any member is picked, every member joins (even ones a status/marked/difficulty filter excluded), members keep their **in-text marker order** ("Item N of M" / "Question N of M" — the id order is wrong for 3 sets in `uworld-step2-2025`), chaos shuffles units and never the inside of a set, batch slices and USMLE/exam block boundaries grow past a straddling set instead of splitting it, and the session count stays exact by dropping a standalone rather than a set member. Index read: `qbank_question_sets` (Rust) / `getQuestionSets` (adapter), whole-bank and unfiltered; helpers in `public/assets/question-sets.js`; contract in `docs/QBANK_SESSION_FILTERING_AND_ORDER.md` §8. **The `questionType = 6` lock itself is NOT enforced yet** — see the TODO below.
-- **v0.14.7 (TODO) — enforce the locked sequential set (`questionType = 6`).** Grouping/order shipped; the lock did not. Needs: no backward navigation inside a locked set, answers frozen after *Proceed to Next Item*, and the UWorld banner semantics reproduced exactly (never invent the arm's-length rules — read them off the real bank HTML). `question_type` is already on every session question object.
+- **v0.14.7 (done) — linked question sets are one unit.** `parentQId` groups a shared-context set; `questionType` 6 marks the locked/sequential variant. A set is now one indivisible session unit: if any member is picked, every member joins (even ones a status/marked/difficulty filter excluded), members keep their **in-text marker order** ("Item N of M" / "Question N of M" — the id order is wrong for 3 sets in `qbank-step2-2025`), chaos shuffles units and never the inside of a set, batch slices and exam block boundaries grow past a straddling set instead of splitting it, and the session count stays exact by dropping a standalone rather than a set member. Index read: `qbank_question_sets` (Rust) / `getQuestionSets` (adapter), whole-bank and unfiltered; helpers in `public/assets/question-sets.js`; contract in `docs/QBANK_SESSION_FILTERING_AND_ORDER.md` §8. **The `questionType = 6` lock itself is NOT enforced yet** — see the TODO below.
+- **v0.14.7 (TODO) — enforce the locked sequential set (`questionType = 6`).** Grouping/order shipped; the lock did not. Needs: no backward navigation inside a locked set, answers frozen after *Proceed to Next Item*, and the qbank banner semantics reproduced exactly (never invent the arm's-length rules — read them off the real bank HTML). `question_type` is already on every session question object.
 
 Method: drive the real app (Playwright MCP over `localhost:5123`, plus
 `tauri:dev` for Tauri-only paths), screenshot every glitch, file the full list
@@ -155,13 +155,13 @@ here first, then fix incrementally — one concern per commit, gate green.
 
 **What landed:**
 - **Capability model** (`public/assets/reader-capabilities.js`): `manifest.reader.capabilities` → schema probe → one legacy alias table keyed by adapter identity / pre-manifest platform. Rust validates the same vocabulary (`resource_manifest.rs`), and a test pins JS/Rust parity.
-- **Reader de-targeting:** `uptodate-reader.js` became `article-format-support.js` (format mechanics only: appAction links, heading/bullet normalization, Graphics gallery, redirector unwrap, graphic thumb) and every `isUpToDateConfig` fork became a capability check. Structural collapsible classes renamed `amboss-*` → `mm-*`; embedded reader shell and TOC drilldown are capabilities.
+- **Reader de-targeting:** `article-format-support.js` holds the format mechanics only (appAction links, heading/bullet normalization, Graphics gallery, redirector unwrap, graphic thumb) and every publisher-specific config fork became a capability check. Structural collapsible classes were renamed to `mm-*`; embedded reader shell and TOC drilldown are capabilities.
 - **QBank de-targeting:** recommendation/learning-card panels gate on `QBANK_CAPABILITY`; Rust `qbank.rs` reads both media columns (no platform branch) and takes the media dir from the renderer; inline rich blocks (video/image/link/bonus spans) are recognized by presence, not by publisher.
 - **Routing/catalog:** static `ARTICLE_DATABASES`/`QUESTION_BANK_DATABASES` are neutral legacy path+schema descriptors rendered only when the folder exists; browser filter options derive from installed resources; discovery emits `platform: "other"` for manifestless folders; name sniffers are `legacy*`-named and last-resort; new optional `manifest.appearance` declares a skin.
-- **Copy + tooling:** About/Home copy no longer claims bundled publisher content; `scripts/uptodate-article-reader.cjs`, `scripts/build-compact-uptodate.cjs`, `/api/uptodate/article/:id` and their npm scripts are deleted (Tauri lint dev-route list now empty).
+- **Copy + tooling:** About/Home copy no longer claims bundled publisher content; the publisher-specific reader scripts and article endpoint, and their npm scripts, are deleted (Tauri lint dev-route list now empty).
 - **Verified:** `npm run gate` green, `cargo test --lib` 41 passed, dev app boots with zero console errors, Libraries catalog lists only installed resources, `tauri:dev` builds and launches.
 - **Post-merge regression fix (0429972):** qbank home list showed only cached banks — `manifest.platform || manifest.adapter` folded the adapter (`"qbank"`) into platform, so manifest banks resolved to `"qbank"` (neither a known platform nor `"other"`) and fell out of the list. `manifest.platform` is now used when present; otherwise the legacy name sniff drives platform for skins/progress keys.
-- **In-article table links (post-merge fix):** `table N` links resolve strictly through `public/assets/article-table-links.js` — exact id **and** a real table target, else "Table unavailable". No ordinal mapping, no `getElementById` guessing, no doc-id navigation. Findings (`Alzheimer disease` in UWorld Step 1 2026: the four tables were never packaged; 773 of 1 014 bare ids match nothing) recorded in `docs/ARTICLE_TABLE_LINKS.md`.
+- **In-article table links (post-merge fix):** `table N` links resolve strictly through `public/assets/article-table-links.js` — exact id **and** a real table target, else "Table unavailable". No ordinal mapping, no `getElementById` guessing, no doc-id navigation. Findings (`Alzheimer disease` in qbank Step 1 2026: the four tables were never packaged; 773 of 1 014 bare ids match nothing) recorded in `docs/ARTICLE_TABLE_LINKS.md`.
 
 **Remaining (deliberate):** the legacy alias table in `reader-capabilities.js` (pre-manifest compat; delete when no manifested-prior resources remain), publisher-supplied `manifest.publisher` attribution, and skin/platform key names as data.
 
@@ -200,14 +200,17 @@ Consequences worth fixing at the source in this series:
   chooser unless its folder name collides with the hardcoded
   `step1-flashcards*` config ids (`FlashcardViewer.js` :322+).
 - `db_register` (Rust `register_database`) derives db_id from the **file
-  stem**, not the resource id: `uworld-step2-2025/uworldSTEP2-2025.db`
-  registers as `local:uworldSTEP2-2025` while JS configs live at
-  `local:uworld-step2-2025`. The bridge is the heuristic `resolve_path`
+  stem**, not the resource id: `qbank-step2-2025/qbankSTEP2-2025.db`
+  registers as `local:qbankSTEP2-2025` while JS configs live at
+  `local:qbank-step2-2025`. The bridge is the heuristic `resolve_path`
   branch 3 (scan the folder for any sqlite file) — a manifest-declared
   `primaryDb` removes the ambiguity class.
-- Rust `infer_platform` still emits `usmlerx`, which is not a PLATFORM value;
-  JS `buildImportedResource` silently overrides it via `platformFromName`.
-  Manifest-first makes the Rust guess irrelevant.
+- The name-based detector's default for an unrecognised question bank is the
+  canonical `qbank` platform (`PLATFORM.QBANK` in `platform-keys.js`; `qbank`
+  is a `PLATFORM` value). Platform alone does not distinguish the bank kinds
+  that share the qbank schema (`qbank` / `study-qbank` / `exam-qbank`), so the
+  guess cannot by itself decide routing. Manifest-first makes the name guess
+  irrelevant.
 
 DECISION needed before starting: manifest file name / shape, and whether the
 manifest is authored per-DB (inside the zip) or derived + generated at import
@@ -223,7 +226,7 @@ for resources that pre-date manifests.
   through; discovery (`list_local_databases`) attaches on-disk manifests
   leniently; catalog items carry the manifest.
 - **3. Adapter routing** — `adapterKeyFor` is now manifest-first; new registry
-  keys `qbank` / `uptodate` (`flashcard` deliberately unmapped → QBANK); qbank
+  keys `qbank` / `article-parts` (`flashcard` deliberately unmapped → QBANK); qbank
   skin via `appearanceForManifest` (publisher → appearance table).
 - **4. Stem mismatch fix** — `db_register` / `resolve_path` consult the folder's
   manifest `primaryDb` before the legacy heuristics; renderer sends the
@@ -260,18 +263,18 @@ results stream mid-generation or resolve before each turn.
 
 ## P1 — Needs a decision first
 
-### DECIDE — NBME difficulty filtering → **RESOLVED 2026-10-17**
+### DECIDE — exam-qbank difficulty filtering → **RESOLVED 2026-10-17**
 
-Decision: **compute it.** NBME ships placeholder statistics (`pplTaken` uniformly 100.0,
+Decision: **compute it.** exam-qbank ships placeholder statistics (`pplTaken` uniformly 100.0,
 `corrTaken` 1.0, one distinct pair, `correctPercentage` all-zero — verified on two
-independent NBME banks), so every NBME question computes to difficulty 5 instead of the
-constant 3. The app has a real level 5 (`qbank.js:13525-13541`), and since every NBME
+independent exam-qbank banks), so every exam-qbank question computes to difficulty 5 instead of the
+constant 3. The app has a real level 5 (`qbank.js:13525-13541`), and since every exam-qbank
 question shares one value the distinction discriminates nothing. The difficulty filter
 only applies when the user explicitly picks a level.
 
 Implemented as part of the merge above (its Phase 2). Removed from this list.
 
-### DECIDED (2026-10-20) — `AccessMedicineAdapter` stays unreachable, and stays
+### DECIDED (2026-10-20) — `TextbookAdapter` stays unreachable, and stays
 
 Decision: **(a) keep as-is and stop re-litigating.** The adapter is
 registered and unreachable; it is not deleted, and no name-detection branch
@@ -280,15 +283,15 @@ is added for it.
 Kept deliberately (2026-09, "most primitive adapter, retained for a future pass"), but the
 current state is stronger than that note implies: **no code path can route to it.**
 
-- Registered at `settings-config.js:222` under `ADAPTER_KEY.ACCESS_MEDICINE`.
-- `adapterKeyFor` (`:148`) selects it only for `config.platform === "access-medicine"`.
+- Registered at `settings-config.js:222` under `ADAPTER_KEY.TEXTBOOK`.
+- `adapterKeyFor` (`:148`) selects it only for `config.platform === "textbook"`.
 - **Zero** catalog configs declare that platform.
 - `registerLocalDatabase` (`:231`) has no branch that ever emits it — its name chain
-  (`:245-264`) covers uptodate/lexi/uworld/amboss/nbme then defaults to uworld.
+  (`:245-264`) covers article-parts/drug-reference/qbank/study-qbank/exam-qbank then defaults to qbank.
 
-So its 4 orphan methods (`getHarrisonsParts`, `getTOCPaginated`, `getTotalChapterCount`,
+So its 4 orphan methods (`getTextbookParts`, `getTOCPaginated`, `getTotalChapterCount`,
 `getChaptersForPart`) are dead code *inside* dead code. Options: (a) keep as-is and stop
-re-litigating, (b) add a name-detection branch so imported AccessMedicine banks work,
+re-litigating, (b) add a name-detection branch so imported textbook banks work,
 (c) delete the whole adapter and keep the primitive reader in `ArticleDatabaseAdapter`.
 
 ---
@@ -298,28 +301,28 @@ re-litigating, (b) add a name-detection branch so imported AccessMedicine banks 
 **Shipped 2026-10-17** (`931c683`, `1905168`, `3d4c670`, `215e8d0`, `45eb1c6`, `2e48364`).
 
 All four installed banks share **one identical schema** (measured with `PRAGMA table_info`),
-so `UworldAdapter`/`AmbossAdapter`/`NbmeAdapter` were one reader written three times. They
-are **deleted**; `ADAPTER_KEY.UWORLD`, `.AMBOSS` and `.NBME` all resolve to
+so the three per-platform adapters were one reader written three times. They
+are **deleted**; `ADAPTER_KEY.QBANK`, `.STUDY_QBANK` and `.EXAM_QBANK` all resolve to
 `QuestionBankAdapter`. Platform is data, not a class identity.
 
 Ships three fixes en route:
 
-- **Answer labels**: the 8-entry `A`–`H` array overflowed on real UWorld 11-choice
+- **Answer labels**: the 8-entry `A`–`H` array overflowed on real qbank 11-choice
   questions (q4471), which fell through to bare `9`/`10`/`11`. Labels are generated, so
   11 choices now render `A`–`K`.
-- **AMBOSS answer percentages**: the reader trusted a `correctPercentage` column that is
-  zero on 10381/10381 AMBOSS rows and is never written by anything in the repo. Percentages
-  are computed from `pplTaken`/`corrTaken` instead; AMBOSS correct answers now report their
+- **study-qbank answer percentages**: the reader trusted a `correctPercentage` column that is
+  zero on 10381/10381 study-qbank rows and is never written by anything in the repo. Percentages
+  are computed from `pplTaken`/`corrTaken` instead; study-qbank correct answers now report their
   true 80% pass rate rather than five zeros. Long-standing defect, not a regression —
   confirmed across all 22 revisions of `session-services.js`.
 - **Positional mapping retired**: `r[9]`/`r[11]`/`r[13]` indexing against a hand-written
   SELECT is what caused the 0.13.1 `serde_json` `preserve_order` regressions. Rows are now
   mapped by column name, making that bug class unrepresentable.
 
-Also: NBME no longer hardcodes difficulty 3, the decorative `schema.columns` config that no
+Also: exam-qbank no longer hardcodes difficulty 3, the decorative `schema.columns` config that no
 question-bank adapter ever read is gone, and `getReferences` is shared instead of
-UWorld-only. UWorld is byte-identical across the whole behavioural snapshot; AMBOSS and
-NBME differ only in `answerPercent` and added metadata keys.
+qbank-only. qbank is byte-identical across the whole behavioural snapshot; study-qbank and
+exam-qbank differ only in `answerPercent` and added metadata keys.
 
 Superseded the "keep three classes, share a base" shape recorded in
 `docs/ADAPTER_AND_SESSION_MODE_AUDIT.md` §2.4 — see §2.5 (schema contract) and §2.6
@@ -331,23 +334,23 @@ Superseded the "keep three classes, share a base" shape recorded in
 
 ### DONE — the platform detectors agree (one canonical resolver)
 
-The Lexi half of this is **fixed** (`6b06184`). The rest is not. Substring matchers that
+The drug-reference half of this is **fixed** (`6b06184`). The rest is not. Substring matchers that
 each decide "what platform is this resource" independently:
 
 | name contains | `registerLocalDatabase` `settings-config.js:245` | `platformFromId` `unified-resource-manager.js:213` | filter chips `qbank.js:407` | icon `DatabaseReaderAdapter.js:502` |
 |---|---|---|---|---|
-| `uptodate` | `uptodate` | **`other`** — no branch | **`other`** — no branch | `uptodate` |
-| `lexi` | `lexi-drugs` ✅ fixed | `lexi-drugs` | — | `lexi-drugs` |
-| `usmlerx` | **`uworld`** — no branch | `usmlerx` | `usmlerx` | — |
-| `nbme` | `nbme` | `nbme` | `nbme` | — |
-| unrecognised | `uworld` (intentional) | `other` | `other` | `other` |
+| `article-parts` | `article-parts` | **`other`** — no branch | **`other`** — no branch | `article-parts` |
+| `drug-reference` | `drug-reference` ✅ fixed | `drug-reference` | — | `drug-reference` |
+| `usmlerx` | **`qbank`** — no branch | `usmlerx` | `usmlerx` | — |
+| `exam-qbank` | `exam-qbank` | `exam-qbank` | `exam-qbank` | — |
+| unrecognised | `qbank` (intentional) | `other` | `other` | `other` |
 
 Two live consequences:
-- An imported **UpToDate** folder is recorded as `platform: "other"` by the resource
-  manager while the registry calls it `uptodate` — two components disagreeing about the
+- An imported **article-parts** folder is recorded as `platform: "other"` by the resource
+  manager while the registry calls it `article-parts` — two components disagreeing about the
   same folder. This is the same metadata/selection mismatch shape that caused 0.13.1.
-- An imported **USMLE-Rx** folder is tagged `uworld` by the registry and `usmlerx` by the
-  resource manager.
+- An imported folder whose name contains `usmlerx` is tagged `qbank` by the registry and
+  `usmlerx` by the resource manager.
 
 **Fixed (2026-10-20).** `platform-keys.js` now owns `platformFromName(name, type)`
 and `dbTypeFromName(name)`, and every detector delegates to it: the registry
@@ -355,19 +358,19 @@ and `dbTypeFromName(name)`, and every detector delegates to it: the registry
 dev-server catalog scanner (`vite.config.js`) and the library-entry builder
 (`DatabaseReaderAdapter.js`). The default depends on the **type**, which is what
 makes the two defaults compatible: an unrecognised **library** stays "other" (the
-"uworld" default is simply not valid for libraries — that is what bit Lexi), an
-unrecognised **question bank** is "uworld" (PassMedicine/BoardVitals are
-UWorld-schema). An imported UpToDate folder is now "uptodate" everywhere, and an
-imported USMLE-Rx folder is "uworld" everywhere.
+"qbank" default is simply not valid for libraries — that is what bit drug-reference), an
+unrecognised **question bank** is "qbank" (passmedicine/boardvitals are
+qbank-schema). An imported article-parts folder is now "article-parts" everywhere, and an
+imported folder whose name contains `usmlerx` is now "qbank" everywhere.
 
-The old `usmlerx` platform string was not a `PLATFORM` value and had no adapter
-row; USMLE-Rx ships a UWorld-schema bank, so it now resolves to "uworld" — the
+The legacy `usmlerx` platform string was not a `PLATFORM` value and had no adapter
+row; that bank ships a qbank-schema database, so it now resolves to "qbank" — the
 adapter it always read through.
 
 ### DONE — progress is stored one row per question
 
 The second half of the progress storage split. Per bank was not enough: the
-real data is very skewed - `uworld-step2-2025` holds 1148 questions and
+real data is very skewed - `qbank-step2-2025` holds 1148 questions and
 369 KB of the 393 KB blob, the other eight banks 1 KB to 18 KB. So an
 answer in the main bank still rewrote 369 KB and re-serialized it (10 ms of
 main-thread JSON.stringify).
@@ -390,9 +393,9 @@ nothing is lost.
 
 
 
-### DONE — the UpToDate table of contents is complete, paged and searchable
+### DONE — the article-parts table of contents is complete, paged and searchable
 
-The UpToDate library holds **197 192** table-of-contents rows. The root query
+The article-parts library holds **197 192** table-of-contents rows. The root query
 was `WHERE parentId = 0 ORDER BY id LIMIT 200` — it returned the 200 roots
 with the *smallest ids*, and the root ids are spread over 1..193 385, so the
 app showed **2 of the 28 categories** ("What's New", "Patient Education") and
@@ -407,8 +410,8 @@ root is the only fat level, and it is now split:
 
 - **the categories** (a row without a document: `docId` is null or 0) are
   always returned in full — they are the navigation. The `leaf` column
-  cannot be used for this: the amboss and uworld libraries mark their
-  categories as `leaf=1`.
+  cannot be used for this: the libraries derived from study-qbank and qbank
+  banks mark their categories as `leaf=1`.
 - **the articles** are paged with a **keyset cursor** over the id
   (`id > ?`, an index seek — 0 ms measured; the OFFSET form is 2-3 ms and
   grows). The TOC screen gets a "Load more articles" button.
@@ -510,9 +513,9 @@ the schema. `MATCH` is only valid on an FTS virtual table, so:
 
 | library | `Search` table | before |
 |---|---|---|
-| `uworld-library` | FTS4 virtual table | worked |
-| `uptodate` | plain table | **`unable to use function MATCH in the requested context`** |
-| `amboss-library` | none | **`no such table: Search`** |
+| `qbank-library` | FTS4 virtual table | worked |
+| `article-parts` | plain table | **`unable to use function MATCH in the requested context`** |
+| study-qbank-derived library | none | **`no such table: Search`** |
 
 Both failures were swallowed by the adapter and surfaced as an empty result
 list, so library search silently returned nothing for two of the three
@@ -558,7 +561,7 @@ measurement on a real device before anything is written.
 
 ### DONE — a local image resolves in one request, and the media panel reuses it
 
-Found 2026-10-20 (the AMBOSS library showed three 404s per image and the
+Found 2026-10-20 (the study-qbank-derived library showed three 404s per image and the
 right-hand media panel stayed empty).
 
 The interceptor ignored the media folder the `src` already names
@@ -603,7 +606,7 @@ The index was already there and completely unused. Every shipped question
 bank carries an FTS4 table
 `Search USING fts4(text, content, type, typeText, contentId, tokenize=porter)`
 with `type` 0=Title, 1=Question, 2=Explanation, 3=Answer and `contentId` =
-`Questions.id` (uworld-step2-2025: 34 247 rows over 4 089 questions). The
+`Questions.id` (qbank-step2-2025: 34 247 rows over 4 089 questions). The
 join `Search.contentId = Questions.id` works, so the search needs no index
 build at all.
 
@@ -619,7 +622,7 @@ build at all.
 - **The "Filter Questions" screen of a bank now searches the whole bank**
   (`qbank.js`). The screen already had a "Search questions..." field, but it
   filtered the 500 questions the screen had loaded, in the browser, over the
-  question text alone - so 3 589 of uworld-step2-2025's 4 089 questions could
+  question text alone - so 3 589 of qbank-step2-2025's 4 089 questions could
   never be found, and a topic or an explanation never matched. The field now
   goes through the index: it searches the question, the topic AND the
   explanation, across every question in the bank.
@@ -634,7 +637,7 @@ The strategy (FTS `MATCH`, or `LIKE` on a plain Search table) stays in Rust
 for the same reason it does in `db_search`: `MATCH` is invalid on a plain
 table.
 
-Measured on uworld-step2-2025: the FTS filter answers in **3-6 ms** where
+Measured on qbank-step2-2025: the FTS filter answers in **3-6 ms** where
 the `LIKE` scan it could replace takes **327 ms**.
 
 What is still open: the `contentSearch` pool filter (`session-services.js`)
@@ -700,7 +703,7 @@ creating a global. Two separate failures from one careless span edit.
 The first fix passed gate and a Playwright sweep, but **launching a question-bank session
 still crashed**: `TypeError: Y.map is not a function`.
 
-Cause: when the four AI props came off `UWorldSessionScreen`, I searched for the prop
+Cause: when the four AI props came off `ExamSessionScreen`, I searched for the prop
 *names* and never for the *locals* they destructured into. Four call sites kept using
 `y`, `v`, `j` and `N` after the bindings were gone. Those became free identifiers, and
 JavaScript resolves free identifiers against `window` — where any element with a matching
@@ -763,7 +766,7 @@ Tauri-Android fallbacks) collapsed into `base64StringToBytes` (`a6db428`).
    `session-services.js:470` — `getQuestions` has `LIMIT 5000`; each row's
    `question` **and** `explanation` HTML crosses the IPC boundary, and
    `rewriteMediaSrc` (`:297`) then runs a regex over both strings per row.
-   For uworld-step2-2025 (4 089 questions) that is tens of MB of JSON plus
+   For qbank-step2-2025 (4 089 questions) that is tens of MB of JSON plus
    tens of MB of regex scanning, and it runs unfiltered from
    `crossBankAnalysisService.js:545`, `qbank.js:3730/5663/10730/15695`.
    → Do the `src=` rewrite in Rust at query time (`regex` crate), or add a
@@ -777,7 +780,7 @@ Tauri-Android fallbacks) collapsed into `base64StringToBytes` (`a6db428`).
    (question stats + answers), groups by question in Rust, and keeps the JS
    `getAnswerChoices` parity rules: local text is entity-decoded only,
    non-local is rewritten into `mediaDirFor(config,false) || "media"`
-   (`media-e` for AMBOSS), and the percentage math is the same
+   (`media-e` for study-qbank), and the percentage math is the same
    percentage-sum / remaining-share fallback. The renderer entry is
    `unifiedDatabaseService.getAnswerChoicesBatch` (settings-config.js) →
    `QuestionBankAdapter.getAnswerChoicesBatch`, which falls back to the
@@ -909,10 +912,10 @@ Tauri-Android fallbacks) collapsed into `base64StringToBytes` (`a6db428`).
    `distributeQuestionsBySystem` runs it over the whole pool (4 089
    questions) → **~1.8 M substring scans per session setup**. The tables
    are static, so in Rust this collapses to one `HashMap` lookup per
-   *distinct* system value (138 distinct in uworld-step2-2025 vs 4 089
+   *distinct* system value (138 distinct in qbank-step2-2025 vs 4 089
    questions).
    **Parked 2026-10-26:** the analysis feature is unreachable from the UI —
-   scheduled with the `AccessMedicineAdapter` pass in §P4, see
+   scheduled with the `TextbookAdapter` pass in §P4, see
    `docs/CROSSBANK_ANALYSIS_RUST.md`.
 10. **Pasted images are inlined as data URLs into stored HTML.**
     `DatabaseReaderAdapter.js:1454/1466/3199` — `FileReader.readAsDataURL`
@@ -986,7 +989,7 @@ The 727-line module is **not** a Supabase service any more — the sync
 modules were deleted in the dead-code removal pass and what survived is
 local-only. What is actually in there, and where it goes:
 
-- **Local session management** (the bulk of the module): USMLE exam state,
+- **Local session management** (the bulk of the module): exam state,
   session question order, pending answers, session caches, scoped-key
   migration, `clearAllLocalData` (the Reset Progress flow) — persisted
   through `localStorage`/`userDataRepository` under qbank storage keys.
@@ -1023,39 +1026,40 @@ keys and current backup fields are the only supported forms.
 
 ## P4 — Low value, cosmetic
 
-### TODO — `UWorldSessionScreen` naming + dead `mode` prop
+### TODO — `ExamSessionScreen` naming + dead `mode` prop
 
-The name is defensible, not a bug: routing picks the screen by the bank's
-resolved appearance (`AMBOSS → AmbossSessionScreen`, `NBME → UWorldSessionScreen`,
-else `MingmingSessionScreen`), and banks that open in the NBME skin land there.
-Its internal hook is `componentName: "NBMEQuizInterface"` — renaming to
-`NbmeSessionScreen` would align it with `APPEARANCE`.
+The name is defensible, not a bug: routing picks the session screen by the bank's
+resolved appearance (study → `StudySessionScreen`, exam → `ExamSessionScreen`,
+else `MingmingSessionScreen`), and banks that open in the exam skin land in
+`ExamSessionScreen`.
+Its internal hook is `componentName: "ExamQuizInterface"` — screen and hook already
+share the exam token.
 
 The real smell is the `mode` prop: **every call site passes a hardcoded literal**
 (`mode: "exam"` at `qbank.js:19188`, `mode: "study"` at `:19245`), yet **10 sites** in the
 component gate behaviour on it (`"exam" !== o` → results, inline explanation, AI panel).
 Dead generality.
 
-### TODO — revive cross-bank analysis — scheduled TOGETHER WITH the `AccessMedicineAdapter` pass
+### TODO — revive cross-bank analysis — scheduled TOGETHER WITH the `TextbookAdapter` pass
 
 Added 2026-10-26: **cross-bank analysis is not reachable from the UI as of
 now** — no route or screen renders it; `qbank.js:62` only imports its helper
 functions (EPC math, classifiers, pool builders) and
 `qbankSessionService.js:291` lazily pulls `triggerEPCRecalculation`.
 
-Both this and the `AccessMedicineAdapter` pass (DECIDE item above) are
+Both this and the `TextbookAdapter` pass (DECIDE item above) are
 "make the feature reachable first, optimize second" work, so they are
 scheduled as one future pass:
 
 1. decide how (or whether) cross-bank analysis re-enters the UI,
-2. wire an AccessMedicine name-detection branch (option c/b in the DECIDE
+2. wire a textbook name-detection branch (option c/b in the DECIDE
    item), then
 3. only after that do the Rust port of the classifier
    (`docs/CROSSBANK_ANALYSIS_RUST.md`, §P2c item 9: ~1.8 M substring scans
    per session setup → one HashMap lookup per distinct system value) —
    porting keyword tables for a screen nobody can open would be premature.
 
-### TODO — `AccessMedicineAdapter` orphan methods
+### TODO — `TextbookAdapter` orphan methods
 Covered by the DECIDE item above; the implementation pass itself is
 scheduled with cross-bank analysis (above).
 
@@ -1067,11 +1071,11 @@ Judgement calls already made. Re-litigating them costs a session.
 
 | Thing | Why it looks wrong | Why it is correct |
 |---|---|---|
-| `AccessMedicineAdapter` existing at all | ~9 methods, 4 never called, adapter unreachable | retained deliberately for a future implementation pass |
-| `platform` defaulting to `uworld` | looks like a wrong guess | intentional for question banks (PassMedicine/BoardVitals are UWorld-schema). Only invalid for libraries — see P2. |
-| VisualDX having no registry adapter | looks like an oversight | it is not a generic library schema (no TOC/Docs); its two SQLite DBs and folder assets are served by the dedicated workflow in `VisualDxWorkflow.js` (see `docs/SUPPORTED_FORMATS.md`) |
+| `TextbookAdapter` existing at all | ~9 methods, 4 never called, adapter unreachable | retained deliberately for a future implementation pass |
+| `platform` defaulting to `qbank` | looks like a wrong guess | intentional for question banks (other qbank-schema banks use it too). Only invalid for libraries — see P2. |
+| clinical-workflow having no registry adapter | looks like an oversight | it is not a generic library schema (no TOC/Docs); its two SQLite DBs and folder assets are served by the dedicated workflow in `ClinicalWorkflow.js` (see `docs/SUPPORTED_FORMATS.md`) |
 | Flashcards bypassing the registry | looks like an inconsistency | a separate capability with its own adapter, not a content-DB kind |
-| `adapterKeyFor` checking lexi/access **before** library type | looks reorderable | deliberate — otherwise a Lexi/AccessMedicine library resolves to the generic article reader (exactly the bug fixed in `6b06184`) |
+| `adapterKeyFor` checking drug-reference/textbook **before** library type | looks reorderable | deliberate — otherwise a drug-reference/textbook library resolves to the generic article reader (exactly the bug fixed in `6b06184`) |
 | Backup exports `aiWalkthroughs` / `aiChatHistory` but the import never restores them | looks like a lost category | `geminiService.js` deletes `MM_ai_walkthroughs` and `MM_ai_chat_history` at module load — the AI output is session-volatile by design, so restoring those keys would just write data the next boot purges. The keys stay in the document only because the export shape is byte-stable (§P2c item 7 round-trip test). |
 | The AI walkthrough PDF can only be exported while the walkthrough is on screen | looks like missing persistence | the walkthrough itself is session-only for the same reason as above; the PDF is the one way to keep it. |
 | The session Library button is hidden when the bank's publisher is not linked | looks like the button is broken again | the button is there; the reader opens an empty state with *Open Preferences* instead of guessing a library. The link is a user preference (`MM_qbank_library_map`) because a user may own several libraries or none — see `docs/QBANK_LIBRARY_LINKS.md`. |
@@ -1085,7 +1089,7 @@ Judgement calls already made. Re-litigating them costs a session.
 | Commit | What |
 |---|---|
 | `a914b13` | `qbank-library-map.js` — publisher → reference-library preference (bank identity, stored map, resolution order) |
-| `6b06184` | imported Lexi libraries route to `LexiDrugsDatabaseAdapter` (was article reader) |
+| `6b06184` | imported drug-reference libraries route to `DrugReferenceAdapter` (was article reader) |
 | `87ed340` | deleted 754 KB unreferenced sql.js payload; docs name the *required* wasm file |
 | `0216565` | adapter contract split — docs + tests (Phases A–G) |
 | `24419ac` … `5ffbfcb` | split: analytics off the registry, family-aware dispatch, shared base methods, 8 methods de-duplicated |
@@ -1101,8 +1105,8 @@ The repo's source-grep tests are weak by design (`AGENTS.md`). Real evidence mea
 running code:
 
 1. **Adapter behaviour** — drive the adapters against the installed banks in
-   `~/.local/share/MingMing/local-databases/` and assert real numbers (uworld 4089,
-  amboss 2076, NBME 200). Adapters are importable in Node if you stub `window`,
+   `~/.local/share/MingMing/local-databases/` and assert real numbers (qbank 4089,
+  study-qbank 2076, exam-qbank 200). Adapters are importable in Node if you stub `window`,
    `__TAURI__.core.invoke` (route `db_query` to a `node:sqlite` `DatabaseSync`),
    `navigator` and `document`.
    **Gotcha that cost a false alarm twice:** a hand-rolled sqlite stub that ignores
