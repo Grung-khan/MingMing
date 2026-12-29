@@ -162,7 +162,7 @@ const countWrites = (writes, prefix) => writes.filter((k) => k.startsWith(prefix
 function seededSession(id, extra = {}) {
   return {
     id,
-    platform: 'uworld',
+    platform: 'qbank',
     question_bank: 'bank-x',
     mode: 'tutor',
     title: 'Seeded',

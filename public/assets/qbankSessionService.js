@@ -585,7 +585,21 @@ const QbankSessionService = class QbankSessionServiceImpl {
         try {
             const s = this.readScoped(this.SESSION_CACHE_KEY);
             if (!s) return [];
-            let r = Object.values(JSON.parse(s));
+            const map = JSON.parse(s);
+            // One-time lazy normalization: rewrite legacy platform values
+            // (e.g. "uworld"/"amboss"/"nbme") to canonical keys so stored data
+            // stays consistent after the brand rename. No-op once clean.
+            let changed = !1;
+            for (const [id, rec] of Object.entries(map)) {
+                if (!rec || "object" != typeof rec) continue;
+                const canon = normalizePlatformKey(rec.platform);
+                if (rec.platform && canon && rec.platform !== canon) {
+                    map[id] = { ...rec, platform: canon };
+                    changed = !0;
+                }
+            }
+            if (changed) this.writeScoped(this.SESSION_CACHE_KEY, JSON.stringify(map));
+            let r = Object.values(map);
             if (e) {
                 const want = normalizePlatformKey(e);
                 r = r.filter(t => normalizePlatformKey(t.platform) === want);
@@ -653,6 +667,7 @@ const QbankSessionService = class QbankSessionServiceImpl {
             const rec = {
                 ...e
             };
+            if (rec.platform) rec.platform = normalizePlatformKey(rec.platform);
             if (void 0 !== rec.elapsed_time) {
                 this.saveSessionTime(rec.id, rec.elapsed_time), delete rec.elapsed_time;
             }
@@ -677,6 +692,7 @@ const QbankSessionService = class QbankSessionServiceImpl {
     getSessionFromLocalStorage(e) {
         try {
             const t = this.readScoped(this.SESSION_CACHE_KEY), rec = t && JSON.parse(t)[e] || null;
+            if (rec && rec.platform) rec.platform = normalizePlatformKey(rec.platform);
             // Read-through: elapsed_time lives in the time row now, so a
             // record without the legacy blob field reports the row value.
             // A legacy blob field, when present, is left alone — it was the
@@ -991,9 +1007,10 @@ const QbankSessionService = class QbankSessionServiceImpl {
         try {
             const raw = this.readScoped(this.SESSION_CACHE_KEY);
             if (raw) {
-                const cache = JSON.parse(raw), platforms = new Set(s);
+                const cache = JSON.parse(raw);
+                const platformSet = new Set(s.map(p => normalizePlatformKey(p)));
                 const toDelete = [];
-                for (const [id, sess] of Object.entries(cache)) if (platforms.has(sess.platform) && sess.question_bank === t) toDelete.push(id);
+                for (const [id, sess] of Object.entries(cache)) if (platformSet.has(normalizePlatformKey(sess.platform)) && sess.question_bank === t) toDelete.push(id);
                 if (toDelete.length > 0) {
                     for (const id of toDelete) {
                         this.removeAnswersFromLocalStorage(id);
