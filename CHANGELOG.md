@@ -8,6 +8,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ---
 
+## [0.16.4] - 2026-12-29
+
+### Fixed
+
+- Restored qbank progress visibility for legacy no-manifest banks after the 0.16.3 platform-key rename. Progress alias lookup now resolves both canonical and legacy platform-prefixed keys (e.g. `uworld_*` / `qbank_*`), so existing progress rows are found again. No progress data was deleted.
+
+### Downloads
+
+| Platform | File | Download |
+|---|---|---|
+| Android | `MingMing-0.16.4.apk` | [Download](https://github.com/Grung-khan/MingMing/releases/download/v0.16.4/MingMing-0.16.4.apk) |
+| Windows | `MingMing_0.16.4_x64-setup.exe` | [Download](https://github.com/Grung-khan/MingMing/releases/download/v0.16.4/MingMing_0.16.4_x64-setup.exe) |
+| Linux (deb) | `MingMing_0.16.4_amd64.deb` | [Download](https://github.com/Grung-khan/MingMing/releases/download/v0.16.4/MingMing_0.16.4_amd64.deb) |
+| Linux (rpm) | `MingMing-0.16.4-1.x86_64.rpm` | [Download](https://github.com/Grung-khan/MingMing/releases/download/v0.16.4/MingMing-0.16.4-1.x86_64.rpm) |
+| Linux arm64 (deb) | `MingMing_0.16.4_arm64.deb` | [Download](https://github.com/Grung-khan/MingMing/releases/download/v0.16.4/MingMing_0.16.4_arm64.deb) |
+
 ## [0.16.3] - 2026-12-29
 
 > ⚠️ **Before updating, export a backup of your progress** (Settings → Data export) and keep the exported file somewhere safe. This release renames internal routing/skin identifiers and migrates legacy values on read, but backing up first is the safe move before any update.
@@ -1514,7 +1530,8 @@ faster native engine, and makes every question bank behave the same way.
 - Theme customization (7 themes)
 - UpToDate article reader
 
-[Unreleased]: https://github.com/Grung-khan/MingMing/compare/v0.16.3...HEAD
+[Unreleased]: https://github.com/Grung-khan/MingMing/compare/v0.16.4...HEAD
+[0.16.4]: https://github.com/Grung-khan/MingMing/compare/v0.16.3...v0.16.4
 [0.16.3]: https://github.com/Grung-khan/MingMing/compare/v0.16.2...v0.16.3
 [0.16.2]: https://github.com/Grung-khan/MingMing/releases/tag/v0.16.2
 [0.16.1]: https://github.com/Grung-khan/MingMing/releases/tag/v0.16.1

@@ -57,7 +57,7 @@ import { toastApi as it } from "./toast.js";
 
 import { qbankSessionService as It, parseExamScope as Tt } from "./qbankSessionService.js";
 
-import { APPEARANCE as Pk, PLATFORM as Pv, isAppearance as Py, DB_TYPE as Pdb, ADAPTER_KEY as Pad, normalizeAppearance as Pna, normalizePlatform as Pnp, normalizeAdapterKey as Pnak } from "./platform-keys.js";
+import { APPEARANCE as Pk, PLATFORM as Pv, isAppearance as Py, DB_TYPE as Pdb, ADAPTER_KEY as Pad, normalizeAppearance as Pna, normalizePlatform as Pnp, normalizeAdapterKey as Pnak, LEGACY_VALUE_ALIASES as Plegacy } from "./platform-keys.js";
 
 import { resolveQbankCapabilities as qbankCapsFor, QBANK_CAPABILITY as QbCap } from "./reader-capabilities.js";
 
@@ -200,7 +200,22 @@ const contentDbIdForPath = dbPath => {
 const progressAliasKeys = ({ progressKey, bankId, dbId, platform } = {}) => {
     const keys = [];
     const seen = new Set();
-    for (const raw of [ progressKey, bankId, dbId, platform && progressKey ? `${platform}_${progressKey}` : null ]) {
+    const platformPrefixes = [];
+    if (platform && progressKey) {
+        const rawPlatform = String(platform);
+        const canonPlatform = Pnp(rawPlatform);
+        for (const p of [ rawPlatform, canonPlatform ]) {
+            if (p && !platformPrefixes.includes(p)) platformPrefixes.push(p);
+        }
+        // Legacy-prefixed progress rows were stored before the canonical rename
+        // (e.g. "uworld_<key>" -> now "qbank_<key>"). Keep reading both.
+        const legacy = Plegacy && Plegacy.PLATFORM ? Plegacy.PLATFORM : {};
+        for (const [oldName, canonName] of Object.entries(legacy)) {
+            if (canonName === canonPlatform && !platformPrefixes.includes(oldName)) platformPrefixes.push(oldName);
+        }
+    }
+    const platformKeys = platformPrefixes.map(p => `${p}_${progressKey}`);
+    for (const raw of [ progressKey, bankId, dbId, ...platformKeys ]) {
         if (raw === undefined || raw === null) continue;
         const key = String(raw);
         if (!key || key.startsWith("local:") || seen.has(key)) continue;
