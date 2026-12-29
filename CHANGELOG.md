@@ -8,6 +8,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ---
 
+## [0.16.5] - 2026-12-29
+
+### Fixed
+
+- Session list no longer hides legacy sessions after platform-key rename. Session filtering now compares normalized platform values (`uworld`/`qbank`, etc.), so existing session history shows up again.
+
+### Downloads
+
+| Platform | File | Download |
+|---|---|---|
+| Android | `MingMing-0.16.5.apk` | [Download](https://github.com/Grung-khan/MingMing/releases/download/v0.16.5/MingMing-0.16.5.apk) |
+| Windows | `MingMing_0.16.5_x64-setup.exe` | [Download](https://github.com/Grung-khan/MingMing/releases/download/v0.16.5/MingMing_0.16.5_x64-setup.exe) |
+| Linux (deb) | `MingMing_0.16.5_amd64.deb` | [Download](https://github.com/Grung-khan/MingMing/releases/download/v0.16.5/MingMing_0.16.5_amd64.deb) |
+| Linux (rpm) | `MingMing-0.16.5-1.x86_64.rpm` | [Download](https://github.com/Grung-khan/MingMing/releases/download/v0.16.5/MingMing-0.16.5-1.x86_64.rpm) |
+| Linux arm64 (deb) | `MingMing_0.16.5_arm64.deb` | [Download](https://github.com/Grung-khan/MingMing/releases/download/v0.16.5/MingMing_0.16.5_arm64.deb) |
+
 ## [0.16.4] - 2026-12-29
 
 ### Fixed
@@ -1530,7 +1546,8 @@ faster native engine, and makes every question bank behave the same way.
 - Theme customization (7 themes)
 - UpToDate article reader
 
-[Unreleased]: https://github.com/Grung-khan/MingMing/compare/v0.16.4...HEAD
+[Unreleased]: https://github.com/Grung-khan/MingMing/compare/v0.16.5...HEAD
+[0.16.5]: https://github.com/Grung-khan/MingMing/compare/v0.16.4...v0.16.5
 [0.16.4]: https://github.com/Grung-khan/MingMing/compare/v0.16.3...v0.16.4
 [0.16.3]: https://github.com/Grung-khan/MingMing/compare/v0.16.2...v0.16.3
 [0.16.2]: https://github.com/Grung-khan/MingMing/releases/tag/v0.16.2

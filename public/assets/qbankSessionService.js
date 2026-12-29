@@ -30,6 +30,7 @@ import { getUserId as c, getProgressScopeId } from "./platform.js";
 import { _ as retryImport } from "./vendor.js";
 import { userDataRepository as UdRepo } from "./user-data-repository.js";
 import { groupAnswerRows, wipeQbankDataKeys } from "./qbank-session-core.js";
+import { normalizePlatform as normalizePlatformKey } from "./platform-keys.js";
 
 const l = "epcPersistenceService";
 
@@ -585,7 +586,11 @@ const QbankSessionService = class QbankSessionServiceImpl {
             const s = this.readScoped(this.SESSION_CACHE_KEY);
             if (!s) return [];
             let r = Object.values(JSON.parse(s));
-            if (e && (r = r.filter(t => t.platform === e)), t) {
+            if (e) {
+                const want = normalizePlatformKey(e);
+                r = r.filter(t => normalizePlatformKey(t.platform) === want);
+            }
+            if (t) {
                 let e = r.filter(e => e.question_bank === t);
                 if (0 === e.length) {
                     const s = t.replace(/-(?:\d{4}|v\d+[\w.]*)$/i, "");
@@ -604,7 +609,8 @@ const QbankSessionService = class QbankSessionServiceImpl {
             if (r) {
                 const i = JSON.parse(r), o = s.toLowerCase();
                 let changed = !1;
-                for (const [s, r] of Object.entries(i)) if (r.platform === e && r.question_bank !== t) {
+                const wantPlatform = normalizePlatformKey(e);
+                for (const [s, r] of Object.entries(i)) if (normalizePlatformKey(r.platform) === wantPlatform && r.question_bank !== t) {
                     const e = (r.question_bank || "").toLowerCase();
                     e !== o && e.match(/^[a-z0-9][-a-z0-9]*$/) || (i[s] = {
                         ...r,
@@ -856,7 +862,7 @@ const QbankSessionService = class QbankSessionServiceImpl {
             if (!s) return [];
             const r = JSON.parse(s);
             let i = Object.values(r);
-            return e && (i = i.filter(t => t.platform === e)), t && (i = i.filter(e => e.question_bank === t)),
+            return e && (i = i.filter(t => normalizePlatformKey(t.platform) === normalizePlatformKey(e))), t && (i = i.filter(e => e.question_bank === t)),
             i = i.filter(e => e.is_active && !e.completed_at), i;
         } catch (s) {
             return n.warn("Failed to get cached sessions", s, "qbankSessionService"), [];
