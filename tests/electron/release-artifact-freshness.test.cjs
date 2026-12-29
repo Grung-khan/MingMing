@@ -113,6 +113,7 @@ test('releases publish to the code repo primarily, mirror best-effort', () => {
   assert.match(src, /function publishToRepo\(/, 'publishing must be per-repo so one failure cannot sink the other');
   assert.match(src, /if \(!ok && i > 0\)/, 'mirror failure must warn and continue, not fail the release');
   assert.match(src, /if \(primaryFailed\)[\s\S]*?process\.exit\(1\)/, 'only a primary failure may fail the release');
+  assert.match(src, /process\.env\.GITHUB_TOKEN \|\| process\.env\.GH_TOKEN/, 'primary publish must prefer the built-in GITHUB_TOKEN (the PAT is scoped to the distribution repos and 403s here)');
 
   const mainIdx = upd.indexOf('repos/Grung-khan/MingMing/releases/latest');
   const mirrorIdx = upd.indexOf('repos/Grung-khan/MingMing-releases/releases/latest');

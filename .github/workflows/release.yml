@@ -117,6 +117,12 @@ jobs:
   publish:
     needs: [gate, linux-arm64]
     runs-on: ubuntu-latest
+    # Primary release target is this repo, published with the built-in
+    # GITHUB_TOKEN (create-release.cjs picks it for the primary repo); the
+    # ACTIONS_TOKEN PAT is scoped to the distribution/PWA repos and gets a
+    # 403 here. The mirror publish keeps using GH_TOKEN.
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -237,3 +243,4 @@ jobs:
         run: npm run release:public
         env:
           GH_TOKEN: ${{ secrets.ACTIONS_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

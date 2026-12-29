@@ -208,6 +208,16 @@ console.log('');
 // so push it best-effort; a blocked mirror fails there and is skipped by the
 // caller instead of failing the whole release.
 function publishToRepo(repo, isPrimary) {
+  // The primary repo is this repo, so its built-in GITHUB_TOKEN (contents:
+  // write) works there; the mirror is another repo and needs the PAT in
+  // GH_TOKEN. A PAT scoped to the distribution repos gets a 403 on this
+  // repo ("Resource not accessible by personal access token"), hence the
+  // per-repo token pick. Locally both env vars are usually unset and gh
+  // falls back to its stored credentials.
+  const token = isPrimary
+    ? (process.env.GITHUB_TOKEN || process.env.GH_TOKEN)
+    : (process.env.GH_TOKEN || process.env.GITHUB_TOKEN);
+  const ghEnv = token ? { ...process.env, GH_TOKEN: token, GITHUB_TOKEN: token } : process.env;
   if (!isPrimary) {
     const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
     const url = token
@@ -223,7 +233,7 @@ function publishToRepo(repo, isPrimary) {
 
   let releaseExists = false;
   try {
-    execSync(`gh release view ${tag} --repo ${repo}`, { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'] });
+    execSync(`gh release view ${tag} --repo ${repo}`, { cwd: ROOT, env: ghEnv, stdio: ['pipe', 'pipe', 'pipe'] });
     releaseExists = true;
   } catch (_) {}
 
@@ -233,12 +243,12 @@ function publishToRepo(repo, isPrimary) {
       // how a bad release gets fixed: re-upload the correct binaries over the
       // wrong ones instead of publishing a new version nobody needs.
       console.log(`Release ${tag} already exists on ${repo} - replacing its assets.\n`);
-      execSync(`gh release upload ${tag} ${assetArgs} --repo ${repo} --clobber`, { cwd: ROOT, stdio: 'inherit' });
-      execSync(`gh release edit ${tag} --repo ${repo} --title "${title}" --notes-file "${notesPath}"`, { cwd: ROOT, stdio: 'inherit' });
+      execSync(`gh release upload ${tag} ${assetArgs} --repo ${repo} --clobber`, { cwd: ROOT, env: ghEnv, stdio: 'inherit' });
+      execSync(`gh release edit ${tag} --repo ${repo} --title "${title}" --notes-file "${notesPath}"`, { cwd: ROOT, env: ghEnv, stdio: 'inherit' });
       console.log(`\nRelease updated: https://github.com/${repo}/releases/tag/${tag}`);
     } else {
       const cmd = `gh release create ${tag} ${assetArgs} --repo ${repo} --title "${title}" --notes-file "${notesPath}"`;
-      execSync(cmd, { cwd: ROOT, stdio: 'inherit' });
+      execSync(cmd, { cwd: ROOT, env: ghEnv, stdio: 'inherit' });
       console.log(`\nRelease created: https://github.com/${repo}/releases/tag/${tag}`);
     }
     return true;

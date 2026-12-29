@@ -80,6 +80,14 @@ test('pwa deployment ships alongside the release builds, gated like the rest', (
   assert.doesNotMatch(pwa, /continue-on-error\s*:\s*true/i, 'deploy-pwa must not continue on error');
 });
 
+test('publish job grants the built-in token contents:write for the primary repo', () => {
+  const publish = jobBlock(release, 'publish');
+  assert.ok(publish, 'release.yml must define a publish job');
+  assert.match(publish, /permissions:\s*\n\s+contents:\s*write/, 'publish must grant contents:write so GITHUB_TOKEN can create the primary release');
+  assert.match(publish, /GITHUB_TOKEN:\s*\$\{\{\s*secrets\.GITHUB_TOKEN\s*\}\}/, 'publish step must pass the built-in GITHUB_TOKEN');
+  assert.match(publish, /GH_TOKEN:\s*\$\{\{\s*secrets\.ACTIONS_TOKEN\s*\}\}/, 'publish step must keep the PAT for the mirror repo');
+});
+
 test('gate is not skippable', () => {
   const block = jobBlock(release, 'gate');
   assert.ok(block, 'gate job must exist');
