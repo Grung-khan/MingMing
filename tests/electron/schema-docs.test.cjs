@@ -61,9 +61,13 @@ test('schema docs teach the canonical adapter values (legacy accepted on read)',
 });
 
 test('published schema prose carries no publisher brand names', () => {
-  const brandRe = /amboss|uworld|lexicomp|\bnbme\b/i;
+  // Literal legacy routing tokens (e.g. `amboss`, `visualdx`) appear only as
+  // backticked accepted-on-read adapter/appearance values — exempt by design.
+  // Strip those inline-code tokens, then ban remaining brand prose.
+  const brandRe = /amboss|uworld|lexicomp|\bnbme\b|uptodate|visualdx|access-medicine|lexi-drugs/i;
   for (const file of EXPECTED_FILES) {
-    const text = fs.readFileSync(path.join(SCHEMA_DIR, file), 'utf8');
+    const raw = fs.readFileSync(path.join(SCHEMA_DIR, file), 'utf8');
+    const text = raw.replace(/`[^`]*`/g, ''); // exempt literal routing tokens/filenames in code spans
     assert.doesNotMatch(text, brandRe, `schema/${file} must use generalized terms, not publisher brands`);
   }
 });

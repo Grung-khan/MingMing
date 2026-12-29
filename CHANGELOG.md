@@ -8,6 +8,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ---
 
+## [0.16.3] - 2026-12-29
+
+### Changed
+
+- Resource routing vocabulary generalized to canonical schema names: manifest `adapter` values are now `qbank` / `exam-qbank` / `study-qbank` (type `qbank`), and `article` / `article-parts` / `drug-reference` / `clinical-workflow` / `textbook` (type `library`); `flashcard` and `ccs` unchanged. Legacy adapter/appearance values are still accepted on read for existing packages.
+- Appearance values generalized to `exam` / `study` / `mingming` (legacy `nbme` / `amboss` accepted on read). Skin selection remains manifest preference or per-bank user choice (default Mingming).
+- Code, CSS class names, docs, and schema docs updated to the canonical names; DB-stored legacy content classes are rewritten at ingest so existing libraries render unchanged.
+- Update checker uses the primary code-repo release endpoint only.
+
+### Docs
+
+- Added README disclaimer (schema-only tool; no databases/content distributed; user responsible for supplied resources; no publisher affiliation).
+- Schema docs updated with canonical adapter values and legacy-accepted notes.
+
+### Downloads
+
+| Platform | File | Download |
+|---|---|---|
+| Android | `MingMing-0.16.3.apk` | [Download](https://github.com/Grung-khan/MingMing/releases/download/v0.16.3/MingMing-0.16.3.apk) |
+| Windows | `MingMing_0.16.3_x64-setup.exe` | [Download](https://github.com/Grung-khan/MingMing/releases/download/v0.16.3/MingMing_0.16.3_x64-setup.exe) |
+| Linux (deb) | `MingMing_0.16.3_amd64.deb` | [Download](https://github.com/Grung-khan/MingMing/releases/download/v0.16.3/MingMing_0.16.3_amd64.deb) |
+| Linux (rpm) | `MingMing-0.16.3-1.x86_64.rpm` | [Download](https://github.com/Grung-khan/MingMing/releases/download/v0.16.3/MingMing-0.16.3-1.x86_64.rpm) |
+| Linux arm64 (deb) | `MingMing_0.16.3_arm64.deb` | [Download](https://github.com/Grung-khan/MingMing/releases/download/v0.16.3/MingMing_0.16.3_arm64.deb) |
+
 ## [0.16.2] - 2026-12-28
 
 > ⚠️ **Before updating, export a backup of your progress** (Settings → Data export), and keep the exported file somewhere safe until you've used this release for a while. This release changes how session progress is stored internally (elapsed time and exam state now live in their own scoped records, migrated automatically from the old format) and tightens how unrecognized resources are handled (a resource without a manifest or a recognizable legacy shape now refuses to open instead of being guessed). Your existing progress migrates in place and nothing is deleted by the update itself — but if anything looks missing after updating, restore from your backup and let us know what happened.
@@ -1486,7 +1510,13 @@ faster native engine, and makes every question bank behave the same way.
 - Theme customization (7 themes)
 - UpToDate article reader
 
-[Unreleased]: https://github.com/Grung-khan/MingMing/compare/v0.14.8...HEAD
+[Unreleased]: https://github.com/Grung-khan/MingMing/compare/v0.16.3...HEAD
+[0.16.3]: https://github.com/Grung-khan/MingMing/compare/v0.16.2...v0.16.3
+[0.16.2]: https://github.com/Grung-khan/MingMing/releases/tag/v0.16.2
+[0.16.1]: https://github.com/Grung-khan/MingMing/releases/tag/v0.16.1
+[0.16.0]: https://github.com/Grung-khan/MingMing/releases/tag/v0.16.0
+[0.15.1]: https://github.com/Grung-khan/MingMing/releases/tag/v0.15.1
+[0.15.0]: https://github.com/Grung-khan/MingMing/releases/tag/v0.15.0
 [0.14.8]: https://github.com/Grung-khan/MingMing/compare/v0.14.7...v0.14.8
 [0.14.7]: https://github.com/Grung-khan/MingMing/compare/v0.14.6...v0.14.7
 [0.10.1]: https://github.com/Grung-khan/MingMing/compare/v0.10.0...v0.10.1

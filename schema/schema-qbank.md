@@ -1,8 +1,14 @@
 # Question Bank Schema
 
-The adapter value for every question bank is `qbank` (`type` is `qbank`).
-One adapter serves every vendor; the packaged manifest decides routing, so the
-resource needs no vendor-specific name.
+`type` is `qbank`. Accepted manifest `adapter` values for a qbank:
+
+| Canonical `adapter` (use for new manifests) | Legacy accepted on read | Notes |
+|---|---|---|
+| `qbank` | `uworld` | Generic qbank-schema bank. |
+| `exam-qbank` | `nbme` | Exam-qbank family (qbank schema). |
+| `study-qbank` | `amboss` | Study-qbank family (qbank schema). |
+
+All three use the same qbank schema and the same question-bank adapter family (separate registry instances for cache isolation). The UI skin is not locked by adapter: `manifest.appearance` (`exam`/`study`/`mingming`) or the user's per-bank preference decides it (default MingMing). The packaged manifest decides routing, so the resource needs no vendor-specific name.
 
 ## Folder layout
 

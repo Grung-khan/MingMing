@@ -4,7 +4,7 @@ Published schemas for user-supplied MingMing resources. Each document states
 the canonical manifest `adapter` value for its family; where a legacy adapter
 value is still accepted on read, the document says so next to that value.
 
-- [Question Bank Schema](schema-qbank.md) — `qbank` (`type: qbank`): `Questions`, `Answers`, `Subjects`, `Systems`, optional `Refs`/`Search`, linked question sets.
+- [Question Bank Schema](schema-qbank.md) — `type: qbank`; adapters `qbank` (legacy `uworld`), `exam-qbank` (legacy `nbme`), `study-qbank` (legacy `amboss`): `Questions`, `Answers`, `Subjects`, `Systems`, optional `Refs`/`Search`, linked question sets.
 - [Article Library Schema](schema-article.md) — `article` (`type: library`): `Docs` + `TOC` article libraries.
 - [Supplemental Article Library Schema](schema-supplemental-article.md) — `article-parts` (`type: library`): the supplemental article variant of the article family.
 - [Drug Reference Schema](schema-drug-reference.md) — `drug-reference` (`type: library`): monograph documents, chapters, fields and views.
