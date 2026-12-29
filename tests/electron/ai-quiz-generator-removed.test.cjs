@@ -63,8 +63,8 @@ test('AI quiz generator storage key is gone from constants and backups', () => {
 // dangerous shapes directly: no setter may be called with one of those locals,
 // and the component must not destructure the removed props in the first place.
 test('no state setter is fed a removed AI prop identifier', () => {
-  const start = qbank.indexOf('function UWorldSessionScreen(');
-  assert.ok(start > 0, 'UWorldSessionScreen must exist');
+  const start = qbank.indexOf('function ExamSessionScreen(');
+  assert.ok(start > 0, 'ExamSessionScreen must exist');
   const next = qbank.slice(start + 10).search(/\n(?:function|const) [A-Za-z_$]/);
   const body = qbank.slice(start, start + 10 + next);
 
@@ -79,14 +79,14 @@ test('no state setter is fed a removed AI prop identifier', () => {
       const re = new RegExp(`\\b${setter}\\(\\s*${name}\\b`, 'g');
       assert.equal(
         (body.match(re) || []).length, 0,
-        `${setter}(${name}...) must not appear in UWorldSessionScreen`
+        `${setter}(${name}...) must not appear in ExamSessionScreen`
       );
     }
   }
 
   const sig = body.slice(0, body.indexOf(') {'));
   for (const gone of ['aiQuestions', 'aiAnswers', 'aiSavedAnswers', 'onAIAnswerChange']) {
-    assert.ok(!sig.includes(gone), `UWorldSessionScreen must not destructure ${gone}`);
+    assert.ok(!sig.includes(gone), `ExamSessionScreen must not destructure ${gone}`);
   }
   assert.ok(!/\bisAI:/.test(body), 'the vestigial isAI prop must not be passed');
 });

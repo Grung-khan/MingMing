@@ -26,10 +26,10 @@ const LOCAL_ROOT = path.join(process.env.HOME || '', '.local/share/MingMing/loca
 
 register(pathToFileURL(path.join(FIXTURES, 'image-protocol-hook.mjs')));
 
-// The image the AMBOSS library article uses. It lives in the "Images"
+// The image the study library article uses. It lives in the "Images"
 // folder, which is the 4th entry of the media folder variant list - so the
 // old lookup missed three times before it hit.
-const AMBOSS = 'amboss-library';
+const ARTICLE_LIBRARY = 'amboss-library';
 const IMAGE = 'Images/big_64f87adaa64b21.76956696.jpg';
 
 let requested;
@@ -76,14 +76,14 @@ async function loadInterceptor() {
   return mod.imageLoader;
 }
 
-const installed = fs.existsSync(path.join(LOCAL_ROOT, AMBOSS, IMAGE));
+const installed = fs.existsSync(path.join(LOCAL_ROOT, ARTICLE_LIBRARY, IMAGE));
 
 test('an image whose src names its folder resolves in one request', async (t) => {
-  if (!installed) return t.skip(`${AMBOSS} is not installed`);
+  if (!installed) return t.skip(`${ARTICLE_LIBRARY} is not installed`);
   const imageLoader = await loadInterceptor();
   requested = [];
 
-  const blobUrl = await imageLoader.loadImage(`local:${AMBOSS}`, IMAGE);
+  const blobUrl = await imageLoader.loadImage(`local:${ARTICLE_LIBRARY}`, IMAGE);
 
   assert.ok(blobUrl, 'the image must resolve to a blob URL');
   assert.ok(blobUrl.startsWith('blob:'), `expected a blob URL, got ${blobUrl}`);
@@ -92,23 +92,23 @@ test('an image whose src names its folder resolves in one request', async (t) =>
 });
 
 test('the folder variants are not probed any more', async (t) => {
-  if (!installed) return t.skip(`${AMBOSS} is not installed`);
+  if (!installed) return t.skip(`${ARTICLE_LIBRARY} is not installed`);
   const imageLoader = await loadInterceptor();
   requested = [];
 
-  await imageLoader.loadImage(`local:${AMBOSS}`, IMAGE);
+  await imageLoader.loadImage(`local:${ARTICLE_LIBRARY}`, IMAGE);
 
   const misses = requested.filter((u) => !u.endsWith(IMAGE));
   assert.deepEqual(misses, [], `no folder may be probed: ${misses.join(', ')}`);
 });
 
 test('a path without a folder still falls back to the variant walk', async (t) => {
-  if (!installed) return t.skip(`${AMBOSS} is not installed`);
+  if (!installed) return t.skip(`${ARTICLE_LIBRARY} is not installed`);
   const imageLoader = await loadInterceptor();
   requested = [];
 
   // "big_x.jpg" names no folder, so the walk is the only way to find it.
-  const blobUrl = await imageLoader.loadImage(`local:${AMBOSS}`, 'big_64f87adaa64b21.76956696.jpg');
+  const blobUrl = await imageLoader.loadImage(`local:${ARTICLE_LIBRARY}`, 'big_64f87adaa64b21.76956696.jpg');
 
   // The file is in "Images", so the walk has to find it there.
   assert.ok(blobUrl, 'the image must still resolve');
@@ -118,6 +118,6 @@ test('a path without a folder still falls back to the variant walk', async (t) =
 test('a file that does not exist resolves to nothing instead of hanging', async () => {
   const imageLoader = await loadInterceptor();
   requested = [];
-  const blobUrl = await imageLoader.loadImage(`local:${AMBOSS}`, 'Images/big_does_not_exist.jpg');
+  const blobUrl = await imageLoader.loadImage(`local:${ARTICLE_LIBRARY}`, 'Images/big_does_not_exist.jpg');
   assert.equal(blobUrl, '', 'a missing image must resolve to an empty string');
 });

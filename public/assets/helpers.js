@@ -101,7 +101,7 @@ function runStorageCanary() {
 /**
  * base64 → bytes. The per-char `atob` copy used to live inline in six
  * modules (imageInterceptor, DatabaseReaderAdapter, ImageViewer,
- * FlashcardModeWrapper, LexiDrugsDatabaseAdapter, local-resource-resolver,
+ * FlashcardModeWrapper, DrugReferenceAdapter, local-resource-resolver,
  * settings-config) — one loop, one place. Throws like `atob` on invalid
  * input; callers keep their own catch policy (null-returning wrappers stay).
  */
@@ -162,7 +162,7 @@ const safeLocalStorage = {
     /**
      * Every stored key that starts with `prefix`, as { suffix: rawValue }.
      * The suffix is the key minus the prefix, so a caller asking for
-     * "qbank_progress_alice_" gets { "uworld-step2-2025": "<json>" }.
+     * "qbank_progress_alice_" gets { "qbank-step2-2025": "<json>" }.
      *
      * The prefix is matched against canonical key names.
      */

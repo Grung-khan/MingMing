@@ -45,7 +45,7 @@ test('the action header receives the shared props object, not a nested element',
     'one AiTabActions render per panel'
   );
 
-  for (const panel of ['function NbmeExplanationPanel(', 'function QuestionStemAndChoices(', 'function ReviewExplanationPanel(']) {
+  for (const panel of ['function ExamExplanationPanel(', 'function QuestionStemAndChoices(', 'function ReviewExplanationPanel(']) {
     const start = src.indexOf(panel);
     const end = src.indexOf('\nfunction ', start + 1);
     const body = src.slice(start, end);

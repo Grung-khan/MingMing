@@ -104,8 +104,8 @@ test('rescopeUserKey keeps session ids and only moves the user id', () => {
   // Keys outside the session families still rescope as before.
   assert.equal(rescopeUserKey(`highlight_v1_${uidA}_doc`, 'user-2'), 'highlight_v1_user-2_doc');
   assert.equal(
-    rescopeUserKey(`qbank_progress_${uidA}_uworld-step2-2025__2135`, uidB),
-    `qbank_progress_${uidB}_uworld-step2-2025__2135`
+    rescopeUserKey(`qbank_progress_${uidA}_qbank-step2-2025__2135`, uidB),
+    `qbank_progress_${uidB}_qbank-step2-2025__2135`
   );
   assert.equal(rescopeUserKey('qbank_session_cache_anonymous', 'anonymous'), 'qbank_session_cache_anonymous');
   assert.equal(rescopeUserKey('MM_theme', uidB), 'MM_theme');

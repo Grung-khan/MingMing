@@ -115,10 +115,10 @@ test('releases publish to the code repo primarily, mirror best-effort', () => {
   assert.match(src, /if \(primaryFailed\)[\s\S]*?process\.exit\(1\)/, 'only a primary failure may fail the release');
   assert.match(src, /process\.env\.GITHUB_TOKEN \|\| process\.env\.GH_TOKEN/, 'primary publish must prefer the built-in GITHUB_TOKEN (the PAT is scoped to the distribution repos and 403s here)');
 
-  const mainIdx = upd.indexOf('repos/Grung-khan/MingMing/releases/latest');
-  const mirrorIdx = upd.indexOf('repos/Grung-khan/MingMing-releases/releases/latest');
-  assert.ok(mainIdx !== -1 && mirrorIdx !== -1, 'update lookup must cover both repos');
-  assert.ok(mainIdx < mirrorIdx, 'update lookup must try the code repo before the mirror');
+  // The update lookup itself is primary-only: a single code-repo URL, no mirror fallback.
+  assert.match(upd, /"https:\/\/api\.github\.com\/repos\/Grung-khan\/MingMing\/releases\/latest"/, 'update lookup must use the code-repo latest URL');
+  assert.equal((upd.match(/api\.github\.com\/repos\/Grung-khan\//g) || []).length, 1, 'update lookup must have exactly one release endpoint');
+  assert.doesNotMatch(upd, /MingMing-releases/, 'update lookup must not fall back to the distribution repo');
 });
 
 test('an existing release is updated, not skipped', () => {

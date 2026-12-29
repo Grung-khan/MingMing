@@ -1822,7 +1822,7 @@ const ReferenceLibrarySettings = ({bare}) => {
 
 // Default session screen (skin) per question-bank publisher.
 // Unchosen defaults to MingMing for every publisher — the old publisher
-// hardcoding (AMBOSS→amboss, UWorld/NBME→nbme) is gone; the user picks.
+// hardcoding (study-qbank→study, qbank/exam-qbank→exam) is gone; the user picks.
 const DefaultSessionScreenSettings = ({bare}) => {
     const [resources, setResources] = r.useState(null), [mapVersion, bumpMapVersion] = r.useState(0);
     r.useEffect(() => {

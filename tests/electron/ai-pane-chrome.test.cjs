@@ -137,10 +137,10 @@ test('(b) prefetch and grounding share one base rule: 32px box, reserved border,
 
 test('(c) the engaged icon colour token resolves in every theme family', () => {
   const tabs = combinedDecls('.mm-explanation-tabs');
-  assert.equal(tabs.get('--mm-expfg') || tabs.get('--mm-exp-fg'), 'var(--nbme-fg, var(--text-primary))',
+  assert.equal(tabs.get('--mm-expfg') || tabs.get('--mm-exp-fg'), 'var(--exam-fg, var(--text-primary))',
     '--mm-exp-fg aliases the pane/text tokens');
-  // --nbme-fg is defined by the qbank skin (base + dark scopes).
-  assert.ok(qbankCss.includes('--nbme-fg:'), 'qbank.css defines --nbme-fg');
+  // --exam-fg is defined by the qbank skin (base + dark scopes).
+  assert.ok(qbankCss.includes('--exam-fg:'), 'qbank.css defines --exam-fg');
 
   const paletteRules = [...collectRules(legacyCss), ...collectRules(indexCss)];
   for (const theme of ['light', 'dark', 'modern', 'modern-dark']) {

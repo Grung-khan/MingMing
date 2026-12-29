@@ -8,7 +8,7 @@ var e = Object.defineProperty, t = (t, s, r) => ((t, s, r) => s in t ? e(t, s, {
 // ----------------------------------------------------------------
 // ArticleMode.js — Medical article reader
 // ----------------------------------------------------------------
-// Renders medical article content (UpToDate-style). Handles section
+// Renders medical article content. Handles section
 // navigation, HTML content rendering, image loading, and article
 // metadata display.
 //
@@ -21,7 +21,7 @@ var e = Object.defineProperty, t = (t, s, r) => ((t, s, r) => s in t ? e(t, s, {
 //   Image handling within articles
 //
 // Imports: vendor.js, DatabaseReaderAdapter.js, index.js,
-//          LexiDrugsDatabaseAdapter.js, ImageViewer.js
+//          DrugReferenceAdapter.js, ImageViewer.js
 // Used by: ui-components.js (lazy import)
 // ----------------------------------------------------------------
 
@@ -33,7 +33,11 @@ import { NotesEditor } from "./notes-editor.js";
 
 import { resolveReaderCapabilities, READER_CAPABILITY } from "./reader-capabilities.js";
 
-import { DRUG_SEARCH_PAGE_SIZE } from "./lexi-structure.js";
+import { PLATFORM, ADAPTER_KEY, normalizeAdapterKey } from "./platform-keys.js";
+
+import { rewriteLegacyContentClasses } from "./article-format-support.js";
+
+import { DRUG_SEARCH_PAGE_SIZE } from "./drug-structure.js";
 
 import { MINGMING_PAGE_THEMES, getPageThemeCssVars, resolveEffectivePageTheme, buildPageThemeOptions, readPageTheme, writePageTheme } from "./page-themes.js";
 
@@ -46,11 +50,11 @@ import { resourceEventEmitter as P } from "./resource-event-emitter.js";
 import { logger as B } from "./logger.js";
 import { LS_KEYS } from "./constants.js";
 
-import { LexiDrugsDatabaseAdapter as G } from "./LexiDrugsDatabaseAdapter.js";
+import { DrugReferenceAdapter as G } from "./DrugReferenceAdapter.js";
 
 import { SafeHtml as J, ImageViewer as Y } from "./ImageViewer.js";
 
-import { VisualDxWorkflowScreen } from "./VisualDxWorkflow.js";
+import { ClinicalWorkflowScreen } from "./ClinicalWorkflow.js";
 
 import { TabPageHeader, TabCountLine, TabSearchBar, TabEmptyState, LibraryBookIcon } from "./shared-components.js";
 
@@ -71,12 +75,12 @@ import "./ImageCacheService.js";
 import "./switch.js";
 
 const ANSWER_LETTERS = [ "#", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z" ];
-const LEXI_BROWSE_LETTERS = [ "All", ...ANSWER_LETTERS ];
+const DRUG_BROWSE_LETTERS = [ "All", ...ANSWER_LETTERS ];
 
-function LexiDrugSearchScreen({config: e, onBack: t, onDrugSelect: i}) {
+function DrugSearchScreen({config: e, onBack: t, onDrugSelect: i}) {
     const {isMobile: c} = _({
         listenForResize: !0,
-        componentName: "LexiDrugsBrowser"
+        componentName: "DrugBrowser"
     }), [d, u] = s.useState("All"), [x, m] = s.useState(""), [h, p] = s.useState([]), [g, f] = s.useState([]), [y, b] = s.useState(2), [v, j] = s.useState(!0), [searchTotal, setSearchTotal] = s.useState(0), [searchMoreLoading, setSearchMoreLoading] = s.useState(!1), searchGen = s.useRef(0), w = s.useRef(null), N = s.useRef(null), C = s.useRef(null);
     s.useEffect(() => {
         let t = !1;
@@ -95,7 +99,7 @@ function LexiDrugSearchScreen({config: e, onBack: t, onDrugSelect: i}) {
                 if (t) return;
                 p(o);
             } catch (s) {
-                B.error("[LexiDrugsBrowser] Failed to initialize:", s);
+                B.error("[DrugBrowser] Failed to initialize:", s);
             } finally {
                 t || j(!1);
             }
@@ -110,7 +114,7 @@ function LexiDrugSearchScreen({config: e, onBack: t, onDrugSelect: i}) {
             const a = "All" === t ? await r.getAllDrugs(e, s) : await r.getDrugsByLetter(e, t, s);
             p(a);
         } catch (a) {
-            B.error("[LexiDrugsBrowser] Failed to load drugs:", t, a), p([]);
+            B.error("[DrugBrowser] Failed to load drugs:", t, a), p([]);
         } finally {
             j(!1);
         }
@@ -145,7 +149,7 @@ function LexiDrugSearchScreen({config: e, onBack: t, onDrugSelect: i}) {
                     chapterId: 0
                 }))), setSearchTotal(total);
             } catch (r) {
-                gen === searchGen.current && (B.error("[LexiDrugsBrowser] Search failed:", r), p([]), setSearchTotal(0));
+                gen === searchGen.current && (B.error("[DrugBrowser] Search failed:", r), p([]), setSearchTotal(0));
             } finally {
                 gen === searchGen.current && j(!1);
             }
@@ -168,7 +172,7 @@ function LexiDrugSearchScreen({config: e, onBack: t, onDrugSelect: i}) {
                 })) ];
             });
         } catch (r) {
-            B.error("[LexiDrugsBrowser] Load more failed:", r);
+            B.error("[DrugBrowser] Load more failed:", r);
         } finally {
             setSearchMoreLoading(!1);
         }
@@ -178,7 +182,7 @@ function LexiDrugSearchScreen({config: e, onBack: t, onDrugSelect: i}) {
     return s.useEffect(() => () => {
         N.current && clearTimeout(N.current);
     }, []), r.jsxs("div", {
-        className: "flex flex-col h-full lexi-browser",
+        className: "flex flex-col h-full drug-browser",
         style: {
             backgroundColor: "var(--bg-primary)",
             color: "var(--text-primary)"
@@ -224,7 +228,7 @@ function LexiDrugSearchScreen({config: e, onBack: t, onDrugSelect: i}) {
                         color: "var(--accent-primary)",
                         letterSpacing: "-0.01em"
                     },
-                    children: "Lexi Browser"
+                    children: "Drug Browser"
                 }), r.jsx("div", {
                     className: "truncate",
                     style: {
@@ -311,7 +315,7 @@ function LexiDrugSearchScreen({config: e, onBack: t, onDrugSelect: i}) {
             },
             children: r.jsx("div", {
                 className: "flex flex-wrap gap-0.5 justify-center",
-                children: LEXI_BROWSE_LETTERS.map(e => {
+                children: DRUG_BROWSE_LETTERS.map(e => {
                     const t = d === e;
                     return r.jsx("button", {
                         onClick: () => S(e),
@@ -380,7 +384,7 @@ function LexiDrugSearchScreen({config: e, onBack: t, onDrugSelect: i}) {
                 }) ]
             }) : h.map(e => r.jsxs("button", {
                 onClick: () => i(e.id, e.title),
-                className: "lexi-drug-item w-full flex items-center justify-between text-left transition-colors",
+                className: "drug-item w-full flex items-center justify-between text-left transition-colors",
                 style: {
                     minHeight: c ? "46px" : "48px",
                     backgroundColor: "var(--bg-primary)",
@@ -446,21 +450,21 @@ const AudioPlayerManager = new class {
         const s = `${t}.mp3`, r = `${e.id}:${s}`;
         if (this.isNative) {
             const t = this.getAudioContext();
-            if (this.stopCurrentSource(), !this.adapter) return void B.warn("[LexiAudio] No adapter set", null, "LexiAudio");
+            if (this.stopCurrentSource(), !this.adapter) return void B.warn("[DrugAudio] No adapter set", null, "DrugAudio");
             const r = await this.adapter.getMediaBlob(e, s);
-            if (!r) return void B.warn(`[LexiAudio] Audio not found: ${s}`, null, "LexiAudio");
+            if (!r) return void B.warn(`[DrugAudio] Audio not found: ${s}`, null, "DrugAudio");
             try {
                 const e = r.buffer.slice(r.byteOffset, r.byteOffset + r.byteLength), s = await t.decodeAudioData(e), a = t.createBufferSource();
                 a.buffer = s, a.connect(t.destination), a.start(0), this._currentSource = a;
             } catch (a) {
-                B.error("[LexiAudio] Web Audio playback failed", a, "LexiAudio");
+                B.error("[DrugAudio] Web Audio playback failed", a, "DrugAudio");
             }
         } else {
             let t = this.audioUrlCache.get(r);
             if (!t) {
-                if (!this.adapter) return void B.warn("[LexiAudio] No adapter set", null, "LexiAudio");
+                if (!this.adapter) return void B.warn("[DrugAudio] No adapter set", null, "DrugAudio");
                 const a = await this.adapter.getMediaBlob(e, s);
-                if (!a) return void B.warn(`[LexiAudio] Audio not found: ${s}`, null, "LexiAudio");
+                if (!a) return void B.warn(`[DrugAudio] Audio not found: ${s}`, null, "DrugAudio");
                 const o = new Blob([ a ], {
                     type: "audio/mpeg"
                 });
@@ -471,7 +475,7 @@ const AudioPlayerManager = new class {
             try {
                 await this.audioElement.play();
             } catch (o) {
-                B.error("[LexiAudio] <audio> playback failed", o, "LexiAudio");
+                B.error("[DrugAudio] <audio> playback failed", o, "DrugAudio");
             }
         }
     }
@@ -548,16 +552,16 @@ function mmMarkHighlight(root, rec) {
     return applied;
 }
 
-function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNavigate: n}) {
+function DrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNavigate: n}) {
     const {isMobile: l} = _({
         listenForResize: !0,
-        componentName: "LexiDrugsViewer"
-    }), [i, x] = s.useState(new Set(ee)), [m, h] = s.useState(!1), [p, g] = s.useState(!1), [settingsOpen, setSettingsOpen] = s.useState(!1), [lexiPageTheme, setLexiPageTheme] = s.useState(() => readPageTheme()), [lexiSettings, setLexiSettings] = s.useState(() => {
+        componentName: "DrugViewer"
+    }), [i, x] = s.useState(new Set(ee)), [m, h] = s.useState(!1), [p, g] = s.useState(!1), [settingsOpen, setSettingsOpen] = s.useState(!1), [drugPageTheme, setDrugPageTheme] = s.useState(() => readPageTheme()), [drugSettings, setDrugSettings] = s.useState(() => {
         try {
             const raw = window.localStorage.getItem(LS_KEYS.READER_SETTINGS);
             return { fontSize: 16, colorTheme: "app", defaultHighlighter: "#fff59d", multicolorHighlighting: !0, autoHighlight: !1, addToFlashcard: !0, addToNotebook: !0, aiChatbot: !1, showMediaSidebar: !0, ...(raw ? JSON.parse(raw) : {}) };
         } catch { return { fontSize: 16, colorTheme: "app", defaultHighlighter: "#fff59d", multicolorHighlighting: !0, autoHighlight: !1, addToFlashcard: !0, addToNotebook: !0, aiChatbot: !1, showMediaSidebar: !0 }; }
-    }), f = s.useRef(null), [mmSel, setMmSel] = s.useState(null), [mmApplied, setMmApplied] = s.useState([]), [mmHighlightTick, setMmHighlightTick] = s.useState(0), [mmNotebookOpen, setMmNotebookOpen] = s.useState(!1), [mmNotebookMinimized, setMmNotebookMinimized] = s.useState(!1), [mmNotebookPrefill, setMmNotebookPrefill] = s.useState({ active: !1, side: "front", frontText: void 0, backText: void 0 }), mmArticleId = "lexi:" + String((t && t.id) || "lexi") + ":" + String(e.documentId || "unknown"), y = s.useMemo(() => e.sections.filter(e => !te.has(e.divId)), [ e.sections ]);
+    }), f = s.useRef(null), [mmSel, setMmSel] = s.useState(null), [mmApplied, setMmApplied] = s.useState([]), [mmHighlightTick, setMmHighlightTick] = s.useState(0), [mmNotebookOpen, setMmNotebookOpen] = s.useState(!1), [mmNotebookMinimized, setMmNotebookMinimized] = s.useState(!1), [mmNotebookPrefill, setMmNotebookPrefill] = s.useState({ active: !1, side: "front", frontText: void 0, backText: void 0 }), mmArticleId = "drug:" + String((t && t.id) || "drug") + ":" + String(e.documentId || "unknown"), y = s.useMemo(() => e.sections.filter(e => !te.has(e.divId)), [ e.sections ]);
     const {isOpen: mmNotebookPanelOpen, closeNotebook: mmCloseNotebook, pendingContent: mmNotebookPendingContent} = mmNotebookStore();
     s.useEffect(() => {
         x(new Set(ee)), h(!1), setMmSel(null), f.current?.scrollTo(0, 0);
@@ -565,7 +569,7 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
     s.useEffect(() => {
         setMmApplied([...(articleHighlightsStore.getHighlights(mmArticleId) || [])]);
     }, [ mmArticleId, mmHighlightTick ]);
-    const mmContentStyle = s.useMemo(() => ({ color: "var(--text-primary)", fontSize: `${lexiSettings.fontSize}px` }), [lexiSettings.fontSize]);
+    const mmContentStyle = s.useMemo(() => ({ color: "var(--text-primary)", fontSize: `${drugSettings.fontSize}px` }), [drugSettings.fontSize]);
     s.useEffect(() => onOpenSettings(() => setSettingsOpen(v => !v)), []);
     const mmUnwrapMarks = s.useCallback(root => {
         if (!root) return;
@@ -579,19 +583,19 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
     }, []);
     s.useEffect(() => {
         if (!o || !f.current) return;
-        f.current.querySelectorAll(".lexi-drug-content").forEach(mmUnwrapMarks);
+        f.current.querySelectorAll(".drug-content").forEach(mmUnwrapMarks);
         for (const h of mmApplied) {
             if (!h || !h.text) continue;
-            const section = f.current && f.current.querySelector("#lexi-section-" + CSS.escape(String(h.sectionId || "")));
-            const root = section && section.querySelector(".lexi-drug-content");
+            const section = f.current && f.current.querySelector("#drug-section-" + CSS.escape(String(h.sectionId || "")));
+            const root = section && section.querySelector(".drug-content");
             if (root) mmMarkHighlight(root, h);
         }
     }, [ o, mmApplied, mmUnwrapMarks, mmContentStyle ]);
     const mmApplyHighlight = s.useCallback((color, sel) => {
         if (!sel) return;
-        const hlColor = color || lexiSettings.defaultHighlighter || "#fff59d";
+        const hlColor = color || drugSettings.defaultHighlighter || "#fff59d";
         const rec = {
-            id: "lexi-hl-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+            id: "drug-hl-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
             articleId: mmArticleId,
             sectionId: sel.sectionId,
             startOffset: sel.start,
@@ -602,22 +606,22 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
         };
         articleHighlightsStore.saveHighlight(rec);
         try {
-            const section = f.current && f.current.querySelector("#lexi-section-" + CSS.escape(String(sel.sectionId || "")));
-            const root = section && section.querySelector(".lexi-drug-content");
+            const section = f.current && f.current.querySelector("#drug-section-" + CSS.escape(String(sel.sectionId || "")));
+            const root = section && section.querySelector(".drug-content");
             if (root) mmMarkHighlight(root, rec);
         } catch (_) {}
         setMmApplied(prev => [...(prev || []), rec]);
         setMmSel(null);
         window.getSelection()?.removeAllRanges();
-    }, [ mmArticleId, lexiSettings.defaultHighlighter ]);
+    }, [ mmArticleId, drugSettings.defaultHighlighter ]);
     const mmOnSelection = s.useCallback(() => {
         try {
             const sel = window.getSelection();
             if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
             const range = sel.getRangeAt(0);
             const node = range.startContainer.nodeType === Node.TEXT_NODE ? range.startContainer.parentElement : range.startContainer;
-            const content = node && node.closest(".lexi-drug-content");
-            const section = content && content.closest("[id^='lexi-section-']");
+            const content = node && node.closest(".drug-content");
+            const section = content && content.closest("[id^='drug-section-']");
             if (!content || !section) return;
             const preRange = document.createRange();
             preRange.selectNodeContents(content);
@@ -631,18 +635,18 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
             const finalStart = guessedStart >= 0 ? guessedStart : start;
             const finalEnd = finalStart + text.length;
             const rect = range.getBoundingClientRect();
-            const payload = { x: rect.left + rect.width / 2, y: rect.top - 8, text, start: finalStart, end: finalEnd, sectionId: section.id.replace("lexi-section-", ""), full: fullText, range: range.cloneRange() };
+            const payload = { x: rect.left + rect.width / 2, y: rect.top - 8, text, start: finalStart, end: finalEnd, sectionId: section.id.replace("drug-section-", ""), full: fullText, range: range.cloneRange() };
             // Auto-highlight mirrors the article reader: apply the default
             // colour immediately and never open the selection toolbar.
-            if (lexiSettings.autoHighlight) {
-                mmApplyHighlight(lexiSettings.defaultHighlighter, payload);
+            if (drugSettings.autoHighlight) {
+                mmApplyHighlight(drugSettings.defaultHighlighter, payload);
                 return;
             }
             setMmSel(payload);
         } catch (_) {}
-    }, [ mmApplyHighlight, lexiSettings.autoHighlight, lexiSettings.defaultHighlighter ]);
+    }, [ mmApplyHighlight, drugSettings.autoHighlight, drugSettings.defaultHighlighter ]);
     const mmHighlight = s.useCallback(color => mmApplyHighlight(color, mmSel), [ mmApplyHighlight, mmSel ]);
-    s.useEffect(() => { if (lexiSettings.autoHighlight) setMmSel(null); }, [ lexiSettings.autoHighlight ]);
+    s.useEffect(() => { if (drugSettings.autoHighlight) setMmSel(null); }, [ drugSettings.autoHighlight ]);
     const mmRemoveHighlight = s.useCallback(e => {
         const mark = e.target && e.target.closest && e.target.closest("mark[data-highlight-id]");
         if (!mark || !f.current || !f.current.contains(mark)) return;
@@ -672,11 +676,11 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
         e.target.closest("a") && e.preventDefault();
     }, []), N = l ? "px-3 pb-3 pt-1" : "px-5 pb-5 pt-2", C = l ? "px-3" : "px-5";
     return r.jsxs("div", {
-        className: "flex flex-col h-full lexi-drugs-viewer",
+        className: "flex flex-col h-full drug-viewer",
         style: {
             backgroundColor: "var(--bg-primary)",
             color: "var(--text-primary)",
-            ...getPageThemeCssVars(MINGMING_PAGE_THEMES[resolveEffectivePageTheme(lexiPageTheme)])
+            ...getPageThemeCssVars(MINGMING_PAGE_THEMES[resolveEffectivePageTheme(drugPageTheme)])
         },
         children: [ r.jsxs("div", {
             className: "flex items-center gap-2 shrink-0",
@@ -803,7 +807,7 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
                     },
                     children: [ r.jsxs("button", {
                         onClick: () => b(e.divId),
-                        className: `lexi-section-header w-full flex items-center justify-between ${C} transition-colors`,
+                        className: `drug-section-header w-full flex items-center justify-between ${C} transition-colors`,
                         style: {
                             minHeight: l ? "44px" : "48px",
                             backgroundColor: "var(--bg-primary)",
@@ -811,7 +815,7 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
                             borderLeft: t ? "3px solid var(--accent-primary)" : "3px solid transparent"
                         },
                         "aria-expanded": t,
-                        "aria-controls": `lexi-section-${e.divId}`,
+                        "aria-controls": `drug-section-${e.divId}`,
                         children: [ r.jsxs("span", {
                             className: "text-left",
                             style: {
@@ -832,8 +836,8 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
                             }
                         }) ]
                     }), r.jsx("div", {
-                        id: `lexi-section-${e.divId}`,
-                        className: "lexi-section-content " + (t ? "expanded" : "collapsed"),
+                        id: `drug-section-${e.divId}`,
+                        className: "drug-section-content " + (t ? "expanded" : "collapsed"),
                         children: t && r.jsx("div", {
                             className: N,
                             style: {
@@ -849,15 +853,15 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
                                     borderLeft: "3px solid var(--error-color, #ef4444)"
                                 },
                                 children: r.jsx(J, {
-                                    html: e.htmlContent,
+                                    html: rewriteLegacyContentClasses(e.htmlContent),
                                     sanitizeLevel: "MEDICAL_NO_COLORS",
-                                    className: "lexi-drug-content",
+                                    className: "drug-content",
                                     style: mmContentStyle
                                 })
                             }) : r.jsx(J, {
-                                html: e.htmlContent,
+                                html: rewriteLegacyContentClasses(e.htmlContent),
                                 sanitizeLevel: "MEDICAL_NO_COLORS",
-                                className: "lexi-drug-content",
+                                className: "drug-content",
                                 style: mmContentStyle
                             })
                         })
@@ -892,23 +896,23 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
                 setMmSel(null);
             },
             onClose: () => setMmSel(null),
-            settings: lexiSettings
+            settings: drugSettings
         }), r.jsx(ReaderSettingsModal, {
             isOpen: settingsOpen,
             onClose: () => setSettingsOpen(!1),
-            settings: lexiSettings,
+            settings: drugSettings,
             onSettingsChange: e => {
-                const next = { ...lexiSettings, ...e };
-                setLexiSettings(next);
+                const next = { ...drugSettings, ...e };
+                setDrugSettings(next);
                 try { window.localStorage.setItem(LS_KEYS.READER_SETTINGS, JSON.stringify(next)); } catch (error) { B.error("Failed to save the reader settings", error, "ArticleMode"); } // failure is logged in the catch
             },
             pageThemeOption: true,
-            pageTheme: lexiPageTheme,
+            pageTheme: drugPageTheme,
             pageThemeOptions: buildPageThemeOptions(),
             onPageThemeChange: themeId => {
                 const next = writePageTheme(themeId);
-                setLexiPageTheme(next);
-                setLexiSettings(prev => {
+                setDrugPageTheme(next);
+                setDrugSettings(prev => {
                     const merged = { ...prev, pageTheme: next };
                     try { window.localStorage.setItem(LS_KEYS.READER_SETTINGS, JSON.stringify(merged)); } catch (error) { B.error("Failed to save the reader page theme", error, "ArticleMode"); } // failure is logged in the catch
                     return merged;
@@ -954,9 +958,9 @@ function LexiDrugDetailScreen({drugDetail: e, config: t, onBack: o, onDrugNaviga
     });
 }
 
-const LEXI_IMG_REGEX = /lexi-img:([^\s"'<>]+)/g;
+const DRUG_IMG_REGEX = /drug-img:([^\s"'<>]+)/g;
 
-function LexiDocumentReader({config: e, documentId: t, onBack: a}) {
+function DrugDocumentReader({config: e, documentId: t, onBack: a}) {
     const [o, n] = s.useState(null), [l, i] = s.useState(!0), [c, d] = s.useState(null), [u, x] = s.useState(t), m = s.useRef(null), h = s.useRef([]), p = s.useCallback(() => {
         for (const e of h.current) try {
             URL.revokeObjectURL(e);
@@ -966,11 +970,11 @@ function LexiDocumentReader({config: e, documentId: t, onBack: a}) {
         const r = new Set;
         for (const e of t.sections) {
             let t;
-            const s = new RegExp(LEXI_IMG_REGEX.source, "g");
+            const s = new RegExp(DRUG_IMG_REGEX.source, "g");
             for (;null !== (t = s.exec(e.htmlContent)); ) r.add(t[1]);
         }
         if (0 === r.size) return t;
-        B.debug("Processing lexi-img references", { count: r.size }, "LexiDrugsReaderAdapter");
+        B.debug("Processing drug-img references", { count: r.size }, "DrugReferenceAdapter");
         const a = new Map;
         const BATCH_SIZE = 5;
         const imgArray = Array.from(r);
@@ -986,15 +990,15 @@ function LexiDocumentReader({config: e, documentId: t, onBack: a}) {
                             type: "png" === e ? "image/png" : "gif" === e ? "image/gif" : "webp" === e ? "image/webp" : "image/jpeg"
                         }), o = URL.createObjectURL(s);
                         h.current.push(o), a.set(t, o);
-                    } else B.warn("LexiDrugsReaderAdapter", `Image not found in media table: ${t}`);
+                    } else B.warn("DrugReferenceAdapter", `Image not found in media table: ${t}`);
                 } catch (r) {
-                    B.error("Failed to load image blob", r, "LexiDrugsReaderAdapter");
+                    B.error("Failed to load image blob", r, "DrugReferenceAdapter");
                 }
             }));
         }
         const o = t.sections.map(e => {
             let t = e.htmlContent;
-            for (const [s, r] of a) t = t.split(`lexi-img:${s}`).join(r);
+            for (const [s, r] of a) t = t.split(`drug-img:${s}`).join(r);
             return { ...e, htmlContent: t };
         });
         return { ...t, sections: o };
@@ -1004,24 +1008,24 @@ function LexiDocumentReader({config: e, documentId: t, onBack: a}) {
             if (!m.current) {
                 B.debug("Initializing database engine", {
                     configId: e.id
-                }, "LexiDrugsReaderAdapter");
+                }, "DrugReferenceAdapter");
                 const t = await H.getEngine();
                 m.current = new G(t);
             }
             const s = m.current;
             AudioPlayerManager.setAdapter(s), B.debug("Loading drug detail", {
                 documentId: t
-            }, "LexiDrugsReaderAdapter");
+            }, "DrugReferenceAdapter");
             const r = await s.getDrugDetail(e, t);
             if (!r) return void d(`Drug document not found (ID: ${t})`);
             const a = await g(r, s);
             B.debug("Drug detail loaded successfully", {
                 title: a.title,
                 sectionCount: a.sections.length
-            }, "LexiDrugsReaderAdapter"), n(a);
+            }, "DrugReferenceAdapter"), n(a);
         } catch (s) {
             const e = s instanceof Error ? s.message : String(s);
-            B.error("Failed to load drug detail", s, "LexiDrugsReaderAdapter"), d(`Failed to load drug information: ${e}`);
+            B.error("Failed to load drug detail", s, "DrugReferenceAdapter"), d(`Failed to load drug information: ${e}`);
         } finally {
             i(!1);
         }
@@ -1088,7 +1092,7 @@ function LexiDocumentReader({config: e, documentId: t, onBack: a}) {
                 }) ]
             }) ]
         })
-    }) : o ? r.jsx(LexiDrugDetailScreen, {
+    }) : o ? r.jsx(DrugDetailScreen, {
         drugDetail: o,
         config: e,
         onBack: a,
@@ -1131,7 +1135,7 @@ async function loadTocLevel(e, t = null, onAttempt = null) {
     throw lastError || new Error("Failed to load TOC");
 }
 
-function LexiTopicListScreen({config: e, onBack: t, onTopicSelect: n}) {
+function DrugTopicListScreen({config: e, onBack: t, onTopicSelect: n}) {
     const [i, c] = s.useState(!0), [d, u] = s.useState(null), [x, m] = s.useState([]), [h, p] = s.useState([]), [g, f] = s.useState(""), [y, b] = s.useState(0), [j, w] = s.useState([]), [N, C] = s.useState(!1), [tocCursor, setTocCursor] = s.useState(null);
     s.useEffect(() => {
         v();
@@ -1364,7 +1368,7 @@ const TOPIC_FILTER_OPTIONS = [ {
     label: "PATIENT"
 } ];
 
-function LexiTopicSearchScreen({config: e, onBack: t, onTopicSelect: i}) {
+function DrugTopicSearchScreen({config: e, onBack: t, onTopicSelect: i}) {
     const [c, d] = s.useState(!0), [u, h] = s.useState(null), [p, g] = s.useState([]), [f, y] = s.useState("all"), [b, v] = s.useState(""), [j, w] = s.useState([]), [N, C] = s.useState(!1), k = p.length > 0 ? p[p.length - 1] : null, S = s.useMemo(() => k?.entries ?? [], [ k ]), I = k?.entry?.name ?? e.name, L = p.length <= 1, E = s.useCallback(t => loadTocLevel(e, t), [ e ]);
     s.useEffect(() => {
         let cancelled = !1;
@@ -1421,7 +1425,7 @@ function LexiTopicSearchScreen({config: e, onBack: t, onTopicSelect: i}) {
         } catch (r) {
             B.warn("Failed to load more topics", {
                 error: r
-            }, "UpToDateTOC");
+            }, "TopicTOC");
         } finally {
             d(!1);
         }
@@ -1438,7 +1442,7 @@ function LexiTopicSearchScreen({config: e, onBack: t, onTopicSelect: i}) {
                 const t = await D.searchTOC(e, b.trim());
                 w(t);
             } catch (e) {
-                B.warn("Search failed", { error: e }, "UpToDateTOC"), w([]);
+                B.warn("Search failed", { error: e }, "TopicTOC"), w([]);
             } finally {
                 le(!1);
             }
@@ -1467,7 +1471,7 @@ function LexiTopicSearchScreen({config: e, onBack: t, onTopicSelect: i}) {
             background: "var(--bg-primary)"
         },
         children: r.jsx(V, {
-            text: "Loading UpToDate Library",
+            text: "Loading Library",
             size: "md",
             fullScreen: !0,
             spinnerStyle: "custom"
@@ -1902,12 +1906,12 @@ const readerContentTypeLabel = e => {
         t && (e = e.filter(e => e.title.toLowerCase().includes(t.toLowerCase()) || e.author.toLowerCase().includes(t.toLowerCase()) || e.category.toLowerCase().includes(t.toLowerCase()) || e.description.toLowerCase().includes(t.toLowerCase()))), 
         [ ...e ].sort((e, t) => t.popularity - e.popularity);
     }, [ D, t, c, l, he, u ]), openReaderFor = e => {
-        if (y(e), e._isVisualDX) re(!0); else {
+        if (y(e), e._isClinicalWorkflow) re(!0); else {
             if (T(e) && e._databaseConfig) {
                 const t = e._databaseConfig;
-                const _adapter = (t.manifest && t.manifest.adapter) || t.platform;
-                if ("lexi-drugs" === _adapter) return void K(!0);
-                if ("uptodate" === _adapter) return void g(!0);
+                const _adapter = normalizeAdapterKey((t.manifest && t.manifest.adapter) || t.platform);
+                if (_adapter === ADAPTER_KEY.DRUG_REFERENCE) return void K(!0);
+                if (_adapter === ADAPTER_KEY.ARTICLE_PARTS) return void g(!0);
             }
             h(!0);
         }
@@ -1929,7 +1933,7 @@ const readerContentTypeLabel = e => {
     const fe = (e, t) => {
         v(e), h(!0);
     };
-    // Full-screen reader portals (VisualDx, Lexi document/search/topics, article
+    // Full-screen reader portals (clinical workflow, drug document/search/topics, article
     // reader) are `fixed inset-0 z-9999` over the app header. Do not render the
     // header under them; bring it back when the reader closes.
     const readerOverlayActive = !!(se || (f && T(f) && (null !== ee || Q || p || m)));
@@ -1986,7 +1990,7 @@ const readerContentTypeLabel = e => {
                 width: "100%",
                 height: "100%"
             },
-            children: r.jsx(VisualDxWorkflowScreen, {
+            children: r.jsx(ClinicalWorkflowScreen, {
                 onBack: () => {
                     re(!1), y(null);
                 }
@@ -2013,7 +2017,7 @@ const readerContentTypeLabel = e => {
             name: overlayConfig.name,
             path: overlayConfig.path,
             type: overlayConfig.type,
-            platform: overlayConfig.platform || "lexi-drugs",
+            platform: overlayConfig.platform || PLATFORM.DRUG_REFERENCE,
             author: overlayConfig.author,
             description: overlayConfig.description,
             publishedDate: overlayConfig.publishedDate,
@@ -2030,7 +2034,7 @@ const readerContentTypeLabel = e => {
         p && overlayLayers.push(r.jsx("div", {
             className: "fixed inset-0",
             style: overlayStyle,
-            children: r.jsx(drilldown ? LexiTopicSearchScreen : LexiTopicListScreen, {
+            children: r.jsx(drilldown ? DrugTopicSearchScreen : DrugTopicListScreen, {
                 config: overlayConfig,
                 onBack: () => {
                     g(!1), y(null);
@@ -2041,7 +2045,7 @@ const readerContentTypeLabel = e => {
         Q && overlayLayers.push(r.jsx("div", {
             className: "fixed inset-0",
             style: overlayStyle,
-            children: r.jsx(LexiDrugSearchScreen, {
+            children: r.jsx(DrugSearchScreen, {
                 config: readerConfig,
                 onBack: () => {
                     K(!1), y(null);
@@ -2054,7 +2058,7 @@ const readerContentTypeLabel = e => {
         null !== ee && overlayLayers.push(r.jsx("div", {
             className: "fixed inset-0",
             style: overlayStyle,
-            children: r.jsx(LexiDocumentReader, {
+            children: r.jsx(DrugDocumentReader, {
                 config: readerConfig,
                 documentId: ee,
                 onBack: () => {

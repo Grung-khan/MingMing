@@ -1,7 +1,7 @@
 // B11: unknown-resource routing fails closed.
 //
 // registerLocalDatabase() used to default every folder without a recognized
-// manifest to type qbank + platform uworld — the wrong adapter for anything
+// manifest to the generic qbank type/platform — the wrong adapter for anything
 // that was not a genuine question bank. The fix refuses the guess only for
 // TRULY unknown resources (no recognized manifest type/adapter AND no
 // legacy-recognizable name shape); legacy-recognizable no-manifest folders
@@ -39,8 +39,11 @@ async function loadKeys() {
 
 function makeAdapterKeyFor(keys) {
   const body = extractFn(settingsSrc, 'function adapterKeyFor(config) {');
-  const factory = new Function('PLATFORM', 'ADAPTER_KEY', 'isLibraryType', `${body}\nreturn adapterKeyFor;`);
-  return factory(keys.PLATFORM, keys.ADAPTER_KEY, keys.isLibraryType);
+  const factory = new Function(
+    'PLATFORM', 'ADAPTER_KEY', 'isLibraryType', 'normalizeAdapterKey', 'normalizePlatform',
+    `${body}\nreturn adapterKeyFor;`
+  );
+  return factory(keys.PLATFORM, keys.ADAPTER_KEY, keys.isLibraryType, keys.normalizeAdapterKey, keys.normalizePlatform);
 }
 
 async function makeRegister() {
@@ -55,14 +58,14 @@ async function makeRegister() {
   const databaseConfigs = new Map();
   const factory = new Function(
     'databaseConfigs', 'Xe', 'window', 'readImportedResources', 'dbInvoke',
-    'normalizeDeclaredSchema', 'PLATFORM', 'DB_TYPE', 'adapterKeyFor',
-    'legacyPlatformFromName', 'legacyDbTypeFromName',
+    'normalizeDeclaredSchema', 'PLATFORM', 'DB_TYPE', 'ADAPTER_KEY', 'adapterKeyFor',
+    'legacyPlatformFromName', 'legacyDbTypeFromName', 'normalizeAdapterKey', 'normalizePlatform',
     `return { ${registerBody} };`
   );
   const obj = factory(
     databaseConfigs, Xe, { __LOCAL_RESOURCES__: [] }, () => [], async () => ({}),
-    normalizeDeclaredSchema, keys.PLATFORM, keys.DB_TYPE, adapterKeyFor,
-    keys.legacyPlatformFromName, keys.legacyDbTypeFromName
+    normalizeDeclaredSchema, keys.PLATFORM, keys.DB_TYPE, keys.ADAPTER_KEY, adapterKeyFor,
+    keys.legacyPlatformFromName, keys.legacyDbTypeFromName, keys.normalizeAdapterKey, keys.normalizePlatform
   );
   obj.initialize = async () => {};
   return { register: obj.registerLocalDatabase.bind(obj), databaseConfigs, warns };
@@ -99,8 +102,8 @@ test('legacy-shaped no-manifest folders still resolve (deliberate legacy path pr
   const cfg = databaseConfigs.get(id);
   assert.ok(cfg, 'legacy qbank-shaped folder must register');
   assert.equal(cfg.type, 'question-bank');
-  assert.equal(cfg.platform, 'uworld');
-  assert.equal(cfg.adapterKey, 'uworld');
+  assert.equal(cfg.platform, 'qbank');
+  assert.equal(cfg.adapterKey, 'qbank');
 
   // Name token the legacy type sniffer explicitly recognizes.
   const libId = await register('some-new-library');
@@ -121,18 +124,22 @@ test('recognized manifests on generic names are unchanged', async () => {
   assert.equal(lib.adapterKey, 'article');
 });
 
-test('adapterKeyFor recognized paths are byte-identical (fix lives at registration)', async () => {
+test('adapterKeyFor recognized paths return canonical keys (fix lives at registration)', async () => {
   const keys = await loadKeys();
   const adapterKeyFor = makeAdapterKeyFor(keys);
-  assert.equal(adapterKeyFor({ type: 'question-bank', platform: 'uworld' }), 'uworld');
+  assert.equal(adapterKeyFor({ type: 'question-bank', platform: 'qbank' }), 'qbank');
+  // Legacy persisted values are accepted on read and normalize to canonical.
+  assert.equal(adapterKeyFor({ type: 'question-bank', platform: 'uworld' }), 'qbank');
   assert.equal(adapterKeyFor({ type: 'library', platform: 'other', manifest: { adapter: 'article', type: 'library' } }), 'article');
   // Documented shims, unchanged: flashcard has no registry row (bypass path),
-  // visualdx manifest adapter maps to article in the registry key table.
-  assert.equal(adapterKeyFor({ type: 'flashcard', platform: 'uworld', manifest: { adapter: 'flashcard' } }), 'qbank');
+  // clinical-workflow manifest adapter maps to article in the registry key table.
+  assert.equal(adapterKeyFor({ type: 'flashcard', platform: 'qbank', manifest: { adapter: 'flashcard' } }), 'qbank');
+  assert.equal(adapterKeyFor({ type: 'library', platform: 'other', manifest: { adapter: 'clinical-workflow', type: 'library' } }), 'article');
   assert.equal(adapterKeyFor({ type: 'library', platform: 'other', manifest: { adapter: 'visualdx', type: 'library' } }), 'article');
 });
 
-function makeScreenGrouping() {
+async function makeScreenGrouping() {
+  const keys = await loadKeys();
   const start = screenSrc.indexOf('const NOTEBOOK_ID');
   const end = screenSrc.indexOf('\nfunction ResourceRow');
   assert.ok(start > -1 && end > start, 'grouping block not found in resource-manager-screen.js');
@@ -140,28 +147,32 @@ function makeScreenGrouping() {
   const icon = () => null;
   const factory = new Function(
     'LibraryBookIcon', 'BrainIcon', 'LayersIcon', 'NotebookIcon', 'AlertIcon',
+    'ADAPTER_KEY', 'normalizeAdapterKey',
     `${slice}\nreturn { groupFor, GROUPS };`
   );
-  return factory(icon, icon, icon, icon, icon);
+  return factory(icon, icon, icon, icon, icon, keys.ADAPTER_KEY, keys.normalizeAdapterKey);
 }
 
-test('screen grouping puts unknown descriptors in the Other bucket', () => {
-  const { groupFor, GROUPS } = makeScreenGrouping();
+test('screen grouping puts unknown descriptors in the Other bucket', async () => {
+  const { groupFor, GROUPS } = await makeScreenGrouping();
   assert.ok(GROUPS.some(g => g.id === 'other' && g.label === 'Unknown / Other'), 'explicit Other bucket must exist');
   assert.equal(groupFor({ id: 'mystery-pack-2024' }), 'other');
   assert.equal(groupFor({ id: 'mystery-pack-2024', manifest: { type: 'video-course' } }), 'other');
   assert.equal(groupFor({}), 'other');
 });
 
-test('screen grouping keeps recognized kinds (and bypass kinds) out of Other', () => {
-  const { groupFor } = makeScreenGrouping();
+test('screen grouping keeps recognized kinds (and bypass kinds) out of Other', async () => {
+  const { groupFor } = await makeScreenGrouping();
   assert.equal(groupFor({ id: 'x', manifest: { type: 'library' } }), 'libraries');
   assert.equal(groupFor({ id: 'x', manifest: { type: 'qbank' } }), 'banks');
   assert.equal(groupFor({ id: 'x', manifest: { type: 'flashcard' } }), 'flashcards');
   // Flashcards are served by their bypass adapter, grouped by adapter too.
   assert.equal(groupFor({ id: 'x', manifest: { adapter: 'flashcard' } }), 'flashcards');
-  // Declared-type visualdx-shaped library groups as a library via its type;
+  // Declared-type clinical-workflow-shaped library groups as a library via its type;
   // the bare adapter token alone claims no registry library adapter.
+  assert.equal(groupFor({ id: 'x', manifest: { type: 'library', adapter: 'clinical-workflow' } }), 'libraries');
+  assert.equal(groupFor({ id: 'x', manifest: { adapter: 'clinical-workflow' } }), 'other');
+  // Legacy alias inputs normalize to the same canonical grouping.
   assert.equal(groupFor({ id: 'x', manifest: { type: 'library', adapter: 'visualdx' } }), 'libraries');
   assert.equal(groupFor({ id: 'x', manifest: { adapter: 'visualdx' } }), 'other');
   assert.equal(groupFor({ id: 'notebook' }), 'notebook');

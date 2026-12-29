@@ -1,7 +1,7 @@
 // toc.rs — the table of contents of a large library must be complete and
 // searchable.
 //
-// The TOC of the uptodate library holds 197 192 rows. The root used to be
+// The TOC of a large library holds 197 192 rows. The root used to be
 // fetched with "ORDER BY id LIMIT 200", which returned the 200 roots with
 // the smallest ids - 2 of the 28 categories and 198 articles out of 20 648.
 // The children query had the same limit, and 304 nodes have more than 200
@@ -70,13 +70,13 @@ fn the_toc_search_is_ranked() {
 #[test]
 fn the_toc_search_of_a_library_without_a_toc_table_is_empty() {
     let pool = DbPool::new(4);
-    let id = "local:lexi-drugs-2024";
+    let id = "local:drug-reference-2024";
     if !installed(id) {
         eprintln!("skip {id} (not installed)");
         return;
     }
     let rows = search(&pool, id, "anything", 20);
-    assert!(rows.is_empty(), "{id}: lexi has no TOC table");
+    assert!(rows.is_empty(), "{id}: a drug reference has no TOC table");
 }
 
 #[test]

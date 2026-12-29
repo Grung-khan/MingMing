@@ -1,5 +1,5 @@
 // ----------------------------------------------------------------
-// lexi-structure.js — structure defaults for the drug-reference library
+// drug-structure.js — structure defaults for the drug-reference library
 // ----------------------------------------------------------------
 // One source for the fallback chapter/view ids and for the chapter label.
 // The adapter resolves the real structure from the database; these values
@@ -7,7 +7,7 @@
 //
 // Exports: DRUG_STRUCTURE_DEFAULTS, IMAGE_EXTENSIONS, imageFilenameSql,
 //          chapterLabel
-// Used by: LexiDrugsDatabaseAdapter.js
+// Used by: DrugReferenceAdapter.js
 // ----------------------------------------------------------------
 
 /** Fallback structure used when the database cannot be inspected. */

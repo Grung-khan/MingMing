@@ -19,16 +19,43 @@ use serde_json::{json, Value};
 /// Manifest vocabulary this build understands. New words require an adapter
 /// row + registry changes — see the plan §1 table.
 pub const MANIFEST_TYPES: [&str; 4] = ["qbank", "library", "flashcard", "ccs"];
-pub const MANIFEST_ADAPTERS: [&str; 8] = [
+/// Canonical schema adapters plus the legacy aliases accepted on read for
+/// pre-rename resources. Mirrors `MANIFEST_ADAPTER_KEYS` in platform-keys.js
+/// (the legacy aliases normalise to their canonical member).
+pub const MANIFEST_ADAPTERS: [&str; 17] = [
     "qbank",
+    "study-qbank",
+    "exam-qbank",
     "article",
-    "uptodate",
-    "lexi-drugs",
-    "visualdx",
+    "article-parts",
+    "drug-reference",
+    "clinical-workflow",
+    "textbook",
     "flashcard",
-    "access-medicine",
     "ccs",
+    // legacy aliases accepted on read
+    "amboss",
+    "nbme",
+    "uworld",
+    "access-medicine",
+    "lexi-drugs",
+    "uptodate",
+    "visualdx",
 ];
+
+/// Legacy manifest adapter alias -> canonical adapter group.
+fn canonical_adapter(adapter: &str) -> &str {
+    match adapter {
+        "amboss" => "study-qbank",
+        "nbme" => "exam-qbank",
+        "uworld" => "qbank",
+        "access-medicine" => "textbook",
+        "lexi-drugs" => "drug-reference",
+        "uptodate" => "article-parts",
+        "visualdx" => "clinical-workflow",
+        other => other,
+    }
+}
 
 /// Fields that MUST be present (any value valid at this layer; vocabulary/
 /// identity checks below). Display-only optional fields live outside.
@@ -61,14 +88,14 @@ pub fn validate_manifest(raw: &[u8], folder_id: &str, files: &[String]) -> Resul
 /// only rejects outright nonsense classes.
 pub fn check_type_adapter_pairing(manifest: &Value) -> Result<(), String> {
     let ty = manifest["type"].as_str().unwrap_or_default();
-    let ad = manifest["adapter"].as_str().unwrap_or_default();
+    let ad = canonical_adapter(manifest["adapter"].as_str().unwrap_or_default());
     let ok = match (ty, ad) {
-        ("qbank", "qbank") => true,
+        ("qbank", "qbank" | "study-qbank" | "exam-qbank") => true,
         ("flashcard", "flashcard") => true,
         ("ccs", "ccs") => true,
         ("library", val) => matches!(
             val,
-            "article" | "uptodate" | "lexi-drugs" | "visualdx" | "access-medicine"
+            "article" | "article-parts" | "drug-reference" | "clinical-workflow" | "textbook"
         ),
         _ => false,
     };
@@ -166,13 +193,14 @@ pub fn validate_manifest_value(
     }
 
     // Optional UI skin. A resource declares the interface it wants to be read
-    // in; without it the renderer keeps its legacy publisher/platform fallback.
+    // in; without it the renderer applies the user preference/default. Legacy
+    // skin aliases are normalised to their canonical skin group.
     if let Some(appearance) = value.get("appearance") {
         if !appearance.is_null() {
             let a = appearance.as_str().ok_or(
                 "ZIP_MANIFEST_INVALID: \"appearance\" must be a string",
             )?;
-            if !APPEARANCES.contains(&a) {
+            if !APPEARANCES.contains(&canonical_appearance(a)) {
                 return Err(format!(
                     "ZIP_MANIFEST_INVALID: appearance \"{}\" is not known (known: {})",
                     a,
@@ -204,9 +232,19 @@ fn valid_toggle_id(id: &str) -> bool {
 }
 
 /// Session-screen skins a resource may declare (`manifest.appearance`).
-/// Mirrors `APPEARANCE` in `public/assets/platform-keys.js`. A skin is a
-/// presentation choice, never a routing decision.
-pub const APPEARANCES: [&str; 3] = ["mingming", "nbme", "amboss"];
+/// Mirrors `APPEARANCE` in `public/assets/platform-keys.js`, plus the legacy
+/// skin aliases accepted on read and normalised to their canonical skin group.
+/// A skin is a presentation choice, never a routing decision.
+pub const APPEARANCES: [&str; 5] = ["mingming", "study", "exam", "amboss", "nbme"];
+
+/// Legacy manifest skin alias -> canonical appearance group.
+fn canonical_appearance(appearance: &str) -> &str {
+    match appearance {
+        "amboss" => "study",
+        "nbme" => "exam",
+        other => other,
+    }
+}
 
 /// Format/behaviour capabilities a reader may declare. Mirrors
 /// `public/assets/reader-capabilities.js` (READER_CAPABILITY / QBANK_CAPABILITY).
@@ -686,6 +724,38 @@ mod tests {
     }
 
     #[test]
+    fn legacy_adapter_aliases_pair_as_canonical_group() {
+        for (ty, legacy, canonical_for_validation) in [
+            ("qbank", "amboss", "study-qbank"),
+            ("qbank", "nbme", "exam-qbank"),
+            ("qbank", "uworld", "qbank"),
+            ("library", "uptodate", "article-parts"),
+            ("library", "lexi-drugs", "drug-reference"),
+            ("library", "visualdx", "clinical-workflow"),
+            ("library", "access-medicine", "textbook"),
+        ] {
+            let raw = base("a", "a.db")
+                .replace("\"type\":\"qbank\"", &format!("\"type\":\"{}\"", ty))
+                .replace("\"adapter\":\"qbank\"", &format!("\"adapter\":\"{}\"", legacy));
+            validate_manifest(raw.as_bytes(), "a", &["a.db".into()]).unwrap_or_else(|e| {
+                panic!("legacy adapter {} should validate: {}", legacy, e)
+            });
+            assert_eq!(canonical_adapter(legacy), canonical_for_validation);
+        }
+        // Canonical pairings are accepted too.
+        let raw = base("a", "a.db")
+            .replace("\"type\":\"qbank\"", "\"type\":\"library\"")
+            .replace("\"adapter\":\"qbank\"", "\"adapter\":\"article-parts\"");
+        validate_manifest(raw.as_bytes(), "a", &["a.db".into()]).unwrap();
+        // Mismatched legacy pairing still fails.
+        let bad = base("a", "a.db")
+            .replace("\"type\":\"qbank\"", "\"type\":\"library\"")
+            .replace("\"adapter\":\"qbank\"", "\"adapter\":\"amboss\"");
+        let e = validate_manifest(bad.as_bytes(), "a", &["a.db".into()]).unwrap_err();
+        assert!(e.contains("mismatch"), "{e}");
+    }
+
+    #[test]
     fn ccs_manifest_accepted() {
         let raw = r#"{"manifestVersion":1,"resourceId":"ccs-core","displayName":"CCS Case Bank","type":"ccs","publisher":"Local","adapter":"ccs","version":"1","packagedAt":"2026-12-24T00:00:00Z","sizeBytes":123456,"tags":["USMLE Step 3","CCS"],"primaryDb":"ccs.db","description":"Imported CCS case bank."}"#;
         let m = validate_manifest(raw.as_bytes(), "ccs-core", &["ccs.db".into()]).unwrap();
@@ -887,11 +957,13 @@ mod tests {
 
     #[test]
     fn appearance_accepted_and_validated() {
-        let ok = base("a", "a.db").replace(
-            "\"tags\":[\"T\"],",
-            "\"tags\":[\"T\"],\"appearance\":\"nbme\",",
-        );
-        validate_manifest(ok.as_bytes(), "a", &["a.db".into()]).unwrap();
+        for appearance in ["study", "exam", "mingming", "nbme", "amboss"] {
+            let ok = base("a", "a.db").replace(
+                "\"tags\":[\"T\"],",
+                &format!("\"tags\":[\"T\"],\"appearance\":\"{}\",", appearance),
+            );
+            validate_manifest(ok.as_bytes(), "a", &["a.db".into()]).unwrap();
+        }
         let bad = base("a", "a.db").replace(
             "\"tags\":[\"T\"],",
             "\"tags\":[\"T\"],\"appearance\":\"publisher-skin\",",

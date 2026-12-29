@@ -587,7 +587,7 @@ body {
 [class*="--bg-primary"] {
   background:transparent !important;
 }
-[style*="--bg-primary"]:not([class*="shrink-0"]):not([class*="lexi-browser"]):not([class*="lexi-drugs-viewer"]):not(.article-reader-container):not(.medical-library-reader):not([data-slot="sheet-content"]) {
+[style*="--bg-primary"]:not([class*="shrink-0"]):not([class*="drug-browser"]):not([class*="drug-viewer"]):not(.article-reader-container):not(.medical-library-reader):not([data-slot="sheet-content"]) {
   background:transparent !important;
 }
 [class*="--bg-secondary"][class*="border-b"] {
@@ -775,13 +775,6 @@ header [class*="safe-header"],
 header [class*="safe-header"] * {
   backdrop-filter:none !important;
   -webkit-backdrop-filter:none !important;
-}
-body.mm-lexi-active header,
-body.mm-lexi-active header .safe-header,
-body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
-  display:none !important;
-  visibility:hidden !important;
-  pointer-events:none !important;
 }
 /*---- App drawer nav items + drawer chrome + qbank surface bar (current homes) ----*/
 .mm-nav-item {
@@ -2910,24 +2903,24 @@ body.mm-lexi-active [class*="safe-header"][class*="fixed"][class*="top-0"] {
   .mm-pwa-update-text { white-space: normal; width: 100%; text-align: center; }
 }
 
-/* AMBOSS (and other) library content often ships inline font-size attributes
+/* study (and other) library content often ships inline font-size attributes
    in the DB HTML. Make ordinary body text follow the reader's Text size
    setting. Headings (h1-h6) and tables keep their own relative sizes. */
-.article-content-area .lexi-drug-content p,
-.article-content-area .lexi-drug-content div,
-.article-content-area .lexi-drug-content li,
-.article-content-area .lexi-drug-content span,
-.article-content-area .amboss-library-content p,
-.article-content-area .amboss-library-content div,
-.article-content-area .amboss-library-content li,
-.article-content-area .amboss-library-content span,
-.article-content-area p:not(.amboss-image-caption):not(.amboss-caption-title):not(.amboss-caption-meta),
+.article-content-area .drug-content p,
+.article-content-area .drug-content div,
+.article-content-area .drug-content li,
+.article-content-area .drug-content span,
+.article-content-area .study-library-content p,
+.article-content-area .study-library-content div,
+.article-content-area .study-library-content li,
+.article-content-area .study-library-content span,
+.article-content-area p:not(.study-image-caption):not(.study-caption-title):not(.study-caption-meta),
 .article-content-area li,
 .article-content-area span:not([data-mm-static-size]) {
   font-size: inherit !important;
 }
 
-/* AMBOSS library documents embed a fixed `font-size:16px` on their root
+/* study library documents embed a fixed `font-size:16px` on their root
    article-canvas element. DOMPurify strips the `name` attribute, so target the
    inline font-size wrapper itself. Make it inherit the reader setting so body
    text actually follows Text size. */
@@ -4864,17 +4857,17 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 
 /* === Explanation pane tabs and AI tab ======================================
    The same tab bar serves a split-pane column and an inline block inside the
-   page scroller. `--mm-exp-*` aliases the pane palette (the NBME tokens set by
+   page scroller. `--mm-exp-*` aliases the pane palette (the exam tokens set by
    the page theme) with the app tokens as fallback, so the AI tab never mixes
    the two palettes. The mode class decides who owns the scrollbar: the pane
    scrolls its thread, the inline mount lets the page scroll. */
 .mm-explanation-tabs {
   --mm-exp-pad: 16px;
-  --mm-exp-fg: var(--nbme-fg, var(--text-primary));
-  --mm-exp-muted: var(--nbme-content-text, var(--text-secondary));
-  --mm-exp-border: var(--nbme-border, var(--border-color));
-  --mm-exp-surface: var(--nbme-content-bg, var(--bg-secondary));
-  --mm-exp-accent: var(--nbme-primary, var(--accent-primary));
+  --mm-exp-fg: var(--exam-fg, var(--text-primary));
+  --mm-exp-muted: var(--exam-content-text, var(--text-secondary));
+  --mm-exp-border: var(--exam-border, var(--border-color));
+  --mm-exp-surface: var(--exam-content-bg, var(--bg-secondary));
+  --mm-exp-accent: var(--exam-primary, var(--accent-primary));
   /* Pinned accent foreground. A page colour re-points --primary-foreground to
      the page background on the document root while a session is mounted, which
      would leave accent-backed buttons (sent message, Generate, Send) with the
@@ -4903,10 +4896,10 @@ html .mm-reader-nav-sidebar .mm-reader-nav-badge {
 .mm-explanation-tabs--pane {
   --mm-exp-pad: 16px;
 }
-/* The classic light theme's session skin uses its blue --nbme-primary, not the
+/* The classic light theme's session skin uses its blue --exam-primary, not the
    orange app accent: that pair's own foreground is the readable one. */
-:root[data-theme='light'] .nbme-quiz .mm-explanation-tabs {
-  --mm-exp-accent-ink: var(--nbme-primary-fg, #FFFFFF);
+:root[data-theme='light'] .exam-quiz .mm-explanation-tabs {
+  --mm-exp-accent-ink: var(--exam-primary-fg, #FFFFFF);
 }
 .mm-explanation-tabs-bar {
   flex-wrap: nowrap;

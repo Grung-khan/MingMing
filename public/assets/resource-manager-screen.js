@@ -36,6 +36,7 @@ import { deleteDatabaseFile, storageBreakdown } from "./wasm-runtime.js";
 import { ImportProgressModal } from "./ui-components.js";
 import { TabPageHeader, TabSearchBar, TabCountLine, TabEmptyState, LibraryBookIcon } from "./shared-components.js";
 import { purgeResourceProgress } from "./resource-progress.js";
+import { ADAPTER_KEY, normalizeAdapterKey } from "./platform-keys.js";
 
 const jsx = jsxRuntime.jsx;
 const jsxs = jsxRuntime.jsxs;
@@ -64,7 +65,7 @@ const resourceId = resource => String(resource?.id || resource?.resourceId || ""
 const isNotebook = resource => resourceId(resource).toLowerCase() === NOTEBOOK_ID || resource?.manifest?.resourceId === NOTEBOOK_ID;
 const resourceType = resource => String(resource?.manifest?.type || resource?.type || "").toLowerCase();
 const resourceAdapter = resource => String(resource?.manifest?.adapter || resource?.adapter || "").toLowerCase();
-const isLibrary = resource => ["library", "book", "libraries"].includes(resourceType(resource)) || ["article", "uptodate", "lexi-drugs", "access-medicine"].includes(resourceAdapter(resource));
+const isLibrary = resource => ["library", "book", "libraries"].includes(resourceType(resource)) || [ADAPTER_KEY.ARTICLE, ADAPTER_KEY.ARTICLE_PARTS, ADAPTER_KEY.DRUG_REFERENCE, ADAPTER_KEY.TEXTBOOK].includes(normalizeAdapterKey(resourceAdapter(resource)));
 const isCCS = resource => resourceType(resource) === "ccs" || resourceAdapter(resource) === "ccs";
 
 const GROUPS = [

@@ -71,8 +71,8 @@ test('both reader stylesheets parse with the repo CSS tooling parser', () => {
 
 // ---- highlight foreground / background ---------------------------------------
 test('highlight foregrounds use the shared highlight ink token in both files', () => {
-  assertTokenDriven('lexi highlight ink',
-    declValue(blockOf(articleCss, '.lexi-drug-content mark[data-highlight]'), 'color'));
+  assertTokenDriven('drug highlight ink',
+    declValue(blockOf(articleCss, '.drug-content mark[data-highlight]'), 'color'));
   assertTokenDriven('reader highlight ink',
     declValue(blockOf(readerCss, '.article-content-area mark[data-highlight]'), 'color'));
   assertTokenDriven('reader generic mark ink',
@@ -121,16 +121,16 @@ test('no per-appearance override block re-pins callout or mark colours', () => {
 
 // ---- caption / callout accents -------------------------------------------------
 test('caption accents resolve through reader tokens with no raw fallback', () => {
-  const caption = blockOf(readerCss, '.article-content-area .amboss-image-caption {');
+  const caption = blockOf(readerCss, '.article-content-area .study-image-caption {');
   assertTokenDriven('caption border', declValue(caption, 'border-left').replace(/^3px solid /, ''));
   assertTokenDriven('caption background', declValue(caption, 'background-color'));
   assertTokenDriven('caption text', declValue(caption, 'color'));
-  const title = blockOf(readerCss, '.article-content-area .amboss-caption-title {');
+  const title = blockOf(readerCss, '.article-content-area .study-caption-title {');
   assertTokenDriven('caption title text', declValue(title, 'color'));
-  const darkCaption = blockOf(readerCss, '.theme-dark .article-content-area .amboss-image-caption {');
+  const darkCaption = blockOf(readerCss, '.theme-dark .article-content-area .study-image-caption {');
   assertTokenDriven('dark-appearance caption background', declValue(darkCaption, 'background-color'));
-  const callout = blockOf(readerCss, '.article-content-area .amboss-callout {');
-  assertTokenDriven('callout top shine', declValue(callout, 'box-shadow').replace(/^inset 0 1px /, ''));
+  const callout = blockOf(readerCss, '.article-content-area .mm-callout,');
+  assertTokenDriven('callout border', declValue(callout, 'border').replace(/^1px solid /, ''));
 });
 
 // ---- every referenced token exists --------------------------------------------
@@ -214,7 +214,7 @@ test('the removed !important sites carry no priority', () => {
 
 test('shielding !important against article-content inline styles is kept', () => {
   // Highlight ink must beat source-content colours on the mark itself.
-  assert.match(blockOf(articleCss, '.lexi-drug-content mark[data-highlight]'), /color:var\(--mm-ai-highlight-fg\) !important;/);
+  assert.match(blockOf(articleCss, '.drug-content mark[data-highlight]'), /color:var\(--mm-ai-highlight-fg\) !important;/);
   // Reader-profile emphasis marks sit on content elements that may carry
   // inline colours; both declarations stay shielded.
   const emphasis = blockOf(readerCss, '.article-content-area .mm-mark-emphasis {');
@@ -225,10 +225,10 @@ test('shielding !important against article-content inline styles is kept', () =>
     /color:var\(--reader-text-primary\) !important;/);
   assert.match(blockOf(readerCss, '.article-content-area [style*=background]:not(mark[data-highlight]) {'),
     /background-color:transparent !important;/);
-  assert.match(blockOf(articleCss, '.lexi-drug-content :where([style*=background]:not(.lexi-badge):not(mark[data-highlight])) {'),
+  assert.match(blockOf(articleCss, '.drug-content :where([style*=background]:not(.drug-badge):not(mark[data-highlight])) {'),
     /background-color:transparent !important;/);
   // The section header button carries an inline background; the hover wash
   // only wins over it with priority.
-  assert.match(blockOf(articleCss, '.lexi-section-header:hover {'),
-    /background-color:var\(--lexi-bg-secondary\) !important;/);
+  assert.match(blockOf(articleCss, '.drug-section-header:hover {'),
+    /background-color:var\(--drug-bg-secondary\) !important;/);
 });

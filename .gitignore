@@ -93,7 +93,7 @@ public/assets/*-[A-Z0-9]*.js
 !public/assets/app-themes.js
 !public/assets/card-tilt.js
 !public/assets/qbank-session-core.js
-!public/assets/lexi-structure.js
+!public/assets/drug-structure.js
 !public/assets/ui-hooks.js
 !public/assets/progress-keys.js
 !public/assets/flashcard-resources.js

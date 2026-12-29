@@ -1,10 +1,10 @@
 // ----------------------------------------------------------------
-// VisualDxWorkflow.js — VisualDX clinical dermatology workflow
+// ClinicalWorkflow.js — Clinical workflow
 // ----------------------------------------------------------------
-// Self-contained VisualDX UI + data layer: registers the two SQLite
+// Self-contained clinical workflow UI + data layer: registers the two SQLite
 // DBs through the Rust pool, reads folder assets via the local:
 // fetch bridge, and drives the focus/body/lesion/differential/
-// detail/search screens. Extracted from ArticleMode.js so VisualDX
+// detail/search screens. Extracted from ArticleMode.js so clinical workflow
 // logic stays separate from the general article/library readers.
 //
 // Imports: vendor.js (React + icons), db-invoke.js, logger.js,
@@ -24,17 +24,17 @@ import { dbInvoke } from "./db-invoke.js";
 import { logger as B } from "./logger.js";
 import { ImageViewer as Y, SafeHtml } from "./ImageViewer.js";
 
-// VisualDX is a resource *folder* on disk (visualdx-core/), not a row set in
+// The clinical workflow is a resource *folder* on disk (visualdx-core/), not a row set in
 // the IndexedDB resource store the retired Electron importer used to fill.
 // Every static asset - the module/body-location JSON, the icon set and the
 // Medium JPEGs - therefore has to be read off disk. The `local:` fetch bridge
 // installed by local-resource-resolver covers every runtime (Tauri desktop via
 // mingming-local://, Tauri Android via readFile, PWA via the dev server), and
 // it is also what the media interceptor uses for every other library.
-const VISUALDX_CORE_ID = "visualdx-core";
+const CORE_RESOURCE_ID = "visualdx-core";
 
-async function readVisualDxFile(resourceId, relPath) {
-    const id = resourceId || VISUALDX_CORE_ID;
+async function readClinicalWorkflowFile(resourceId, relPath) {
+    const id = resourceId || CORE_RESOURCE_ID;
     const rel = String(relPath || "").replace(/^\/+/, "");
     if (!id || !rel) return null;
     try {
@@ -47,7 +47,7 @@ async function readVisualDxFile(resourceId, relPath) {
     }
 }
 
-const LEXI_FIELD_LABELS = {
+const CLINICAL_FIELD_LABELS = {
     1: "ICD Codes",
     2: "Synopsis",
     3: "Look For",
@@ -67,7 +67,7 @@ const LEXI_FIELD_LABELS = {
         return e.instance || (e.instance = new e), e.instance;
     }
     async initialize(e, t) {
-        // Phase 2 content-db: register the VisualDX DBs with the Rust pool
+        // Phase 2 content-db: register the clinical workflow DBs with the Rust pool
         // instead of loading them into sql.js. Args may be ArrayBuffers
         // (legacy) or { path } objects; only the path is used now.
         //
@@ -75,14 +75,14 @@ const LEXI_FIELD_LABELS = {
         // it onto that root, so a "local-databases/" prefix resolves to
         // <root>/local-databases/... and never finds the file.
         this.dispose();
-        const resourceId = e && e.resourceId ? e.resourceId : VISUALDX_CORE_ID;
+        const resourceId = e && e.resourceId ? e.resourceId : CORE_RESOURCE_ID;
         const withoutRoot = pathValue => String(pathValue || "").replace(/^local-databases\//, "");
         const mainPath = withoutRoot(e && e.path ? e.path : `${resourceId}/VisualDX.db`);
         const searchPath = withoutRoot(t && t.path ? t.path : `${resourceId}/fcontentsearch.db`);
         this.resourceId = resourceId;
         this.db = await dbInvoke("db_register", { path: mainPath, db_id: "VisualDX", schema: {} });
         this.searchDb = await dbInvoke("db_register", { path: searchPath, db_id: "fcontentsearch", schema: {} }).catch(() => null);
-        this.initialized = !0, B.info("[VisualDX] Databases registered with Rust pool", {
+        this.initialized = !0, B.info("[ClinicalWorkflow] Databases registered with Rust pool", {
             main: this.db,
             search: this.searchDb
         });
@@ -107,7 +107,7 @@ const LEXI_FIELD_LABELS = {
                 matchCount: e.matchCount
             }));
         } catch (s) {
-            return B.error("[VisualDX] getDifferentialDiagnosis error", {
+            return B.error("[ClinicalWorkflow] getDifferentialDiagnosis error", {
                 error: s
             }), [];
         }
@@ -121,12 +121,12 @@ const LEXI_FIELD_LABELS = {
         try {
             const s = await this.query(this.db, "SELECT fieldId, doc FROM Documents WHERE diagnosesModulesId = ? ORDER BY fieldId", [ e ]);
             for (const e of s) {
-                const s = LEXI_FIELD_LABELS[e.fieldId] || `Field ${e.fieldId}`;
+                const s = CLINICAL_FIELD_LABELS[e.fieldId] || `Field ${e.fieldId}`;
                 t.fields[s] = e.doc || "";
             }
             return t;
         } catch (s) {
-            return B.error("[VisualDX] getConditionContent error", {
+            return B.error("[ClinicalWorkflow] getConditionContent error", {
                 error: s
             }), t;
         }
@@ -139,7 +139,7 @@ const LEXI_FIELD_LABELS = {
                 copyRight: e.copyRight || null
             }));
         } catch (t) {
-            return B.error("[VisualDX] getConditionImages error", {
+            return B.error("[ClinicalWorkflow] getConditionImages error", {
                 error: t
             }), [];
         }
@@ -180,7 +180,7 @@ const LEXI_FIELD_LABELS = {
                 name: e.dName || ""
             }));
         } catch (t) {
-            return B.error("[VisualDX] searchDiagnoses error", {
+            return B.error("[ClinicalWorkflow] searchDiagnoses error", {
                 error: t
             }), [];
         }
@@ -199,7 +199,7 @@ const LEXI_FIELD_LABELS = {
                 };
             });
         } catch (t) {
-            return B.error("[VisualDX] searchContent error", {
+            return B.error("[ClinicalWorkflow] searchContent error", {
                 error: t
             }), [];
         }
@@ -214,7 +214,7 @@ const LEXI_FIELD_LABELS = {
                 defaultModule: e.defaultModule || 0
             }));
         } catch (e) {
-            return B.error("[VisualDX] getAllDiagnoses error", {
+            return B.error("[ClinicalWorkflow] getAllDiagnoses error", {
                 error: e
             }), [];
         }
@@ -238,7 +238,7 @@ const LEXI_FIELD_LABELS = {
             });
             return r.sort((e, t) => e.name.localeCompare(t.name));
         } catch (s) {
-            return B.error("[VisualDX] getFindingCategories error", {
+            return B.error("[ClinicalWorkflow] getFindingCategories error", {
                 error: s
             }), [];
         }
@@ -252,7 +252,7 @@ const LEXI_FIELD_LABELS = {
                 name: e.name || `Finding ${e.findingId}`
             }));
         } catch (r) {
-            return B.error("[VisualDX] getCategoryFindings error", {
+            return B.error("[ClinicalWorkflow] getCategoryFindings error", {
                 error: r
             }), [];
         }
@@ -288,7 +288,7 @@ t(de, "instance"), t(de, "CATEGORY_IDS", {
     105e4: "Medical History"
 });
 
-const readerServiceInstance = de.getInstance(), VisualdxDataCache = class e {
+const readerServiceInstance = de.getInstance(), ClinicalWorkflowDataCache = class e {
     constructor() {
         t(this, "cache", new Map), t(this, "accessOrder", []), t(this, "maxCacheSize", 150), 
         t(this, "coreFiles", null), t(this, "resourceId", null), t(this, "pendingLoads", new Map);
@@ -297,7 +297,7 @@ const readerServiceInstance = de.getInstance(), VisualdxDataCache = class e {
         return e.instance || (e.instance = new e), e.instance;
     }
     initialize(e, t) {
-        this.dispose(), this.coreFiles = e, this.resourceId = t, B.info("VisualDX image store initialized", {
+        this.dispose(), this.coreFiles = e, this.resourceId = t, B.info("Clinical workflow image store initialized", {
             coreFileCount: e.size,
             resourceId: t
         });
@@ -318,7 +318,7 @@ const readerServiceInstance = de.getInstance(), VisualdxDataCache = class e {
     async loadImageFromStorage(e, t) {
         if (!this.resourceId) return null;
         try {
-            const s = `Medium/${e}.jpg`, r = await readVisualDxFile(this.resourceId, s);
+            const s = `Medium/${e}.jpg`, r = await readClinicalWorkflowFile(this.resourceId, s);
             if (!r) return null;
             const a = this.createBlobUrl(r);
             return this.addToCache(t, a), a;
@@ -336,7 +336,7 @@ const readerServiceInstance = de.getInstance(), VisualdxDataCache = class e {
             return this.addToCache(t, e), e;
         }
         try {
-            const e = await readVisualDxFile(this.resourceId, r);
+            const e = await readClinicalWorkflowFile(this.resourceId, r);
             if (!e) return null;
             const s = this.createBlobUrl(e);
             return this.addToCache(t, s), s;
@@ -350,7 +350,7 @@ const readerServiceInstance = de.getInstance(), VisualdxDataCache = class e {
     dispose() {
         for (const e of this.cache.values()) URL.revokeObjectURL(e);
         this.cache.clear(), this.accessOrder = [], this.coreFiles = null, this.resourceId = null, 
-        this.pendingLoads.clear(), B.debug("VisualDX image store disposed");
+        this.pendingLoads.clear(), B.debug("Clinical workflow image store disposed");
     }
     createBlobUrl(e) {
         const t = new Blob([ e ], {
@@ -375,15 +375,15 @@ const readerServiceInstance = de.getInstance(), VisualdxDataCache = class e {
     }
 };
 
-t(VisualdxDataCache, "instance");
+t(ClinicalWorkflowDataCache, "instance");
 
-const visualdxDataCache = VisualdxDataCache.getInstance();
+const clinicalWorkflowDataCache = ClinicalWorkflowDataCache.getInstance();
 
 function splitCamelCase(e) {
     return e.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").replace(/^./, e => e.toUpperCase());
 }
 
-function VisualDxBodyLocationsScreen({bodyLocationConfig: e, bodyLocationType: t, onNext: a, onBack: o}) {
+function ClinicalWorkflowBodyLocationsScreen({bodyLocationConfig: e, bodyLocationType: t, onNext: a, onBack: o}) {
     const [n, l] = s.useState(new Set), [i, c] = s.useState(new Set), {bodyLocation: d, bodyDistribution: u} = e, x = s.useMemo(() => {
         const e = [];
         return n.forEach(t => {
@@ -510,9 +510,9 @@ function VisualDxBodyLocationsScreen({bodyLocationConfig: e, bodyLocationType: t
     });
 }
 
-function VisualdxImageGallery({images: e}) {
+function ClinicalWorkflowImageGallery({images: e}) {
     const [t, a] = s.useState(null), [o, n] = s.useState(new Map), l = s.useRef(null), i = s.useRef(new Map), c = s.useCallback(e => {
-        n(t => (t.has(e) || visualdxDataCache.getImageUrl(e).then(t => {
+        n(t => (t.has(e) || clinicalWorkflowDataCache.getImageUrl(e).then(t => {
             t && n(s => {
                 if (s.has(e)) return s;
                 const r = new Map(s);
@@ -602,7 +602,7 @@ function VisualdxImageGallery({images: e}) {
     });
 }
 
-const VISUALDX_FINDING_SECTIONS = [ "Synopsis", "Look For", "Diagnostic Pearls", "Differential Diagnosis & Pitfalls", "Best Tests", "Management Pearls", "Therapy", "ICD Codes", "References", "Associated Findings", "Associated Medications" ], ye = new Set([ "Synopsis", "Look For" ]);
+const CLINICAL_WORKFLOW_FINDING_SECTIONS = [ "Synopsis", "Look For", "Diagnostic Pearls", "Differential Diagnosis & Pitfalls", "Best Tests", "Management Pearls", "Therapy", "ICD Codes", "References", "Associated Findings", "Associated Medications" ], ye = new Set([ "Synopsis", "Look For" ]);
 
 function DifferentialDiagnosisScreen({diagnosesModulesId: e, title: t, onBack: o, onNavigateToDiagnosis: n}) {
     const [i, c] = s.useState(null), [d, m] = s.useState([]), [h, p] = s.useState(() => new Set(ye)), [g, f] = s.useState(!0);
@@ -611,7 +611,7 @@ function DifferentialDiagnosisScreen({diagnosesModulesId: e, title: t, onBack: o
             const s = new Set(t);
             return s.has(e) ? s.delete(e) : s.add(e), s;
         });
-    }, []), v = s.useMemo(() => i ? VISUALDX_FINDING_SECTIONS.filter(e => i.fields[e]?.trim()) : [], [ i ]);
+    }, []), v = s.useMemo(() => i ? CLINICAL_WORKFLOW_FINDING_SECTIONS.filter(e => i.fields[e]?.trim()) : [], [ i ]);
     s.useEffect(() => {
         let cancelled = !1;
         (async () => {
@@ -658,7 +658,7 @@ function DifferentialDiagnosisScreen({diagnosesModulesId: e, title: t, onBack: o
             }) ]
         }), r.jsxs("div", {
             className: "flex-1 overflow-y-auto px-4 py-4 space-y-4 select-text",
-            children: [ r.jsx(VisualdxImageGallery, {
+            children: [ r.jsx(ClinicalWorkflowImageGallery, {
                 images: d
             }), 0 === v.length && r.jsxs("div", {
                 className: "flex items-center gap-2 py-8 justify-center text-sm",
@@ -719,7 +719,7 @@ function DiagnosisMatchResults({result: e, maxMatch: t, onSelect: a, onImageClic
             const s = parseInt(t, 10);
             if (isNaN(s)) return void r(null);
             let a = !1;
-            return visualdxDataCache.getImageUrl(s).then(e => {
+            return clinicalWorkflowDataCache.getImageUrl(s).then(e => {
                 a || r(e);
             }), () => {
                 a = !0;
@@ -794,7 +794,7 @@ function DiagnosisMatchResults({result: e, maxMatch: t, onSelect: a, onImageClic
     var i;
 }
 
-function VisualDxFindingsScreen({moduleId: e, findings: t, onSelectDiagnosis: l, onBack: i}) {
+function ClinicalWorkflowFindingsScreen({moduleId: e, findings: t, onSelectDiagnosis: l, onBack: i}) {
     const [c, d] = s.useState([]), [u, x] = s.useState(""), [m, h] = s.useState(!1), p = s.useRef(null), [g, f] = s.useState(null), b = c.length > 0 ? c[0].matchCount : 1;
     s.useEffect(() => {
         let cancelled = !1;
@@ -1188,7 +1188,7 @@ function FindingSelectionPanel({moduleId: e, selectedFindings: t, onToggleFindin
     });
 }
 
-function VisualDxQuestionnaire({moduleId: e, moduleConfig: t, previousFindings: a, onSubmit: o, onBack: n}) {
+function ClinicalWorkflowQuestionnaire({moduleId: e, moduleConfig: t, previousFindings: a, onSubmit: o, onBack: n}) {
     const [l, i] = s.useState(new Set), [c, d] = s.useState(new Set), [u, x] = s.useState({}), [m, h] = s.useState(new Set), [p, g] = s.useState(new Set), [y, b] = s.useState({}), [v, j] = s.useState(new Set), w = s.useMemo(() => {
         const e = new Set, s = t => {
             for (const s of t) if (e.add(s.findingId), s.childIcons) for (const t of s.childIcons) e.add(t.findingId);
@@ -1333,7 +1333,7 @@ function FindingTreeNode({icon: e, isSelected: t, isExpanded: a, name: o, hasChi
     const [c, d] = s.useState(!1), [x, m] = s.useState(null), h = t ? e.mouseoverImageName : e.imageName;
     return s.useEffect(() => {
         let e = !1;
-        return visualdxDataCache.getIconUrl(h).then(t => {
+        return clinicalWorkflowDataCache.getIconUrl(h).then(t => {
             e || m(t);
         }), () => {
             e = !0;
@@ -1410,7 +1410,7 @@ function DxQuizQuestion({question: e, findingNames: t, radioAnswers: s, checkbox
 
 const ANSWER_CHOICE_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
 
-function VisualDxSearchScreen({onSelectDiagnosis: e, onBack: t}) {
+function ClinicalWorkflowSearchScreen({onSelectDiagnosis: e, onBack: t}) {
     const [l, i] = s.useState("search"), [c, d] = s.useState(""), [u, x] = s.useState([]), [m, h] = s.useState(!1), [p, g] = s.useState([]), [f, y] = s.useState(!1), b = s.useRef(null), v = s.useRef(), j = s.useRef({}), N = s.useRef(null);
     s.useEffect(() => {
         b.current?.focus();
@@ -1457,7 +1457,7 @@ function VisualDxSearchScreen({onSelectDiagnosis: e, onBack: t}) {
                 })
             }), r.jsx("h1", {
                 className: "text-lg font-semibold flex-1",
-                children: "Search VisualDX"
+                children: "Search"
             }) ]
         }), r.jsx("div", {
             className: "px-4 py-3 border-b flex-shrink-0",
@@ -1685,7 +1685,7 @@ function VisualDxSearchScreen({onSelectDiagnosis: e, onBack: t}) {
     });
 }
 
-const VISUALDX_STEP_LABELS = {
+const CLINICAL_WORKFLOW_STEP_LABELS = {
     focus: "Focus Area",
     body: "Body Location",
     lesion: "Lesion & Findings",
@@ -1695,7 +1695,7 @@ const VISUALDX_STEP_LABELS = {
 }, ze = [ "focus", "body", "lesion", "results", "detail" ];
 
 async function Be(e) {
-    const t = await readVisualDxFile(VISUALDX_CORE_ID, e);
+    const t = await readClinicalWorkflowFile(CORE_RESOURCE_ID, e);
     if (!t) return null;
     try {
         let e = (new TextDecoder).decode(t);
@@ -1708,12 +1708,12 @@ async function Be(e) {
             }(e));
         }
     } catch (s) {
-        return console.error(`[VisualDX] Failed to parse config: ${e}`, s, "First 200 chars:", (new TextDecoder).decode(t).slice(0, 200)), 
+        return console.error(`[ClinicalWorkflow] Failed to parse config: ${e}`, s, "First 200 chars:", (new TextDecoder).decode(t).slice(0, 200)), 
         null;
     }
 }
 
-function VisualDxWorkflowScreen({onBack: e}) {
+function ClinicalWorkflowScreen({onBack: e}) {
     const [t, n] = s.useState("focus"), [l, i] = s.useState(null), [c, d] = s.useState("bl_adultMale"), [u, x] = s.useState([]), [m, h] = s.useState(null), [p, g] = s.useState(""), [f, y] = s.useState(!0), [b, v] = s.useState(null), [w, N] = s.useState(null), [C, k] = s.useState(null), [S, I] = s.useState([]);
     s.useEffect(() => {
         let e = !1;
@@ -1724,15 +1724,15 @@ function VisualDxWorkflowScreen({onBack: e}) {
                 // Phase 2 content-db: Rust pool registers the DB files directly;
                 // no bytes are read into the renderer any more.
                 await readerServiceInstance.initialize(
-                    { path: `${VISUALDX_CORE_ID}/VisualDX.db`, resourceId: VISUALDX_CORE_ID },
-                    { path: `${VISUALDX_CORE_ID}/fcontentsearch.db`, resourceId: VISUALDX_CORE_ID }
+                    { path: `${CORE_RESOURCE_ID}/VisualDX.db`, resourceId: CORE_RESOURCE_ID },
+                    { path: `${CORE_RESOURCE_ID}/fcontentsearch.db`, resourceId: CORE_RESOURCE_ID }
                 );
                 if (e) return;
                 const a = new Map;
-                visualdxDataCache.initialize(a, VISUALDX_CORE_ID), t && I(t), y(!1);
+                clinicalWorkflowDataCache.initialize(a, CORE_RESOURCE_ID), t && I(t), y(!1);
             } catch (t) {
                 if (e) return;
-                v(t instanceof Error ? t.message : "Failed to load VisualDX resources"), y(!1);
+                v(t instanceof Error ? t.message : "Failed to load clinical workflow resources"), y(!1);
             }
         }(), () => {
             e = !0;
@@ -1814,7 +1814,7 @@ function VisualDxWorkflowScreen({onBack: e}) {
                     fontSize: "16px",
                     color: "var(--text-primary)"
                 },
-                children: "VisualDX"
+                children: "Clinical Workflow"
             }), r.jsx("button", {
                 onClick: B,
                 className: "flex items-center justify-center shrink-0 rounded-lg transition-colors",
@@ -1845,7 +1845,7 @@ function VisualDxWorkflowScreen({onBack: e}) {
                         color: e === t ? "var(--text-primary)" : "var(--text-secondary)",
                         fontWeight: e === t ? 600 : 400
                     },
-                    children: VISUALDX_STEP_LABELS[e]
+                    children: CLINICAL_WORKFLOW_STEP_LABELS[e]
                 }) ]
             }, e))
         }), r.jsxs("div", {
@@ -1856,18 +1856,18 @@ function VisualDxWorkflowScreen({onBack: e}) {
             children: [ "focus" === t && r.jsx(FocusAreasSelector, {
                 focusAreas: S,
                 onSelect: E
-            }), "body" === t && C && r.jsx(VisualDxBodyLocationsScreen, {
+            }), "body" === t && C && r.jsx(ClinicalWorkflowBodyLocationsScreen, {
                 bodyLocationConfig: C,
                 bodyLocationType: c,
                 onNext: T,
                 onBack: F
-            }), "lesion" === t && w && null !== l && r.jsx(VisualDxQuestionnaire, {
+            }), "lesion" === t && w && null !== l && r.jsx(ClinicalWorkflowQuestionnaire, {
                 moduleId: l,
                 moduleConfig: w,
                 previousFindings: u,
                 onSubmit: R,
                 onBack: F
-            }), "results" === t && null !== l && r.jsx(VisualDxFindingsScreen, {
+            }), "results" === t && null !== l && r.jsx(ClinicalWorkflowFindingsScreen, {
                 moduleId: l,
                 findings: [ ...new Set(u) ],
                 onSelectDiagnosis: M,
@@ -1876,7 +1876,7 @@ function VisualDxWorkflowScreen({onBack: e}) {
                 diagnosesModulesId: m,
                 title: p,
                 onBack: F
-            }), "search" === t && r.jsx(VisualDxSearchScreen, {
+            }), "search" === t && r.jsx(ClinicalWorkflowSearchScreen, {
                 onSelectDiagnosis: A,
                 onBack: F
             }) ]
@@ -1884,4 +1884,4 @@ function VisualDxWorkflowScreen({onBack: e}) {
     });
 }
 
-export { VisualDxWorkflowScreen };
+export { ClinicalWorkflowScreen };

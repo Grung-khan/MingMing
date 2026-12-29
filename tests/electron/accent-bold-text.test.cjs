@@ -31,9 +31,8 @@ test('content emphasis and link tokens live in one place', () => {
 test('content bold applies to every rendered content surface except stems and answers', () => {
   const block = contentBlock(readAsset('qbank.css'));
   for (const surface of [
-    '.nbme-explanation-content',
-    '.uworld-explanation-content',
-    '.amboss-explanation-content',
+    '.exam-explanation-content',
+    '.study-explanation-content',
     '.explanation-content',
     '.mm-html-table-body',
   ]) {
@@ -67,7 +66,7 @@ test('the accent-bold class and its toggle are retired', () => {
   assert.doesNotMatch(readAsset('qbank.css'), /Accent-coloured bold/);
 });
 
-test('page colour themes are shared and wired globally (AMBOSS excluded)', () => {
+test('page colour themes are shared and wired globally (Study excluded)', () => {
   const pageThemes = readAsset('page-themes.js');
   assert.match(pageThemes, /const MINGMING_PAGE_THEMES = \{/);
   for (const id of ['theme', 'paper', '"soft-gray"', 'dark']) {
@@ -78,8 +77,8 @@ test('page colour themes are shared and wired globally (AMBOSS excluded)', () =>
   assert.match(qbank, /from "\.\/page-themes\.js"/);
   assert.match(qbank, /readPageTheme\(\)/);
   assert.match(qbank, /saveUiPreferences\(\{\s*mingmingPageTheme: e\s*\}\)/);
-  // AMBOSS stays presentation-only; other qbank skins and article reader can use page colour.
-  assert.doesNotMatch(qbank, /"amboss" === currentAppearance \? MINGMING_PAGE_THEMES/);
+  // Study stays presentation-only; other qbank skins and article reader can use page colour.
+  assert.doesNotMatch(qbank, /(?:Pk\.STUDY\s*===\s*Pna\(currentAppearance\)|"study"\s*===\s*currentAppearance)\s*\?\s*MINGMING_PAGE_THEMES/);
 });
 
 test('the settings drawer renders the page colour picker when the skin allows it', () => {

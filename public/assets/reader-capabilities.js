@@ -21,6 +21,8 @@
 // pre-manifest resource imports remain.
 // ----------------------------------------------------------------
 
+import { normalizeAdapterKey, normalizePlatform } from "./platform-keys.js";
+
 /** Reader capability vocabulary (mirrored by resource_manifest.rs). */
 export const READER_CAPABILITY = {
     /** Article HTML references assets through `javascript:appAction(...)` links. */
@@ -62,7 +64,7 @@ export const ALL_CAPABILITY_TOKENS = Object.freeze([
 // without a manifest can still be opened by it.
 // ------------------------------------------------------------------
 const LEGACY_READER_CAPABILITIES = {
-    uptodate: [
+    "article-parts": [
         READER_CAPABILITY.APP_ACTION_LINKS,
         READER_CAPABILITY.EXTERNAL_GRAPHICS,
         READER_CAPABILITY.HTML_NORMALIZATION,
@@ -75,16 +77,23 @@ const LEGACY_READER_CAPABILITIES = {
 // Question banks all open through the SAME adapter (`qbank`), so the legacy
 // key here is the platform string a pre-manifest bank was discovered with.
 const LEGACY_QBANK_CAPABILITIES = {
-    uworld: [QBANK_CAPABILITY.REFERENCE_RECOMMENDATIONS],
-    amboss: [QBANK_CAPABILITY.LEARNING_CARD_RECOMMENDATIONS],
+    qbank: [QBANK_CAPABILITY.REFERENCE_RECOMMENDATIONS],
+    "study-qbank": [QBANK_CAPABILITY.LEARNING_CARD_RECOMMENDATIONS],
 };
 
-/** The adapter identity a config opens with (key, then manifest, then platform). */
+/** The canonical adapter identity a config opens with (key, then manifest). */
 function adapterIdentity(config) {
     if (!config) return "";
-    return String(
+    const raw = String(
         config.adapterKey || config.adapter || (config.manifest && config.manifest.adapter) || ""
-    ).toLowerCase();
+    ).trim().toLowerCase();
+    return raw ? normalizeAdapterKey(raw) : "";
+}
+
+/** The canonical platform string a config was discovered with. */
+function platformIdentity(config) {
+    const raw = String((config && config.platform) || "").trim().toLowerCase();
+    return raw ? normalizePlatform(raw) : "";
 }
 
 function declaredCapabilities(manifest) {
@@ -138,7 +147,7 @@ function capabilitiesFor(config, tokens, legacyTable) {
         // consulted. This is the compat tier — it never runs for a resource
         // that declares `reader.capabilities`.
         const identity = adapterIdentity(config);
-        const platform = String((config && config.platform) || "").toLowerCase();
+        const platform = platformIdentity(config);
         for (const t of legacyTable[identity] || []) caps.add(t);
         for (const t of legacyTable[platform] || []) caps.add(t);
         // The schema probe is inference too: a declared list (even an empty
@@ -175,7 +184,7 @@ export function resolveQbankCapabilities(config) {
     const manifest = config && config.manifest;
     if (!capabilitiesAreDeclared(manifest)) {
         const identity = adapterIdentity(config);
-        const platform = String((config && config.platform) || "").toLowerCase();
+        const platform = platformIdentity(config);
         for (const t of LEGACY_QBANK_CAPABILITIES[platform] || []) caps.add(t);
         for (const t of LEGACY_QBANK_CAPABILITIES[identity] || []) caps.add(t);
     }
@@ -192,12 +201,12 @@ export function resolveQbankCapabilities(config) {
 /**
  * Asset directory used when a document's `<img data-original="…">` is the real
  * source. Declared as `manifest.reader.assets.originalSrcDir`; the legacy
- * access-medicine alias keeps pre-manifest resources rendering.
+ * textbook alias keeps pre-manifest resources rendering.
  */
 export function dataOriginalDir(config) {
     const assets = (config && config.manifest && config.manifest.reader && config.manifest.reader.assets) || {};
     if (typeof assets.originalSrcDir === "string" && assets.originalSrcDir) return assets.originalSrcDir;
     // Pre-manifest descriptor: the folder only carries the platform string.
-    const identity = adapterIdentity(config) || String((config && config.platform) || "").toLowerCase();
-    return identity === "access-medicine" ? "Resources-E" : null;
+    const identity = adapterIdentity(config) || platformIdentity(config);
+    return identity === "textbook" ? "Resources-E" : null;
 }

@@ -1,7 +1,7 @@
-// amboss-set-slice.test.cjs — Amboss client-side status filter must not cut a
+// linked-set-slice.test.cjs — Study client-side status filter must not cut a
 // linked question set at a page boundary.
 //
-// Same invariant as the UWorld/MingMing loaders: when the status/marked filter
+// Same invariant as the Exam/MingMing loaders: when the status/marked filter
 // slices the over-fetched pool client-side, the slice end must extend past any
 // linked set it would split. A shared-context set is one unit (item 1 carries
 // the vignette; later items are stem-only), so a mid-set cut produces a
@@ -21,7 +21,7 @@ async function helpers() {
   return import(`${url}?t=${Math.random()}`);
 }
 
-test('a page boundary that lands mid-set extends to the set end (the scenario the Amboss slice must handle)', async () => {
+test('a page boundary that lands mid-set extends to the set end (the scenario the Study slice must handle)', async () => {
   const { extendSlicePastSet } = await helpers();
   // Pool order: standalone, then a 2-item linked set, then standalone.
   // A page of size 2 would end at index 2 (between the two set members) and
@@ -50,19 +50,19 @@ test('a page boundary that lands mid-set extends to the set end (the scenario th
   assert.equal(extendSlicePastSet(pool, 4, keyOf), 4);
 });
 
-test('Amboss client-side status-filter slice extends past a linked set (same semantics as UWorld/MingMing)', () => {
+test('Study client-side status-filter slice extends past a linked set (same semantics as Exam/MingMing)', () => {
   const src = fs.readFileSync(QBANK, 'utf8');
 
-  // The two reference branches (UWorld/MingMing) — keep the contract visible.
-  const uworld = /v\.slice\(t,\s*extendSlicePastSet\(v,\s*t\s*\+\s*u,\s*qbankSetKey\)\)/;
+  // The two reference branches (Exam/MingMing) — keep the contract visible.
+  const exam = /v\.slice\(t,\s*extendSlicePastSet\(v,\s*t\s*\+\s*u,\s*qbankSetKey\)\)/;
   const mingming = /w\.slice\(t,\s*extendSlicePastSet\(w,\s*t\s*\+\s*u,\s*qbankSetKey\)\)/;
-  assert.match(src, uworld, 'UWorld reference branch must keep set-aware slicing');
+  assert.match(src, exam, 'Exam reference branch must keep set-aware slicing');
   assert.match(src, mingming, 'MingMing reference branch must keep set-aware slicing');
 
-  // Amboss branch uses the same helper/shape (minified names differ: h/e/o).
-  const amboss = /h\.slice\(e,\s*extendSlicePastSet\(h,\s*e\s*\+\s*o,\s*qbankSetKey\)\)/;
-  assert.match(src, amboss, 'Amboss status-filter slice must extend past a linked set');
+  // Study branch uses the same helper/shape (minified names differ: h/e/o).
+  const study = /h\.slice\(e,\s*extendSlicePastSet\(h,\s*e\s*\+\s*o,\s*qbankSetKey\)\)/;
+  assert.match(src, study, 'Study status-filter slice must extend past a linked set');
 
   // The old raw mid-set cut must not remain.
-  assert.doesNotMatch(src, /h\s*=\s*h\.slice\(e,\s*e\s*\+\s*o\)/, 'Amboss must not use a raw slice that can cut a linked set');
+  assert.doesNotMatch(src, /h\s*=\s*h\.slice\(e,\s*e\s*\+\s*o\)/, 'Study must not use a raw slice that can cut a linked set');
 });

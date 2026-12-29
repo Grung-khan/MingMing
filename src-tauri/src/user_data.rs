@@ -261,7 +261,7 @@ pub fn ud_clear_groups(
 /// The renderer's backup import used to run a per-key
 /// read → JSON.parse → deep-merge → JSON.stringify → setItem loop over
 /// every SQLite-backed key (one row per answered question bank row: a
-/// full uworld_progress import means thousands of setItem calls and as
+/// full qbank_progress import means thousands of setItem calls and as
 /// many re-serializations of every `answerHistory` array member).
 ///
 /// `entries = [[group, key, incoming]]` (the canonical group target as

@@ -87,7 +87,7 @@ fn a_bank_search_survives_fts_syntax_characters() {
 
 #[test]
 fn a_bank_that_keeps_the_question_in_the_type_column_still_searches() {
-    // PulsePrep ships the FTS table with the question text in the `type`
+    // Some banks ship the FTS table with the question text in the `type`
     // column and the explanation in `content` - not the 0/1/2 convention.
     // Filtering on `type` there matched nothing, and matching only the
     // `content` column could never find a word that only appears in the
@@ -114,7 +114,7 @@ fn a_bank_that_keeps_the_question_in_the_type_column_still_searches() {
 #[test]
 fn a_bank_without_a_search_table_returns_nothing_instead_of_failing() {
     let pool = DbPool::new(4);
-    for id in ["local:amboss-library", "local:lexi-drugs-2024"] {
+    for id in ["local:amboss-library", "local:drug-reference-2024"] {
         if !installed(id) {
             continue;
         }

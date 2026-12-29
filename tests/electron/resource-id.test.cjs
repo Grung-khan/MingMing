@@ -59,7 +59,7 @@ test('the Rust side pins the same table', () => {
   const rust = read(path.join(process.cwd(), 'src-tauri', 'tests', 'resource_paths.rs'));
   for (const [input, output] of [
     ['KMU_2nd_Year_PulsePrep', 'kmu-2nd-year-pulseprep'],
-    ['uworld-step2-2025', 'uworld-step2-2025'],
+    ['qbank-step2-2025', 'qbank-step2-2025'],
     ['My Bank', 'my-bank'],
     ['Bank (2024)', 'bank-2024'],
     ['bank.db', 'bank'],

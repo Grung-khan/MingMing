@@ -265,8 +265,52 @@ test('manifest vocabulary parity between platform-keys.js and Rust manifest vali
   assert.equal(keys.familyForAdapterKey(keys.ADAPTER_KEY.CCS), keys.ADAPTER_FAMILY.CCS);
   assert.ok(keys.MANIFEST_ADAPTER_KEYS.includes('ccs'));
   assert.ok(keys.MANIFEST_TYPES.includes('ccs'));
-  assert.deepEqual(keys.MANIFEST_TYPES, rustArray(rust, 'MANIFEST_TYPES'));
-  assert.deepEqual(keys.MANIFEST_ADAPTER_KEYS, rustArray(rust, 'MANIFEST_ADAPTERS'));
+  // Canonical parity (order-insensitive): the JS canonical sets must exactly
+  // match the Rust canonical accepted sets. Legacy aliases are accepted on
+  // read on both sides and are asserted separately against explicit lists —
+  // they are never canonical members.
+  const LEGACY_ADAPTERS = ['amboss', 'nbme', 'uworld', 'access-medicine', 'lexi-drugs', 'uptodate', 'visualdx'];
+  const LEGACY_APPEARANCES = ['amboss', 'nbme'];
+  const sorted = arr => [...arr].sort();
+
+  assert.deepEqual(sorted(keys.MANIFEST_TYPES), sorted(rustArray(rust, 'MANIFEST_TYPES')));
+
+  const rustAdapters = rustArray(rust, 'MANIFEST_ADAPTERS');
+  const rustCanonicalAdapters = rustAdapters.filter(a => !LEGACY_ADAPTERS.includes(a));
+  assert.deepEqual(sorted(keys.MANIFEST_ADAPTER_KEYS), sorted(rustCanonicalAdapters));
+  assert.deepEqual(sorted(rustAdapters), sorted([...keys.MANIFEST_ADAPTER_KEYS, ...LEGACY_ADAPTERS]));
+  for (const legacy of LEGACY_ADAPTERS) {
+    assert.ok(rustAdapters.includes(legacy), `Rust accepts legacy adapter alias ${legacy}`);
+    const normalized = keys.normalizeAdapterKey(legacy);
+    assert.notEqual(normalized, legacy, `legacy adapter ${legacy} must normalize`);
+    assert.ok(keys.MANIFEST_ADAPTER_KEYS.includes(normalized), `legacy adapter ${legacy} normalizes to a canonical key`);
+    assert.ok(rustCanonicalAdapters.includes(normalized), `legacy adapter ${legacy} normalizes to a Rust canonical adapter`);
+  }
+  // Every canonical platform (except the platform-only `other`) is a canonical
+  // adapter on both sides; legacy platform aliases normalize to canonical members.
+  const platformValues = Object.values(keys.PLATFORM);
+  for (const legacy of Object.keys(keys.LEGACY_VALUE_ALIASES.PLATFORM)) {
+    const normalized = keys.normalizePlatform(legacy);
+    assert.ok(platformValues.includes(normalized), `legacy platform ${legacy} normalizes to a canonical PLATFORM member`);
+    assert.notEqual(normalized, legacy);
+  }
+  for (const value of platformValues.filter(v => v !== keys.PLATFORM.OTHER)) {
+    assert.ok(keys.MANIFEST_ADAPTER_KEYS.includes(value), `canonical PLATFORM ${value} is a manifest adapter`);
+    assert.ok(rustCanonicalAdapters.includes(value), `canonical PLATFORM ${value} is a Rust canonical adapter`);
+  }
+
+  const rustAppearances = rustArray(rust, 'APPEARANCES');
+  const rustCanonicalAppearances = rustAppearances.filter(a => !LEGACY_APPEARANCES.includes(a));
+  assert.deepEqual(sorted(Object.values(keys.APPEARANCE)), sorted(rustCanonicalAppearances));
+  assert.deepEqual(sorted(rustAppearances), sorted([...Object.values(keys.APPEARANCE), ...LEGACY_APPEARANCES]));
+  for (const legacy of LEGACY_APPEARANCES) {
+    assert.ok(rustAppearances.includes(legacy), `Rust accepts legacy appearance alias ${legacy}`);
+    const normalized = keys.normalizeAppearance(legacy);
+    assert.notEqual(normalized, legacy, `legacy appearance ${legacy} must normalize`);
+    assert.ok(Object.values(keys.APPEARANCE).includes(normalized), `legacy appearance ${legacy} normalizes to a canonical APPEARANCE member`);
+    assert.ok(rustCanonicalAppearances.includes(normalized), `legacy appearance ${legacy} normalizes to a Rust canonical appearance`);
+  }
+
   assert.match(rust, /\("ccs", "ccs"\) => true/);
 
   for (const method of ['getCCSCases', 'getCCSCase', 'getCCSOrders', 'getCCSSystems', 'searchCCS']) {
@@ -288,7 +332,7 @@ test('manifest vocabulary parity between platform-keys.js and Rust manifest vali
     assert.match(text, /ccs-cases/, `${path.relative(ROOT, file)} maps ccs to ccs-cases`);
   }
   const settings = fs.readFileSync(path.join(ASSETS, 'settings-config.js'), 'utf8');
-  assert.match(settings, /manifestAdapter === "ccs"\) return ADAPTER_KEY\.CCS/);
+  assert.match(settings, /manifestAdapter === ADAPTER_KEY\.CCS\) return ADAPTER_KEY\.CCS/);
   assert.match(settings, /ccs: DB_TYPE\.CCS/);
   assert.match(settings, /new CCSAdapter\(\)/);
 });

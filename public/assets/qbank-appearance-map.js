@@ -1,10 +1,10 @@
 // ----------------------------------------------------------------
-// qbank-appearance-map.js — default session screen (skin) per qbank publisher
+// qbank-appearance-map.js — default session screen (skin) per qbank identity
 // ----------------------------------------------------------------
-// A question bank opens in one of three session skins (AMBOSS, NBME, MingMing).
-// Which skin a bank should use is a user preference, not hardcoded: publishers
-// that historically opened in the AMBOSS or NBME skin are not forced into them,
-// and a user can point any publisher at any skin.
+// A question bank opens in one of three session skins (study, exam, MingMing).
+// Which skin a bank should use is a user preference, not hardcoded: banks
+// that historically opened in a study or exam skin are not forced into them,
+// and a user can point any bank identity at any skin.
 //
 // The preference is keyed by qbank identity — the manifest `publisher`, or the
 // bank name when none is declared — the same identity `qbank-library-map.js`
@@ -24,7 +24,7 @@
 // ----------------------------------------------------------------
 
 import { LS_KEYS } from "./constants.js";
-import { APPEARANCE, isAppearance } from "./platform-keys.js";
+import { APPEARANCE, isAppearance, normalizeAppearance } from "./platform-keys.js";
 import { normalizePublisherName, bankIdentity, listQbankIdentities } from "./qbank-library-map.js";
 
 export { bankIdentity, listQbankIdentities, normalizePublisherName };
@@ -35,11 +35,11 @@ export const DEFAULT_APPEARANCE = APPEARANCE.MINGMING;
 
 export const APPEARANCE_OPTIONS = [
     { value: APPEARANCE.MINGMING, label: "MingMing" },
-    { value: APPEARANCE.NBME, label: "NBME" },
-    { value: APPEARANCE.AMBOSS, label: "AMBOSS" },
+    { value: APPEARANCE.EXAM, label: "Exam" },
+    { value: APPEARANCE.STUDY, label: "Study" },
 ];
 
-/** Read the stored map. Malformed or foreign data reads as empty, never throws. */
+/** Read the stored map. Malformed or foreign data reads as empty, never throws. Stored legacy appearance values migrate to canonical on read. */
 export function readAppearanceMap() {
     try {
         const raw = localStorage.getItem(STORAGE_KEY);
@@ -49,7 +49,7 @@ export function readAppearanceMap() {
         const out = {};
         for (const [key, entry] of Object.entries(parsed)) {
             if (!entry || typeof entry !== "object") continue;
-            const appearance = String(entry.appearance || "").trim().toLowerCase();
+            const appearance = normalizeAppearance(String(entry.appearance || "").trim().toLowerCase());
             const normalized = normalizePublisherName(key);
             if (!normalized || !isAppearance(appearance)) continue;
             out[normalized] = { publisher: String(entry.publisher || ""), appearance };
@@ -71,10 +71,10 @@ export function writeAppearanceMap(map) {
     }
 }
 
-/** Point one bank identity at a session skin (`label` is the display spelling). */
+/** Point one bank identity at a session skin (`label` is the display spelling). Legacy values are stored canonical. */
 export function setAppearanceLink(label, appearance) {
     const key = normalizePublisherName(label);
-    const value = String(appearance || "").trim().toLowerCase();
+    const value = normalizeAppearance(String(appearance || "").trim().toLowerCase());
     if (!key || !isAppearance(value)) return false;
     const map = readAppearanceMap();
     map[key] = { publisher: String(label || "").trim(), appearance: value };
@@ -91,11 +91,11 @@ export function clearAppearanceLink(label) {
     return writeAppearanceMap(map);
 }
 
-/** The user-chosen skin for an identity, or null when none is chosen. */
+/** The user-chosen skin for an identity, or null when none is chosen. Legacy stored values resolve canonical. */
 export function resolveAppearanceChoice(identity, map) {
     const stored = map && typeof map === "object" ? map : readAppearanceMap();
     const key = normalizePublisherName(identity);
     const entry = key ? stored[key] : null;
-    if (entry && isAppearance(entry.appearance)) return entry.appearance;
+    if (entry && isAppearance(entry.appearance)) return normalizeAppearance(entry.appearance);
     return null;
 }

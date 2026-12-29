@@ -18,7 +18,7 @@ function sliceBetween(src, start, end) {
   return src.slice(startIndex, endIndex);
 }
 
-test('lab values use official NBME reference ranges and SI intervals', () => {
+test('lab values use standard adult reference ranges and SI intervals', () => {
   const src = readQbankSource();
 
   const requiredSnippets = [
@@ -58,7 +58,7 @@ test('lab values use official NBME reference ranges and SI intervals', () => {
   }
 });
 
-test('lab values expose each NBME top-level heading as its own tab', () => {
+test('lab values expose each top-level heading as its own tab', () => {
   const src = readQbankSource();
 
   const requiredTabs = [
@@ -89,7 +89,7 @@ test('lab values modal exposes runtime markers and content-pane tabs', () => {
   const modalSource = sliceBetween(src, 'function LabValuesModal({onClose: e})', 'function ArticleReaderModal({isOpen: isOpen');
 
   assert.ok(
-    modalSource.includes('"data-mm-lab-values-modal": "nbme-tabs"'),
+    modalSource.includes('"data-mm-lab-values-modal": "reference-tabs"'),
     'modal should expose a stable marker for runtime DOM tests'
   );
   assert.ok(
@@ -110,7 +110,7 @@ test('lab values modal exposes runtime markers and content-pane tabs', () => {
   assert.ok(headingInContent > tabsInContent, 'expected tabs to render before the active heading');
 });
 
-test('lab values include non-serum NBME headings without combining sections', () => {
+test('lab values include non-serum headings without combining sections', () => {
   const src = readQbankSource();
 
   const gasesSource = sliceBetween(src, 'pa = [', '], ga = [');
@@ -162,7 +162,7 @@ test('lab values no longer use nonstandard simplified data or duplicate white mo
   assert.doesNotMatch(
     labDataSource,
     /136-145 mEq\/L|98-106 mEq\/L|7-20 mg\/dL|7-56 U\/L|44-147 U\/L|GGT|Free T3|Testosterone/,
-    'the themed lab data should not retain old non-NBME values'
+    'the themed lab data should not retain old non-standard values'
   );
 
   assert.doesNotMatch(

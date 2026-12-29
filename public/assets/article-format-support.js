@@ -14,6 +14,7 @@
 //
 // Exports:
 //   prepareArticleHtml        — normalize article HTML for declared capabilities
+//   rewriteLegacyContentClasses — map legacy content class prefixes to canonical
 //   collectExternalGraphics   — extract Graphics refs into gallery buckets
 //   isExternalGraphicMediaIdx — test a media idx for an external graphic
 //   scrollToGraphicReference  — jump to and flash the in-article reference
@@ -57,12 +58,38 @@ function parseAppAction(raw) {
 }
 
 /**
+ * Rewrite legacy content-class prefixes in article HTML to the canonical
+ * class names, in place at ingest: `amboss-*` -> `study-*`,
+ * `nbme-*` -> `exam-*`, `uworld-*-content` -> `exam-*-content`, and
+ * `lexi-*` -> `drug-*` (with `lexi-drug-*` collapsing to `drug-*`, matching
+ * the canonical drug-content class). Only `class` attribute values are
+ * rewritten, so text and other attributes carrying those words are untouched.
+ * This is a legacy-ingest shim: older databases ship the old class names in
+ * their article HTML, and the stylesheet only defines the canonical ones.
+ */
+export function rewriteLegacyContentClasses(html) {
+    if (!html || "string" != typeof html) return html;
+    return html.replace(/(\bclass\s*=\s*)(["'])(.*?)\2/gi, (_m, prefix, quote, value) => {
+        const rewritten = value
+            .replace(/\blexi-drug-/g, "drug-")
+            .replace(/\blexi-/g, "drug-")
+            .replace(/\bamboss-/g, "study-")
+            .replace(/\bnbme-/g, "exam-")
+            .replace(/\buworld-([a-z0-9_-]*?-content)\b/g, "exam-$1");
+        return `${prefix}${quote}${rewritten}${quote}`;
+    });
+}
+
+/**
  * Normalize article HTML according to the config's declared capabilities.
  * `caps` comes from resolveReaderCapabilities(config).
+ * Legacy content classes are always rewritten first (see above), even when
+ * the resource declares no format capabilities.
  */
 export function prepareArticleHtml(html, caps) {
-    if (!html || !caps) return html;
-    let t = html;
+    if (!html) return html;
+    let t = rewriteLegacyContentClasses(html);
+    if (!caps) return t;
     if (caps.has(READER_CAPABILITY.APP_ACTION_LINKS)) {
         t = t.replace(/<a\s([^>]*)>([^<]*)<\/span>/g, "<a $1>$2</a>");
         // Rewrite appAction links; tag graphic references so the media gallery

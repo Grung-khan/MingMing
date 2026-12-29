@@ -24,7 +24,7 @@ fn installed(id: &str) -> bool {
 /// sides drift apart, one of the two tests fails.
 const NAMES: &[(&str, &str)] = &[
     ("KMU_2nd_Year_PulsePrep", "kmu-2nd-year-pulseprep"),
-    ("uworld-step2-2025", "uworld-step2-2025"),
+    ("qbank-step2-2025", "qbank-step2-2025"),
     ("My Bank", "my-bank"),
     ("Bank (2024)", "bank-2024"),
     ("bank.db", "bank"),
@@ -67,7 +67,7 @@ fn a_bank_that_is_installed_still_resolves_by_its_exact_id() {
     for id in [
         "local:uworld-step2-2025",
         "local:uptodate",
-        "local:uworld-library",
+        "local:qbank-library",
     ] {
         if !installed(id) {
             eprintln!("skip {id} (not installed)");

@@ -90,8 +90,8 @@ test('the CSS defines the pane palette and the tab metrics', () => {
   for (const token of ['--mm-exp-pad', '--mm-exp-fg', '--mm-exp-muted', '--mm-exp-border', '--mm-exp-surface', '--mm-exp-accent']) {
     assert.match(block, new RegExp(token.replace(/[-]/g, '\\-') + ':'), `missing ${token}`);
   }
-  assert.match(block, /--mm-exp-fg: var\(--nbme-fg, var\(--text-primary\)\)/);
-  assert.match(block, /--mm-exp-accent: var\(--nbme-primary, var\(--accent-primary\)\)/);
+  assert.match(block, /--mm-exp-fg: var\(--exam-fg, var\(--text-primary\)\)/);
+  assert.match(block, /--mm-exp-accent: var\(--exam-primary, var\(--accent-primary\)\)/);
 
   const bar = sliceBetween(css, '.mm-explanation-tabs-bar {', '}');
   assert.match(bar, /flex-wrap: nowrap/);

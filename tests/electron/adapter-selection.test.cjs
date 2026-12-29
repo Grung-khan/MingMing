@@ -2,19 +2,22 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const { pathToFileURL } = require('url');
 
 // Regression guards for the content-DB registry rewrite.
 //
 // Pre-migration getAdapter() selected by *type first* (library/book -> article),
 // and registerLocalDatabase() registered the *computed* type. Two rewrites broke
 // this:
-//   1. getAdapter was reordered to platform-first, so amboss-library/uworld-library
-//      routed to question-bank adapters (no getTOC) -> "Adapter does not support getTOC".
-//   2. registerLocalDatabase hardcoded type:"library", so question banks routed to the
-//      article adapter (no totalQuestions) -> bank header showed 0 questions.
-// Both must stay identical to the legacy JS.
+//   1. getAdapter was reordered to platform-first, so a library folder routed to
+//      a question-bank adapter (no getTOC) -> "Adapter does not support getTOC".
+//   2. registerLocalDatabase hardcoded type:"library", so question banks routed to
+//      the article adapter (no totalQuestions) -> bank header showed 0 questions.
+// Both must stay identical to the legacy JS. Platform values are canonical
+// tokens; legacy persisted spellings are normalised on read.
 
 const SETTINGS = path.join(process.cwd(), 'public', 'assets', 'settings-config.js');
+const KEYS = path.join(process.cwd(), 'public', 'assets', 'platform-keys.js');
 const src = fs.readFileSync(SETTINGS, 'utf8');
 
 function extractFn(needle) {
@@ -32,45 +35,55 @@ function extractFn(needle) {
   return src.slice(start, i);
 }
 
-function extractGetAdapter() {
-  // getAdapter delegates the selection to adapterKeyFor; extract both.
-  const body = extractFn('function adapterKeyFor(config) {') + '\n' + extractFn('function getAdapter(config) {');
-  const names = ['lexi-drugs', 'access-medicine', 'article', 'uworld', 'nbme', 'amboss'];
-  const adapters = new Map(names.map((name) => [name, { key: name }]));
-  // getAdapter references the canonical key constants by name; supply them so the
-  // extracted function can be evaluated in isolation.
-  const PLATFORM = { AMBOSS: 'amboss', NBME: 'nbme', UWORLD: 'uworld',
-                     ACCESS_MEDICINE: 'access-medicine', LEXI_DRUGS: 'lexi-drugs' };
-  const ADAPTER_KEY = { ARTICLE: 'article', ACCESS_MEDICINE: 'access-medicine',
-                        UWORLD: 'uworld', AMBOSS: 'amboss', NBME: 'nbme',
-                        LEXI_DRUGS: 'lexi-drugs' };
-  const isLibraryType = (type) => type === 'library' || type === 'book';
-  const factory = new Function(
-    'adapters', 'PLATFORM', 'ADAPTER_KEY', 'isLibraryType',
-    `${body}\nreturn getAdapter;`
-  );
-  return factory(adapters, PLATFORM, ADAPTER_KEY, isLibraryType);
+async function loadKeys() {
+  return import(pathToFileURL(KEYS).href);
 }
 
-test('getAdapter selects library/article before question-bank platforms', () => {
-  const getAdapter = extractGetAdapter();
+async function makeGetAdapter() {
+  // getAdapter delegates the selection to adapterKeyFor; extract both.
+  const keys = await loadKeys();
+  const body = extractFn('function adapterKeyFor(config) {') + '\n' + extractFn('function getAdapter(config) {');
+  const adapters = new Map(Object.values(keys.ADAPTER_KEY).map((key) => [key, { key }]));
+  const factory = new Function(
+    'adapters', 'PLATFORM', 'ADAPTER_KEY', 'isLibraryType', 'normalizeAdapterKey', 'normalizePlatform',
+    `${body}\nreturn getAdapter;`
+  );
+  return factory(
+    adapters, keys.PLATFORM, keys.ADAPTER_KEY, keys.isLibraryType,
+    keys.normalizeAdapterKey, keys.normalizePlatform
+  );
+}
+
+test('getAdapter selects library/article before question-bank platforms', async () => {
+  const keys = await loadKeys();
+  const getAdapter = await makeGetAdapter();
   const pick = (config) => getAdapter(config).key;
 
-  // Question banks -> platform adapter (must have getQuestionIds/totalQuestions).
-  assert.equal(pick({ type: 'question-bank', platform: 'uworld' }), 'uworld');
-  assert.equal(pick({ type: 'question-bank', platform: 'amboss' }), 'amboss');
-  assert.equal(pick({ type: 'question-bank', platform: 'nbme' }), 'nbme');
+  // Canonical question-bank platforms -> their platform adapter
+  // (must have getQuestionIds/totalQuestions).
+  assert.equal(pick({ type: 'question-bank', platform: keys.PLATFORM.QBANK }), keys.ADAPTER_KEY.QBANK);
+  assert.equal(pick({ type: 'question-bank', platform: keys.PLATFORM.STUDY_QBANK }), keys.ADAPTER_KEY.STUDY_QBANK);
+  assert.equal(pick({ type: 'question-bank', platform: keys.PLATFORM.EXAM_QBANK }), keys.ADAPTER_KEY.EXAM_QBANK);
+
+  // Legacy persisted platform spellings normalise to the canonical adapter key.
+  assert.equal(pick({ type: 'question-bank', platform: 'uworld' }), keys.ADAPTER_KEY.QBANK);
+  assert.equal(pick({ type: 'question-bank', platform: 'amboss' }), keys.ADAPTER_KEY.STUDY_QBANK);
+  assert.equal(pick({ type: 'question-bank', platform: 'nbme' }), keys.ADAPTER_KEY.EXAM_QBANK);
 
   // Libraries/books -> article adapter regardless of platform (getTOC support).
-  assert.equal(pick({ type: 'library', platform: 'uworld' }), 'article');
-  assert.equal(pick({ type: 'library', platform: 'amboss' }), 'article');
-  assert.equal(pick({ type: 'library', platform: 'uptodate' }), 'article');
-  assert.equal(pick({ type: 'library', platform: 'other' }), 'article');
-  assert.equal(pick({ type: 'book', platform: 'uworld' }), 'article');
+  for (const platform of [
+    keys.PLATFORM.QBANK, keys.PLATFORM.STUDY_QBANK, keys.PLATFORM.ARTICLE_PARTS,
+    keys.PLATFORM.OTHER, 'uworld', 'amboss',
+  ]) {
+    assert.equal(pick({ type: 'library', platform }), keys.ADAPTER_KEY.ARTICLE, `library platform ${platform}`);
+  }
+  assert.equal(pick({ type: 'book', platform: keys.PLATFORM.QBANK }), keys.ADAPTER_KEY.ARTICLE);
 
-  // Lexi-drugs / access-medicine platforms win over type, matching legacy order.
-  assert.equal(pick({ type: 'library', platform: 'lexi-drugs' }), 'lexi-drugs');
-  assert.equal(pick({ type: 'library', platform: 'access-medicine' }), 'access-medicine');
+  // Drug-reference / textbook platforms win over type, matching legacy order.
+  assert.equal(pick({ type: 'library', platform: keys.PLATFORM.DRUG_REFERENCE }), keys.ADAPTER_KEY.DRUG_REFERENCE);
+  assert.equal(pick({ type: 'library', platform: keys.PLATFORM.TEXTBOOK }), keys.ADAPTER_KEY.TEXTBOOK);
+  assert.equal(pick({ type: 'library', platform: 'lexi-drugs' }), keys.ADAPTER_KEY.DRUG_REFERENCE);
+  assert.equal(pick({ type: 'library', platform: 'access-medicine' }), keys.ADAPTER_KEY.TEXTBOOK);
 });
 
 test('registerLocalDatabase registers the computed type, not a hardcoded library', () => {
@@ -85,7 +98,7 @@ test('every registry method passes the config object to the adapter, never the d
   // The adapters dereference e.path / e.schema.tables / e.id / e.name, so they
   // must receive the config. Passing dbId (a string) made e.schema undefined and
   // threw "Cannot read properties of undefined (reading 'tables')" for the
-  // article adapter (uworld-library / amboss-library).
+  // article adapter.
   const calls = [...src.matchAll(/adapter\.([a-zA-Z]+)\(\s*([A-Za-z_$][\w$]*)/g)]
     .filter(([, name]) => name !== 'getAdapter')
     .map(([, name, firstArg]) => ({ name, firstArg }));
@@ -95,33 +108,78 @@ test('every registry method passes the config object to the adapter, never the d
   assert.deepEqual(bad, [], `these adapter calls must receive "config", not something else: ${bad.map((b) => `${b.name}(${b.firstArg})`).join(', ')}`);
 });
 
-test('lexi-drugs adapter is resolved from manifest keys (not name sniffing)', () => {
-  // Regression (manifest-driven): a Lexi-shaped library (e.g. Lexi, Micromedex
-  // restructured to Lexi schema) must route to the lexi-drugs adapter via its
-  // manifest, regardless of folder/name. Name/id sniffing must not decide it.
-  const body = extractFn('function adapterKeyFor(config) {') + '\n' + extractFn('function getAdapter(config) {');
-  const names = ['lexi-drugs', 'access-medicine', 'article', 'uworld', 'nbme', 'amboss', 'uptodate', 'qbank'];
-  const adapters = new Map(names.map((name) => [name, { key: name }]));
-  const PLATFORM = { AMBOSS: 'amboss', NBME: 'nbme', UWORLD: 'uworld',
-                     ACCESS_MEDICINE: 'access-medicine', LEXI_DRUGS: 'lexi-drugs' };
-  const ADAPTER_KEY = { ARTICLE: 'article', ACCESS_MEDICINE: 'access-medicine',
-                        UWORLD: 'uworld', AMBOSS: 'amboss', NBME: 'nbme',
-                        LEXI_DRUGS: 'lexi-drugs', UPTODATE: 'uptodate', QBANK: 'qbank' };
-  const isLibraryType = (type) => type === 'library' || type === 'book';
-  const getAdapter = new Function('adapters','PLATFORM','ADAPTER_KEY','isLibraryType', `${body}\nreturn getAdapter;`)(adapters,PLATFORM,ADAPTER_KEY,isLibraryType);
+test('the registry keeps three separate QuestionBankAdapter instances under the canonical keys', () => {
+  const rows = [...src.matchAll(/adapters\.set\(ADAPTER_KEY\.(QBANK|STUDY_QBANK|EXAM_QBANK), (new [A-Za-z]+\(\))\);/g)];
+  assert.deepEqual(rows.map((r) => r[1]), ['QBANK', 'STUDY_QBANK', 'EXAM_QBANK']);
+  assert.deepEqual(rows.map((r) => r[2]), ['new Pn()', 'new Pn()', 'new Pn()'],
+    'each qbank key must get its own instance so cached column maps never leak across banks');
+  assert.match(src, /import\("\.\/DrugReferenceAdapter\.js"\)/);
+  assert.match(src, /adapters\.set\(ADAPTER_KEY\.DRUG_REFERENCE, new DrugReferenceAdapter\(\)\)/);
+  assert.doesNotMatch(src, /LexiDrugsDatabaseAdapter/);
+});
 
-  // manifest adapter drives routing even when name/platform do not say "lexi"
-  assert.equal(getAdapter({ type: 'library', platform: 'other', manifest: { adapter: 'lexi-drugs', type: 'library' } }).key, 'lexi-drugs');
-  assert.equal(getAdapter({ type: 'qbank', platform: 'uworld', manifest: { adapter: 'lexi-drugs', type: 'library' } }).key, 'lexi-drugs');
-  // qbank manifest still resolves to qbank
-  assert.equal(getAdapter({ type: 'library', platform: 'other', manifest: { adapter: 'qbank', type: 'qbank' } }).key, 'qbank');
+test('legacy descriptor ids/paths are unchanged while platform fields are canonical', async () => {
+  const keys = await loadKeys();
+  const expected = [
+    ['lexi-drugs-2024', 'library', keys.PLATFORM.DRUG_REFERENCE],
+    ['uworld-library', 'library', keys.PLATFORM.QBANK],
+    ['uptodate', 'library', keys.PLATFORM.ARTICLE_PARTS],
+    ['uworld-step1', 'question-bank', keys.PLATFORM.QBANK],
+    ['amboss-step1', 'question-bank', keys.PLATFORM.STUDY_QBANK],
+    ['uworld-step2', 'question-bank', keys.PLATFORM.QBANK],
+    ['uworld-step3', 'question-bank', keys.PLATFORM.QBANK],
+    ['uworld-ukmla', 'question-bank', keys.PLATFORM.QBANK],
+    ['nbme-cbssa-form31', 'question-bank', keys.PLATFORM.EXAM_QBANK],
+    ['step1-flashcards', 'flashcard', keys.PLATFORM.QBANK],
+    ['step2-flashcards', 'flashcard', keys.PLATFORM.QBANK],
+  ];
+  for (const [id, type, platform] of expected) {
+    const re = new RegExp(
+      `id: "${id}",\\s*path: "local:${id}",\\s*type: "${type}",\\s*platform: "${platform}"`
+    );
+    assert.match(src, re, `${id} keeps its id/path and carries the canonical platform ${platform}`);
+  }
+});
+
+test('drug-reference adapter is resolved from manifest keys (not name sniffing)', async () => {
+  // Regression (manifest-driven): a drug-reference-shaped library must route
+  // to the drug-reference adapter via its manifest, regardless of folder/name.
+  // Legacy manifest adapter aliases normalise to the canonical registry key.
+  const keys = await loadKeys();
+  const getAdapter = await makeGetAdapter();
+
+  assert.equal(
+    getAdapter({ type: 'library', platform: keys.PLATFORM.OTHER, manifest: { adapter: keys.ADAPTER_KEY.DRUG_REFERENCE, type: 'library' } }).key,
+    keys.ADAPTER_KEY.DRUG_REFERENCE
+  );
+  assert.equal(
+    getAdapter({ type: 'library', platform: keys.PLATFORM.OTHER, manifest: { adapter: 'lexi-drugs', type: 'library' } }).key,
+    keys.ADAPTER_KEY.DRUG_REFERENCE
+  );
+  assert.equal(
+    getAdapter({ type: 'question-bank', platform: keys.PLATFORM.QBANK, manifest: { adapter: keys.ADAPTER_KEY.DRUG_REFERENCE, type: 'library' } }).key,
+    keys.ADAPTER_KEY.DRUG_REFERENCE
+  );
+  // qbank manifest still resolves to qbank; legacy aliases resolve canonical.
+  assert.equal(
+    getAdapter({ type: 'library', platform: keys.PLATFORM.OTHER, manifest: { adapter: keys.ADAPTER_KEY.QBANK, type: 'qbank' } }).key,
+    keys.ADAPTER_KEY.QBANK
+  );
+  assert.equal(
+    getAdapter({ type: 'question-bank', platform: keys.PLATFORM.OTHER, manifest: { adapter: 'amboss', type: 'qbank' } }).key,
+    keys.ADAPTER_KEY.STUDY_QBANK
+  );
+  assert.equal(
+    getAdapter({ type: 'question-bank', platform: keys.PLATFORM.OTHER, manifest: { adapter: 'nbme', type: 'qbank' } }).key,
+    keys.ADAPTER_KEY.EXAM_QBANK
+  );
 
   // registerLocalDatabase derives type/platform from manifest keys (no name sniffing)
   assert.match(src, /MANIFEST_TYPE_TO_DB_TYPE/, 'type must come from manifest.type');
   // `platform` is display metadata; a manifest may name it, the adapter mapping
   // is only a default. It must never BE the adapter key: that conflation made
   // every platform-keyed reader gate dead (plan 2026-11-16 §2.1).
-  assert.match(src, /manifest\.platform \|\| PLATFORM_BY_ADAPTER\[manifest\.adapter\]/, 'manifest.platform must win; adapter mapping is only a default');
+  assert.match(src, /manifest\.platform \|\| PLATFORM_BY_ADAPTER\[manifestAdapterKey\]/, 'manifest.platform must win; adapter mapping is only a default');
   assert.match(src, /config\.adapterKey = adapterKeyFor\(config\)/, 'the adapter key must be resolved once and stored on the config');
   assert.doesNotMatch(src, /platformFromName\(name, type\)/, 'loading logic must not name-sniff platform');
   assert.doesNotMatch(src, /dbTypeFromName\(name\)/, 'loading logic must not name-sniff type');

@@ -298,8 +298,8 @@ mod uri_tests {
     /// resolved path.
     #[test]
     fn authority_form_resolves_to_dir_and_path() {
-        let c = local_uri_candidates("uworld-step2-2025", "/media/x.jpg");
-        assert_eq!(c[0], "uworld-step2-2025/media/x.jpg");
+        let c = local_uri_candidates("qbank-step2-2025", "/media/x.jpg");
+        assert_eq!(c[0], "qbank-step2-2025/media/x.jpg");
     }
 
     /// On Windows and Android the scheme is rewritten to
@@ -307,8 +307,8 @@ mod uri_tests {
     /// path and the authority must be ignored.
     #[test]
     fn rewritten_form_resolves_to_path_only() {
-        let c = local_uri_candidates("mingming-local.localhost", "/uworld-step2-2025/media/x.jpg");
-        assert_eq!(c, vec!["uworld-step2-2025/media/x.jpg".to_string()]);
+        let c = local_uri_candidates("mingming-local.localhost", "/qbank-step2-2025/media/x.jpg");
+        assert_eq!(c, vec!["qbank-step2-2025/media/x.jpg".to_string()]);
     }
 
     #[test]
@@ -330,8 +330,8 @@ mod uri_tests {
     fn sanitize_drops_cur_dir_components() {
         assert_eq!(sanitize_rel_path("a/./b"), Some(PathBuf::from("a/b")));
         assert_eq!(
-            sanitize_rel_path("uworld/media/x.jpg"),
-            Some(PathBuf::from("uworld/media/x.jpg"))
+            sanitize_rel_path("qbank/media/x.jpg"),
+            Some(PathBuf::from("qbank/media/x.jpg"))
         );
     }
 

@@ -3,7 +3,7 @@ const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = [ "./index.js
 // qbank.js — Quiz bank UI (main study mode)
 // ----------------------------------------------------------------
 // The largest app module (~20K lines). Renders the quiz interface for
-// question banks (NBME, UWorld, Amboss, etc.). Handles question display,
+// question banks (exam / study / classic skins, etc.). Handles question display,
 // answer checking, scoring, session management, and AI integration.
 //
 // Major sections (approximate line ranges):
@@ -19,8 +19,8 @@ const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = [ "./index.js
 //   Lines 5840-7020: bank analytics, per-bank progress analysis
 //   Lines 7020-8930: medical library modal, article viewer
 //   Lines 8930-9730: USMLE exam results, icon components
-//   Lines 9730-10720: NBME bottom bar, explanation, question display
-//   Lines 10720-12360: main quiz interface (UWorldSessionScreen), session orchestration
+//   Lines 9730-10720: Exam bottom bar, explanation, question display
+//   Lines 10720-12360: main quiz interface (ExamSessionScreen), session orchestration
 //   Lines 12360-13540: scoring, percentile rings, performance breakdown
 //   Lines 13540-14350: filter modals, session builder
 //   Lines 14350-16000: session creation, question loading, notebook integration
@@ -57,7 +57,7 @@ import { toastApi as it } from "./toast.js";
 
 import { qbankSessionService as It, parseExamScope as Tt } from "./qbankSessionService.js";
 
-import { APPEARANCE as Pk, PLATFORM as Pv, isAppearance as Py, DB_TYPE as Pdb, ADAPTER_KEY as Pad } from "./platform-keys.js";
+import { APPEARANCE as Pk, PLATFORM as Pv, isAppearance as Py, DB_TYPE as Pdb, ADAPTER_KEY as Pad, normalizeAppearance as Pna, normalizePlatform as Pnp, normalizeAdapterKey as Pnak } from "./platform-keys.js";
 
 import { resolveQbankCapabilities as qbankCapsFor, QBANK_CAPABILITY as QbCap } from "./reader-capabilities.js";
 
@@ -387,7 +387,12 @@ const QbankHomeScreen = ({onBack: onBack, onOpenQuestionBank: onOpenQuestionBank
                     }
                     return null;
                 };
-                const isLibraryManifest = m => !!(m && (m.type === "library" || ["article","uptodate","lexi-drugs","visualdx","access-medicine"].includes(String(m.adapter || ""))));
+                const isLibraryManifest = m => {
+                    if (!m) return !1;
+                    if (m.type === "library") return !0;
+                    const adapter = Pnak(String(m.adapter || ""));
+                    return adapter === Pad.ARTICLE || adapter === Pad.ARTICLE_PARTS || adapter === Pad.TEXTBOOK || adapter === Pad.DRUG_REFERENCE || adapter === Pad.CLINICAL_WORKFLOW;
+                };
                 const isFlashcardManifest = m => !!(m && (m.type === "flashcard" || String(m.adapter || "") === "flashcard"));
                 const isCCSManifest = m => !!(m && (String(m.type || "").toLowerCase() === Pdb.CCS || String(m.adapter || "").toLowerCase() === Pad.CCS || String(m.category || "").toLowerCase() === "ccs-cases" || m.is_ccs === true));
                 // Manifest-only: library/flashcard/CCS manifest => not a qbank. No manifest => qbank
@@ -407,7 +412,7 @@ const QbankHomeScreen = ({onBack: onBack, onOpenQuestionBank: onOpenQuestionBank
                 // LEGACY COMPAT ONLY: publisher-token sniffing for pre-manifest folders.
                 // New resources declare identity via manifest; this list exists solely
                 // to classify older (no-manifest) folders and is not a catalog.
-                const i = new Set([ "uworld", "amboss", "emedici", "nbme", "canadaqbank", "amc", "usmlerx", "aceqbank", "passmedicine", "boardvitals", "prometric", "radprimer", "bmj", "mehlman", "plab" ]), c = [], d = [];
+                const i = new Set([ Pv.QBANK, Pv.STUDY_QBANK, "emedici", Pv.EXAM_QBANK, "canadaqbank", "amc", "usmlerx", "aceqbank", "passmedicine", "boardvitals", "prometric", "radprimer", "bmj", "mehlman", "plab" ]), c = [], d = [];
                 const catalogQ = Array.isArray(s) ? s : [];
                 const catalogNorm = new Map();
                 for (const x of catalogQ) {
@@ -432,8 +437,8 @@ const QbankHomeScreen = ({onBack: onBack, onOpenQuestionBank: onOpenQuestionBank
                         // not declare a platform falls back to the legacy name sniff
                         // (real packaged manifests omit `platform`).
                         declaredPlatform = e.manifest && e.manifest.platform,
-                        legacyPlatform = t.includes("uworld") ? "uworld" : t.includes("amboss") ? "amboss" : t.includes("emedici") ? "emedici" : t.includes("nbme") ? "nbme" : t.includes("canada") || t.includes("cqb") ? "canadaqbank" : t.includes("amc") ? "amc" : t.includes("plab") ? "plab" : t.includes("boards") || t.includes("bnb") ? "boardsandbeyond" : t.includes("usmlerx") || t.includes("rx") ? "usmlerx" : t.includes("aceqbank") || t.includes("ace") ? "aceqbank" : t.includes("passmedicine") || t.includes("passmed") ? "passmedicine" : t.includes("boardvitals") ? "boardvitals" : t.includes("prometric") ? "prometric" : t.includes("radprimer") ? "radprimer" : t.includes("bmj") || t.includes("bmjonexam") ? "bmj" : t.includes("mehlman") ? "mehlman" : "other",
-                        s = declaredPlatform ? String(declaredPlatform).toLowerCase() : legacyPlatform, r = n[e.resourceId], a = i.has(s), o = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(e.resourceId);
+                        legacyPlatform = t.includes("uworld") ? Pv.QBANK : t.includes("amboss") ? Pv.STUDY_QBANK : t.includes("emedici") ? Pv.QBANK : t.includes("nbme") ? Pv.EXAM_QBANK : t.includes("canada") || t.includes("cqb") ? Pv.QBANK : t.includes("amc") ? Pv.QBANK : t.includes("plab") ? Pv.QBANK : t.includes("boards") || t.includes("bnb") ? Pv.QBANK : t.includes("usmlerx") || t.includes("rx") ? Pv.QBANK : t.includes("aceqbank") || t.includes("ace") ? Pv.QBANK : t.includes("passmedicine") || t.includes("passmed") ? Pv.QBANK : t.includes("boardvitals") ? Pv.QBANK : t.includes("prometric") ? Pv.QBANK : t.includes("radprimer") ? Pv.QBANK : t.includes("bmj") || t.includes("bmjonexam") ? Pv.QBANK : t.includes("mehlman") ? Pv.QBANK : Pv.OTHER,
+                        s = declaredPlatform ? Pnp(String(declaredPlatform).toLowerCase()) : legacyPlatform, r = n[e.resourceId], a = i.has(s), o = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(e.resourceId);
                     if (a || r && "question-bank" === r.type || o) {
                         const t = e.resourceId.split("-").map(e => e.charAt(0).toUpperCase() + e.slice(1)).join(" ");
                         // Catalog lookup: if IndexedDB entry is partial, prefer the
@@ -470,7 +475,7 @@ const QbankHomeScreen = ({onBack: onBack, onOpenQuestionBank: onOpenQuestionBank
                             downloadedAt: e.downloadedAt,
                             needsUpdate: !1
                         });
-                    } else "other" === s && c.push(e);
+                    } else Pv.OTHER === s && c.push(e);
                 }
                 for (const e of c) {
                     const t = e.resourceId.split("-").map(e => e.charAt(0).toUpperCase() + e.slice(1)).join(" ");
@@ -484,7 +489,7 @@ const QbankHomeScreen = ({onBack: onBack, onOpenQuestionBank: onOpenQuestionBank
                     }
                     const effMf2 = mf2 || e.manifest || null;
                     // v0.15: manifest type/adapter is authoritative - never list a
-                    // library (lexi-drugs/article/uptodate/...) or flashcard as a question bank.
+                    // library (manifest type/adapter) or flashcard as a question bank.
                     const mf2chk = effMf2 || findLocalManifest(e) || e.manifest || e;
                     if (isLibraryManifest(mf2chk) || isFlashcardManifest(mf2chk) || isCCSManifest(mf2chk) || isCCSManifest(e)) continue;
                     d.push({
@@ -986,7 +991,7 @@ function useHighlightSync(config) {
             const s = n, r = s.textContent || "";
             if (!r.trim()) continue;
             const a = s.parentElement;
-            if (!a?.closest(".uworld-question-content, .uworld-answer-content, .uworld-explanation-content, .nbme-question-content, .nbme-answer-content, .nbme-answer-choices, .nbme-explanation-content, .amboss-question-content, .amboss-explanation-content, .explanation-content, .prose, .mm-ai-markdown")) continue;
+            if (!a?.closest(".exam-question-content, .exam-answer-content, .exam-explanation-content, .exam-answer-choices, .study-question-content, .study-explanation-content, .explanation-content, .prose, .mm-ai-markdown")) continue;
             if (a?.closest('mark[data-highlight="true"]')) continue;
             const o = document.createRange();
             o.selectNodeContents(s);
@@ -2771,7 +2776,7 @@ function saveUiPreferences(e) {
 
 // ---- Resizable question/explanation split ----
 // `explanationPanePercent` is the width of the right (explanation) pane and is
-// shared by the NBME and Mingming skins. Stored as a percentage so the ratio
+// shared by the Exam and Mingming skins. Stored as a percentage so the ratio
 // survives window resizing, clamped so neither pane can be collapsed.
 const SPLIT_PANE_MIN = 25, SPLIT_PANE_MAX = 75, SPLIT_PANE_DEFAULT = 50;
 
@@ -2883,8 +2888,8 @@ function removeTransientCache(e) {
 // One payload shape for every appearance switch.
 //
 // Invariant: each skin captures the same fields, so a session switched in any
-// direction (Amboss <-> NBME <-> MingMing) can be restored by the next skin.
-// A field the skin does not have (e.g. submittedInExam in Amboss) is stored
+// direction (Study <-> Exam <-> MingMing) can be restored by the next skin.
+// A field the skin does not have (e.g. submittedInExam in Study) is stored
 // empty rather than omitted, which keeps the readers total.
 function captureTransientSession(e) {
     const eliminatedAnswers = {};
@@ -2943,12 +2948,12 @@ function resolveTransientAnswers(storedAnswers, questions, answersByQuestionId, 
     return resolved;
 }
 
-// NBME and MingMing keep the answer key in selectedAnswerByIndex.
+// Exam and MingMing keep the answer key in selectedAnswerByIndex.
 function answerKeyForSkin(options, stored) {
     return resolveStoredAnswer(options, stored);
 }
 
-// Amboss keeps the answer option id in selectedAnswerByIndex.
+// Study keeps the answer option id in selectedAnswerByIndex.
 function answerIdForSkin(options, stored) {
     const key = resolveStoredAnswer(options, stored);
     const option = options.find(candidate => String(candidate.answer_key ?? candidate.label) === String(key));
@@ -6694,7 +6699,7 @@ function HtmlTableModal({state: tableState, setState: setTableState}) {
 }
 
 // ---- Linked question sets ----------------------------------------------
-// A shared-context set (UWorld "Item N of M", MCC "Question N of M") is one
+// A shared-context set ("Item N of M" / "Question N of M" markers) is one
 // indivisible unit: the vignette lives on item 1 only, so an item shown on its
 // own is a stem with no context. `parentQId` is the group id; `questionType`
 // only distinguishes the locked/sequential variant (6) from the other
@@ -6719,7 +6724,7 @@ function orderLinkedQuestionSets4Session(list) {
 }
 
 // ---- Shared session fetch pipeline --------------------------------------
-// The three skin loaders (Amboss, NBME/UWorld, MingMing) page the same way:
+// The three skin loaders (Study, Exam, MingMing) page the same way:
 // resolve the requested id order once, fetch ONE disjoint batch of it, and
 // advance by the batch that was asked for. Keeping it here means a paging fix
 // cannot land in one skin and miss the other two.
@@ -6765,14 +6770,14 @@ async function fetchSessionQuestionBatch({ orderRef, source, offset, limit, setK
     return { order, batch, rows: await fetchRows(batch) };
 }
 
-const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionId, sessionTitle: sessionTitle, questionBankName: questionBankName, totalQuestions: totalQuestions, mode: mode, dbPath: dbPath, platform: platform, filters: filters, onHome: onHome, onNavigateToArticleMode: onNavigateToArticleMode, onSwitchAppearance: switchAppearance, currentAppearance: currentAppearance = "amboss", previewMode: previewMode = !1, previewQuestionId: previewQuestionId, resumeSessionId: resumeSessionId, recordQbankSession: recordQbankSession}) {
+const StudySessionScreen = j.memo(function({bankId: bankId, sessionId: sessionId, sessionTitle: sessionTitle, questionBankName: questionBankName, totalQuestions: totalQuestions, mode: mode, dbPath: dbPath, platform: platform, filters: filters, onHome: onHome, onNavigateToArticleMode: onNavigateToArticleMode, onSwitchAppearance: switchAppearance, currentAppearance: currentAppearance = Pk.STUDY, previewMode: previewMode = !1, previewQuestionId: previewQuestionId, resumeSessionId: resumeSessionId, recordQbankSession: recordQbankSession}) {
     const resolvedBankName = questionBankName || (bankId ? bankId.toString() : void 0);
     const progressKey = progressKeyFor(resolvedBankName, bankId);
     bankId && platform && ut.registerBankPlatform(bankId.toString(), platform);
     const questionContentRef = i.useRef(null), explanationNodesRef = i.useRef({}), {isMobile: isMobile} = ht({
         listenForResize: !0,
-        componentName: "AmbossQuizInterface"
-    }), {theme: theme} = pt(), themeTokens = vt(theme), ambossStylesCss = i.useMemo(() => `\n    .nowrap { white-space: nowrap; }\n    .scientific-name { font-style: italic; }\n    .wichtig { font-weight: 600; }\n    /* AMBOSS Key Info: .selected spans are hidden by default, shown with underline when Key Info is toggled */\n    .selected { text-decoration: none; }\n    .show-key-info .selected {\n      text-decoration: underline;\n      text-decoration-color: #0ea5e9;\n      text-decoration-thickness: 2px;\n      text-underline-offset: 3px;\n    }\n    .prose {\n      max-width: none !important;\n      color: ${themeTokens.contentText} !important;\n      font-family: 'Lato', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;\n      font-size: 16px;\n      line-height: 1.65;\n      -webkit-font-smoothing: antialiased;\n      -moz-osx-font-smoothing: grayscale;\n      text-rendering: optimizeLegibility;\n    }\n    .prose p { margin: 0.5em 0; line-height: 1.65; color: ${themeTokens.contentText} !important; font-weight: 400; font-size: inherit; }\n    .prose * { color: inherit !important; }\n    .prose img {\n      display: block; max-width: min(600px, 90vw); width: auto; height: auto; max-height: 500px;\n      margin: 1rem auto; image-rendering: -webkit-optimize-contrast; cursor: pointer;\n      border: 1px solid ${themeTokens.border}; border-radius: 8px;\n      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1); transition: all 0.2s ease; object-fit: contain;\n    }\n    /* Question images float right like AMBOSS - target both img and its wrapper */\n    .amboss-question-content img {\n      display: inline !important;\n      float: right !important;\n      max-width: min(280px, 40%) !important;\n      max-height: 280px !important;\n      margin: 0 0 1rem 1.5rem !important;\n      border-radius: 6px;\n      clear: right;\n    }\n    .amboss-question-content > div:has(> img),\n    .amboss-question-content > p:has(> img) {\n      float: right !important;\n      max-width: min(280px, 40%);\n      margin: 0 0 1rem 1.5rem;\n      display: block;\n    }\n    .amboss-question-content > div:has(> img) img,\n    .amboss-question-content > p:has(> img) img {\n      float: none !important;\n      max-width: 100% !important;\n      margin: 0 !important;\n    }\n    .amboss-question-content::after {\n      content: '';\n      display: table;\n      clear: both;\n    }\n    @media (max-width: 640px) {\n      .amboss-question-content img {\n        float: none !important;\n        display: block !important;\n        max-width: 100% !important;\n        margin: 1rem auto !important;\n      }\n      .amboss-question-content > div:has(> img),\n      .amboss-question-content > p:has(> img) {\n        float: none !important;\n        max-width: 100%;\n        margin: 1rem auto;\n      }\n    }\n    @media (max-width: 768px) { .prose img { max-width: 85vw; max-height: 400px; } }\n    .prose img:hover { box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15); border-color: ${themeTokens.border} !important; }\n    .explanation-content img,\n    .prose.explanation-content img,\n    .amboss-explanation-content img,\n    .amboss-explanation-content .prose img {\n      background: ${themeTokens.contentBg} !important;\n      padding: 4px !important;\n      max-width: 120px !important;\n      width: auto !important;\n      height: auto !important;\n      max-height: 150px !important;\n      margin: 0.5rem 0 !important;\n      border-radius: 6px !important;\n      border: 1px solid ${themeTokens.border} !important;\n      display: block !important;\n      box-shadow: none !important;\n    }\n    .explanation-content { display: block !important; opacity: 1 !important; visibility: visible !important; }\n    .explanation-content > div { display: block !important; }\n    .explanation-content p, .explanation-content div { color: ${themeTokens.contentText} !important; display: block !important; }\n    .explanation-inner > * { display: block !important; margin-bottom: 0.5rem; }\n    /* Remove underlines from medical terms inside explanations */\n    .explanation-content .medical-term,\n    .amboss-explanation-content .medical-term,\n    .explanation-content .prose u,\n    .amboss-explanation-content .prose u,\n    .explanation-content u,\n    .amboss-explanation-content u {\n      text-decoration: none !important;\n    }\n    .prose strong, .prose b, .prose .wichtig { font-weight: 700; color: ${themeTokens.contentText} !important; }\n    .prose em, .prose i { font-style: italic; }\n    .prose u { text-decoration: underline; text-decoration-color: currentColor; text-decoration-thickness: 1px; text-underline-offset: 2px; }\n    .prose sup { font-size: 0.75em; vertical-align: super; }\n    .prose sub { font-size: 0.75em; vertical-align: sub; }\n    .prose { overflow-x: auto; }\n    .prose table { width: 100%; border-collapse: collapse; margin: 1rem 0; background-color: ${themeTokens.contentBg}; display: block; overflow-x: auto; max-width: 100%; }\n    .prose th, .prose td {\n      border: 1px solid ${themeTokens.border}; padding: 0.5rem 0.75rem; text-align: left;\n      color: ${themeTokens.contentText} !important; background-color: ${themeTokens.contentBg};\n    }\n    .prose th { background-color: ${themeTokens.hoverBg} !important; font-weight: 600; color: ${themeTokens.contentText} !important; }\n    .prose tbody tr:hover { background-color: ${themeTokens.hoverBg}; }\n    .prose a[href="#"], .prose .show-hint, .prose div:has(> a[href="#"]) { display: none !important; }\n    .prose a { user-select: text; -webkit-user-select: text; -webkit-user-drag: none; }\n    .medical-term {\n      text-decoration: underline;\n      text-decoration-color: currentColor;\n      text-decoration-thickness: 1px;\n      text-underline-offset: 3px;\n      cursor: default;\n    }\n    .wichtig .medical-term, .medical-term.wichtig {\n      text-decoration: none;\n      font-weight: 600;\n    }\n    /* Smooth slide-down animation for explanation sections */\n    @keyframes ambossSlideDown {\n      from {\n        opacity: 0;\n        max-height: 0;\n        padding-top: 0;\n        padding-bottom: 0;\n      }\n      to {\n        opacity: 1;\n        max-height: 2000px;\n        padding-top: 1rem;\n        padding-bottom: 1rem;\n      }\n    }\n    .amboss-explanation-animate {\n      animation: ambossSlideDown 0.35s ease-out forwards;\n      overflow: hidden;\n    }\n    @keyframes ambossSlideUp {\n      from {\n        opacity: 1;\n        max-height: 2000px;\n      }\n      to {\n        opacity: 0;\n        max-height: 0;\n        padding-top: 0;\n        padding-bottom: 0;\n        margin-bottom: 0;\n      }\n    }\n    .amboss-explanation-close {\n      animation: ambossSlideUp 0.25s ease-in forwards;\n      overflow: hidden;\n    }\n  `, [ themeTokens ]), ambossImageStylesCss = i.useMemo(() => `\n  .amboss-question-content img,\n  .amboss-explanation-content img {\n    max-width: 60% !important; max-height: 350px; width: auto !important; height: auto !important;\n    display: block; margin: 1.5em auto; border-radius: 8px;\n    box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.15);\n    transition: transform 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), box-shadow 0.3s ease;\n    border: 3px solid ${themeTokens.accent || themeTokens.border};\n    cursor: zoom-in; background-color: ${themeTokens.contentBg}; padding: 4px; object-fit: contain;\n  }\n  .amboss-question-content img:hover, .amboss-explanation-content img:hover {\n    transform: scale(1.02); box-shadow: 0 20px 40px -12px rgba(0, 0, 0, 0.25);\n  }\n  @media (max-width: 768px) {\n    .amboss-question-content img, .amboss-explanation-content img {\n      max-width: 85vw !important; max-height: 400px; box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.1);\n    }\n  }\n  .amboss-question-content, .amboss-question-content *,\n  .amboss-explanation-content, .amboss-explanation-content * {\n    color: ${themeTokens.contentText} !important; -webkit-font-smoothing: antialiased;\n    -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; font-weight: 400;\n  }\n  .amboss-question-content strong, .amboss-explanation-content strong,\n  .amboss-question-content b, .amboss-explanation-content b { font-weight: 600 !important; }\n  .amboss-question-content table, .amboss-explanation-content table {\n    background-color: ${themeTokens.contentBg}; color: ${themeTokens.contentText}; border-collapse: collapse;\n  }\n  .amboss-question-content td, .amboss-question-content th,\n  .amboss-explanation-content td, .amboss-explanation-content th {\n    border: 1px solid ${themeTokens.border}; padding: 8px; color: ${themeTokens.contentText};\n    -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;\n  }\n  /* Highlight marks must override the wildcard color rule but preserve text weight */\n  .amboss-question-content mark[data-highlight],\n  .amboss-question-content mark,\n  .amboss-explanation-content mark[data-highlight],\n  .amboss-explanation-content mark,\n  .prose mark[data-highlight],\n  .prose mark {\n    color: #000000 !important;\n    font-weight: inherit !important;\n    text-shadow: none !important;\n    padding: 2px 0 !important;\n    border-radius: 2px !important;\n  }\n`, [ themeTokens ]), {user: user} = et(), userId = user?.id || "anonymous", {showMobileNav: showMobileNav, setShowMobileNav: setShowMobileNav} = useSwipeNavigation({
+        componentName: "StudyQuizInterface"
+    }), {theme: theme} = pt(), themeTokens = vt(theme), studyStylesCss = i.useMemo(() => `\n    .nowrap { white-space: nowrap; }\n    .scientific-name { font-style: italic; }\n    .wichtig { font-weight: 600; }\n    /* Study Key Info: .selected spans are hidden by default, shown with underline when Key Info is toggled */\n    .selected { text-decoration: none; }\n    .show-key-info .selected {\n      text-decoration: underline;\n      text-decoration-color: #0ea5e9;\n      text-decoration-thickness: 2px;\n      text-underline-offset: 3px;\n    }\n    .prose {\n      max-width: none !important;\n      color: ${themeTokens.contentText} !important;\n      font-family: 'Lato', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;\n      font-size: 16px;\n      line-height: 1.65;\n      -webkit-font-smoothing: antialiased;\n      -moz-osx-font-smoothing: grayscale;\n      text-rendering: optimizeLegibility;\n    }\n    .prose p { margin: 0.5em 0; line-height: 1.65; color: ${themeTokens.contentText} !important; font-weight: 400; font-size: inherit; }\n    .prose * { color: inherit !important; }\n    .prose img {\n      display: block; max-width: min(600px, 90vw); width: auto; height: auto; max-height: 500px;\n      margin: 1rem auto; image-rendering: -webkit-optimize-contrast; cursor: pointer;\n      border: 1px solid ${themeTokens.border}; border-radius: 8px;\n      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1); transition: all 0.2s ease; object-fit: contain;\n    }\n    /* Question images float right like Study - target both img and its wrapper */\n    .study-question-content img {\n      display: inline !important;\n      float: right !important;\n      max-width: min(280px, 40%) !important;\n      max-height: 280px !important;\n      margin: 0 0 1rem 1.5rem !important;\n      border-radius: 6px;\n      clear: right;\n    }\n    .study-question-content > div:has(> img),\n    .study-question-content > p:has(> img) {\n      float: right !important;\n      max-width: min(280px, 40%);\n      margin: 0 0 1rem 1.5rem;\n      display: block;\n    }\n    .study-question-content > div:has(> img) img,\n    .study-question-content > p:has(> img) img {\n      float: none !important;\n      max-width: 100% !important;\n      margin: 0 !important;\n    }\n    .study-question-content::after {\n      content: '';\n      display: table;\n      clear: both;\n    }\n    @media (max-width: 640px) {\n      .study-question-content img {\n        float: none !important;\n        display: block !important;\n        max-width: 100% !important;\n        margin: 1rem auto !important;\n      }\n      .study-question-content > div:has(> img),\n      .study-question-content > p:has(> img) {\n        float: none !important;\n        max-width: 100%;\n        margin: 1rem auto;\n      }\n    }\n    @media (max-width: 768px) { .prose img { max-width: 85vw; max-height: 400px; } }\n    .prose img:hover { box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15); border-color: ${themeTokens.border} !important; }\n    .explanation-content img,\n    .prose.explanation-content img,\n    .study-explanation-content img,\n    .study-explanation-content .prose img {\n      background: ${themeTokens.contentBg} !important;\n      padding: 4px !important;\n      max-width: 120px !important;\n      width: auto !important;\n      height: auto !important;\n      max-height: 150px !important;\n      margin: 0.5rem 0 !important;\n      border-radius: 6px !important;\n      border: 1px solid ${themeTokens.border} !important;\n      display: block !important;\n      box-shadow: none !important;\n    }\n    .explanation-content { display: block !important; opacity: 1 !important; visibility: visible !important; }\n    .explanation-content > div { display: block !important; }\n    .explanation-content p, .explanation-content div { color: ${themeTokens.contentText} !important; display: block !important; }\n    .explanation-inner > * { display: block !important; margin-bottom: 0.5rem; }\n    /* Remove underlines from medical terms inside explanations */\n    .explanation-content .medical-term,\n    .study-explanation-content .medical-term,\n    .explanation-content .prose u,\n    .study-explanation-content .prose u,\n    .explanation-content u,\n    .study-explanation-content u {\n      text-decoration: none !important;\n    }\n    .prose strong, .prose b, .prose .wichtig { font-weight: 700; color: ${themeTokens.contentText} !important; }\n    .prose em, .prose i { font-style: italic; }\n    .prose u { text-decoration: underline; text-decoration-color: currentColor; text-decoration-thickness: 1px; text-underline-offset: 2px; }\n    .prose sup { font-size: 0.75em; vertical-align: super; }\n    .prose sub { font-size: 0.75em; vertical-align: sub; }\n    .prose { overflow-x: auto; }\n    .prose table { width: 100%; border-collapse: collapse; margin: 1rem 0; background-color: ${themeTokens.contentBg}; display: block; overflow-x: auto; max-width: 100%; }\n    .prose th, .prose td {\n      border: 1px solid ${themeTokens.border}; padding: 0.5rem 0.75rem; text-align: left;\n      color: ${themeTokens.contentText} !important; background-color: ${themeTokens.contentBg};\n    }\n    .prose th { background-color: ${themeTokens.hoverBg} !important; font-weight: 600; color: ${themeTokens.contentText} !important; }\n    .prose tbody tr:hover { background-color: ${themeTokens.hoverBg}; }\n    .prose a[href="#"], .prose .show-hint, .prose div:has(> a[href="#"]) { display: none !important; }\n    .prose a { user-select: text; -webkit-user-select: text; -webkit-user-drag: none; }\n    .medical-term {\n      text-decoration: underline;\n      text-decoration-color: currentColor;\n      text-decoration-thickness: 1px;\n      text-underline-offset: 3px;\n      cursor: default;\n    }\n    .wichtig .medical-term, .medical-term.wichtig {\n      text-decoration: none;\n      font-weight: 600;\n    }\n    /* Smooth slide-down animation for explanation sections */\n    @keyframes studySlideDown {\n      from {\n        opacity: 0;\n        max-height: 0;\n        padding-top: 0;\n        padding-bottom: 0;\n      }\n      to {\n        opacity: 1;\n        max-height: 2000px;\n        padding-top: 1rem;\n        padding-bottom: 1rem;\n      }\n    }\n    .study-explanation-animate {\n      animation: studySlideDown 0.35s ease-out forwards;\n      overflow: hidden;\n    }\n    @keyframes studySlideUp {\n      from {\n        opacity: 1;\n        max-height: 2000px;\n      }\n      to {\n        opacity: 0;\n        max-height: 0;\n        padding-top: 0;\n        padding-bottom: 0;\n        margin-bottom: 0;\n      }\n    }\n    .study-explanation-close {\n      animation: studySlideUp 0.25s ease-in forwards;\n      overflow: hidden;\n    }\n  `, [ themeTokens ]), studyImageStylesCss = i.useMemo(() => `\n  .study-question-content img,\n  .study-explanation-content img {\n    max-width: 60% !important; max-height: 350px; width: auto !important; height: auto !important;\n    display: block; margin: 1.5em auto; border-radius: 8px;\n    box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.15);\n    transition: transform 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), box-shadow 0.3s ease;\n    border: 3px solid ${themeTokens.accent || themeTokens.border};\n    cursor: zoom-in; background-color: ${themeTokens.contentBg}; padding: 4px; object-fit: contain;\n  }\n  .study-question-content img:hover, .study-explanation-content img:hover {\n    transform: scale(1.02); box-shadow: 0 20px 40px -12px rgba(0, 0, 0, 0.25);\n  }\n  @media (max-width: 768px) {\n    .study-question-content img, .study-explanation-content img {\n      max-width: 85vw !important; max-height: 400px; box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.1);\n    }\n  }\n  .study-question-content, .study-question-content *,\n  .study-explanation-content, .study-explanation-content * {\n    color: ${themeTokens.contentText} !important; -webkit-font-smoothing: antialiased;\n    -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; font-weight: 400;\n  }\n  .study-question-content strong, .study-explanation-content strong,\n  .study-question-content b, .study-explanation-content b { font-weight: 600 !important; }\n  .study-question-content table, .study-explanation-content table {\n    background-color: ${themeTokens.contentBg}; color: ${themeTokens.contentText}; border-collapse: collapse;\n  }\n  .study-question-content td, .study-question-content th,\n  .study-explanation-content td, .study-explanation-content th {\n    border: 1px solid ${themeTokens.border}; padding: 8px; color: ${themeTokens.contentText};\n    -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;\n  }\n  /* Highlight marks must override the wildcard color rule but preserve text weight */\n  .study-question-content mark[data-highlight],\n  .study-question-content mark,\n  .study-explanation-content mark[data-highlight],\n  .study-explanation-content mark,\n  .prose mark[data-highlight],\n  .prose mark {\n    color: #000000 !important;\n    font-weight: inherit !important;\n    text-shadow: none !important;\n    padding: 2px 0 !important;\n    border-radius: 2px !important;\n  }\n`, [ themeTokens ]), {user: user} = et(), userId = user?.id || "anonymous", {showMobileNav: showMobileNav, setShowMobileNav: setShowMobileNav} = useSwipeNavigation({
         edge: "left",
         enabled: isMobile
     }), [currentQuestionIndex, setCurrentQuestionIndex] = i.useState(0), [questions, setQuestions] = i.useState([]), [answersByQuestionId, setAnswersByQuestionId] = i.useState({}), [selectedAnswerByIndex, setSelectedAnswerByIndex] = i.useState({}), [markedQuestionIndexes, setMarkedQuestionIndexes] = i.useState(new Set), [answeredByIndex, setAnsweredByIndex] = i.useState({}), [sessionSeconds, setSessionSeconds] = i.useState(0), [questionSeconds, setQuestionSeconds] = i.useState(0), totalTimeRef = i.useRef(0), questionTimeRef = i.useRef(0), [timeSpentByIndex, setTimeSpentByIndex] = i.useState({}), timeSpentSnapshotRef = i.useRef({}), answeredFlagRef = i.useRef(!1), [isTimerPaused, setIsTimerPaused] = i.useState(!1), [showResults, setShowResults] = i.useState(!1), [finalTotalTime, setFinalTotalTime] = i.useState(0), [sessionScoreResult, setSessionScoreResult] = i.useState(void 0), [showAttendingTip, setShowAttendingTip] = i.useState(!1), [showKeyInfo, setShowKeyInfo] = i.useState(!1), [hintUsedIndexes, setHintUsedIndexes] = i.useState(new Set), [clickedImageSrc, setClickedImageSrc] = i.useState(null), [clickedVideoName, setClickedVideoName] = i.useState(void 0), [revealedExplanationIds, setRevealedExplanationIds] = i.useState(new Set), [struckAnswerIds, setStruckAnswerIds] = i.useState(new Set), [visitedQuestionIndexes, setVisitedQuestionIndexes] = i.useState(new Set([ 0 ])), [isLabValuesOpen, setIsLabValuesOpen] = i.useState(!1), [labValuesFilterLegacy, setLabValuesFilterLegacy] = i.useState("serum"), [isResuming, setIsResuming] = i.useState(!!resumeSessionId || !!readTransientCache(sessionId)), [activeSessionId, setActiveSessionId] = i.useState(null), [isEndBlockModalOpen, setIsEndBlockModalOpen] = i.useState(!1), [isAttendingTipClosing, setIsAttendingTipClosing] = i.useState(!1), [isReviewMode, setIsReviewMode] = i.useState(!1), [reviewQueue, setReviewQueue] = i.useState([]), [reviewPosition, setReviewPosition] = i.useState(0), [isNavigatorCollapsed, setIsNavigatorCollapsed] = i.useState(!1), [mediaGalleryItems, setMediaGalleryItems] = i.useState([]), [mediaGalleryIndex, setMediaGalleryIndex] = i.useState(0), [mediaViewedIndexes, setMediaViewedIndexes] = i.useState(new Set), [attendingImage] = i.useState(() => {
@@ -6867,7 +6872,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
         }), transientRestoredRef.current = !0, transientStateRef.current = null, removeTransientCache(sessionId), setIsResuming(!1);
         const questionTime = (payload.questionTimes || {})[payload.currentQuestionIndex] || 0;
         setQuestionSeconds(questionTime), questionTimeRef.current = questionTime, answeredFlagRef.current = !!(payload.showResults || {})[payload.currentQuestionIndex], 
-        it.success(`Switched to Amboss style — question ${payload.currentQuestionIndex + 1}`);
+        it.success(`Switched to Study style — question ${payload.currentQuestionIndex + 1}`);
     }, [ questions ]);
     const sessionStartedRef = i.useRef(!1);
     i.useEffect(() => {
@@ -6905,7 +6910,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                     }
                 } catch (s) {
                     at.error("Failed to initialize session", {
-                        platform: "amboss",
+                        platform: Pv.STUDY_QBANK,
                         error: s
                     }), sessionStartedRef.current = !1;
                 }
@@ -6955,7 +6960,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                 if (t && t.length > 0 && e.rangeCount > 0) {
                     const s = e.getRangeAt(0), r = s.commonAncestorContainer, a = r.nodeType === Node.TEXT_NODE ? r.parentElement : r;
                     if (!a) return;
-                    const n = ".prose, .explanation-content, .amboss-question-content, .amboss-explanation-content, .mm-ai-markdown", o = a.closest(n) || a.querySelector(n), i = s.startContainer.nodeType === Node.TEXT_NODE ? s.startContainer.parentElement : s.startContainer, l = i?.closest(n);
+                    const n = ".prose, .explanation-content, .study-question-content, .study-explanation-content, .mm-ai-markdown", o = a.closest(n) || a.querySelector(n), i = s.startContainer.nodeType === Node.TEXT_NODE ? s.startContainer.parentElement : s.startContainer, l = i?.closest(n);
                     if (o && l) {
                         const e = s.getBoundingClientRect();
                         setSelectedText(t);
@@ -6973,7 +6978,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                 if (!t || 0 === t.length || !e?.rangeCount) return;
                 const s = e.getRangeAt(0), r = s.commonAncestorContainer, a = r.nodeType === Node.TEXT_NODE ? r.parentElement : r;
                 if (!a) return;
-                const n = ".prose, .explanation-content, .amboss-question-content, .amboss-explanation-content, .mm-ai-markdown", o = a.closest(n) || a.querySelector(n), i = s.startContainer.nodeType === Node.TEXT_NODE ? s.startContainer.parentElement : s.startContainer, l = i?.closest(n);
+                const n = ".prose, .explanation-content, .study-question-content, .study-explanation-content, .mm-ai-markdown", o = a.closest(n) || a.querySelector(n), i = s.startContainer.nodeType === Node.TEXT_NODE ? s.startContainer.parentElement : s.startContainer, l = i?.closest(n);
                 o && l && (applyHighlight(uiPreferencesRef.current.defaultHighlighter), e.removeAllRanges(), setSelectionToolbarVisible(!1));
             }, 10);
         };
@@ -7563,7 +7568,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                     const e = currentAnswerOptions.find(e => e.id === t), l = e?.answer_key || e?.label || t, c = a.answer_key || a.label;
                     It.recordAnswer(activeSessionId, r.id.toString(), l, c, s, !1, n, !1, o, i).catch(e => {
                         at.error("Failed to record answer to the session service", {
-                            platform: "amboss",
+                            platform: Pv.STUDY_QBANK,
                             questionId: r.id,
                             error: e
                         });
@@ -7838,7 +7843,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
             }
             if ("MARK" === t.tagName || t.closest('mark[data-highlight="true"]')) return void e.preventDefault();
             const s = "A" === t.tagName ? t : t.closest("a");
-            s && s.closest(".prose, .explanation-content, .amboss-question-content, .amboss-explanation-content") && (e.preventDefault(), 
+            s && s.closest(".prose, .explanation-content, .study-question-content, .study-explanation-content") && (e.preventDefault(), 
             e.stopPropagation());
         }, t = questionContentRef.current || document.body;
         return t.addEventListener("click", e, !0), () => {
@@ -7935,7 +7940,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                 });
                 it.dismiss("article-open"), setLibraryArticleConfig(r), setLibraryArticleDocId(n), setIsLibraryArticleOpen(!0);
             } catch (s) {
-                at.error("Failed to open study recommendation article", s, "AmbossQuizInterface"), 
+                at.error("Failed to open study recommendation article", s, "StudyQuizInterface"), 
                 it.error("Failed to open article", {
                     id: "article-open",
                     description: "An error occurred while trying to open the article.",
@@ -8086,7 +8091,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                 }) ]
             }) ]
         }), s.jsx("style", {
-            children: ambossStylesCss
+            children: studyStylesCss
         }), s.jsxs("div", {
             className: "flex flex-col h-[100dvh] overflow-hidden " + (isReviewMode ? "pt-10" : ""),
             style: {
@@ -8379,7 +8384,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                                     }) ]
                                 }) ]
                             }), s.jsx("style", {
-                                children: ambossImageStylesCss
+                                children: studyImageStylesCss
                             }), hintUsedIndexes.has(currentQuestionIndex) && s.jsx("div", {
                                 className: "flex items-center gap-2 mb-3",
                                 children: s.jsxs("div", {
@@ -8421,7 +8426,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                                                 children: s.jsx(SafeHtml, {
                                                     html: a,
                                                     sanitizeLevel: "MEDICAL",
-                                                    className: "amboss-question-content prose prose-sm max-w-none select-text" + (showKeyInfo ? " show-key-info" : ""),
+                                                    className: "study-question-content prose prose-sm max-w-none select-text" + (showKeyInfo ? " show-key-info" : ""),
                                                     style: {
                                                         fontSize: `${uiPreferences.fontSize}px`,
                                                         lineHeight: "1.65",
@@ -8598,7 +8603,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                                             const s = new Set(e), r = !s.has(currentQuestionIndex);
                                             return s.has(currentQuestionIndex) ? s.delete(currentQuestionIndex) : s.add(currentQuestionIndex), activeSessionId && t && It.toggleMark(activeSessionId, t.id.toString(), r).catch(e => {
                                                 at.error("Failed to toggle mark in the session service", {
-                                                    platform: "amboss",
+                                                    platform: Pv.STUDY_QBANK,
                                                     questionId: questions[currentQuestionIndex].id,
                                                     error: e
                                                 });
@@ -8753,7 +8758,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                                 children: [ s.jsx("style", {
                                     children: `\n                    .attending-tip-container,\n                    .attending-tip-container *,\n                    .attending-tip-container p,\n                    .attending-tip-container div,\n                    .attending-tip-container span,\n                    .attending-tip-container a,\n                    .attending-tip-container em,\n                    .attending-tip-container strong {\n                      color: ${themeTokens.text} !important;\n                      background-color: transparent !important;\n                    }\n                  `
                                 }), s.jsx("div", {
-                                    className: "mb-6 p-4 rounded-lg border " + (isAttendingTipClosing ? "amboss-explanation-close" : "amboss-explanation-animate"),
+                                    className: "mb-6 p-4 rounded-lg border " + (isAttendingTipClosing ? "study-explanation-close" : "study-explanation-animate"),
                                     style: {
                                         backgroundColor: themeTokens.hoverBg,
                                         borderColor: themeTokens.border
@@ -8942,7 +8947,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                                             ref: t => {
                                                 explanationNodesRef.current[e.id] = t;
                                             },
-                                            className: "amboss-explanation-content amboss-explanation-animate explanation-content px-4 py-3 prose prose-sm max-w-none select-text border-t",
+                                            className: "study-explanation-content study-explanation-animate explanation-content px-4 py-3 prose prose-sm max-w-none select-text border-t",
                                             style: {
                                                 fontSize: `${uiPreferences.fontSize}px`,
                                                 lineHeight: "1.65",
@@ -8961,7 +8966,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                                             children: s.jsx(SafeHtml, {
                                                 html: processQuestionImageHtml(c || ""),
                                                 sanitizeLevel: "MEDICAL",
-                                                className: "amboss-explanation-content explanation-inner",
+                                                className: "study-explanation-content explanation-inner",
                                                 style: {
                                                     display: "block",
                                                     width: "100%"
@@ -8988,7 +8993,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                                 explanation: currentQuestion?.explanation ? s.jsx(SafeHtml, {
                                     html: processQuestionImageHtml(currentQuestion.explanation || ""),
                                     sanitizeLevel: "MEDICAL",
-                                    className: "amboss-explanation-content explanation-inner prose prose-sm max-w-none select-text",
+                                    className: "study-explanation-content explanation-inner prose prose-sm max-w-none select-text",
                                     style: {
                                         fontSize: `${uiPreferences.fontSize}px`,
                                         lineHeight: "1.65",
@@ -9026,7 +9031,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                                 }), s.jsx(SafeHtml, {
                                     html: processQuestionImageHtml(currentQuestion.explanation || ""),
                                     sanitizeLevel: "MEDICAL",
-                                    className: "amboss-explanation-content explanation-inner prose prose-sm max-w-none select-text",
+                                    className: "study-explanation-content explanation-inner prose prose-sm max-w-none select-text",
                                     style: {
                                         fontSize: `${uiPreferences.fontSize}px`,
                                         lineHeight: "1.65",
@@ -9327,7 +9332,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                             const e = a?.answer_key || a?.label || "";
                             It.recordAnswer(activeSessionId, t.id.toString(), "", e, s[r] || 0, !1, !1, !0, n, o).catch(e => {
                                 at.error("Failed to record omitted answer to the session service", {
-                                    platform: "amboss",
+                                    platform: Pv.STUDY_QBANK,
                                     questionId: t.id,
                                     error: e
                                 });
@@ -9338,7 +9343,7 @@ const AmbossSessionScreen = j.memo(function({bankId: bankId, sessionId: sessionI
                     await It.completeSession(activeSessionId, t);
                 } catch (r) {
                     at.error("Failed to complete session", {
-                        platform: "amboss",
+                        platform: Pv.STUDY_QBANK,
                         sessionId: activeSessionId,
                         error: r
                     });
@@ -11389,7 +11394,7 @@ function LabValuesModal({onClose: e}) {
     const filteredLabs = displayTab ? (isSearching ? displayTab.labs : filterLabs(displayTab.labs, searchQuery)) : [];
     return s.jsx("div", {
         className: "fixed inset-0 flex items-center justify-center p-4 pointer-events-none",
-        "data-mm-lab-values-modal": "nbme-tabs",
+        "data-mm-lab-values-modal": "reference-tabs",
         "data-mm-drag-backdrop": "true",
         style: {
             backgroundColor: "transparent",
@@ -13686,7 +13691,7 @@ function MarkFlagIcon({size: e = 16, className: t, style: r, color: a = "#e53e3e
     });
 }
 
-function NbmePreviousIcon({size: e = 22, className: t, style: r, color: a = "currentColor"}) {
+function ExamPreviousIcon({size: e = 22, className: t, style: r, color: a = "currentColor"}) {
     return s.jsxs("svg", {
         width: e,
         height: e,
@@ -13712,7 +13717,7 @@ function NbmePreviousIcon({size: e = 22, className: t, style: r, color: a = "cur
     });
 }
 
-function NbmeNextIcon({size: e = 22, className: t, style: r, color: a = "currentColor"}) {
+function ExamNextIcon({size: e = 22, className: t, style: r, color: a = "currentColor"}) {
     return s.jsxs("svg", {
         width: e,
         height: e,
@@ -13949,7 +13954,7 @@ function CalculatorIcon({size: e = 20, className: t, style: r, color: a = "curre
     });
 }
 
-function NbmeImagesIcon({size: e = 20, className: t, style: r, color: a = "currentColor"}) {
+function ExamImagesIcon({size: e = 20, className: t, style: r, color: a = "currentColor"}) {
     return s.jsxs("svg", {
         width: e,
         height: e,
@@ -13983,7 +13988,7 @@ function NbmeImagesIcon({size: e = 20, className: t, style: r, color: a = "curre
     });
 }
 
-function NbmeSettingsIcon({size: e = 20, className: t, style: r, color: a = "currentColor"}) {
+function ExamSettingsIcon({size: e = 20, className: t, style: r, color: a = "currentColor"}) {
     return s.jsxs("svg", {
         width: e,
         height: e,
@@ -14310,13 +14315,13 @@ function SeenMarkerIcon({size: e = 10, className: t, style: r, color: a = "curre
     });
 }
 
-// ---- NBME Bottom Bar & Timer ----
+// ---- Exam Bottom Bar & Timer ----
 function BlockTimerDisplay({timeElapsed: timeElapsed, isPaused: isPaused, showTimer: showTimer, onPause: onPause, onEndBlock: onEndBlock, onHome: onHome, onNotebookClick: onNotebookClick, onFlashcardClick: onFlashcardClick, onMedicalLibraryClick: onMedicalLibraryClick}) {
     return s.jsxs("div", {
         className: "flex items-center justify-between h-[40px] sm:h-[48px] px-2 sm:px-4 select-none shrink-0",
         style: {
-            backgroundColor: "var(--nbme-bottom-bar-bg)",
-            color: "var(--nbme-bottom-bar-fg)"
+            backgroundColor: "var(--exam-bottom-bar-bg)",
+            color: "var(--exam-bottom-bar-fg)"
         },
         children: [ s.jsxs("div", {
             className: "flex items-center gap-3",
@@ -14346,31 +14351,31 @@ function BlockTimerDisplay({timeElapsed: timeElapsed, isPaused: isPaused, showTi
             }) ]
         }), s.jsxs("div", {
             className: "flex items-center",
-            children: [ onMedicalLibraryClick && s.jsx(NbmeToolButton, {
+            children: [ onMedicalLibraryClick && s.jsx(ExamBottomBarToolButton, {
                 icon: s.jsx(_a, {
                     size: 20
                 }),
                 label: "Medical Library",
                 onClick: onMedicalLibraryClick
-            }), s.jsx(NbmeToolButton, {
+            }), s.jsx(ExamBottomBarToolButton, {
                 icon: s.jsx(NotebookIcon, {
                     size: 20
                 }),
                 label: "Take note",
                 onClick: onNotebookClick
-            }), s.jsx(NbmeToolButton, {
+            }), s.jsx(ExamBottomBarToolButton, {
                 icon: s.jsx(FlashcardsIcon, {
                     size: 20
                 }),
                 label: "Flashcards",
                 onClick: onFlashcardClick
-            }), onHome && s.jsx(NbmeToolButton, {
+            }), onHome && s.jsx(ExamBottomBarToolButton, {
                 icon: s.jsx(BackHomeIcon, {
                     size: 20
                 }),
                 label: "Back",
                 onClick: onHome
-            }), onEndBlock && s.jsx(NbmeToolButton, {
+            }), onEndBlock && s.jsx(ExamBottomBarToolButton, {
                 icon: s.jsx(EndBlockIcon, {
                     size: 20
                 }),
@@ -14381,12 +14386,12 @@ function BlockTimerDisplay({timeElapsed: timeElapsed, isPaused: isPaused, showTi
     });
 }
 
-function NbmeToolButton({icon: e, label: t, onClick: r}) {
+function ExamBottomBarToolButton({icon: e, label: t, onClick: r}) {
     return s.jsxs("button", {
         onClick: r,
         className: "flex flex-col items-center justify-center px-1.5 sm:px-3 py-1 rounded min-w-[40px] sm:min-w-[64px] transition-colors",
         style: {
-            color: "var(--nbme-bottom-bar-fg)"
+            color: "var(--exam-bottom-bar-fg)"
         },
         onMouseEnter: e => {
             e.currentTarget.style.backgroundColor = "rgba(255,255,255,0.1)";
@@ -14528,12 +14533,12 @@ function AudioPlayerButton({audioFiles: audioFiles, resourceId: resourceId, labe
     });
 }
 
-function NbmeExplanationPanel({explanation: explanation, isHtml: isHtml = !0, selectedAnswer: selectedAnswer, correctAnswer: correctAnswer, audioFiles: audioFiles = [], resourceId: resourceId, choiceExplanations: choiceExplanations, educationalObjective: educationalObjective, discipline: discipline, system: system, topic: topic, references: references = [], bankId: bankId, questionId: questionId, submitted: submitted, aiContent: aiContent, activeTab: activeTab, onTabChange: onTabChange, aiActions: aiActions, showQuestionStats: showQuestionStats = !0, panePercent: panePercent}) {
+function ExamExplanationPanel({explanation: explanation, isHtml: isHtml = !0, selectedAnswer: selectedAnswer, correctAnswer: correctAnswer, audioFiles: audioFiles = [], resourceId: resourceId, choiceExplanations: choiceExplanations, educationalObjective: educationalObjective, discipline: discipline, system: system, topic: topic, references: references = [], bankId: bankId, questionId: questionId, submitted: submitted, aiContent: aiContent, activeTab: activeTab, onTabChange: onTabChange, aiActions: aiActions, showQuestionStats: showQuestionStats = !0, panePercent: panePercent}) {
     return s.jsxs("div", {
         className: aiContent ? "flex-1 flex flex-col min-h-0 overflow-hidden border-l" : "flex-1 overflow-auto border-l",
         style: {
-            backgroundColor: "var(--nbme-bg)",
-            borderColor: "var(--nbme-border)",
+            backgroundColor: "var(--exam-bg)",
+            borderColor: "var(--exam-border)",
             userSelect: "text",
             ..."number" == typeof panePercent ? {
                 flex: `1 1 ${panePercent}%`,
@@ -14544,7 +14549,7 @@ function NbmeExplanationPanel({explanation: explanation, isHtml: isHtml = !0, se
             const explanationBody = s.jsxs("div", {
             className: "py-6 leading-relaxed",
             style: {
-                color: "var(--nbme-content-text)",
+                color: "var(--exam-content-text)",
                 userSelect: "text",
                 // Inside the explanation tabs the pane owns the one content
                 // pad; the plain fallback keeps the original 24px gutter.
@@ -14555,9 +14560,9 @@ function NbmeExplanationPanel({explanation: explanation, isHtml: isHtml = !0, se
                 children: isHtml ? s.jsx(SafeHtml, {
                     html: explanation,
                     sanitizeLevel: "MEDICAL",
-                    className: "nbme-explanation-content",
+                    className: "exam-explanation-content",
                     style: {
-                        color: "var(--nbme-content-text)",
+                        color: "var(--exam-content-text)",
                         backgroundColor: "transparent",
                         userSelect: "text"
                     }
@@ -14582,7 +14587,7 @@ function NbmeExplanationPanel({explanation: explanation, isHtml: isHtml = !0, se
                 children: [ s.jsx("p", {
                     className: "font-bold mb-1",
                     style: {
-                        color: "var(--nbme-fg)"
+                        color: "var(--exam-fg)"
                     },
                     children: "Educational objective:"
                 }), s.jsx("p", {
@@ -14593,8 +14598,8 @@ function NbmeExplanationPanel({explanation: explanation, isHtml: isHtml = !0, se
                 children: [ s.jsx("h3", {
                     className: "text-sm font-bold border-b-2 mb-2",
                     style: {
-                        borderColor: "var(--nbme-primary)",
-                        color: "var(--nbme-fg)"
+                        borderColor: "var(--exam-primary)",
+                        color: "var(--exam-fg)"
                     },
                     children: "References"
                 }), s.jsx("div", {
@@ -14622,15 +14627,15 @@ function NbmeExplanationPanel({explanation: explanation, isHtml: isHtml = !0, se
                 className: "w-full mt-4 text-sm",
                 style: {
                     borderCollapse: "collapse",
-                    color: "var(--nbme-content-text)"
+                    color: "var(--exam-content-text)"
                 },
                 children: s.jsxs("tbody", {
                     children: [ discipline && s.jsxs("tr", {
                         children: [ s.jsx("td", {
                             className: "px-3 py-2 font-normal",
                             style: {
-                                borderTop: "1px solid var(--nbme-border)",
-                                borderBottom: "1px solid var(--nbme-border)",
+                                borderTop: "1px solid var(--exam-border)",
+                                borderBottom: "1px solid var(--exam-border)",
                                 width: "120px",
                                 opacity: .7
                             },
@@ -14638,8 +14643,8 @@ function NbmeExplanationPanel({explanation: explanation, isHtml: isHtml = !0, se
                         }), s.jsx("td", {
                             className: "px-3 py-2",
                             style: {
-                                borderTop: "1px solid var(--nbme-border)",
-                                borderBottom: "1px solid var(--nbme-border)"
+                                borderTop: "1px solid var(--exam-border)",
+                                borderBottom: "1px solid var(--exam-border)"
                             },
                             children: discipline
                         }) ]
@@ -14647,7 +14652,7 @@ function NbmeExplanationPanel({explanation: explanation, isHtml: isHtml = !0, se
                         children: [ s.jsx("td", {
                             className: "px-3 py-2 font-normal",
                             style: {
-                                borderBottom: "1px solid var(--nbme-border)",
+                                borderBottom: "1px solid var(--exam-border)",
                                 width: "120px",
                                 opacity: .7
                             },
@@ -14655,7 +14660,7 @@ function NbmeExplanationPanel({explanation: explanation, isHtml: isHtml = !0, se
                         }), s.jsx("td", {
                             className: "px-3 py-2",
                             style: {
-                                borderBottom: "1px solid var(--nbme-border)"
+                                borderBottom: "1px solid var(--exam-border)"
                             },
                             children: system
                         }) ]
@@ -14663,7 +14668,7 @@ function NbmeExplanationPanel({explanation: explanation, isHtml: isHtml = !0, se
                         children: [ s.jsx("td", {
                             className: "px-3 py-2 font-normal",
                             style: {
-                                borderBottom: "1px solid var(--nbme-border)",
+                                borderBottom: "1px solid var(--exam-border)",
                                 width: "120px",
                                 opacity: .7
                             },
@@ -14671,7 +14676,7 @@ function NbmeExplanationPanel({explanation: explanation, isHtml: isHtml = !0, se
                         }), s.jsx("td", {
                             className: "px-3 py-2",
                             style: {
-                                borderBottom: "1px solid var(--nbme-border)"
+                                borderBottom: "1px solid var(--exam-border)"
                             },
                             children: topic
                         }) ]
@@ -14679,8 +14684,8 @@ function NbmeExplanationPanel({explanation: explanation, isHtml: isHtml = !0, se
                         bankId: bankId,
                         questionId: questionId,
                         submitted: submitted,
-                        textColor: "var(--nbme-content-text)",
-                        borderColor: "var(--nbme-border)",
+                        textColor: "var(--exam-content-text)",
+                        borderColor: "var(--exam-border)",
                         variant: "tableRows"
                     }) ]
                 })
@@ -14688,15 +14693,15 @@ function NbmeExplanationPanel({explanation: explanation, isHtml: isHtml = !0, se
                 className: "w-full mt-4 text-sm",
                 style: {
                     borderCollapse: "collapse",
-                    color: "var(--nbme-content-text)"
+                    color: "var(--exam-content-text)"
                 },
                 children: s.jsx("tbody", {
                     children: s.jsx(QuestionAttemptStats, {
                         bankId: bankId,
                         questionId: questionId,
                         submitted: submitted,
-                        textColor: "var(--nbme-content-text)",
-                        borderColor: "var(--nbme-border)",
+                        textColor: "var(--exam-content-text)",
+                        borderColor: "var(--exam-border)",
                         variant: "tableRows"
                     })
                 })
@@ -14717,8 +14722,8 @@ function NbmeExplanationPanel({explanation: explanation, isHtml: isHtml = !0, se
                     children: s.jsx("div", {
                         className: "py-2 text-sm font-bold border-b-2",
                         style: {
-                            borderColor: "var(--nbme-primary)",
-                            color: "var(--nbme-fg)"
+                            borderColor: "var(--exam-primary)",
+                            color: "var(--exam-fg)"
                         },
                         children: "Explanation"
                     })
@@ -14734,7 +14739,7 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
         ref: scrollContainerRef,
         className: "flex-1 overflow-auto p-4 sm:p-6 lg:p-8 min-w-0",
         style: {
-            backgroundColor: "var(--nbme-bg)",
+            backgroundColor: "var(--exam-bg)",
             fontSize: `${fontSize}px`,
             userSelect: "text",
             ..."number" == typeof panePercent ? {
@@ -14748,7 +14753,7 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                 ref: questionTextRef,
                 className: "leading-[1.6] mb-6",
                 style: {
-                    color: "var(--nbme-content-text)",
+                    color: "var(--exam-content-text)",
                     userSelect: "text",
                     fontFamily: '"Helvetica Neue", Helvetica, Arial, sans-serif',
                     letterSpacing: "0.01em"
@@ -14756,9 +14761,9 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                 children: s.jsx(SafeHtml, {
                     html: questionText,
                     sanitizeLevel: "MEDICAL",
-                    className: "nbme-question-content",
+                    className: "exam-question-content",
                     style: {
-                        color: "var(--nbme-content-text)",
+                        color: "var(--exam-content-text)",
                         backgroundColor: "transparent",
                         display: "block",
                         minHeight: "50px"
@@ -14792,10 +14797,10 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                     onRetry: aiOverview.onToggle
                 }) ]
             }), s.jsx("div", {
-                className: "nbme-answer-choices border rounded mb-6 w-full sm:max-w-[600px]",
+                className: "exam-answer-choices border rounded mb-6 w-full sm:max-w-[600px]",
                 style: {
-                    borderColor: "var(--nbme-question-border)",
-                    backgroundColor: "var(--nbme-bg)",
+                    borderColor: "var(--exam-question-border)",
+                    backgroundColor: "var(--exam-bg)",
                     fontFamily: '"Helvetica Neue", Helvetica, Arial, sans-serif',
                     userSelect: "text"
                 },
@@ -14804,15 +14809,15 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                     return s.jsxs("label", {
                         className: "group flex items-start gap-3 px-4 py-2.5 border-b last:border-b-0 transition-colors",
                         style: {
-                            borderColor: "var(--nbme-question-border)",
+                            borderColor: "var(--exam-question-border)",
                             cursor: isAnswerLocked ? "default" : "pointer",
-                            backgroundColor: showAnswerFeedback ? n ? "var(--nbme-correct-bg)" : t && !n ? "var(--nbme-incorrect-bg)" : "transparent" : t ? "var(--nbme-selected-bg)" : "transparent"
+                            backgroundColor: showAnswerFeedback ? n ? "var(--exam-correct-bg)" : t && !n ? "var(--exam-incorrect-bg)" : "transparent" : t ? "var(--exam-selected-bg)" : "transparent"
                         },
                         onMouseEnter: e => {
-                            isAnswerLocked || showAnswerFeedback || (e.currentTarget.style.backgroundColor = "var(--nbme-hover-bg)");
+                            isAnswerLocked || showAnswerFeedback || (e.currentTarget.style.backgroundColor = "var(--exam-hover-bg)");
                         },
                         onMouseLeave: e => {
-                            isAnswerLocked || showAnswerFeedback || (e.currentTarget.style.backgroundColor = t ? "var(--nbme-selected-bg)" : "transparent");
+                            isAnswerLocked || showAnswerFeedback || (e.currentTarget.style.backgroundColor = t ? "var(--exam-selected-bg)" : "transparent");
                         },
                         onContextMenu: t => {
                             !isAnswerLocked && onToggleElimination && (t.preventDefault(), onToggleElimination(e.key));
@@ -14822,28 +14827,28 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                             children: [ t && !n && s.jsx(C, {
                                 size: 18,
                                 style: {
-                                    color: "var(--nbme-incorrect)"
+                                    color: "var(--exam-incorrect)"
                                 }
                             }), n && s.jsx(fe, {
                                 size: 18,
                                 style: {
-                                    color: "var(--nbme-correct)"
+                                    color: "var(--exam-correct)"
                                 }
                             }), !t && !n && s.jsx("span", {
                                 className: "w-[18px]"
                             }), s.jsx("input", {
                                 type: "radio",
-                                name: "nbme-answer",
+                                name: "exam-answer",
                                 checked: t,
                                 disabled: !0,
                                 className: "w-5 h-5",
                                 style: {
-                                    accentColor: n ? "var(--nbme-correct)" : "var(--nbme-primary)"
+                                    accentColor: n ? "var(--exam-correct)" : "var(--exam-primary)"
                                 }
                             }) ]
                         }) : s.jsx("input", {
                             type: "radio",
-                            name: "nbme-answer",
+                            name: "exam-answer",
                             checked: t,
                             // An instant-selection exam records the click itself (it may
                             // clear the answer by picking it again); a radio never fires
@@ -14854,19 +14859,19 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                             disabled: isAnswerLocked,
                             className: "w-5 h-5 shrink-0",
                             style: {
-                                accentColor: "var(--nbme-primary)"
+                                accentColor: "var(--exam-primary)"
                             }
                         }), s.jsx("span", {
                             className: "font-medium mr-1 shrink-0",
                             style: {
-                                color: "var(--nbme-content-text)",
+                                color: "var(--exam-content-text)",
                                 textDecoration: o && !isAnswerLocked ? "line-through" : "none",
                                 opacity: o && !isAnswerLocked ? .4 : 1
                             },
                             children: e.label
                         }), s.jsx("span", {
                             style: {
-                                color: "var(--nbme-content-text)",
+                                color: "var(--exam-content-text)",
                                 flex: 1,
                                 minWidth: 0,
                                 overflowWrap: "anywhere",
@@ -14877,12 +14882,12 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                                 html: e.text,
                                 sanitizeLevel: "MEDICAL",
                                 tag: "span",
-                                className: "nbme-answer-content inline"
+                                className: "exam-answer-content inline"
                             })
                         }), showAnswerFeedback && "number" == typeof e.answerPercent && e.answerPercent > 0 && s.jsxs("span", {
                             className: "text-sm tabular-nums shrink-0 self-center",
                             style: {
-                                color: "var(--nbme-muted-fg)",
+                                color: "var(--exam-muted-fg)",
                                 marginLeft: "8px",
                                 minWidth: "36px",
                                 textAlign: "right"
@@ -14894,7 +14899,7 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                             },
                             className: "ml-2 p-0.5 transition-opacity focus:outline-none shrink-0 self-center opacity-40 hover:opacity-100",
                             style: {
-                                color: o ? "var(--nbme-incorrect, #ef4444)" : "var(--nbme-muted-fg)",
+                                color: o ? "var(--exam-incorrect, #ef4444)" : "var(--exam-muted-fg)",
                                 lineHeight: 0,
                                 opacity: o ? 1 : void 0
                             },
@@ -14910,7 +14915,7 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                 ref: answerReportRef,
                 className: "border rounded-sm p-4 max-w-[500px]",
                 style: {
-                    borderColor: "var(--nbme-border)"
+                    borderColor: "var(--exam-border)"
                 },
                 children: s.jsxs("div", {
                     className: "flex flex-wrap items-center gap-x-6 gap-y-3",
@@ -14919,18 +14924,18 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                         children: [ s.jsx("span", {
                             className: "text-lg font-bold",
                             style: {
-                                color: isCorrectAnswerSelected ? "var(--nbme-correct)" : "var(--nbme-incorrect)"
+                                color: isCorrectAnswerSelected ? "var(--exam-correct)" : "var(--exam-incorrect)"
                             },
                             children: isCorrectAnswerSelected ? "Correct" : "Incorrect"
                         }), !isCorrectAnswerSelected && correctAnswer && s.jsxs("div", {
                             className: "text-sm",
                             style: {
-                                color: "var(--nbme-muted-fg)"
+                                color: "var(--exam-muted-fg)"
                             },
                             children: [ "Correct answer", s.jsx("br", {}), s.jsx("span", {
                                 className: "font-medium",
                                 style: {
-                                    color: "var(--nbme-content-text)"
+                                    color: "var(--exam-content-text)"
                                 },
                                 children: correctAnswer
                             }) ]
@@ -14938,7 +14943,7 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                     }), void 0 !== percentCorrect && percentCorrect > 0 && s.jsxs("div", {
                         className: "flex shrink-0 items-center gap-2 text-sm",
                         style: {
-                            color: "var(--nbme-muted-fg)"
+                            color: "var(--exam-muted-fg)"
                         },
                         children: [ s.jsx(Y, {
                             size: 16
@@ -14946,7 +14951,7 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                             children: [ s.jsxs("span", {
                                 className: "font-medium",
                                 style: {
-                                    color: "var(--nbme-content-text)"
+                                    color: "var(--exam-content-text)"
                                 },
                                 children: [ Math.round(percentCorrect), "%" ]
                             }), s.jsx("br", {}), "Answered correctly" ]
@@ -14954,7 +14959,7 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                     }), void 0 !== timeSpent && s.jsxs("div", {
                         className: "flex shrink-0 items-center gap-2 text-sm",
                         style: {
-                            color: "var(--nbme-muted-fg)"
+                            color: "var(--exam-muted-fg)"
                         },
                         children: [ s.jsx(be, {
                             size: 16
@@ -14962,7 +14967,7 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                             children: [ s.jsx("span", {
                                 className: "font-medium",
                                 style: {
-                                    color: "var(--nbme-content-text)"
+                                    color: "var(--exam-content-text)"
                                 },
                                 children: (legacyUnusedVarM = timeSpent, `${String(Math.floor(legacyUnusedVarM / 60)).padStart(2, "0")}:${String(legacyUnusedVarM % 60).padStart(2, "0")}`)
                             }), s.jsx("br", {}), "Time Spent" ]
@@ -14970,7 +14975,7 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                     }), versionYear && s.jsxs("div", {
                         className: "flex shrink-0 items-center gap-2 text-sm",
                         style: {
-                            color: "var(--nbme-muted-fg)"
+                            color: "var(--exam-muted-fg)"
                         },
                         children: [ s.jsx(Ie, {
                             size: 16
@@ -14978,7 +14983,7 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                             children: [ s.jsx("span", {
                                 className: "font-medium",
                                 style: {
-                                    color: "var(--nbme-content-text)"
+                                    color: "var(--exam-content-text)"
                                 },
                                 children: versionYear
                             }), s.jsx("br", {}), "Version" ]
@@ -14992,8 +14997,8 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                     disabled: !selectedAnswer,
                     className: "px-8 py-2 rounded text-sm font-bold transition-opacity",
                     style: {
-                        backgroundColor: selectedAnswer ? "var(--nbme-primary)" : "var(--nbme-muted)",
-                        color: selectedAnswer ? "var(--nbme-primary-fg)" : "var(--nbme-muted-fg)",
+                        backgroundColor: selectedAnswer ? "var(--exam-primary)" : "var(--exam-muted)",
+                        color: selectedAnswer ? "var(--exam-primary-fg)" : "var(--exam-muted-fg)",
                         cursor: selectedAnswer ? "pointer" : "not-allowed",
                         opacity: selectedAnswer ? 1 : .6
                     },
@@ -15004,14 +15009,14 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                     children: [ s.jsx("div", {
                     className: "leading-relaxed",
                     style: {
-                        color: "var(--nbme-content-text)"
+                        color: "var(--exam-content-text)"
                     },
                     children: s.jsx(SafeHtml, {
                         html: explanation,
                         sanitizeLevel: "MEDICAL",
-                        className: "nbme-explanation-content",
+                        className: "exam-explanation-content",
                         style: {
-                            color: "var(--nbme-content-text)",
+                            color: "var(--exam-content-text)",
                             backgroundColor: "transparent"
                         }
                     })
@@ -15024,15 +15029,15 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                     className: "w-full mt-4 text-sm",
                     style: {
                         borderCollapse: "collapse",
-                        color: "var(--nbme-content-text)"
+                        color: "var(--exam-content-text)"
                     },
                     children: s.jsxs("tbody", {
                         children: [ discipline && s.jsxs("tr", {
                             children: [ s.jsx("td", {
                                 className: "px-3 py-2 font-normal",
                                 style: {
-                                    borderTop: "1px solid var(--nbme-border)",
-                                    borderBottom: "1px solid var(--nbme-border)",
+                                    borderTop: "1px solid var(--exam-border)",
+                                    borderBottom: "1px solid var(--exam-border)",
                                     width: "120px",
                                     opacity: .7
                                 },
@@ -15040,8 +15045,8 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                             }), s.jsx("td", {
                                 className: "px-3 py-2",
                                 style: {
-                                    borderTop: "1px solid var(--nbme-border)",
-                                    borderBottom: "1px solid var(--nbme-border)"
+                                    borderTop: "1px solid var(--exam-border)",
+                                    borderBottom: "1px solid var(--exam-border)"
                                 },
                                 children: discipline
                             }) ]
@@ -15049,7 +15054,7 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                             children: [ s.jsx("td", {
                                 className: "px-3 py-2 font-normal",
                                 style: {
-                                    borderBottom: "1px solid var(--nbme-border)",
+                                    borderBottom: "1px solid var(--exam-border)",
                                     width: "120px",
                                     opacity: .7
                                 },
@@ -15057,7 +15062,7 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                             }), s.jsx("td", {
                                 className: "px-3 py-2",
                                 style: {
-                                    borderBottom: "1px solid var(--nbme-border)"
+                                    borderBottom: "1px solid var(--exam-border)"
                                 },
                                 children: system
                             }) ]
@@ -15065,7 +15070,7 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                             children: [ s.jsx("td", {
                                 className: "px-3 py-2 font-normal",
                                 style: {
-                                    borderBottom: "1px solid var(--nbme-border)",
+                                    borderBottom: "1px solid var(--exam-border)",
                                     width: "120px",
                                     opacity: .7
                                 },
@@ -15073,7 +15078,7 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                             }), s.jsx("td", {
                                 className: "px-3 py-2",
                                 style: {
-                                    borderBottom: "1px solid var(--nbme-border)"
+                                    borderBottom: "1px solid var(--exam-border)"
                                 },
                                 children: topic
                             }) ]
@@ -15081,8 +15086,8 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                             bankId: bankId,
                             questionId: questionId,
                             submitted: submitted,
-                            textColor: "var(--nbme-content-text)",
-                            borderColor: "var(--nbme-border)",
+                            textColor: "var(--exam-content-text)",
+                            borderColor: "var(--exam-border)",
                             variant: "tableRows"
                         }) ]
                     })
@@ -15090,15 +15095,15 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                     className: "w-full mt-4 text-sm",
                     style: {
                         borderCollapse: "collapse",
-                        color: "var(--nbme-content-text)"
+                        color: "var(--exam-content-text)"
                     },
                     children: s.jsx("tbody", {
                         children: s.jsx(QuestionAttemptStats, {
                             bankId: bankId,
                             questionId: questionId,
                             submitted: submitted,
-                            textColor: "var(--nbme-content-text)",
-                            borderColor: "var(--nbme-border)",
+                            textColor: "var(--exam-content-text)",
+                            borderColor: "var(--exam-border)",
                             variant: "tableRows"
                         })
                     })
@@ -15113,19 +15118,19 @@ function QuestionStemAndChoices({questionText: questionText, choices: choices, s
                     explanationLabel: "Explanation",
                     className: "mt-4 border-t pt-1",
                     style: {
-                        borderColor: "var(--nbme-border)"
+                        borderColor: "var(--exam-border)"
                     },
                     explanation: explanationBody
                 }) : s.jsxs("div", {
                     className: "mt-6 border-t pt-6",
                     style: {
-                        borderColor: "var(--nbme-border)"
+                        borderColor: "var(--exam-border)"
                     },
                     children: [ s.jsx("div", {
                         className: "px-4 py-1.5 text-sm font-bold border-b-2 mb-4",
                         style: {
-                            borderColor: "var(--nbme-primary)",
-                            color: "var(--nbme-fg)"
+                            borderColor: "var(--exam-primary)",
+                            color: "var(--exam-fg)"
                         },
                         children: "Explanation"
                     }), explanationBody ]
@@ -15191,30 +15196,30 @@ function QuestionNavigatorGrid({totalQuestions: totalQuestions, currentQuestion:
         }) : scroller.scrollTop += delta;
     }, [ currentQuestion ]);
     return s.jsx("div", {
-        className: "w-[60px] flex flex-col border-r shrink-0 nbme-sidebar-scroll overflow-y-auto",
+        className: "w-[60px] flex flex-col border-r shrink-0 exam-sidebar-scroll overflow-y-auto",
         style: {
-            backgroundColor: "var(--nbme-sidebar-bg)",
-            borderColor: "var(--nbme-border)"
+            backgroundColor: "var(--exam-sidebar-bg)",
+            borderColor: "var(--exam-border)"
         },
         children: Array.from({
             length: totalQuestions
         }, (e, m) => {
             const questionNumber = m + 1, isCurrent = currentQuestion === questionNumber, isFlagged = flaggedQuestions.has(m), isStrikethrough = strikethroughQuestions.has(m), isAnswered = answeredQuestions.has(m), rowSubmitted = submittedQuestions.has(m), rowCorrect = correctQuestions.has(m);
             let activeBgColor, activeFgColor;
-            return isCurrent ? (activeBgColor = "var(--nbme-sidebar-active)", activeFgColor = "var(--nbme-sidebar-active-fg)") : rowSubmitted && showResults && !isExamMode ? rowCorrect ? (activeBgColor = "var(--nbme-correct-bg)", 
-            activeFgColor = "var(--nbme-correct)") : (activeBgColor = "var(--nbme-incorrect-bg)", activeFgColor = "var(--nbme-incorrect)") : isFlagged ? (activeBgColor = "rgba(234, 179, 8, 0.15)", 
-            activeFgColor = "#ca8a04") : isAnswered ? (activeBgColor = "var(--nbme-selected-bg)", activeFgColor = "var(--nbme-sidebar-fg)") : (activeBgColor = "transparent", 
-            activeFgColor = "var(--nbme-sidebar-fg)"), s.jsxs("button", {
+            return isCurrent ? (activeBgColor = "var(--exam-sidebar-active)", activeFgColor = "var(--exam-sidebar-active-fg)") : rowSubmitted && showResults && !isExamMode ? rowCorrect ? (activeBgColor = "var(--exam-correct-bg)", 
+            activeFgColor = "var(--exam-correct)") : (activeBgColor = "var(--exam-incorrect-bg)", activeFgColor = "var(--exam-incorrect)") : isFlagged ? (activeBgColor = "rgba(234, 179, 8, 0.15)", 
+            activeFgColor = "#ca8a04") : isAnswered ? (activeBgColor = "var(--exam-selected-bg)", activeFgColor = "var(--exam-sidebar-fg)") : (activeBgColor = "transparent", 
+            activeFgColor = "var(--exam-sidebar-fg)"), s.jsxs("button", {
                 ref: isCurrent ? currentButtonRef : null,
                 onClick: () => onSelectQuestion(m),
                 className: "relative flex items-center justify-center h-[32px] shrink-0 text-sm font-medium border-b transition-colors",
                 style: {
                     backgroundColor: activeBgColor,
                     color: activeFgColor,
-                    borderColor: "var(--nbme-border)"
+                    borderColor: "var(--exam-border)"
                 },
                 onMouseEnter: e => {
-                    isCurrent || (e.currentTarget.style.backgroundColor = "var(--nbme-hover-bg)");
+                    isCurrent || (e.currentTarget.style.backgroundColor = "var(--exam-hover-bg)");
                 },
                 onMouseLeave: e => {
                     isCurrent || (e.currentTarget.style.backgroundColor = activeBgColor);
@@ -15229,7 +15234,7 @@ function QuestionNavigatorGrid({totalQuestions: totalQuestions, currentQuestion:
                 }), isAnswered && !isCurrent && !isFlagged && s.jsx("span", {
                     className: "absolute left-1 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full",
                     style: {
-                        backgroundColor: "var(--nbme-sidebar-fg)",
+                        backgroundColor: "var(--exam-sidebar-fg)",
                         opacity: .4
                     }
                 }), s.jsx("span", {
@@ -15239,7 +15244,7 @@ function QuestionNavigatorGrid({totalQuestions: totalQuestions, currentQuestion:
                     children: s.jsx(SeenMarkerIcon, {
                         size: 10,
                         style: {
-                            color: "var(--nbme-sidebar-fg)",
+                            color: "var(--exam-sidebar-fg)",
                             opacity: .6
                         }
                     })
@@ -15253,8 +15258,8 @@ function ItemStatusBar({currentItem: currentItem, totalItems: totalItems, questi
     return s.jsxs("div", {
         className: "relative flex items-center justify-between h-[44px] sm:h-[52px] px-1 sm:px-2 select-none shrink-0",
         style: {
-            backgroundColor: "var(--nbme-toolbar-bg)",
-            color: "var(--nbme-toolbar-fg)"
+            backgroundColor: "var(--exam-toolbar-bg)",
+            color: "var(--exam-toolbar-fg)"
         },
         children: [ s.jsxs("div", {
             className: "flex items-center gap-1.5 sm:gap-3 min-w-0",
@@ -15326,14 +15331,14 @@ function ItemStatusBar({currentItem: currentItem, totalItems: totalItems, questi
             }) ]
         }), s.jsxs("div", {
             className: "absolute left-1/2 -translate-x-1/2 flex items-center",
-            children: [ s.jsx(UworldToolButton, {
-                icon: s.jsx(NbmePreviousIcon, {
+            children: [ s.jsx(ExamToolButton, {
+                icon: s.jsx(ExamPreviousIcon, {
                     size: 22
                 }),
                 label: "Previous",
                 onClick: onPrevious
-            }), s.jsx(UworldToolButton, {
-                icon: s.jsx(NbmeNextIcon, {
+            }), s.jsx(ExamToolButton, {
+                icon: s.jsx(ExamNextIcon, {
                     size: 22
                 }),
                 label: "Next",
@@ -15341,7 +15346,7 @@ function ItemStatusBar({currentItem: currentItem, totalItems: totalItems, questi
             }) ]
         }), s.jsxs("div", {
             className: "flex items-center ml-auto",
-            children: [ isReviewMode && onBackToResults && s.jsx(UworldToolButton, {
+            children: [ isReviewMode && onBackToResults && s.jsx(ExamToolButton, {
                 icon: s.jsx(E, {
                     size: 20,
                     strokeWidth: 2
@@ -15354,7 +15359,7 @@ function ItemStatusBar({currentItem: currentItem, totalItems: totalItems, questi
                     title: "View Media",
                     className: "flex flex-col items-center justify-center px-1.5 sm:px-2.5 py-1 rounded min-w-[36px] sm:min-w-[56px] transition-colors",
                     style: {
-                        color: !hasSeenImages ? "#ef4444" : "var(--nbme-toolbar-fg)"
+                        color: !hasSeenImages ? "#ef4444" : "var(--exam-toolbar-fg)"
                     },
                     onMouseEnter: e => {
                         e.currentTarget.style.backgroundColor = "rgba(255,255,255,0.1)";
@@ -15367,7 +15372,7 @@ function ItemStatusBar({currentItem: currentItem, totalItems: totalItems, questi
                         style: !hasSeenImages ? {
                             filter: "drop-shadow(0 0 2px rgba(239,68,68,0.9)) drop-shadow(0 0 5px rgba(239,68,68,0.55))"
                         } : void 0,
-                        children: s.jsx(NbmeImagesIcon, {
+                        children: s.jsx(ExamImagesIcon, {
                             size: 20
                         })
                     }), s.jsx("span", {
@@ -15377,10 +15382,10 @@ function ItemStatusBar({currentItem: currentItem, totalItems: totalItems, questi
                 }), s.jsx("div", {
                     className: "w-px h-8 mx-1",
                     style: {
-                        backgroundColor: "var(--nbme-toolbar-border)"
+                        backgroundColor: "var(--exam-toolbar-border)"
                     }
                 }) ]
-            }), s.jsx(UworldToolButton, {
+            }), s.jsx(ExamToolButton, {
                 icon: s.jsx(FullScreenIcon, {
                     size: 20
                 }),
@@ -15388,20 +15393,20 @@ function ItemStatusBar({currentItem: currentItem, totalItems: totalItems, questi
                 onClick: () => {
                     document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
                 }
-            }), s.jsx(UworldToolButton, {
+            }), s.jsx(ExamToolButton, {
                 icon: s.jsx(LabValuesIcon, {
                     size: 20
                 }),
                 label: "Lab Values",
                 onClick: onLabValues
-            }), s.jsx(UworldToolButton, {
+            }), s.jsx(ExamToolButton, {
                 icon: s.jsx(CalculatorIcon, {
                     size: 20
                 }),
                 label: "Calculator",
                 onClick: onCalculator
-            }), s.jsx(UworldToolButton, {
-                icon: s.jsx(NbmeSettingsIcon, {
+            }), s.jsx(ExamToolButton, {
+                icon: s.jsx(ExamSettingsIcon, {
                     size: 20
                 }),
                 label: "Settings",
@@ -15411,12 +15416,12 @@ function ItemStatusBar({currentItem: currentItem, totalItems: totalItems, questi
     });
 }
 
-function UworldToolButton({icon: e, label: t, onClick: r}) {
+function ExamToolButton({icon: e, label: t, onClick: r}) {
     return s.jsxs("button", {
         onClick: r,
         className: "flex flex-col items-center justify-center px-1.5 sm:px-2.5 py-1 rounded min-w-[36px] sm:min-w-[56px] transition-colors",
         style: {
-            color: "var(--nbme-toolbar-fg)"
+            color: "var(--exam-toolbar-fg)"
         },
         onMouseEnter: e => {
             e.currentTarget.style.backgroundColor = "rgba(255,255,255,0.1)";
@@ -15434,13 +15439,13 @@ function UworldToolButton({icon: e, label: t, onClick: r}) {
     });
 }
 
-// ---- Main Quiz Interface (UWorldSessionScreen) ----
-function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle: sessionTitle, questionBankName: questionBankName, totalQuestions: totalQuestions, mode: mode, dbPath: dbPath, platform: platform, filters: filters, onHome: onHome, previewMode: previewMode = !1, previewQuestionId: previewQuestionId, resumeSessionId: resumeSessionId, onSwitchAppearance: onSwitchAppearance, currentAppearance: currentAppearance = "nbme", recordQbankSession: recordQbankSession, questionsPerBlock: questionsPerBlock, usmlePattern: usmlePattern}) {
+// ---- Main Quiz Interface (ExamSessionScreen) ----
+function ExamSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle: sessionTitle, questionBankName: questionBankName, totalQuestions: totalQuestions, mode: mode, dbPath: dbPath, platform: platform, filters: filters, onHome: onHome, previewMode: previewMode = !1, previewQuestionId: previewQuestionId, resumeSessionId: resumeSessionId, onSwitchAppearance: onSwitchAppearance, currentAppearance: currentAppearance = Pk.EXAM, recordQbankSession: recordQbankSession, questionsPerBlock: questionsPerBlock, usmlePattern: usmlePattern}) {
     const usmleConfig = usmlePattern ? function(e) {
         return e && totalQuestions < e.totalQuestions && totalQuestions >= MIN_USMLE_QUESTIONS ? { ...e, totalQuestions: totalQuestions, blocks: Math.max(1, Math.ceil(totalQuestions / e.questionsPerBlock)) } : e;
     }(USMLE_EXAM_CONFIGS[usmlePattern]) : null, blockQuestionLimit = questionsPerBlock ?? 100, resolvedBankName = questionBankName || (bankId ? bankId.toString() : void 0), progressKey = progressKeyFor(resolvedBankName, bankId), {isMobile: isMobile, isTablet: isTablet} = ht({
         listenForResize: !0,
-        componentName: "NBMEQuizInterface"
+        componentName: "ExamQuizInterface"
     });
     const bankManifestVersion = i.useMemo(() => {
         try {
@@ -15516,7 +15521,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         content: "",
         loading: !1,
         error: ""
-    }), nbmeSelDb = i.useRef(null), {percent: nbmeSplitPanePercent, dividerProps: nbmeSplitPaneDividerProps} = useSplitPanePercent(questionContentRef);
+    }), examSelDb = i.useRef(null), {percent: examSplitPanePercent, dividerProps: examSplitPaneDividerProps} = useSplitPanePercent(questionContentRef);
     i.useEffect(() => {
         uiSettingsRef.current = uiSettings;
     }, [ uiSettings ]), i.useEffect(() => {
@@ -15616,7 +15621,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
     }, [ dbPath ]);
     const {applyHighlight: gs, removeHighlightOnClick: fs, restoreHighlights: bs} = useHighlightSync({
         userId: userId,
-        platform: platform || "uworld",
+        platform: platform || Pv.QBANK,
         bankId: String(bankId),
         questionId: questions[currentQuestionIndex]?.id || "",
         contentRef: questionContentRef,
@@ -16127,7 +16132,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             setQuestionTimes: setTimeSpentByIndex,
             setEliminatedAnswers: setEliminatedAnswers,
             setActiveSessionId: setActiveSessionId
-        }), transientRestoredRef.current = !0, transientStateRef.current = null, removeTransientCache(sessionId), setIsResuming(!1), it.success(`Switched to NBME style — question ${payload.currentQuestionIndex + 1}`), 
+        }), transientRestoredRef.current = !0, transientStateRef.current = null, removeTransientCache(sessionId), setIsResuming(!1), it.success(`Switched to Exam style — question ${payload.currentQuestionIndex + 1}`), 
         setTimeout(() => bs(), 200), setTimeout(() => bs(), 600);
     }, [ questions ]), i.useEffect(() => {
         (async () => {
@@ -16241,7 +16246,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         if (!dbPath?.toLowerCase().startsWith("local:") || 0 === questions.length) return;
         const e = dbPath.includes(":") ? dbPath.split(":").slice(1).join(":") : dbPath, t = async () => {
             await new Promise(e => setTimeout(e, 100));
-            const t = [ ...Array.from(document.querySelectorAll(".nbme-question-content")), ...Array.from(document.querySelectorAll(".nbme-explanation-content")), ...Array.from(document.querySelectorAll(".nbme-answer-content")) ];
+            const t = [ ...Array.from(document.querySelectorAll(".exam-question-content")), ...Array.from(document.querySelectorAll(".exam-explanation-content")), ...Array.from(document.querySelectorAll(".exam-answer-content")) ];
             for (const s of t) await interceptImagesInElement(s, e, !0);
         };
         t().catch(e => {
@@ -16317,9 +16322,9 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
     }, [ currentQuestion, currentQuestionKey, referencesByQuestionId, referencesReadyKey, resolveDbId, dbPath ]);
     const selectionSnapshotRef = i.useRef(null);
     i.useEffect(() => {
-        const e = ".nbme-question-content, .nbme-answer-content, .nbme-answer-choices, .nbme-explanation-content, .mm-ai-markdown", t = () => {
-            clearTimeout(nbmeSelDb.current);
-            nbmeSelDb.current = setTimeout(() => {
+        const e = ".exam-question-content, .exam-answer-content, .exam-answer-choices, .exam-explanation-content, .mm-ai-markdown", t = () => {
+            clearTimeout(examSelDb.current);
+            examSelDb.current = setTimeout(() => {
                 if (uiSettingsRef.current.autoHighlight) {
                     const t = window.getSelection(), s = t?.toString().trim();
                     if (s && s.length > 0 && t.rangeCount > 0) {
@@ -16366,7 +16371,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         };
         return document.addEventListener("selectionchange", t), document.addEventListener("mouseup", s), 
         document.addEventListener("touchend", s), () => {
-            clearTimeout(nbmeSelDb.current), document.removeEventListener("selectionchange", t), document.removeEventListener("mouseup", s), 
+            clearTimeout(examSelDb.current), document.removeEventListener("selectionchange", t), document.removeEventListener("mouseup", s), 
             document.removeEventListener("touchend", s);
         };
     }, [ gs ]), i.useEffect(() => {
@@ -16587,7 +16592,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                 }
             }
             const n = "A" === t.tagName ? t : t.closest("a");
-            if (n && n.closest(".nbme-question-content, .nbme-explanation-content, .nbme-answer-content") && e.preventDefault(), 
+            if (n && n.closest(".exam-question-content, .exam-explanation-content, .exam-answer-content") && e.preventDefault(), 
             n && !r) {
                 const t = n.getAttribute("href") || "";
                 if ((/^(media\/|Images\/)/i.test(t) || /\.(jpg|jpeg|png|gif|bmp|webp|svg|mp4|webm|mov|avi)$/i.test(t)) && dbPath) {
@@ -16949,10 +16954,10 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
     if (usmleConfig && "break" === examPhase) {
         const e = currentBlock + 1, r = Math.floor(breakTimeRemaining / 60), a = breakTimeRemaining % 60;
         return s.jsx("div", {
-            className: "nbme-quiz min-h-screen flex flex-col items-center justify-center p-6",
+            className: "exam-quiz min-h-screen flex flex-col items-center justify-center p-6",
             style: {
-                backgroundColor: "var(--nbme-bg)",
-                color: "var(--nbme-fg)"
+                backgroundColor: "var(--exam-bg)",
+                color: "var(--exam-fg)"
             },
             children: s.jsxs("div", {
                 className: "max-w-md w-full text-center space-y-6",
@@ -16965,7 +16970,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                 }), s.jsxs("p", {
                     className: "text-lg",
                     style: {
-                        color: "var(--nbme-muted-fg)"
+                        color: "var(--exam-muted-fg)"
                     },
                     children: [ "Block ", e, " of ", totalBlocks, " completed" ]
                 }), s.jsxs("div", {
@@ -16973,7 +16978,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     children: [ s.jsx("p", {
                         className: "text-sm mb-1",
                         style: {
-                            color: "var(--nbme-muted-fg)"
+                            color: "var(--exam-muted-fg)"
                         },
                         children: "Break Time Remaining"
                     }), s.jsxs("p", {
@@ -16984,15 +16989,15 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     onClick: resumeNextBlock,
                     className: "w-full py-3 px-6 rounded-lg font-semibold transition-colors",
                     style: {
-                        backgroundColor: "var(--nbme-primary)",
-                        color: "var(--nbme-primary-fg)"
+                        backgroundColor: "var(--exam-primary)",
+                        color: "var(--exam-primary-fg)"
                     },
                     children: [ "Resume Exam — Block ", e + 1 ]
                 }), onHome && s.jsx("button", {
                     onClick: onHome,
                     className: "text-sm hover:opacity-80 transition-opacity mt-2",
                     style: {
-                        color: "var(--nbme-muted-fg)"
+                        color: "var(--exam-muted-fg)"
                     },
                     children: "Home"
                 }) ]
@@ -17034,14 +17039,14 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         text: e.answer_text,
         answerPercent: e.answer_percent
     }));
-    const nbmeSplitPaneVisible = isAnswered && uiPreferences.splitScreenExplanations && !isNarrow && !!selectedAnswer && ("exam" !== mode || isReviewMode);
+    const examSplitPaneVisible = isAnswered && uiPreferences.splitScreenExplanations && !isNarrow && !!selectedAnswer && ("exam" !== mode || isReviewMode);
     // Resolution-only clamp (see page-themes.js): a stored colour from the
     // other app-theme category falls back to follow-app-theme here; the
     // stored preference is untouched and returns if the app theme does.
-    const pageThemeColors = "nbme" === currentAppearance ? MINGMING_PAGE_THEMES[resolveEffectivePageTheme(uiPreferences.mingmingPageTheme, appIsDark)] : null;
+    const pageThemeColors = Pk.EXAM === Pna(currentAppearance) ? MINGMING_PAGE_THEMES[resolveEffectivePageTheme(uiPreferences.mingmingPageTheme, appIsDark)] : null;
     return s.jsxs("div", {
         ref: rootRef,
-        className: "nbme-quiz mm-content flex flex-col h-[100dvh] overflow-hidden",
+        className: "exam-quiz mm-content flex flex-col h-[100dvh] overflow-hidden",
         style: {
             fontSize: uiPreferences.fontSize,
             ...getPageThemeCssVars(pageThemeColors)
@@ -17072,7 +17077,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     if (!currentQuestion) return [];
                     const e = [], t = new Set, s = dbPath?.startsWith("local:");
                     let r = 1;
-                    const a = [ ...Array.from(document.querySelectorAll(".nbme-question-content")), ...Array.from(document.querySelectorAll(".nbme-answer-content")), ...Array.from(document.querySelectorAll(".nbme-explanation-content")) ];
+                    const a = [ ...Array.from(document.querySelectorAll(".exam-question-content")), ...Array.from(document.querySelectorAll(".exam-answer-content")), ...Array.from(document.querySelectorAll(".exam-explanation-content")) ];
                     for (const n of a) {
                         const s = n.querySelectorAll("img");
                         for (const n of Array.from(s)) {
@@ -17132,16 +17137,16 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
         }), isReviewMode && usmleConfig && null !== reviewBlockIndex && s.jsxs("div", {
             className: "flex flex-wrap items-center justify-center gap-2 px-3 py-1.5 border-b text-xs sm:text-sm shrink-0",
             style: {
-                backgroundColor: "var(--nbme-muted)",
-                color: "var(--nbme-fg)",
-                borderColor: "var(--nbme-border)"
+                backgroundColor: "var(--exam-muted)",
+                color: "var(--exam-fg)",
+                borderColor: "var(--exam-border)"
             },
             children: [ s.jsx("button", {
                 onClick: () => openBlockReview(reviewBlockIndex - 1),
                 disabled: reviewBlockIndex <= 0,
                 className: "px-2 py-0.5 rounded disabled:opacity-40",
                 style: {
-                    backgroundColor: "var(--nbme-bg)"
+                    backgroundColor: "var(--exam-bg)"
                 },
                 children: "‹ Prev Block"
             }), s.jsxs("label", {
@@ -17151,8 +17156,8 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     onChange: e => openBlockReview(Number(e.target.value)),
                     className: "px-1 py-0.5 rounded",
                     style: {
-                        backgroundColor: "var(--nbme-bg)",
-                        color: "var(--nbme-fg)"
+                        backgroundColor: "var(--exam-bg)",
+                        color: "var(--exam-fg)"
                     },
                     children: examRanges.map((range, index) => s.jsx("option", {
                         value: index,
@@ -17164,7 +17169,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                 disabled: reviewBlockIndex >= examRanges.length - 1,
                 className: "px-2 py-0.5 rounded disabled:opacity-40",
                 style: {
-                    backgroundColor: "var(--nbme-bg)"
+                    backgroundColor: "var(--exam-bg)"
                 },
                 children: "Next Block ›"
             }), s.jsx("span", {
@@ -17236,7 +17241,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     bankId: bankId?.toString(),
                     questionId: currentQuestion.question_id,
                     showQuestionStats: uiSettings.showQuestionStats,
-                    panePercent: nbmeSplitPaneVisible ? 100 - nbmeSplitPanePercent : void 0,
+                    panePercent: examSplitPaneVisible ? 100 - examSplitPanePercent : void 0,
                     scrollContainerRef: questionPaneScrollRef,
                     answerReportRef: answerReportRef,
                     aiContent: aiTabEnabled ? s.jsx(AiTabContent, {
@@ -17262,9 +17267,9 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                         questionId: currentQuestion.question_id,
                         questionText: currentQuestion.question_text
                     }
-                }), nbmeSplitPaneVisible && s.jsx(SplitPaneDivider, {
-                    dividerProps: nbmeSplitPaneDividerProps
-                }), nbmeSplitPaneVisible && s.jsx(NbmeExplanationPanel, {
+                }), examSplitPaneVisible && s.jsx(SplitPaneDivider, {
+                    dividerProps: examSplitPaneDividerProps
+                }), examSplitPaneVisible && s.jsx(ExamExplanationPanel, {
                     explanation: currentQuestion.explanation,
                     isHtml: !0,
                     selectedAnswer: selectedAnswer,
@@ -17279,7 +17284,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
                     questionId: currentQuestion.question_id,
                     submitted: isAnswered,
                     showQuestionStats: uiSettings.showQuestionStats,
-                    panePercent: nbmeSplitPanePercent,
+                    panePercent: examSplitPanePercent,
                     aiContent: aiTabEnabled ? s.jsx(AiTabContent, {
                         ...aiTabProps,
                         mode: "pane",
@@ -17312,7 +17317,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             children: s.jsx("div", {
                 className: "h-full overflow-y-auto",
                 style: {
-                    backgroundColor: "var(--nbme-bg)"
+                    backgroundColor: "var(--exam-bg)"
                 },
                 children: s.jsx(QuestionNavigatorGrid, {
                     totalQuestions: questions.length,
@@ -17367,7 +17372,7 @@ function UWorldSessionScreen({bankId: bankId, sessionId: sessionId, sessionTitle
             appearanceOption: !!onSwitchAppearance,
             appearance: currentAppearance,
             onAppearanceChange: handleSwitchAppearance,
-            pageThemeOption: "nbme" === currentAppearance,
+            pageThemeOption: Pk.EXAM === Pna(currentAppearance),
             pageTheme: resolveEffectivePageTheme(uiPreferences.mingmingPageTheme, appIsDark),
             pageThemeOptions: buildPageThemeOptions(appIsDark),
             onPageThemeChange: e => {
@@ -19282,14 +19287,15 @@ const appearanceForBank = (platform, dbPath) => {
             return !!c && c.path === dbPath;
         }) : null;
         const cfg = cfgId ? ft.getConfig(cfgId) : null;
-        const declared = cfg && cfg.manifest && cfg.manifest.appearance;
+        const declared = Pna(cfg && cfg.manifest && cfg.manifest.appearance);
         if (Py(declared)) return declared;
         const identity = bankIdentity(cfg || {
             id: platform || "",
             name: platform || "",
             manifest: {}
         });
-        return resolveAppearanceChoice(identity.key, readAppearanceMap()) || DEFAULT_APPEARANCE;
+        const chosen = resolveAppearanceChoice(identity.key, readAppearanceMap());
+        return chosen ? Pna(chosen) || DEFAULT_APPEARANCE : DEFAULT_APPEARANCE;
     } catch (_) { }
     return DEFAULT_APPEARANCE;
 };
@@ -19917,17 +19923,17 @@ function SessionSetupScreen({dbPath: dbPath, platform: platform, bankId: bankId,
                         }), s.jsxs("div", {
                             className: "flex gap-3 flex-wrap",
                             children: [ s.jsx("button", {
-                                onClick: () => setAppearanceMode(Pk.NBME),
-                                className: "px-6 py-2 text-sm font-medium rounded transition-colors " + (Pk.NBME === appearanceMode ? "bg-[var(--bg-secondary)] border border-[var(--accent-primary)] text-[var(--accent-primary)]" : "bg-[var(--bg-secondary)] border border-[var(--border-color)] text-[var(--text-primary)] hover:border-[var(--border-color)]"),
-                                children: "NBME"
+                                onClick: () => setAppearanceMode(Pk.EXAM),
+                                className: "px-6 py-2 text-sm font-medium rounded transition-colors " + (Pk.EXAM === appearanceMode ? "bg-[var(--bg-secondary)] border border-[var(--accent-primary)] text-[var(--accent-primary)]" : "bg-[var(--bg-secondary)] border border-[var(--border-color)] text-[var(--text-primary)] hover:border-[var(--border-color)]"),
+                                children: "Exam"
                             }), s.jsx("button", {
                                 onClick: () => setAppearanceMode(Pk.MINGMING),
                                 className: "px-6 py-2 text-sm font-medium rounded transition-colors " + (Pk.MINGMING === appearanceMode ? "bg-[var(--bg-secondary)] border border-[var(--accent-primary)] text-[var(--accent-primary)]" : "bg-[var(--bg-secondary)] border border-[var(--border-color)] text-[var(--text-primary)] hover:border-[var(--border-color)]"),
                                 children: "MingMing Style"
                             }), s.jsx("button", {
-                                onClick: () => setAppearanceMode(Pk.AMBOSS),
-                                className: "px-6 py-2 text-sm font-medium rounded transition-colors " + (Pk.AMBOSS === appearanceMode ? "bg-[var(--bg-secondary)] border border-[var(--accent-primary)] text-[var(--accent-primary)]" : "bg-[var(--bg-secondary)] border border-[var(--border-color)] text-[var(--text-primary)] hover:border-[var(--border-color)]"),
-                                children: "AMBOSS"
+                                onClick: () => setAppearanceMode(Pk.STUDY),
+                                className: "px-6 py-2 text-sm font-medium rounded transition-colors " + (Pk.STUDY === appearanceMode ? "bg-[var(--bg-secondary)] border border-[var(--accent-primary)] text-[var(--accent-primary)]" : "bg-[var(--bg-secondary)] border border-[var(--border-color)] text-[var(--text-primary)] hover:border-[var(--border-color)]"),
+                                children: "Study"
                             }) ]
                         }) ]
                     }), "usmle" === sessionMode && s.jsxs("div", {
@@ -20630,7 +20636,7 @@ function QbankDashboard({platform: platform, questionBank: questionBank, onResum
     });
 }
 
-const NBME_THEME_STYLES = {
+const EXAM_THEME_STYLES = {
     bg: "#ffffff",
     text: "#000000",
     contentBg: "#ffffff",
@@ -20721,7 +20727,7 @@ function ReviewAnswerOption({answerKey: answerKey, answerText: answerText, answe
                 html: answerText,
                 sanitizeLevel: "MEDICAL",
                 tag: "span",
-                className: "uworld-answer-content"
+                className: "exam-answer-content"
             }) ]
         }), showAnswerPercent && s.jsxs("span", {
             className: "ml-2 text-sm font-medium tabular-nums flex-shrink-0 self-center",
@@ -20764,7 +20770,7 @@ function ReviewExplanationPanel({explanation: explanation, textColor: textColor 
         children: [ s.jsx(SafeHtml, {
             html: explanation,
             sanitizeLevel: "MEDICAL",
-            className: "leading-relaxed uworld-explanation-content",
+            className: "leading-relaxed exam-explanation-content",
             style: {
                 color: textColor,
                 userSelect: "text"
@@ -20887,7 +20893,7 @@ function ReviewExplanationPanel({explanation: explanation, textColor: textColor 
                 })
             })
         }), s.jsx("style", {
-            children: '\n        .uworld-explanation-content img {\n          max-width: 600px;\n          height: auto;\n          display: block;\n          margin: 1rem 0;\n        }\n        .uworld-explanation-content a {\n          color: #4A90E2;\n          text-decoration: none;\n          cursor: pointer;\n          user-select: text;\n          -webkit-user-select: text;\n          -webkit-user-drag: none;\n        }\n        .uworld-explanation-content a:hover {\n          text-decoration: underline;\n        }\n        .uworld-explanation-content a[href*="media"],\n        .uworld-explanation-content a[href*="Media"],\n        .uworld-explanation-content a[href*="Images"],\n        .uworld-explanation-content a[href*="images"] {\n          color: #2979FF;\n          text-decoration: underline;\n          text-decoration-style: dotted;\n          text-underline-offset: 2px;\n          cursor: pointer;\n          font-weight: 500;\n          user-select: text;\n          -webkit-user-select: text;\n          -webkit-user-drag: none;\n        }\n        .uworld-explanation-content a[href*="media"]:hover,\n        .uworld-explanation-content a[href*="Media"]:hover,\n        .uworld-explanation-content a[href*="Images"]:hover,\n        .uworld-explanation-content a[href*="images"]:hover {\n          color: #1565C0;\n          text-decoration-style: solid;\n        }\n      '
+            children: '\n        .exam-explanation-content img {\n          max-width: 600px;\n          height: auto;\n          display: block;\n          margin: 1rem 0;\n        }\n        .exam-explanation-content a {\n          color: #4A90E2;\n          text-decoration: none;\n          cursor: pointer;\n          user-select: text;\n          -webkit-user-select: text;\n          -webkit-user-drag: none;\n        }\n        .exam-explanation-content a:hover {\n          text-decoration: underline;\n        }\n        .exam-explanation-content a[href*="media"],\n        .exam-explanation-content a[href*="Media"],\n        .exam-explanation-content a[href*="Images"],\n        .exam-explanation-content a[href*="images"] {\n          color: #2979FF;\n          text-decoration: underline;\n          text-decoration-style: dotted;\n          text-underline-offset: 2px;\n          cursor: pointer;\n          font-weight: 500;\n          user-select: text;\n          -webkit-user-select: text;\n          -webkit-user-drag: none;\n        }\n        .exam-explanation-content a[href*="media"]:hover,\n        .exam-explanation-content a[href*="Media"]:hover,\n        .exam-explanation-content a[href*="Images"]:hover,\n        .exam-explanation-content a[href*="images"]:hover {\n          color: #1565C0;\n          text-decoration-style: solid;\n        }\n      '
         }) ]
         });
         return aiContent ? s.jsx(ExplanationTabs, {
@@ -21343,13 +21349,13 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
     bankId && platform && ut.registerBankPlatform(bankId.toString(), platform);
     const {isMobile: isMobile, isTablet: isTablet} = ht({
         listenForResize: !0,
-        componentName: "UWorldQuizInterface"
+        componentName: "ClassicQuizInterface"
     }), isNarrow = isMobile && !isTablet, {isDark: isDark} = pt(), themeTokens = function() {
-        if ("undefined" == typeof document) return NBME_THEME_STYLES;
+        if ("undefined" == typeof document) return EXAM_THEME_STYLES;
         const base = function() {
             switch (document.documentElement.getAttribute("data-theme")) {
               case "light":
-                return NBME_THEME_STYLES;
+                return EXAM_THEME_STYLES;
 
               case "dark":
                 return AI_HIGHLIGHT_STYLES_LIGHT;
@@ -21365,7 +21371,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             ...base,
             ...pageTheme.colors
         } : base;
-    }(), pageThemeColors = "mingming" === currentAppearance ? MINGMING_PAGE_THEMES[resolveEffectivePageTheme(loadUiPreferences().mingmingPageTheme, isDark)] : null, pageIsDark = pageThemeColors ? pageThemeColors.isDark : isDark, mediaStylesCss = i.useMemo(() => `\n  .uworld-question-content img,\n  .uworld-explanation-content img {\n    max-width: 60% !important;\n    max-height: 350px;\n    width: auto !important;\n    height: auto !important;\n    display: block;\n    margin: 2em auto;\n    border-radius: 8px;\n    box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.15);\n    transition: transform 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), box-shadow 0.3s ease;\n    border: 3px solid ${themeTokens.accent || themeTokens.border};\n    cursor: zoom-in;\n    background-color: ${themeTokens.contentBg};\n    padding: 4px;\n    object-fit: contain;\n  }\n\n  .uworld-question-content img:hover,\n  .uworld-explanation-content img:hover {\n    transform: scale(1.02);\n    box-shadow: 0 20px 40px -12px rgba(0, 0, 0, 0.25);\n  }\n\n  .uworld-answer-content img {\n    max-width: 100% !important;\n    max-height: 200px !important;\n    width: auto !important;\n    height: auto !important;\n    display: block;\n    margin: 1em 0;\n    border-radius: 6px;\n    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);\n    border: 2px solid ${themeTokens.border};\n    cursor: zoom-in;\n    background-color: ${themeTokens.contentBg};\n    padding: 2px;\n    object-fit: contain;\n  }\n\n  .uworld-answer-content img:hover {\n    transform: scale(1.05);\n    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);\n    transition: all 0.2s ease;\n  }\n\n  @media (max-width: 768px) {\n    .uworld-question-content img,\n    .uworld-explanation-content img {\n      max-width: 85vw !important;\n      max-height: 400px;\n      box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.1);\n    }\n  }\n\n  .uworld-question-content,\n  .uworld-question-content *,\n  .uworld-explanation-content,\n  .uworld-explanation-content * {\n    color: ${themeTokens.contentText} !important;\n    -webkit-font-smoothing: antialiased;\n    -moz-osx-font-smoothing: grayscale;\n    text-rendering: optimizeLegibility;\n    font-weight: 400;\n  }\n\n  .uworld-question-content strong,\n  .uworld-explanation-content strong,\n  .uworld-question-content b,\n  .uworld-explanation-content b {\n    font-weight: 600 !important;\n  }\n\n  /* Tables are styled in qbank.css: article-style frames, shaded header\n     rows, zebra stripes and no inner grid, shared by both skins. */\n\n  /* Hide spacer/sizing rows used in NBME table HTML */\n  .uworld-question-content tr[style*="height:1px"],\n  .uworld-question-content tr[style*="height: 1px"],\n  .uworld-question-content tr[style*="height:3px"],\n  .uworld-question-content tr[style*="height: 3px"],\n  .uworld-explanation-content tr[style*="height:1px"],\n  .uworld-explanation-content tr[style*="height: 1px"],\n  .uworld-explanation-content tr[style*="height:3px"],\n  .uworld-explanation-content tr[style*="height: 3px"] {\n    display: none !important;\n  }\n\n  /* Make anchor tags selectable and prevent link-drag behavior */\n  .uworld-question-content a,\n  .uworld-explanation-content a {\n    user-select: text !important;\n    -webkit-user-select: text !important;\n    -webkit-user-drag: none;\n  }\n`, [ themeTokens ]), {user: user} = et(), userId = user?.id || "anonymous", questionContentRef = i.useRef(null), questionPaneScrollRef = i.useRef(null), answerReportRef = i.useRef(null), answerScrollHandledRef = i.useRef(new Set), answerScrollSuppressRef = i.useRef(!1), mingmingNavScrollRef = i.useRef(null), mingmingNavCurrentRef = i.useRef(null), [mingmingNavFollow, setMingmingNavFollow] = i.useState(0), aiQuestionContainerRef = i.useRef(null), rootRef = i.useRef(null), createdObjectUrlsRef = i.useRef([]), transientStateRef = i.useRef(readTransientCache(sessionId)), transientRestoredRef = i.useRef(!1), {showMobileNav: _, setShowMobileNav: P} = useSwipeNavigation({
+    }(), pageThemeColors = "mingming" === currentAppearance ? MINGMING_PAGE_THEMES[resolveEffectivePageTheme(loadUiPreferences().mingmingPageTheme, isDark)] : null, pageIsDark = pageThemeColors ? pageThemeColors.isDark : isDark, mediaStylesCss = i.useMemo(() => `\n  .exam-question-content img,\n  .exam-explanation-content img {\n    max-width: 60% !important;\n    max-height: 350px;\n    width: auto !important;\n    height: auto !important;\n    display: block;\n    margin: 2em auto;\n    border-radius: 8px;\n    box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.15);\n    transition: transform 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), box-shadow 0.3s ease;\n    border: 3px solid ${themeTokens.accent || themeTokens.border};\n    cursor: zoom-in;\n    background-color: ${themeTokens.contentBg};\n    padding: 4px;\n    object-fit: contain;\n  }\n\n  .exam-question-content img:hover,\n  .exam-explanation-content img:hover {\n    transform: scale(1.02);\n    box-shadow: 0 20px 40px -12px rgba(0, 0, 0, 0.25);\n  }\n\n  .exam-answer-content img {\n    max-width: 100% !important;\n    max-height: 200px !important;\n    width: auto !important;\n    height: auto !important;\n    display: block;\n    margin: 1em 0;\n    border-radius: 6px;\n    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);\n    border: 2px solid ${themeTokens.border};\n    cursor: zoom-in;\n    background-color: ${themeTokens.contentBg};\n    padding: 2px;\n    object-fit: contain;\n  }\n\n  .exam-answer-content img:hover {\n    transform: scale(1.05);\n    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);\n    transition: all 0.2s ease;\n  }\n\n  @media (max-width: 768px) {\n    .exam-question-content img,\n    .exam-explanation-content img {\n      max-width: 85vw !important;\n      max-height: 400px;\n      box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.1);\n    }\n  }\n\n  .exam-question-content,\n  .exam-question-content *,\n  .exam-explanation-content,\n  .exam-explanation-content * {\n    color: ${themeTokens.contentText} !important;\n    -webkit-font-smoothing: antialiased;\n    -moz-osx-font-smoothing: grayscale;\n    text-rendering: optimizeLegibility;\n    font-weight: 400;\n  }\n\n  .exam-question-content strong,\n  .exam-explanation-content strong,\n  .exam-question-content b,\n  .exam-explanation-content b {\n    font-weight: 600 !important;\n  }\n\n  /* Tables are styled in qbank.css: article-style frames, shaded header\n     rows, zebra stripes and no inner grid, shared by both skins. */\n\n  /* Hide spacer/sizing rows used in exam table HTML */\n  .exam-question-content tr[style*="height:1px"],\n  .exam-question-content tr[style*="height: 1px"],\n  .exam-question-content tr[style*="height:3px"],\n  .exam-question-content tr[style*="height: 3px"],\n  .exam-explanation-content tr[style*="height:1px"],\n  .exam-explanation-content tr[style*="height: 1px"],\n  .exam-explanation-content tr[style*="height:3px"],\n  .exam-explanation-content tr[style*="height: 3px"] {\n    display: none !important;\n  }\n\n  /* Make anchor tags selectable and prevent link-drag behavior */\n  .exam-question-content a,\n  .exam-explanation-content a {\n    user-select: text !important;\n    -webkit-user-select: text !important;\n    -webkit-user-drag: none;\n  }\n`, [ themeTokens ]), {user: user} = et(), userId = user?.id || "anonymous", questionContentRef = i.useRef(null), questionPaneScrollRef = i.useRef(null), answerReportRef = i.useRef(null), answerScrollHandledRef = i.useRef(new Set), answerScrollSuppressRef = i.useRef(!1), mingmingNavScrollRef = i.useRef(null), mingmingNavCurrentRef = i.useRef(null), [mingmingNavFollow, setMingmingNavFollow] = i.useState(0), aiQuestionContainerRef = i.useRef(null), rootRef = i.useRef(null), createdObjectUrlsRef = i.useRef([]), transientStateRef = i.useRef(readTransientCache(sessionId)), transientRestoredRef = i.useRef(!1), {showMobileNav: _, setShowMobileNav: P} = useSwipeNavigation({
         edge: "right",
         enabled: isMobile
     }), [currentQuestionIndex, setCurrentQuestionIndex] = i.useState(0), [questions, setQuestions] = i.useState([]), [answersByQuestionId, setAnswersByQuestionId] = i.useState({}), [selectedAnswerByIndex, setSelectedAnswerByIndex] = i.useState({}), [answeredByIndex, setAnsweredByIndex] = i.useState({}), [submittedInExam, setSubmittedInExam] = i.useState({}), [markedQuestionIndexes, setMarkedQuestionIndexes] = i.useState(new Set), [isLoadingQuestions, setIsLoadingQuestions] = i.useState(!0), [showResults, setShowResults] = i.useState(!1), [finalTotalTime, setFinalTotalTime] = i.useState(0), [isResuming, setIsResuming] = i.useState(!!resumeSessionId || !!readTransientCache(sessionId)), [activeSessionId, setActiveSessionId] = i.useState(null), [scoringResult, setScoringResult] = i.useState(void 0), [isReviewMode, setIsReviewMode] = i.useState(!1), [reviewQueue, setReviewQueue] = i.useState([]), [reviewPosition, setReviewPosition] = i.useState(0), [loadedQuestionCount, setLoadedQuestionCount] = i.useState(0), [isLoadingMore, setIsLoadingMore] = i.useState(!1), [elapsedTime, setElapsedTime] = i.useState(0), totalTimeRef = i.useRef(0), [isTimerPaused, setIsTimerPaused] = i.useState(!1), [isEndBlockModalOpen, setIsEndBlockModalOpen] = i.useState(!1), [timeSpentByIndex, setTimeSpentByIndex] = i.useState({}), [isMediaViewerOpen, setIsMediaViewerOpen] = i.useState(!1), [clickedMedia, setClickedMedia] = i.useState(null), [isMediaGalleryOpen, setIsMediaGalleryOpen] = i.useState(!1), [mediaGalleryItems, setMediaGalleryItems] = i.useState([]), [mediaGalleryIndex, setMediaGalleryIndex] = i.useState(0), [mediaViewedIndexes, setMediaViewedIndexes] = i.useState(new Set), [questionAudioFiles, setQuestionAudioFiles] = i.useState([]), [explanationAudioFiles, setExplanationAudioFiles] = i.useState([]), [referencesByQuestionId, setReferencesByQuestionId] = i.useState({}), [referencesReadyKey, setReferencesReadyKey] = i.useState(""), [referencesError, setReferencesError] = i.useState(null), [isLibraryArticleOpen, setIsLibraryArticleOpen] = i.useState(!1), [libraryArticleTitle, setLibraryArticleTitle] = i.useState(), [studyRecommendations, setStudyRecommendations] = i.useState([]), [studyRecommendationInfo, setStudyRecommendationInfo] = i.useState({ message: "", libraryName: "", topics: [] }), [studyRecommendationLibraryConfig, setStudyRecommendationLibraryConfig] = i.useState(null), aiStudyPicks = useAiStudyPicks({ recommendations: studyRecommendations, topics: studyRecommendationInfo.topics, libraryName: studyRecommendationInfo.libraryName }), [eliminatedAnswers, Je] = i.useState({}), toggleEliminatedAnswer = (e, t) => {
@@ -21500,7 +21506,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
     }, [ dbPath ]);
     const {applyHighlight: Pt, removeHighlightOnClick: Ft, restoreHighlights: $t} = useHighlightSync({
         userId: userId,
-        platform: platform || "uworld",
+        platform: platform || Pv.QBANK,
         bankId: String(bankId),
         questionId: questions[currentQuestionIndex]?.id || "",
         contentRef: questionContentRef,
@@ -21563,7 +21569,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                     }
                 } catch (s) {
                     at.error("Failed to initialize session", {
-                        platform: "uworld",
+                        platform: Pv.QBANK,
                         error: s
                     }), sessionStartedRef.current = !1;
                 }
@@ -21604,7 +21610,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
         if (!dbPath?.toLowerCase().startsWith("local:") || 0 === questions.length) return;
         const e = dbPath.includes(":") ? dbPath.split(":").slice(1).join(":") : dbPath, t = async () => {
             await new Promise(e => setTimeout(e, 100));
-            const t = document.querySelectorAll(".uworld-question-content"), s = document.querySelectorAll(".uworld-explanation-content"), r = document.querySelectorAll(".uworld-answer-content"), a = async t => {
+            const t = document.querySelectorAll(".exam-question-content"), s = document.querySelectorAll(".exam-explanation-content"), r = document.querySelectorAll(".exam-answer-content"), a = async t => {
                 for (const s of Array.from(t)) await interceptImagesInElement(s, e, !0);
             };
             await a(t), await a(r), await a(s);
@@ -21645,7 +21651,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
     }, [ dbPath, questions, currentQuestionIndex, answeredByIndex, isReviewMode ]);
     const selectionSnapshotRef = i.useRef(null);
     i.useEffect(() => {
-        const e = ".uworld-question-content, .uworld-answer-content, .uworld-explanation-content, .mm-ai-markdown", t = () => {
+        const e = ".exam-question-content, .exam-answer-content, .exam-explanation-content, .mm-ai-markdown", t = () => {
             clearTimeout(selectionDebounceRef.current);
             selectionDebounceRef.current = setTimeout(() => {
                 if (uiPreferencesRef.current.autoHighlight) {
@@ -22225,7 +22231,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                 const s = t.discipline || t.system, r = t.system || void 0;
                 ut.recordAnswer(progressKey, t.question_id, selectedAnswer, t.correct_answer, e, s, !1, !1, r), activeSessionId && It.recordAnswer(activeSessionId, t.question_id, selectedAnswer, t.correct_answer, e, !1, !1, !1, s, r).catch(e => {
                     at.error("Failed to record answer to the session service", {
-                        platform: "uworld",
+                        platform: Pv.QBANK,
                         questionId: t.id,
                         error: e
                     });
@@ -22264,7 +22270,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
             const s = new Set(e), r = !s.has(currentQuestionIndex);
             return s.has(currentQuestionIndex) ? s.delete(currentQuestionIndex) : s.add(currentQuestionIndex), activeSessionId && t && It.toggleMark(activeSessionId, t.question_id, r).catch(e => {
                 at.error("Failed to toggle mark in the session service", {
-                    platform: "uworld",
+                    platform: Pv.QBANK,
                     questionId: questions[currentQuestionIndex].id,
                     error: e
                 });
@@ -22438,7 +22444,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                 }
             }
             const n = "A" === t.tagName ? t : t.closest("a");
-            if (n && n.closest(".uworld-question-content, .uworld-explanation-content, .uworld-answer-content") && e.preventDefault(), 
+            if (n && n.closest(".exam-question-content, .exam-explanation-content, .exam-answer-content") && e.preventDefault(), 
             n && !r) {
                 const t = n.getAttribute("href") || "";
                 if (t.match(/^(media[\/\\]|Images[\/\\])/i) || t.match(/\.(jpg|jpeg|png|gif|mp4|webm|svg|mp3|wav|ogg|m4a|aac|flac)$/i)) {
@@ -22773,7 +22779,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                         if (!currentQuestion) return [];
                         const e = [], t = new Set, s = dbPath?.startsWith("local:");
                         if (s) {
-                            const s = document.querySelectorAll(".uworld-question-content"), r = document.querySelectorAll(".uworld-explanation-content"), a = document.querySelectorAll(".uworld-answer-content");
+                            const s = document.querySelectorAll(".exam-question-content"), r = document.querySelectorAll(".exam-explanation-content"), a = document.querySelectorAll(".exam-answer-content");
                             let n = 1;
                             const o = [ ...Array.from(s), ...Array.from(a), ...Array.from(r) ];
                             for (const l of o) {
@@ -22949,7 +22955,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                                 children: s.jsx(SafeHtml, {
                                     html: currentQuestion.question_text,
                                     sanitizeLevel: "MEDICAL",
-                                    className: "uworld-question-content",
+                                    className: "exam-question-content",
                                     style: {
                                         WebkitFontSmoothing: "antialiased",
                                         MozOsxFontSmoothing: "grayscale",
@@ -23178,7 +23184,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                         ut.recordAnswer(progressKey, t.question_id, "", t.correct_answer, timeSpentByIndex[s] || 0, r, !0, !1, a), 
                         activeSessionId && It.recordAnswer(activeSessionId, t.question_id, "", t.correct_answer, timeSpentByIndex[s] || 0, !1, !1, !0, r, a).catch(e => {
                             at.error("Failed to record omitted answer to the session service", {
-                                platform: "uworld",
+                                platform: Pv.QBANK,
                                 questionId: t.question_id,
                                 error: e
                             });
@@ -23188,7 +23194,7 @@ function MingmingSessionScreen({bankId: bankId, sessionId: sessionId, sessionTit
                     await It.completeSession(activeSessionId, t);
                 } catch (s) {
                     at.error("Failed to complete session", {
-                        platform: "uworld",
+                        platform: Pv.QBANK,
                         sessionId: activeSessionId,
                         error: s
                     });
@@ -23903,7 +23909,7 @@ const SESSION_STATUS_LABELS = [ "Correct", "Incorrect", "Marked for Review", "No
         })
     });
     if (isQuestionDetailOpen && selectedDetailQuestion) {
-        const t = appearanceForBank(platform, dbPath), a = Pk.AMBOSS === t ? AmbossSessionScreen : Pk.NBME === t ? UWorldSessionScreen : MingmingSessionScreen, o = s.jsx("div", {
+        const t = appearanceForBank(platform, dbPath), a = Pk.STUDY === t ? StudySessionScreen : Pk.EXAM === t ? ExamSessionScreen : MingmingSessionScreen, o = s.jsx("div", {
             className: "fixed inset-0",
             "data-mm-session-root": "",
             style: {
@@ -24917,7 +24923,7 @@ const QBank = ({token: token, onBack: onBack, onNavigateToArticleMode: onNavigat
                     zIndex: 9999,
                     overflow: "auto"
                 },
-                children: s.jsx(UWorldSessionScreen, {
+                children: s.jsx(ExamSessionScreen, {
                     bankId: screenState.bankId,
                     sessionId: screenState.sessionId,
                     sessionTitle: screenState.sessionTitle,
@@ -24936,7 +24942,7 @@ const QBank = ({token: token, onBack: onBack, onNavigateToArticleMode: onNavigat
             });
             return w.createPortal(e, document.body);
         }
-        const e = activeAppearance || appearanceForBank(screenState.platform, screenState.dbPath), t = Pk.AMBOSS === e ? AmbossSessionScreen : Pk.NBME === e ? UWorldSessionScreen : MingmingSessionScreen, i = s.jsx("div", {
+        const e = Pna(activeAppearance || appearanceForBank(screenState.platform, screenState.dbPath)), t = Pk.STUDY === e ? StudySessionScreen : Pk.EXAM === e ? ExamSessionScreen : MingmingSessionScreen, i = s.jsx("div", {
             className: "fixed inset-0",
             "data-mm-session-root": "",
             style: {

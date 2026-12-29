@@ -8,18 +8,11 @@
 // Imports: none (leaf module)
 // ----------------------------------------------------------------
 
-// Primary first (code repo releases); MingMing-releases mirror as fallback.
-const RELEASE_API = [
-    "https://api.github.com/repos/Grung-khan/MingMing/releases/latest",
-    "https://api.github.com/repos/Grung-khan/MingMing-releases/releases/latest",
-];
+// Code-repo releases only (single source; no mirror fallback).
+const RELEASE_API = "https://api.github.com/repos/Grung-khan/MingMing/releases/latest";
 
 async function fetchLatestRelease() {
-    for (const url of RELEASE_API) {
-        const release = await fetchFrom(url);
-        if (release) return release;
-    }
-    return null;
+    return fetchFrom(RELEASE_API);
 }
 
 async function fetchFrom(apiUrl) {

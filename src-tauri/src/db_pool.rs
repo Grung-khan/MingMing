@@ -31,7 +31,7 @@ pub struct DbPool {
     ai_conns: Mutex<LruCache<String, Arc<Mutex<Connection>>>>,
     /// db_id -> absolute file path, recorded by db_register. Covers
     /// layouts where the file name differs from the resource folder name
-    /// (e.g. local-databases/visualdx-core/VisualDX.db -> local:VisualDX).
+    /// (e.g. local-databases/clinical-workflow-core/clinical-workflow.db -> local:clinical-workflow).
     paths: Mutex<HashMap<String, PathBuf>>,
     /// One open lock per db_id. Two commands for the same database must not
     /// open it twice (two SQLite handles, two writers), while different

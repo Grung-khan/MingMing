@@ -72,13 +72,13 @@ async fn question_banks_query_through_pool() {
 async fn article_libraries_query_through_pool() {
     let pool = DbPool::new(4);
 
-    // amboss library also answers article-style queries
+    // A study library also answers article-style queries.
     if installed("local:amboss-library") {
         for (table, label) in [("Docs", "docs"), ("TOC", "toc")] {
             let rows = query_rows(&pool, "local:amboss-library", &format!("SELECT COUNT(*) AS n FROM {table}"))
                 .await
-                .expect("amboss table");
-            println!("amboss-library: {} {label}", rows[0]["n"]);
+                .expect("study table");
+            println!("study-library: {} {label}", rows[0]["n"]);
         }
     }
 
@@ -89,16 +89,16 @@ async fn article_libraries_query_through_pool() {
         println!("uptodate: {} docs", rows[0]["n"]);
     }
 
-    if installed("local:lexi-drugs-2024") {
-        let rows = query_rows(&pool, "local:lexi-drugs-2024", "SELECT COUNT(*) AS n FROM document")
+    if installed("local:drug-reference-2024") {
+        let rows = query_rows(&pool, "local:drug-reference-2024", "SELECT COUNT(*) AS n FROM document")
             .await
-            .expect("lexi documents");
-        println!("lexi-drugs-2024: {} documents", rows[0]["n"]);
+            .expect("drug reference documents");
+        println!("drug-reference-2024: {} documents", rows[0]["n"]);
     }
 }
 
 #[tokio::test]
-async fn visualdx_registers_both_databases() {
+async fn clinical_workflow_registers_both_databases() {
     let pool = DbPool::new(4);
     let base = mingming_lib::paths::local_databases_dir().join("visualdx-core");
     if !base.is_dir() {
@@ -106,19 +106,19 @@ async fn visualdx_registers_both_databases() {
         return;
     }
     // Mirror what ArticleMode does: explicit paths, explicit ids.
-    pool.register_path("local:VisualDX", &base.join("VisualDX.db"));
+    pool.register_path("local:clinical-workflow", &base.join("VisualDX.db"));
     pool.register_path("local:fcontentsearch", &base.join("fcontentsearch.db"));
 
     let dx = query_rows_at(
         &pool,
-        "local:VisualDX",
+        "local:clinical-workflow",
         &base.join("VisualDX.db"),
         "SELECT COUNT(*) AS n FROM Diagnoses",
     )
     .await
-    .expect("VisualDX Diagnoses");
-    assert!(dx[0]["n"].as_u64().unwrap() > 0, "VisualDX: no diagnoses");
-    println!("VisualDX: {} diagnoses", dx[0]["n"]);
+    .expect("clinical workflow Diagnoses");
+    assert!(dx[0]["n"].as_u64().unwrap() > 0, "clinical workflow: no diagnoses");
+    println!("clinical workflow: {} diagnoses", dx[0]["n"]);
 
     // FTS table in the search DB (built at import time)
     let fts = query_rows_at(
@@ -153,7 +153,7 @@ async fn pool_evicts_beyond_capacity() {
 
 // Regression: the renderer reconstructs positional column order from
 // Object.keys(rows[0]). serde_json::Map must preserve SELECT order, otherwise
-// the uworld row-map (mediaName at index 9) reads the wrong column.
+// the qbank row-map (mediaName at index 9) reads the wrong column.
 #[tokio::test]
 async fn query_preserves_select_column_order() {
     let pool = DbPool::new(4);

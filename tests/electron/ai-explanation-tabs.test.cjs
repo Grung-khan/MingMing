@@ -54,16 +54,16 @@ test('all three session screens keep the chat hook and gate the AI tab', () => {
   );
   assert.ok(
     src.includes('isAnswered && ("study" === mode || isReviewMode) && uiPreferences.aiChatbot && !showResults'),
-    'Amboss and Mingming gate'
+    'Study and Mingming gate'
   );
   assert.ok(
     src.includes('isAnswered && ("study" === mode || isReviewMode) && uiSettings.aiChatbot && !showResults'),
-    'NBME gate: no AI tab in an exam block'
+    'Exam gate: no AI tab in an exam block'
   );
   assert.match(src, /function AiWalkthroughControls\(/);
 });
 
-test('Amboss AI tab renders even when the explanation is split per option', () => {
+test('Study AI tab renders even when the explanation is split per option', () => {
   const src = readQbank();
 
   // The tab is gated by the AI gate only; the general-explanation conditions
@@ -91,7 +91,7 @@ test('explanation panels accept the AI tab and the Mingming screen hoists its st
   };
   const aiProps = 'aiContent: aiContent, activeTab: activeTab, onTabChange: onTabChange';
 
-  assert.ok(signatureOf('NbmeExplanationPanel').includes(aiProps));
+  assert.ok(signatureOf('ExamExplanationPanel').includes(aiProps));
   assert.ok(signatureOf('ReviewExplanationPanel').includes(aiProps));
   assert.ok(signatureOf('QuestionStemAndChoices').includes(aiProps));
 

@@ -480,8 +480,8 @@ fn session_scoped_keys_keep_their_session_id_through_rescope() {
         "qbank_session_cache_anonymous"
     );
     assert_eq!(
-        rescope_user_key(&format!("qbank_progress_{UID}_uworld-step2-2025__2135"), OTHER_UID),
-        format!("qbank_progress_{OTHER_UID}_uworld-step2-2025__2135")
+        rescope_user_key(&format!("qbank_progress_{UID}_qbank-step2-2025__2135"), OTHER_UID),
+        format!("qbank_progress_{OTHER_UID}_qbank-step2-2025__2135")
     );
 }
 

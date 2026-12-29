@@ -217,7 +217,7 @@ const ImageLoader = class {
                 } catch (e) {}
             }
             // Generalized fallback: image not found in current library - try other installed libraries.
-            // Handles cross-library refs (e.g. Amboss big_*.jpg referenced from UWorld content).
+            // Handles cross-library refs (e.g. a study-qbank big_*.jpg referenced from qbank content).
             const missKey = resourceId + "::" + filename;
             if (this._missCache?.has(missKey)) return "";
             const otherIds = Object.keys((typeof window !== "undefined" && window.DB_FILE_MAP) || {}).filter(id => id && id !== resourceId);
@@ -511,7 +511,7 @@ async function interceptImagesInElement(element, resourceId, enabled = !0) {
         const dataLocalSrc = img.getAttribute("data-local-src"), dataSrc = img.getAttribute("data-src");
         let originalSrc = dataLocalSrc || dataSrc || img.getAttribute("src");
         if (!originalSrc || "media-e/" === originalSrc || "media/" === originalSrc) {
-            // Amboss: <span class="api" data-type="image" data-source="../Images/big_*.jpg"><img src=""></span>
+            // Study-qbank format: <span class="api" data-type="image" data-source="../Images/big_*.jpg"><img src=""></span>
             // Also accept data-source on the img itself. Only take values that look like local media paths.
             const ds = img.getAttribute("data-source") || img.closest("[data-source]")?.getAttribute("data-source") || "";
             if (ds && !/^https?:/i.test(ds) && /\.(jpe?g|png|gif|webp|svg|bmp|ico|tiff?|avif|heic|heif|mp4|webm|mov|m4v|mp3|wav|ogg|m4a)(\?|#|$)/i.test(ds)) {

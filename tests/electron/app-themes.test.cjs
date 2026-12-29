@@ -245,5 +245,5 @@ test('every theme id in qbank.css is a registered app theme', () => {
   const ids = [ ...qbankCss.matchAll(/\[data-theme=['"]?([a-z0-9-]+)['"]?\]/g) ].map(m => m[1]);
   assert.ok(ids.length >= 2, 'expected the dark block and the generic session palette');
   for (const id of new Set(ids)) assert.ok(registered.has(id), `qbank.css styles unregistered theme "${id}"`);
-  assert.match(qbankCss, /:root\[data-theme\]:not\(\[data-theme='dark'\]\):not\(\[data-theme='light'\]\) \.nbme-quiz/, 'one generic palette should cover every non-classic theme');
+  assert.match(qbankCss, /:root\[data-theme\]:not\(\[data-theme='dark'\]\):not\(\[data-theme='light'\]\) \.exam-quiz/, 'one generic palette should cover every non-classic theme');
 });

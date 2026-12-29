@@ -47,9 +47,8 @@ function textNode(parent) {
 }
 
 const ALLOWED_CLASSES = [
-  'nbme-explanation-content',
-  'uworld-explanation-content',
-  'amboss-explanation-content',
+  'exam-explanation-content',
+  'study-explanation-content',
   'mm-ai-markdown',
   'mm-ai-msg',
   'mm-ai-explanation',

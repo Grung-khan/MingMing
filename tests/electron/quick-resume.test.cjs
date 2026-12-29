@@ -26,8 +26,8 @@ test('the session read waits for the boot-time user-data migration', () => {
   assert.match(quick, /await Promise\.race\(\[ repositoryReady, new Promise\(resolve => setTimeout\(resolve, 3000\)\) \]\)/);
 });
 
-test('only article/uptodate libraries qualify', () => {
-  assert.match(quick, /adapter === "article" \|\| adapter === "uptodate"/);
+test('only article/article-parts libraries qualify (legacy uptodate accepted via normalizeAdapterKey)', () => {
+  assert.match(quick, /normalizeAdapterKey\(adapter\) === ADAPTER_KEY\.ARTICLE \|\| normalizeAdapterKey\(adapter\) === ADAPTER_KEY\.ARTICLE_PARTS/);
   assert.match(quick, /allowed/);
 });
 

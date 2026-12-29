@@ -13,8 +13,8 @@ use tauri::{Emitter, State};
 /// (unified-resource-manager.js) produces: the id is the name of the folder
 /// the bank is written to, and the renderer looks the database up by that
 /// id. The two used to disagree - this one kept underscores, the JS turned
-/// them into dashes - so a bank imported as `kmu_2nd_year_pulseprep` was
-/// stored in a folder the app then asked for as `kmu-2nd-year-pulseprep`,
+/// them into dashes - so a bank imported as `sample_bank_2024` was
+/// stored in a folder the app then asked for as `sample-bank-2024`,
 /// and could not be opened.
 pub fn safe_resource_id_for_test(value: &str) -> String {
     safe_resource_id(value)
@@ -590,7 +590,7 @@ pub async fn list_local_databases() -> Result<Value, String> {
                             // (ADAPTER_KEY vs PLATFORM) and must not be written to
                             // the same field. Folding the adapter into `platform`
                             // is what made every platform-keyed presentation gate
-                            // dead (isAmboss, isUpToDate, qbank statuses, media
+                            // dead (study-qbank/article-parts checks, qbank statuses, media
                             // dirs).
                             // `platform` is optional metadata; routing reads the
                             // adapter.
@@ -1317,7 +1317,7 @@ mod resource_tests {
         for bad in ["", ".", "..", "../etc", "a/b", "a\\b", ".hidden", "tmp-imports", "__MACOSX", "notebook", "Notebook"] {
             assert!(validate_resource_id(bad).is_err(), "{bad} should be rejected");
         }
-        for good in ["uworld-step2-2025", "notebook-copy", "my_resource"] {
+        for good in ["qbank-step2-2025", "notebook-copy", "my_resource"] {
             assert!(validate_resource_id(good).is_ok(), "{good} should be allowed");
         }
     }

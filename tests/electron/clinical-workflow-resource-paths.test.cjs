@@ -3,10 +3,11 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
-// Regression guards for the VisualDX data path (fixed 2026-11-14).
+// Regression guards for the clinical-workflow data path (fixed 2026-11-14).
 //
-// VisualDX ships as a resource FOLDER: two SQLite files (VisualDX.db and
-// fcontentsearch.db) plus JSON configs, an icon set and the Medium JPEGs.
+// The clinical workflow ships as a resource FOLDER (visualdx-core/ on disk):
+// two SQLite files (VisualDX.db and fcontentsearch.db) plus JSON configs, an
+// icon set and the Medium JPEGs. The folder/db names are kept as on-disk values.
 //
 // Two defects made it unopenable:
 //   1. db_register was handed "local-databases/<id>/<file>", but the Rust
@@ -23,7 +24,7 @@ const path = require('path');
 // the library in a Tauri build.
 
 const src = fs.readFileSync(
-  path.join(process.cwd(), 'public', 'assets', 'VisualDxWorkflow.js'),
+  path.join(process.cwd(), 'public', 'assets', 'ClinicalWorkflow.js'),
   'utf8'
 );
 
@@ -37,9 +38,9 @@ const articleModeSrc = fs.readFileSync(
   'utf8'
 );
 
-test('the VisualDX catalog card uses the folder manifest icon', () => {
+test('the clinical-workflow catalog card uses the folder manifest icon', () => {
   // A resource card draws item.icon when it is set and a text fallback when it
-  // is not. The VisualDX branch of buildCatalogItems() used to push
+  // is not. The clinical-workflow branch of buildCatalogItems() used to push
   // `icon: void 0` unconditionally, so a manifest-declared icon.png never
   // reached the card no matter what the folder shipped.
   assert.match(catalogSrc, /function manifestIconUrl\(resourceId, iconPath\) \{/,
@@ -54,19 +55,19 @@ test('the VisualDX catalog card uses the folder manifest icon', () => {
     'the scheme/mapping logic must live in manifestIconUrl, not be copied per branch');
 });
 
-test('VisualDX logic lives in its own module, not in ArticleMode', () => {
-  assert.match(articleModeSrc, /import \{ VisualDxWorkflowScreen \} from "\.\/VisualDxWorkflow\.js";/,
-    'ArticleMode must render VisualDX through the dedicated workflow module');
-  assert.doesNotMatch(articleModeSrc, /const VISUALDX_CORE_ID/,
-    'VisualDX data/constants must not live in ArticleMode');
-  assert.doesNotMatch(articleModeSrc, /function readVisualDxFile/,
-    'VisualDX asset loading must not live in ArticleMode');
+test('clinical-workflow logic lives in its own module, not in ArticleMode', () => {
+  assert.match(articleModeSrc, /import \{ ClinicalWorkflowScreen \} from "\.\/ClinicalWorkflow\.js";/,
+    'ArticleMode must render the clinical workflow through the dedicated workflow module');
+  assert.doesNotMatch(articleModeSrc, /const CORE_RESOURCE_ID/,
+    'clinical-workflow data/constants must not live in ArticleMode');
+  assert.doesNotMatch(articleModeSrc, /function readClinicalWorkflowFile/,
+    'clinical-workflow asset loading must not live in ArticleMode');
   assert.doesNotMatch(articleModeSrc, /dbInvoke\("db_register"/,
-    'VisualDX DB registration must not live in ArticleMode');
+    'clinical-workflow DB registration must not live in ArticleMode');
 });
 
-test('the VisualDX DB register paths are relative to the local-databases root', () => {
-  assert.match(src, /const VISUALDX_CORE_ID = "visualdx-core";/,
+test('the clinical-workflow DB register paths are relative to the local-databases root', () => {
+  assert.match(src, /const CORE_RESOURCE_ID = "visualdx-core";/,
     'the resource id must be declared once, before the data service');
   assert.match(src, /withoutRoot = pathValue => String\(pathValue \|\| ""\)\.replace\(\/\^local-databases\\\/\/, ""\)/,
     'any "local-databases/" prefix must be stripped before db_register joins the root');
@@ -74,11 +75,11 @@ test('the VisualDX DB register paths are relative to the local-databases root', 
     'the main DB must register with the required schema field');
   assert.match(src, /dbInvoke\("db_register", \{ path: searchPath, db_id: "fcontentsearch", schema: \{\} \}\)/,
     'the search DB must register with the required schema field');
-  assert.doesNotMatch(src, /`local-databases\/\$\{VISUALDX_CORE_ID\}/,
+  assert.doesNotMatch(src, /`local-databases\/\$\{CORE_RESOURCE_ID\}/,
     'a path carrying the local-databases prefix double-nests and never resolves');
-  assert.match(src, /\{ path: `\$\{VISUALDX_CORE_ID\}\/VisualDX\.db`, resourceId: VISUALDX_CORE_ID \}/,
+  assert.match(src, /\{ path: `\$\{CORE_RESOURCE_ID\}\/VisualDX\.db`, resourceId: CORE_RESOURCE_ID \}/,
     'the workflow must pass the folder-relative main DB path');
-  assert.match(src, /\{ path: `\$\{VISUALDX_CORE_ID\}\/fcontentsearch\.db`, resourceId: VISUALDX_CORE_ID \}/,
+  assert.match(src, /\{ path: `\$\{CORE_RESOURCE_ID\}\/fcontentsearch\.db`, resourceId: CORE_RESOURCE_ID \}/,
     'the workflow must pass the folder-relative search DB path');
 });
 
@@ -91,16 +92,16 @@ test('module configs use the .json extension', () => {
     'do not request the legacy .JS module extension');
 });
 
-test('VisualDX assets are read off disk, never from the IndexedDB resource store', () => {
+test('clinical-workflow assets are read off disk, never from the IndexedDB resource store', () => {
   assert.doesNotMatch(src, /z\.getResourceFile/,
     'getResourceFile only reads the retired IndexedDB store; assets must come from disk');
-  assert.match(src, /async function readVisualDxFile\(resourceId, relPath\) \{[\s\S]*?await fetch\(`local:\$\{id\}\/\$\{rel\}`\)/,
+  assert.match(src, /async function readClinicalWorkflowFile\(resourceId, relPath\) \{[\s\S]*?await fetch\(`local:\$\{id\}\/\$\{rel\}`\)/,
     'assets must go through the `local:` fetch bridge (Tauri desktop/Android + PWA)');
-  assert.match(src, /readVisualDxFile\(this\.resourceId, s\)/,
+  assert.match(src, /readClinicalWorkflowFile\(this\.resourceId, s\)/,
     'condition images (Medium/<id>.jpg) must be read from disk');
-  assert.match(src, /readVisualDxFile\(this\.resourceId, r\)/,
+  assert.match(src, /readClinicalWorkflowFile\(this\.resourceId, r\)/,
     'finding icons must be read from disk');
-  assert.match(src, /readVisualDxFile\(VISUALDX_CORE_ID, e\)/,
+  assert.match(src, /readClinicalWorkflowFile\(CORE_RESOURCE_ID, e\)/,
     'module/body-location/search configs must be read from disk');
 });
 

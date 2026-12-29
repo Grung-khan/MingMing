@@ -14,11 +14,11 @@ test('appearanceForPlatform defaults to mingming (no publisher hardcoding)', () 
   assert.doesNotMatch(src, /APPEARANCE_BY_PUBLISHER/, 'publisher→skin hardcoding is removed');
   assert.doesNotMatch(src, /APPEARANCE\.UWORLD/,
     'appearance names the UI skin, never the bank vendor');
-  assert.match(src, /export const APPEARANCE = \{\s*AMBOSS: "amboss",\s*NBME: "nbme",\s*MINGMING: "mingming",?\s*\};/,
+  assert.match(src, /export const APPEARANCE = \{\s*STUDY: "study",\s*EXAM: "exam",\s*MINGMING: "mingming",?\s*\};/,
     'APPEARANCE should expose exactly the three UI skins');
 });
 
-test('quiz appearance defaults and amboss switch options are wired', () => {
+test('quiz appearance defaults and appearance switch options are wired', () => {
   const qbankPath = path.join(process.cwd(), 'public', 'assets', 'qbank.js');
   const qbankSrc = fs.readFileSync(qbankPath, 'utf8');
 
@@ -26,7 +26,7 @@ test('quiz appearance defaults and amboss switch options are wired', () => {
   // preference > MingMing default.
   assert.match(
     qbankSrc,
-    /const e = activeAppearance \|\| appearanceForBank\(screenState\.platform, screenState\.dbPath\)/,
+    /activeAppearance \|\| appearanceForBank\(screenState\.platform, screenState\.dbPath\)/,
     'quiz appearance defaults should come from the per-bank appearance resolver'
   );
 
@@ -54,22 +54,27 @@ test('quiz appearance defaults and amboss switch options are wired', () => {
     'quiz renderer should always pass appearance-switch props to session interfaces'
   );
 
-  // All three skins (NBME, MingMing, Amboss) are available for every bank —
-  // the Amboss style is never gated on the bank's name/platform.
+  // All three skins (Exam, MingMing, Study) are available for every bank —
+  // the Study style is never gated on the bank's name/platform.
   assert.match(
     qbankSrc,
-    /children: "AMBOSS"/,
-    'quiz create screen should always expose the Amboss style option'
+    /children: "Study"/,
+    'quiz create screen should always expose the Study style option'
+  );
+  assert.match(
+    qbankSrc,
+    /children: "Exam"/,
+    'quiz create screen should always expose the Exam style option'
   );
   assert.doesNotMatch(
     qbankSrc,
-    /"amboss" === platform && s\.jsx\("button", \{\s*onClick: \(\) => setAppearanceMode\(Pk\.AMBOSS\)/,
-    'session setup should not gate the Amboss style button on the platform'
+    /"study-qbank" === platform && s\.jsx\("button", \{\s*onClick: \(\) => setAppearanceMode\(Pk\.STUDY\)/,
+    'session setup should not gate the Study style button on the platform'
   );
   assert.doesNotMatch(
     qbankSrc,
     /ambossAppearanceOption/,
-    'session screens should not thread a platform-gated amboss flag'
+    'session screens should not thread a platform-gated appearance flag'
   );
 
   const readerPath = path.join(process.cwd(), 'public', 'assets', 'DatabaseReaderAdapter.js');
@@ -78,12 +83,12 @@ test('quiz appearance defaults and amboss switch options are wired', () => {
   assert.doesNotMatch(
     readerSrc,
     /ambossAppearanceOption/,
-    'in-session settings should not thread a platform-gated amboss flag'
+    'in-session settings should not thread a platform-gated appearance flag'
   );
 
   assert.match(
     readerSrc,
-    /n\.jsx\("button", \{[\s\S]*?children: "AMBOSS"/,
-    'reader settings should always render Amboss Style button'
+    /n\.jsx\("button", \{[\s\S]*?children: "Study"/,
+    'reader settings should always render Study Style button'
   );
 });

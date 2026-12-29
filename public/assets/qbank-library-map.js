@@ -4,7 +4,8 @@
 // The question-bank session shows a Library button that opens the reference
 // article for the current topic. Which library is "the" reference library is a
 // user fact, not a code fact: the app ships no publisher→library pairing, and
-// a user may own several libraries (AMBOSS, UWorld, UpToDate, …) or none.
+// a user may own several libraries (textbook, article-parts, drug-reference, …)
+// or none.
 //
 // So the pairing is a stored user preference: question-bank identity (the
 // manifest `publisher`, or the bank name when a bank declares none) →
@@ -22,21 +23,21 @@
 // ----------------------------------------------------------------
 
 import { LS_KEYS } from "./constants.js";
-import { PLATFORM } from "./platform-keys.js";
+import { ADAPTER_KEY, PLATFORM, normalizeAdapterKey, normalizePlatform } from "./platform-keys.js";
 
 const STORAGE_KEY = LS_KEYS.QBANK_LIBRARY_MAP;
 
-/** Reader adapters that can serve a reference article. */
-const READER_ADAPTERS = new Set(["article", "uptodate"]);
+/** Reader adapters that can serve a reference article (legacy values normalise on read). */
+const READER_ADAPTERS = new Set([ADAPTER_KEY.ARTICLE, ADAPTER_KEY.ARTICLE_PARTS]);
 
 /** Non-reader library platforms (own browser/workflow, not the article reader). */
 const NON_READER_PLATFORMS = new Set([
-    PLATFORM.LEXI_DRUGS,
-    PLATFORM.VISUALDX,
-    PLATFORM.ACCESS_MEDICINE,
+    PLATFORM.DRUG_REFERENCE,
+    PLATFORM.CLINICAL_WORKFLOW,
+    PLATFORM.TEXTBOOK,
 ]);
 
-/** Collapse case/whitespace so "UWorld", "uworld" and " UWorld " are one key. */
+/** Collapse case/whitespace so "ExampleBank", "examplebank" and " ExampleBank " are one key. */
 export function normalizePublisherName(value) {
     return String(value == null ? "" : value).replace(/\s+/g, " ").trim().toLowerCase();
 }
@@ -107,19 +108,19 @@ export function clearLibraryLink(label) {
 
 /**
  * True when a resource is a reference library served by the article reader.
- * Lexi / VisualDX / AccessMedicine libraries are their own browser workflows,
- * not reference articles, so they are not offered as a topic source.
+ * Drug-reference / clinical-workflow / textbook libraries are their own browser
+ * workflows, not reference articles, so they are not offered as a topic source.
  */
 export function isReaderLibrary(resource) {
     if (!resource) return false;
     const manifest = resource.manifest && typeof resource.manifest === "object" ? resource.manifest : null;
     const type = String(manifest?.type || resource.type || "").toLowerCase();
     if (type !== "library" && type !== "book") return false;
-    const adapter = String(manifest?.adapter || resource.adapter || "").toLowerCase();
-    if (adapter) return READER_ADAPTERS.has(adapter);
+    const rawAdapter = String(manifest?.adapter || resource.adapter || "").trim().toLowerCase();
+    if (rawAdapter) return READER_ADAPTERS.has(normalizeAdapterKey(rawAdapter));
     // No adapter declared (pre-manifest folder): a library platform is the
     // routing signal, exactly like settings-config.adapterKeyFor().
-    const platform = String(resource.platform || "").toLowerCase();
+    const platform = normalizePlatform(String(resource.platform || "").trim().toLowerCase());
     return !NON_READER_PLATFORMS.has(platform);
 }
 
@@ -164,8 +165,9 @@ export function listQbankIdentities(resources) {
 
 /**
  * Best guess for a bank identity: a library published by the same publisher, or
- * one whose name contains the identity (e.g. "UWorld" → "UWorld Step 1 Library").
- * A guess is only ever a default; the stored mapping always wins.
+ * one whose name contains the identity (e.g. "ExampleBank" → "ExampleBank
+ * Step 1 Library"). A guess is only ever a default; the stored mapping always
+ * wins.
  */
 export function suggestLibraryFor(identity, libraries) {
     const key = normalizePublisherName(identity);

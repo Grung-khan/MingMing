@@ -26,9 +26,9 @@ const installed = fs.existsSync(BANK_DB);
 const CONFIG = {
   id: 'local:uworld-step2-2025',
   path: 'local:uworld-step2-2025',
-  platform: 'uworld',
+  platform: 'qbank',
   type: 'question-bank',
-  name: 'UWorld Step 2',
+  name: 'qbank-step2-2025',
   schema: { tables: {}, columns: {} },
 };
 
@@ -92,7 +92,7 @@ test('search is a capability of both families', async () => {
 });
 
 test('the bank search returns one row per question', async (t) => {
-  if (!installed) return t.skip('uworld-step2-2025 is not installed');
+  if (!installed) return t.skip('the qbank fixture is not installed');
   const adapter = await loadAdapter();
 
   const rows = await adapter.search(CONFIG, 'sepsis', 50);
@@ -114,7 +114,7 @@ test('the bank search returns one row per question', async (t) => {
 });
 
 test('the bank search reports the whole match count, not just the page', async (t) => {
-  if (!installed) return t.skip('uworld-step2-2025 is not installed');
+  if (!installed) return t.skip('the qbank fixture is not installed');
   const adapter = await loadAdapter();
 
   const page = await adapter.search(CONFIG, 'sepsis', 5);
@@ -125,7 +125,7 @@ test('the bank search reports the whole match count, not just the page', async (
 });
 
 test('a bank search for a term nothing matches returns nothing', async (t) => {
-  if (!installed) return t.skip('uworld-step2-2025 is not installed');
+  if (!installed) return t.skip('the qbank fixture is not installed');
   const adapter = await loadAdapter();
 
   const rows = await adapter.search(CONFIG, 'zzzqqqxxx', 50);
@@ -134,7 +134,7 @@ test('a bank search for a term nothing matches returns nothing', async (t) => {
 });
 
 test('a failing search command returns an empty list, not a throw', async (t) => {
-  if (!installed) return t.skip('uworld-step2-2025 is not installed');
+  if (!installed) return t.skip('the qbank fixture is not installed');
   installTauri();
   globalThis.window.__TAURI__.core.invoke = async () => {
     throw new Error('db is gone');

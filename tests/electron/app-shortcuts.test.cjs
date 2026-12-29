@@ -297,7 +297,7 @@ test("every qbank session screen subscribes onAppBack with review-first semantic
     const qbank = fs.readFileSync(path.join(ASSETS, "qbank.js"), "utf8");
     assert.match(qbank, /onAppBack as mmOnAppBack/);
     const blocks = [ ...qbank.matchAll(/i\.useEffect\(\(\) => mmOnAppBack\(\(\) => \{([\s\S]*?)\}\), \[ isReviewMode, onHome \]\)/g) ];
-    assert.equal(blocks.length, 3, "one subscription per session screen (UWorld, Mingming, Amboss)");
+    assert.equal(blocks.length, 3, "one subscription per session screen (qbank, Mingming, study)");
     for (const [ whole, body ] of blocks) {
         const review = body.indexOf("if (isReviewMode) { exitReviewMode(); return !0; }");
         const home = body.indexOf("if (onHome) { onHome(); return !0; }");
@@ -307,6 +307,6 @@ test("every qbank session screen subscribes onAppBack with review-first semantic
         assert.match(whole, /^i\.useEffect\(\(\) => mmOnAppBack/, "effect returns the unsubscribe cleanup");
     }
     // Both review bars call the same exit path the shortcut uses.
-    assert.equal((qbank.match(/onClick: exitReviewMode/g) || []).length, 1, "Amboss review bar");
-    assert.equal((qbank.match(/onBackToResults: exitReviewMode/g) || []).length, 2, "UWorld + Mingming status bars");
+    assert.equal((qbank.match(/onClick: exitReviewMode/g) || []).length, 1, "study review bar");
+    assert.equal((qbank.match(/onBackToResults: exitReviewMode/g) || []).length, 2, "qbank + Mingming status bars");
 });

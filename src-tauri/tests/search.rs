@@ -3,9 +3,9 @@
 // The renderer used to hardcode `WHERE <content> MATCH ?` against the table
 // named by the schema. That is only valid on an FTS virtual table, so:
 //
-//   - uworld-library (shipped FTS4 `Search`)  -> worked
-//   - uptodate       (plain `Search` table)   -> "unable to use function MATCH"
-//   - amboss-library (no `Search` table)      -> "no such table: Search"
+//   - a library with a shipped FTS4 `Search` -> worked
+//   - a library with a plain `Search` table  -> "unable to use function MATCH"
+//   - a library with no `Search` table       -> "no such table: Search"
 //
 // The two failures were swallowed by the adapter and surfaced as an empty
 // result list, so library search silently returned nothing.
@@ -28,7 +28,7 @@ fn search(pool: &DbPool, id: &str, query: &str) -> Vec<serde_json::Value> {
 #[test]
 fn a_library_with_a_shipped_fts_search_table_finds_rows() {
     let pool = DbPool::new(4);
-    for id in ["local:uworld-library", "local:amboss-library"] {
+    for id in ["local:qbank-library", "local:amboss-library"] {
         if !installed(id) {
             eprintln!("skip {id} (not installed)");
             continue;
@@ -47,7 +47,7 @@ fn a_library_with_a_shipped_fts_search_table_finds_rows() {
 
 #[test]
 fn a_library_with_a_plain_search_table_finds_rows() {
-    // uptodate ships a plain Search table (id, text, content, contentId).
+    // This library ships a plain Search table (id, text, content, contentId).
     // MATCH is not valid on it, so this used to fail.
     let pool = DbPool::new(4);
     let id = "local:uptodate";
@@ -62,7 +62,7 @@ fn a_library_with_a_plain_search_table_finds_rows() {
 
 #[test]
 fn a_library_without_a_search_table_finds_rows_through_the_docs_index() {
-    // amboss-library has no Search table at all - the FTS index over Docs
+    // This library has no Search table at all - the FTS index over Docs
     // is built on demand.
     let pool = DbPool::new(4);
     let id = "local:amboss-library";
@@ -79,7 +79,7 @@ fn a_library_without_a_search_table_finds_rows_through_the_docs_index() {
 fn a_query_with_fts_syntax_characters_does_not_fail_the_search() {
     // A user typing a quote or a dash must not blow up the whole query.
     let pool = DbPool::new(4);
-    for id in ["local:uworld-library", "local:uptodate"] {
+    for id in ["local:qbank-library", "local:uptodate"] {
         if !installed(id) {
             continue;
         }

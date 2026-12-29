@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 
 const SRC_PATH = path.join(process.cwd(), 'public', 'assets', 'session-services.js');
-const LEXI_PATH = path.join(process.cwd(), 'public', 'assets', 'LexiDrugsDatabaseAdapter.js');
+const DRUG_REFERENCE_PATH = path.join(process.cwd(), 'public', 'assets', 'DrugReferenceAdapter.js');
 
 const src = fs.readFileSync(SRC_PATH, 'utf8');
 
@@ -38,7 +38,7 @@ function methodBody(classBody, name) {
 }
 
 const classes = parseClasses(src);
-const lexiSrc = fs.readFileSync(LEXI_PATH, 'utf8');
+const drugReferenceSrc = fs.readFileSync(DRUG_REFERENCE_PATH, 'utf8');
 
 function effective(name) {
   const set = new Set();
@@ -60,10 +60,10 @@ test('adapter class hierarchy is split into Library and QuestionBank contracts',
   assert.equal(classes.LibraryAdapter.extends, 'BaseSessionAdapter');
   assert.equal(classes.QuestionBankAdapter.extends, 'BaseSessionAdapter');
 
-  // Library family: article content (serves UpToDate + all generic libraries),
-  // AccessMedicine, and Lexi-Drugs.
+  // Library family: article content (serves article-parts + all generic
+  // libraries), textbook, and drug-reference.
   assert.equal(classes.ArticleDatabaseAdapter.extends, 'LibraryAdapter');
-  assert.equal(classes.AccessMedicineAdapter.extends, 'LibraryAdapter');
+  assert.equal(classes.TextbookAdapter.extends, 'LibraryAdapter');
 
   // Question-bank family: ONE class. The three per-bank classes were deleted on
   // 2026-10-17 - platform is data, not a class identity.
@@ -72,11 +72,11 @@ test('adapter class hierarchy is split into Library and QuestionBank contracts',
       `${gone} must be deleted - all question banks share QuestionBankAdapter`);
   }
 
-  // Lexi-Drugs is library content and belongs in the library contract.
+  // drug-reference is library content and belongs in the library contract.
   assert.match(
-    lexiSrc,
-    /class LexiDrugsDatabaseAdapter extends (LibraryAdapter|BaseAdapter)/,
-    'LexiDrugsDatabaseAdapter must extend the library adapter'
+    drugReferenceSrc,
+    /class DrugReferenceAdapter extends (LibraryAdapter|BaseAdapter)/,
+    'DrugReferenceAdapter must extend the library adapter'
   );
 });
 
@@ -115,8 +115,8 @@ test('no contract method leaks between the library and question-bank families', 
 });
 
 test('every question-bank method is owned by the merged reader exactly once', () => {
-  // These were byte-identical in UWorld/Amboss/Nbme. They live on the shared
-  // base exactly once and no subclass shadows any of them.
+  // These were byte-identical in each legacy per-bank class. They live on the
+  // shared base exactly once and no subclass shadows any of them.
   const exclusive = ['buildCsvFieldCondition', 'csvFirstIdJoin', 'getDisciplines', 'getSystems', 'getTopics',
     'getQuestions', 'getQuestionIds', 'getAnswerChoices', 'adaptQuestion', 'getAnswerLabel',
     'getColumns', 'getReferences', 'calculateDifficulty'];
@@ -136,10 +136,10 @@ test('every question-bank method is owned by the merged reader exactly once', ()
 });
 
 test('getQuestionIds and getQuestions are shared by every question bank', () => {
-  // NBME used to keep a private getQuestionIds shim that delegated to its own
-  // getQuestions, because that method had no difficulty filter while UWorld and
-  // AMBOSS did. Merging getQuestions retired the reason for the shim, so all
-  // three banks now share both methods and neither is overridden anywhere.
+  // exam-qbank used to keep a private getQuestionIds shim that delegated to its
+  // own getQuestions, because that method had no difficulty filter while the
+  // other banks did. Merging getQuestions retired the reason for the shim, so
+  // all banks now share both methods and neither is overridden anywhere.
   assert.ok(classes.QuestionBankAdapter.own.has('getQuestionIds'),
     'getQuestionIds must live on QuestionBankAdapter');
   assert.ok(classes.QuestionBankAdapter.own.has('getQuestions'),
@@ -165,9 +165,9 @@ test('getQuestionIds and getQuestions are shared by every question bank', () => 
 
 test('registry reports cross-family misuse with family + bank, not a generic message', () => {
   const keys = fs.readFileSync(path.join(process.cwd(), 'public', 'assets', 'platform-keys.js'), 'utf8');
-  // Lexi-Drugs is library content per the user's decision.
-  assert.match(keys, /\[ADAPTER_KEY\.LEXI_DRUGS\]: ADAPTER_FAMILY\.LIBRARY/,
-    'lexi-drugs must be a library-family adapter');
+  // drug-reference is library content per the user's decision.
+  assert.match(keys, /\[ADAPTER_KEY\.DRUG_REFERENCE\]: ADAPTER_FAMILY\.LIBRARY/,
+    'drug-reference must be a library-family adapter');
 
   // getTOC is library-only, getQuestionIds is question-bank-only.
   assert.match(keys, /getTOC: \[ADAPTER_FAMILY\.LIBRARY\]/);
@@ -209,7 +209,7 @@ test('the registry routes every question-bank key to the merged reader', () => {
   // Distinct instances, one class: separate instances keep one bank's cached
   // column map from ever being read for another.
   const cfg = fs.readFileSync(path.join(process.cwd(), 'public', 'assets', 'settings-config.js'), 'utf8');
-  for (const key of ['UWORLD', 'AMBOSS', 'NBME']) {
+  for (const key of ['QBANK', 'STUDY_QBANK', 'EXAM_QBANK']) {
     assert.match(cfg, new RegExp(`adapters\\.set\\(ADAPTER_KEY\\.${key}, new Pn\\(\\)\\)`),
       `ADAPTER_KEY.${key} must be served by QuestionBankAdapter`);
   }

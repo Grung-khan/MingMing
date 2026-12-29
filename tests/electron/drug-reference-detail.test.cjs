@@ -1,4 +1,4 @@
-// lexi-drug-detail.test.cjs -- behavioural tests for LexiDrugsDatabaseAdapter.
+// drug-reference-detail.test.cjs -- behavioural tests for DrugReferenceAdapter.
 //
 // The adapter is a plain ES module: it imports the library base class from the
 // app barrel (stubbed through the module hook) and runs its SQL through
@@ -13,7 +13,7 @@
 //   viewfield(id, view_id, fieldtype_id, label, sequence)
 //   media(id, filename, filesize, data)
 //
-// When a real Lexi library is installed it is additionally queried READ-ONLY
+// When a real drug-reference library is installed it is additionally queried READ-ONLY
 // with the same expectations; that test skips when the library is absent.
 
 const test = require('node:test');
@@ -26,12 +26,13 @@ const { register } = require('node:module');
 const { DatabaseSync } = require('node:sqlite');
 
 const FIXTURES = path.join(__dirname, 'fixtures');
-const FIXTURE_DB = path.join(FIXTURES, 'lexi.db');
-const ADAPTER_URL = pathToFileURL(path.join(process.cwd(), 'public', 'assets', 'LexiDrugsDatabaseAdapter.js')).href;
+const FIXTURE_DB = path.join(FIXTURES, 'drug-reference.db');
+const ADAPTER_URL = pathToFileURL(path.join(process.cwd(), 'public', 'assets', 'DrugReferenceAdapter.js')).href;
+// Real on-disk folder keeps its legacy name (folder ids are unchanged values); absent-guard skips when not installed.
 const REAL_DIR = path.join(os.homedir(), '.local', 'share', 'MingMing', 'local-databases', 'lexi-drugs-multinational');
 
 process.env.MM_TEST_STUBS = JSON.stringify({
-  './index.js': 'lexi-index-stub.mjs',
+  './index.js': 'drug-index-stub.mjs',
   './vendor.js': 'vendor-stub.mjs',
 });
 register(pathToFileURL(path.join(FIXTURES, 'module-hook.mjs')));
@@ -84,24 +85,24 @@ function loadAdapter() {
 }
 
 const fixtureResource = {
-  id: 'lexi-fixture',
-  path: 'local:lexi-fixture',
-  name: 'Lexi-Drugs (fixture)',
+  id: 'drug-fixture',
+  path: 'local:drug-fixture',
+  name: 'Drug Reference (fixture)',
   type: 'library',
-  platform: 'lexi',
+  platform: 'drug-reference',
 };
 
 test('split fields are assembled in viewfield order with their labels', async () => {
   installEnv(fixtureDb);
-  const { LexiDrugsDatabaseAdapter } = await loadAdapter();
-  const adapter = new LexiDrugsDatabaseAdapter();
+  const { DrugReferenceAdapter } = await loadAdapter();
+  const adapter = new DrugReferenceAdapter();
 
   const detail = await adapter.getDrugDetail(fixtureResource, 100);
 
   assert.ok(detail, 'the document exists');
   assert.equal(detail.documentId, 100);
   assert.equal(detail.title, 'Aspirin');
-  assert.equal(detail.chapterName, 'Lexi-Drugs');
+  assert.equal(detail.chapterName, 'Drug Reference');
   // Fieldtype ids are 10, 11, 12, 13; viewfield sequences put them in this
   // order: 12 (pro) -> 10 -> 11 -> 13.
   assert.deepEqual(detail.sections.map(s => s.divId), ['pro', '10', '11', '13']);
@@ -111,14 +112,14 @@ test('split fields are assembled in viewfield order with their labels', async ()
   );
   assert.equal(detail.pronunciation, 'AS-pir-in', 'the pro section is reduced to plain pronunciation');
   const images = detail.sections.find(s => s.divId === '13');
-  assert.match(images.htmlContent, /src="lexi-img:aspirin\.png"/, 'relative image sources are rewritten');
+  assert.match(images.htmlContent, /src="drug-img:aspirin\.png"/, 'relative image sources are rewritten');
   assert.equal(detail.hasAudio, true, 'media holds 9001.mp3');
 });
 
 test('a missing document and a document without fields return null', async () => {
   installEnv(fixtureDb);
-  const { LexiDrugsDatabaseAdapter } = await loadAdapter();
-  const adapter = new LexiDrugsDatabaseAdapter();
+  const { DrugReferenceAdapter } = await loadAdapter();
+  const adapter = new DrugReferenceAdapter();
 
   assert.equal(await adapter.getDrugDetail(fixtureResource, 999), null, 'no document row');
   assert.equal(await adapter.getDrugDetail(fixtureResource, 102), null, 'no field rows');
@@ -126,8 +127,8 @@ test('a missing document and a document without fields return null', async () =>
 
 test('a media blob decodes to bytes and a missing file does not throw', async () => {
   installEnv(fixtureDb);
-  const { LexiDrugsDatabaseAdapter } = await loadAdapter();
-  const adapter = new LexiDrugsDatabaseAdapter();
+  const { DrugReferenceAdapter } = await loadAdapter();
+  const adapter = new DrugReferenceAdapter();
 
   const bytes = await adapter.getMediaBlob(fixtureResource, 'aspirin.png');
   assert.ok(bytes instanceof Uint8Array);
@@ -139,8 +140,8 @@ test('a media blob decodes to bytes and a missing file does not throw', async ()
 
 test('a drug with no media has no audio and no media rows', async () => {
   installEnv(fixtureDb);
-  const { LexiDrugsDatabaseAdapter } = await loadAdapter();
-  const adapter = new LexiDrugsDatabaseAdapter();
+  const { DrugReferenceAdapter } = await loadAdapter();
+  const adapter = new DrugReferenceAdapter();
 
   const detail = await adapter.getDrugDetail(fixtureResource, 101);
 
@@ -155,16 +156,16 @@ function realLibraryFile() {
   return file ? path.join(REAL_DIR, file) : null;
 }
 
-test('the same expectations hold against a real Lexi library (read-only)', async t => {
+test('the same expectations hold against a real drug-reference library (read-only)', async t => {
   const file = realLibraryFile();
-  if (!file) return t.skip('no Lexi library installed');
+  if (!file) return t.skip('no drug-reference library installed');
 
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     installEnv(db);
-    const { LexiDrugsDatabaseAdapter } = await loadAdapter();
-    const adapter = new LexiDrugsDatabaseAdapter();
-    const resource = { id: 'lexi-real', path: `local:${path.basename(file, '.sqlite')}`, name: 'Lexi-Drugs', type: 'library', platform: 'lexi' };
+    const { DrugReferenceAdapter } = await loadAdapter();
+    const adapter = new DrugReferenceAdapter();
+    const resource = { id: 'drug-real', path: `local:${path.basename(file, '.sqlite')}`, name: 'Drug Reference', type: 'library', platform: 'drug-reference' };
 
     const { documentId } = db.prepare('SELECT document_id AS documentId FROM field ORDER BY document_id LIMIT 1').get();
     const detail = await adapter.getDrugDetail(resource, documentId);

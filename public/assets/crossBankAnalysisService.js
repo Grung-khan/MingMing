@@ -22,18 +22,18 @@ import { questionBankProgressService as questionBankProgressService, unifiedData
 import { logger as logger } from "./logger.js";
 
 import { parseExamScope, getLatestEpc, saveSessionEpcImpact } from "./qbankSessionService.js";
+import { PLATFORM, normalizePlatform } from "./platform-keys.js";
 
 const EXAM_DISPLAY_NAMES = {
-    amboss: "AMBOSS",
     usmle: "USMLE",
-    uworld: "UWorld",
-    nbme: "NBME",
+    study: "Study",
+    exam: "Exam",
     qbank: "QBank",
     ck: "CK",
     plab: "PLAB",
     ukmla: "UKMLA",
     demo: "Demo"
-}, STEP1_REGEX = /\bstep[\s_-]*1\b/i, STEP2_REGEX = /\bstep[\s_-]*2\b/i, CBSSA_REGEX = /\b(cbssa|comprehensive basic science|basic science self[\s_-]*assessment|basic[\s_-]*science)\b/i, CCSSA_REGEX = /\b(ccssa|comprehensive clinical science|clinical science self[\s_-]*assessment|clinical[\s_-]*science)\b/i, NBME_FORM_REGEX = /\bnbme\w*[\s_-]*(?:form[\s_-]*)?(\d+)\b/i, STEP1_FORMS = new Set([ 25, 26, 27, 28, 29, 30, 31, 32, 33 ]), STEP2_FORMS = new Set([ 9, 10, 11, 12, 13, 14, 15, 16 ]), NON_QBANK_REGEX = /\b(flashcards?|library|article|reader|video|lecture|anki)\b/i;
+}, STEP1_REGEX = /\bstep[\s_-]*1\b/i, STEP2_REGEX = /\bstep[\s_-]*2\b/i, CBSSA_REGEX = /\b(cbssa|comprehensive basic science|basic science self[\s_-]*assessment|basic[\s_-]*science)\b/i, CCSSA_REGEX = /\b(ccssa|comprehensive clinical science|clinical science self[\s_-]*assessment|clinical[\s_-]*science)\b/i, EXAM_FORM_REGEX = /\b(?:nbme|exam)\w*[\s_-]*(?:form[\s_-]*)?(\d+)\b/i, STEP1_FORMS = new Set([ 25, 26, 27, 28, 29, 30, 31, 32, 33 ]), STEP2_FORMS = new Set([ 9, 10, 11, 12, 13, 14, 15, 16 ]), NON_QBANK_REGEX = /\b(flashcards?|library|article|reader|video|lecture|anki)\b/i;
 
 function normalizeBankId(value) {
     return null == value ? "" : String(value).replace(/^local:/i, "").trim().toLowerCase();
@@ -82,8 +82,8 @@ function detectExamType(resource) {
     if (isStep1Bank(resource) || matchesPlatformPattern(resource, CBSSA_REGEX)) return "step1";
     if (isStep2Bank(resource) || matchesPlatformPattern(resource, CCSSA_REGEX)) return "step2";
     const searchText = buildSearchText(resource);
-    if (searchText && searchText.includes("nbme")) {
-        const formMatch = NBME_FORM_REGEX.exec(searchText);
+    if (searchText && (searchText.includes("nbme") || normalizePlatform(resource.platform) === PLATFORM.EXAM_QBANK)) {
+        const formMatch = EXAM_FORM_REGEX.exec(searchText);
         if (formMatch) {
             const formNumber = parseInt(formMatch[1], 10);
             if (STEP1_FORMS.has(formNumber)) return "step1";
@@ -126,7 +126,7 @@ const SYSTEM_KEYWORDS_STEP1 = {
 
 // ROADMAP §P2c item 9: the keyword tables below are static, and a qbank
 // pool repeats the same handful of system/discipline/subject strings
-// thousands of times (uworld-step2-2025: 138 distinct values across
+// thousands of times (qbank-step2-2025: 138 distinct values across
 // 4 089 questions — ~1.8 M substring scans per session setup before this).
 // Each classifier is memoized per distinct input; the output is whatever
 // the tables would have returned, first call included.

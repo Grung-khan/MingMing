@@ -1,6 +1,6 @@
 // linked-question-sets.test.cjs — a shared-context set is ONE unit.
 //
-// UWorld-family banks (and MCC) export a shared vignette as rows that carry the
+// Qbank banks (and MCC) export a shared vignette as rows that carry the
 // same `parentQId`:
 //   * the first item repeats the vignette (and, for `questionType` 6, the
 //     "items must be answered in sequential order" banner),
@@ -12,7 +12,7 @@
 //      not produce a vignette-less orphan. Set integrity beats filtering.
 //   2. The members keep their marker order ("Item 2 of 2" after "Item 1 of
 //      2"). The id order is NOT the item order: three sets in the live
-//      uworld-step2-2025 bank are numbered in reverse of their ids, and one
+//      qbank-step2-2025 bank are numbered in reverse of their ids, and one
 //      set's parent id has no row in `Questions` at all.
 //
 // The first half of this file exercises the pure helpers; the second half runs
@@ -57,8 +57,7 @@ test('the item marker is read from both bank flavours', async () => {
   assert.equal(parseQuestionItemIndex('<p><strong>Item 2 of 2</strong></p>'), 2);
   assert.equal(parseQuestionItemIndex('<h4>Question 3 of 3</h4>'), 3);
   assert.equal(parseQuestionItemIndex('ITEM 1 OF 4'), 1);
-  // A bank with no marker (AMBOSS / NBME / PassMedicine) must read 0 so the
-  // caller falls back to id order.
+  // A bank with no marker must read 0 so the caller falls back to id order.
   assert.equal(parseQuestionItemIndex('<p>no marker</p>'), 0);
   assert.equal(parseQuestionItemIndex('Item 2'), 0);
   assert.equal(parseQuestionItemIndex(null), 0);
@@ -187,14 +186,14 @@ test('a block runs over rather than splitting a set', async () => {
 });
 
 test('the real bank exposes its sets through the JS fallback reader', async (t) => {
-  if (!installed) return t.skip('uworld-step2-2025 is not installed');
+  if (!installed) return t.skip('the qbank fixture is not installed');
   const adapter = await loadAdapter();
   const config = {
     id: 'local:uworld-step2-2025',
     path: 'local:uworld-step2-2025',
-    platform: 'uworld',
+    platform: 'qbank',
     type: 'qbank',
-    name: 'uworld-step2-2025',
+    name: 'qbank-step2-2025',
   };
 
   const setRows = await adapter.getQuestionSetsFallback(config);

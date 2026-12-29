@@ -1,11 +1,11 @@
 // ----------------------------------------------------------------
-// LexiDrugsDatabaseAdapter.js — Lexi drugs database adapter
+// DrugReferenceAdapter.js — drug reference database adapter
 // ----------------------------------------------------------------
-// Adapter for Lexi drug reference database. Provides field mapping,
+// Adapter for the drug reference database. Provides field mapping,
 // drug lookup, search, and caching. Extends LibraryAdapter with
-// Lexi-specific field labels and query logic.
+// Drug-reference-specific field labels and query logic.
 //
-// Exports: LexiDrugsDatabaseAdapter
+// Exports: DrugReferenceAdapter
 // Imports: index.js (LibraryAdapter, logger), vendor.js
 // Used by: session-services.js, database reader pipeline
 // ----------------------------------------------------------------
@@ -14,7 +14,7 @@ import { LibraryAdapter } from "./index.js";
 import { logger } from "./logger.js";
 import { engineLoad, engineQuery } from "./session-services.js";
 import { base64ToBytes } from "./helpers.js";
-import { DRUG_STRUCTURE_DEFAULTS, DRUG_SEARCH_PAGE_SIZE, imageFilenameSql, chapterLabel, buildSearchQuery, buildSearchCountQuery } from "./lexi-structure.js";
+import { DRUG_STRUCTURE_DEFAULTS, DRUG_SEARCH_PAGE_SIZE, imageFilenameSql, chapterLabel, buildSearchQuery, buildSearchCountQuery } from "./drug-structure.js";
 
 import "./vendor.js";
 
@@ -249,21 +249,21 @@ const FIELD_LABELS = {
     "internal-comment": 200
 };
 
-// viewfield maps cached per resource+viewId (Lexi products use different view_ids).
+// viewfield maps cached per resource+viewId (drug-reference products use different view_ids).
 const cachedViewFieldMaps = new Map();
 
-class LexiDrugsDatabaseAdapter extends LibraryAdapter {
+class DrugReferenceAdapter extends LibraryAdapter {
     constructor(options) {
         super(options);
     }
 
-    async _resolveLexiStructure(resource) {
-        const cacheKey = this.cacheKey(resource.id, "lexi-structure");
+    async _resolveDrugStructure(resource) {
+        const cacheKey = this.cacheKey(resource.id, "drug-reference-structure");
         const cached = this.getCached(cacheKey);
         if (cached) return cached;
         try {
             const db = await engineLoad(resource.path);
-            // Chapters with doc counts and view_id (covers Lexi-Drugs, PDH/43_pdh_f, etc.)
+            // Chapters with doc counts and view_id (covers the primary drug chapter, PDH/43_pdh_f, etc.)
             const result = await engineQuery(db, `
         SELECT c.id, c.title, c.view_id,
                (SELECT COUNT(*) FROM document d WHERE d.chapter_id = c.id) as doc_count
@@ -274,7 +274,7 @@ class LexiDrugsDatabaseAdapter extends LibraryAdapter {
             if (result.length && result[0].values.length) {
                 chapters = result[0].values.map(row => ({ id: row[0], title: row[1], viewId: row[2], documentCount: row[3] }));
             }
-            // Primary drug/listing chapter: most documents (Lexi-Drugs ch2, PDH ch622).
+            // Primary drug/listing chapter: most documents (primary drug chapter ch2, PDH ch622).
             // Prefer a chapter whose viewfield has entries if possible.
             let primary = chapters.find(c => c.documentCount > 0) || { id: DRUG_STRUCTURE_DEFAULTS.primaryChapterId, title: "", viewId: DRUG_STRUCTURE_DEFAULTS.primaryViewId, documentCount: 0 };
             // Searchable chapters: all chapters that actually have documents.
@@ -283,7 +283,7 @@ class LexiDrugsDatabaseAdapter extends LibraryAdapter {
             this.setCached(cacheKey, info);
             return info;
         } catch (error) {
-            logger.warn("LexiAdapter: structure resolve failed, using defaults", error, "LexiDrugsDatabaseAdapter");
+            logger.warn("DrugReferenceAdapter: structure resolve failed, using defaults", error, "DrugReferenceAdapter");
             return { chapters: [], primaryChapterId: DRUG_STRUCTURE_DEFAULTS.primaryChapterId, primaryViewId: DRUG_STRUCTURE_DEFAULTS.primaryViewId, searchChapterIds: [ ...DRUG_STRUCTURE_DEFAULTS.searchChapterIds ] };
         }
     }
@@ -301,7 +301,7 @@ class LexiDrugsDatabaseAdapter extends LibraryAdapter {
                 isLoaded: !0
             };
         } catch (error) {
-            throw logger.error("LexiAdapter: Failed to get metadata", error, "LexiDrugsDatabaseAdapter"), 
+            throw logger.error("DrugReferenceAdapter: Failed to get metadata", error, "DrugReferenceAdapter"), 
             error;
         }
     }
@@ -319,12 +319,12 @@ class LexiDrugsDatabaseAdapter extends LibraryAdapter {
             }));
             return this.setCached(cacheKey, chapters), chapters;
         } catch (error) {
-            return logger.error("LexiAdapter: Failed to get chapters", error, "LexiDrugsDatabaseAdapter"), 
+            return logger.error("DrugReferenceAdapter: Failed to get chapters", error, "DrugReferenceAdapter"), 
             [];
         }
     }
     async getDrugsByLetter(resource, letter, chapterId = null) {
-        if (chapterId == null || chapterId === DRUG_STRUCTURE_DEFAULTS.primaryChapterId) chapterId = (await this._resolveLexiStructure(resource)).primaryChapterId;
+        if (chapterId == null || chapterId === DRUG_STRUCTURE_DEFAULTS.primaryChapterId) chapterId = (await this._resolveDrugStructure(resource)).primaryChapterId;
         const cacheKey = this.cacheKey(resource.id, "drugs-letter", letter, chapterId), cached = this.getCached(cacheKey);
         if (cached) return cached;
         try {
@@ -343,12 +343,12 @@ class LexiDrugsDatabaseAdapter extends LibraryAdapter {
             }));
             return this.setCached(cacheKey, drugs), drugs;
         } catch (error) {
-            return logger.error("LexiAdapter: Failed to get drugs by letter", error, "LexiDrugsDatabaseAdapter"), 
+            return logger.error("DrugReferenceAdapter: Failed to get drugs by letter", error, "DrugReferenceAdapter"), 
             [];
         }
     }
     async getViewFieldMap(resource, viewId = null) {
-        if (viewId == null) viewId = (await this._resolveLexiStructure(resource)).primaryViewId;
+        if (viewId == null) viewId = (await this._resolveDrugStructure(resource)).primaryViewId;
         const ck = `${resource?.id || ""}:${viewId}`;
         if (cachedViewFieldMaps.has(ck)) return cachedViewFieldMaps.get(ck);
         try {
@@ -364,21 +364,21 @@ class LexiDrugsDatabaseAdapter extends LibraryAdapter {
             cachedViewFieldMaps.set(ck, fieldMap);
             return fieldMap;
         } catch (error) {
-            return logger.error("LexiAdapter: Failed to get viewfield map", error, "LexiDrugsDatabaseAdapter"), 
+            return logger.error("DrugReferenceAdapter: Failed to get viewfield map", error, "DrugReferenceAdapter"), 
             new Map;
         }
     }
     async getDrugDetail(resource, documentId) {
         try {
             const db = await engineLoad(resource.path), docResult = await engineQuery(db, "\n        SELECT d.id, d.globalid, d.title, d.chapter_id, c.title as chapter_name\n        FROM document d\n        JOIN chapter c ON d.chapter_id = c.id\n        WHERE d.id = ?\n        LIMIT 1\n      ", [ documentId ]);
-            if (!docResult.length || !docResult[0].values.length) return logger.warn("LexiAdapter: Document not found", { documentId }), null;
+            if (!docResult.length || !docResult[0].values.length) return logger.warn("DrugReferenceAdapter: Document not found", { documentId }), null;
             const docRow = docResult[0].values[0];
 
             const toStr = v => {
                 if (v instanceof Uint8Array || v instanceof ArrayBuffer) return (new TextDecoder).decode(v instanceof ArrayBuffer ? new Uint8Array(v) : v);
                 return "string" == typeof v ? v : String(v ?? "");
             };
-            const rewriteImgs = html => (html || "").replace(/src=["'](?:\.\/)?img\/([^"']+)["']/gi, 'src="lexi-img:$1"');
+            const rewriteImgs = html => (html || "").replace(/src=["'](?:\.\/)?img\/([^"']+)["']/gi, 'src="drug-img:$1"');
             const labelize = t => String(t || "").replace(/[-_]/g, " ").replace(/list$/i, "").replace(/\b\w/g, c => c.toUpperCase()).trim() || t;
             const parseSections = rawHtml => {
                 if (!rawHtml || 0 === rawHtml.trim().length) return [];
@@ -394,10 +394,10 @@ class LexiDrugsDatabaseAdapter extends LibraryAdapter {
                 return parsedSections;
             };
 
-            // Fetch all fields: Lexi-Drugs assembles the whole monograph in fieldtype_id=14;
-            // other Lexi products (e.g. PDH/43_pdh_f) store each section as a separate field row.
+            // Fetch all fields: the drug reference assembles the whole monograph in fieldtype_id=14;
+            // other drug-reference products (e.g. PDH/43_pdh_f) store each section as a separate field row.
             const fieldsResult = await engineQuery(db, "\n        SELECT id, fieldtype_id, content\n        FROM field\n        WHERE document_id = ?\n        ORDER BY fieldtype_id\n      ", [ documentId ]);
-            if (!fieldsResult.length || !fieldsResult[0].values.length) return logger.warn("LexiAdapter: No content found for document", { documentId }), null;
+            if (!fieldsResult.length || !fieldsResult[0].values.length) return logger.warn("DrugReferenceAdapter: No content found for document", { documentId }), null;
             const fields = fieldsResult[0].values.map(r => ({ id: r[0], fieldtypeId: r[1], content: toStr(r[2]) })).filter(f => f.content && f.content.trim());
 
             const ft14 = fields.find(f => f.fieldtypeId === 14 || f.fieldtypeId === "14");
@@ -441,7 +441,7 @@ class LexiDrugsDatabaseAdapter extends LibraryAdapter {
                 pronunciation
             };
         } catch (error) {
-            return logger.error("LexiAdapter: Failed to get drug detail", error, "LexiDrugsDatabaseAdapter"), 
+            return logger.error("DrugReferenceAdapter: Failed to get drug detail", error, "DrugReferenceAdapter"), 
             null;
         }
     }
@@ -449,7 +449,7 @@ class LexiDrugsDatabaseAdapter extends LibraryAdapter {
         if (!query || query.trim().length < 2) return [];
         try {
             const db = await engineLoad(resource.path);
-            const info = await this._resolveLexiStructure(resource);
+            const info = await this._resolveDrugStructure(resource);
             const chIds = info.searchChapterIds && info.searchChapterIds.length ? info.searchChapterIds : [ ...DRUG_STRUCTURE_DEFAULTS.searchChapterIds ];
             const { sql, params } = buildSearchQuery({ chapterIds: chIds, query, limit, offset });
             const result = await engineQuery(db, sql, params);
@@ -462,20 +462,20 @@ class LexiDrugsDatabaseAdapter extends LibraryAdapter {
                 relevance: 1
             }));
         } catch (error) {
-            return logger.error("LexiAdapter: Search page failed", error, "LexiDrugsDatabaseAdapter"), [];
+            return logger.error("DrugReferenceAdapter: Search page failed", error, "DrugReferenceAdapter"), [];
         }
     }
     async countSearch(resource, query) {
         if (!query || query.trim().length < 2) return 0;
         try {
             const db = await engineLoad(resource.path);
-            const info = await this._resolveLexiStructure(resource);
+            const info = await this._resolveDrugStructure(resource);
             const chIds = info.searchChapterIds && info.searchChapterIds.length ? info.searchChapterIds : [ ...DRUG_STRUCTURE_DEFAULTS.searchChapterIds ];
             const { sql, params } = buildSearchCountQuery({ chapterIds: chIds, query });
             const result = await engineQuery(db, sql, params);
             return result[0]?.values[0]?.[0] || 0;
         } catch (error) {
-            return logger.error("LexiAdapter: Search count failed", error, "LexiDrugsDatabaseAdapter"), 0;
+            return logger.error("DrugReferenceAdapter: Search count failed", error, "DrugReferenceAdapter"), 0;
         }
     }
     async search(resource, query, limit = 50) {
@@ -496,7 +496,7 @@ class LexiDrugsDatabaseAdapter extends LibraryAdapter {
     async getMediaBlob(resource, filename) {
         try {
             const db = await engineLoad(resource.path), result = await engineQuery(db, "\n        SELECT data FROM media WHERE filename = ? LIMIT 1\n      ", [ filename ]);
-            if (!result.length || !result[0].values.length) return logger.warn(`LexiAdapter: getMediaBlob: no rows for ${filename}`, null, "LexiDrugsDatabaseAdapter"), 
+            if (!result.length || !result[0].values.length) return logger.warn(`DrugReferenceAdapter: getMediaBlob: no rows for ${filename}`, null, "DrugReferenceAdapter"), 
             null;
             const data = result[0].values[0][0];
             if (data instanceof Uint8Array) return data;
@@ -505,21 +505,21 @@ class LexiDrugsDatabaseAdapter extends LibraryAdapter {
             if ("string" == typeof data && data.length > 0) try {
                 return base64ToBytes(data);
             } catch (error) {
-                return logger.error("LexiAdapter: getMediaBlob: base64 decode failed", error, "LexiDrugsDatabaseAdapter"), null;
+                return logger.error("DrugReferenceAdapter: getMediaBlob: base64 decode failed", error, "DrugReferenceAdapter"), null;
             }
             if (data && "object" == typeof data && "data" in data) {
                 const dataArr = data.data;
                 if (Array.isArray(dataArr)) return new Uint8Array(dataArr);
             }
-            return logger.warn("LexiAdapter: getMediaBlob: unhandled data type, returning null", null, "LexiDrugsDatabaseAdapter"), 
+            return logger.warn("DrugReferenceAdapter: getMediaBlob: unhandled data type, returning null", null, "DrugReferenceAdapter"), 
             null;
         } catch (error) {
-            return logger.error("LexiAdapter: Failed to load media", error, "LexiDrugsDatabaseAdapter"), 
+            return logger.error("DrugReferenceAdapter: Failed to load media", error, "DrugReferenceAdapter"), 
             null;
         }
     }
     async getAllDrugs(resource, chapterId = null) {
-        if (chapterId == null || chapterId === DRUG_STRUCTURE_DEFAULTS.primaryChapterId) chapterId = (await this._resolveLexiStructure(resource)).primaryChapterId;
+        if (chapterId == null || chapterId === DRUG_STRUCTURE_DEFAULTS.primaryChapterId) chapterId = (await this._resolveDrugStructure(resource)).primaryChapterId;
         const cacheKey = this.cacheKey(resource.id, "all-drugs", chapterId), cached = this.getCached(cacheKey);
         if (cached) return cached;
         try {
@@ -533,10 +533,10 @@ class LexiDrugsDatabaseAdapter extends LibraryAdapter {
             }));
             return this.setCached(cacheKey, drugs), drugs;
         } catch (error) {
-            return logger.error("LexiAdapter: Failed to get all drugs", error, "LexiDrugsDatabaseAdapter"), 
+            return logger.error("DrugReferenceAdapter: Failed to get all drugs", error, "DrugReferenceAdapter"), 
             [];
         }
     }
 }
 
-export { LexiDrugsDatabaseAdapter };
+export { DrugReferenceAdapter };

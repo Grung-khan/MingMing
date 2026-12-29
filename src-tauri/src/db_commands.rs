@@ -146,7 +146,7 @@ fn resolve_path(db_id: &str) -> Result<std::path::PathBuf, String> {
 
     // v0.15: a folder that carries a manifest is authoritative about which
     // db it is - the manifest's primaryDb names the real file, which is what
-    // fixes e.g. a "lexi-drugs-2024" folder declaring primaryDb "1_patch_f".
+    // fixes e.g. a "drug-reference-2024" folder declaring primaryDb "1_patch_f".
     // The heuristic below only runs for folders without a usable manifest.
     if folder.is_dir() {
         if let Some(primary) = crate::resource_manifest::primary_db_for_folder(&folder) {
@@ -158,7 +158,7 @@ fn resolve_path(db_id: &str) -> Result<std::path::PathBuf, String> {
     }
 
     // 3. Folder with any sqlite-ish file inside (single DB folder layout).
-    //    Multi-DB folders (e.g. visualdx-core has VisualDX.db + fcontentsearch.db)
+    //    Multi-DB folders (e.g. clinical-workflow-core has clinical-workflow.db + fcontentsearch.db)
     //    should be registered explicitly via db_register; this heuristic only
     //    covers the common single-file case: skip empty files, prefer a file
     //    whose stem matches the folder name, then alphabetical.
@@ -173,8 +173,8 @@ fn resolve_path(db_id: &str) -> Result<std::path::PathBuf, String> {
     //    The importer and the renderer used to sanitize a resource name
     //    differently - the Rust kept underscores, the JS turned them into
     //    dashes - so a bank imported before the two were made to agree has a
-    //    folder the id does not match exactly ("kmu_2nd_year_pulseprep" vs
-    //    "kmu-2nd-year-pulseprep"). Comparing the names without their
+    //    folder the id does not match exactly ("sample_bank_2024" vs
+    //    "sample-bank-2024"). Comparing the names without their
     //    separators finds it, so an existing import does not have to be
     //    redone.
     let wanted = normalize_separators(name);
@@ -331,10 +331,10 @@ const FTS_DEFINITIONS: &[(&str, &str, &[&str])] = &[
 /// `ON table(columns)`. Kept apart from INDEX_DEFINITIONS for that reason.
 const PARTIAL_INDEXES: &[(&str, &str, &str)] = &[
     // The root of a library's table of contents is mostly articles
-    // (UpToDate: 20 648 of 20 676 root rows) and the navigation is the small
+    // (an article-parts library: 20 648 of 20 676 root rows) and the navigation is the small
     // set of rows without a document. Without this index the categories
     // query scans the whole root level and sorts the result - 42 ms cold on
-    // the 197 192 row UpToDate TOC. Only ~1 671 rows of the table carry a
+    // the 197 192 row article-parts TOC. Only ~1 671 rows of the table carry a
     // null/zero docId, so the index itself is tiny.
     (
         "idx_toc_categories",
@@ -486,7 +486,7 @@ fn is_fts_table(conn: &Connection, name: &str) -> Result<bool, String> {
 }
 
 /// Does the table have this column? The TOC of some libraries carries
-/// `section` and `audience` (uptodate) and others do not.
+/// `section` and `audience` (article-parts) and others do not.
 fn column_exists(conn: &Connection, table: &str, column: &str) -> Result<bool, String> {
     let mut stmt = conn
         .prepare(&format!("PRAGMA table_info(\"{table}\")"))
@@ -560,11 +560,11 @@ fn escape_like(query: &str) -> String {
 ///
 /// The strategy depends on what the database actually has:
 ///
-///   1. a shipped FTS `Search` table (uworld-library, every question bank)
+///   1. a shipped FTS `Search` table (qbank-library, every question bank)
 ///      - a MATCH against the content column;
-///   2. a plain `Search` table (uptodate) - LIKE over text and content,
+///   2. a plain `Search` table (article-parts) - LIKE over text and content,
 ///      because `MATCH` is not valid on a normal table;
-///   3. no `Search` table at all (amboss-library) - the FTS index over
+///   3. no `Search` table at all (study-library) - the FTS index over
 ///      `Docs` that ensure_fts builds.
 ///
 /// The renderer used to hardcode `WHERE content MATCH ?` against the table
@@ -646,7 +646,7 @@ pub(crate) fn search_rows(conn: &Connection, query: &str, limit: u32) -> Result<
 /// The strategy is picked from what the database actually has, for the same
 /// reason it is picked in `search_rows`: `MATCH` is only valid on an FTS
 /// virtual table, and the shipped `Search` table is a plain table in
-/// uptodate.
+/// an article-parts library.
 ///
 /// The `type` column says what a row holds: 0 = title, 1 = question,
 /// 2 = explanation, 3 = answer choice. The answers are left out - they are
@@ -674,7 +674,7 @@ pub fn search_questions(
     if is_fts_table(conn, "Search")? {
         // The `type` column only carries the 0=title / 1=question /
         // 2=explanation convention in some banks. In others it holds the
-        // question text itself (PulsePrep ships it that way), and filtering
+        // question text itself (some banks ship it that way), and filtering
         // on it would match nothing at all. Only filter when it is numeric.
         let numeric_type = has_type
             && conn
@@ -686,8 +686,8 @@ pub fn search_questions(
                 .is_ok();
         let type_filter = if numeric_type { " AND type IN (0,1,2)" } else { "" };
         // The whole table is matched, not just the `content` column: a bank
-        // may keep the question in `text` and the explanation in `content`
-        // (PulsePrep) or the other way round (UWorld). Matching the table
+        // may keep the question in `text` and the explanation in `content`,
+        // or the other way round. Matching the table
         // searches both, plus the topic.
         let sql = format!(
             "SELECT s.contentId, s.text, s.content
@@ -949,12 +949,12 @@ pub async fn db_query(
 /// is authoritative about which db the *folder* is - the db_id derives from the
 /// primaryDb stem, not from the caller-supplied path stem. This reconciles a
 /// folder whose name/db pair disagrees with its manifest (e.g.
-/// "uworldSTEP2-2025" vs "uworld-step2-2025"), where the legacy file-stem
+/// "qbankSTEP2-2025" vs "qbank-step2-2025"), where the legacy file-stem
 /// derivation produced a db_id that never matched the file.
 ///
 /// An explicit db_id means the caller named the file it wants, so the manifest
-/// must NOT redirect it. `visualdx-core` is the case that proves it: its
-/// manifest declares `VisualDX.db` as primaryDb, but the folder also ships
+/// must NOT redirect it. `clinical-workflow-core` is the case that proves it: its
+/// manifest declares `clinical-workflow.db` as primaryDb, but the folder also ships
 /// `fcontentsearch.db` - redirecting that registration to the primary would
 /// register the main DB under the search id, and every search would look for a
 /// `Search` table in the wrong file.
@@ -983,7 +983,7 @@ fn effective_db_path(
 /// Resolve a `db_register` path against the local-databases root.
 ///
 /// The renderer builds relative paths as `local-databases/<name>/<primaryDb>`
-/// (settings-config.js) / `VisualDxWorkflow.js` / `DatabaseReaderAdapter.js`),
+/// (settings-config.js) / `ClinicalWorkflow.js` / `DatabaseReaderAdapter.js`),
 /// which already carries the root folder's own name. Joining that verbatim
 /// under the root doubled the segment
 /// (`.../local-databases/local-databases/<name>/...`), so a relative path is
@@ -1141,7 +1141,7 @@ fn search_content(pool: &DbPool, req: &SearchRequest) -> Result<Vec<serde_json::
 /// Search the table of contents of a content database.
 ///
 /// The TOC of a large library holds hundreds of thousands of entries
-/// (uptodate: 197 192). The name is searched through the FTS index
+/// (article-parts: 197 192). The name is searched through the FTS index
 /// (`toc_fts`, built on demand over TOC(name)) and ranked by bm25, so a
 /// search finds every entry instead of the first 200 in id order.
 ///
@@ -1157,7 +1157,7 @@ pub(crate) fn toc_search_rows(
     let mut out = Vec::new();
 
     if !object_exists(conn, "TOC")? {
-        // No table of contents (lexi keeps its content in other tables) -
+        // No table of contents (a drug-reference library keeps its content in other tables) -
         // there is nothing to search.
         return Ok(out);
     }
@@ -1424,10 +1424,10 @@ mod resolve_tests {
     fn resolves_folder_layouts() {
         let base = crate::paths::local_databases_dir();
         for (id, needle) in [
-            ("local:uworld-step2-2025", "uworldSTEP2-2025.db"),
-            ("local:lexi-drugs-2024", "1_patch_f.sqlite"),
-            ("local:amboss-library", "amboss-2025.db"),
-            ("local:visualdx-core", "VisualDX.db"),
+            ("local:qbank-step2-2025", "qbankSTEP2-2025.db"),
+            ("local:drug-reference-2024", "1_patch_f.sqlite"),
+            ("local:study-library", "study-2025.db"),
+            ("local:clinical-workflow-core", "clinical-workflow.db"),
         ] {
             if !base.join(id.trim_start_matches("local:")).exists() {
                 continue; // library not installed on this machine
@@ -1522,16 +1522,16 @@ mod register_path_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// visualdx-core declares VisualDX.db as its primaryDb but also ships
+    /// clinical-workflow-core declares clinical-workflow.db as its primaryDb but also ships
     /// fcontentsearch.db. An explicitly named db must keep its own file, or the
     /// search registration opens the main DB and every search looks for a
     /// `Search` table in the wrong file.
     #[test]
     fn explicit_db_id_keeps_the_named_file() {
         let dir = temp_resource_folder("explicit");
-        std::fs::write(dir.join("VisualDX.db"), b"x").unwrap();
+        std::fs::write(dir.join("clinical-workflow.db"), b"x").unwrap();
         std::fs::write(dir.join("fcontentsearch.db"), b"x").unwrap();
-        std::fs::write(dir.join("manifest.json"), br#"{"primaryDb":"VisualDX.db"}"#).unwrap();
+        std::fs::write(dir.join("manifest.json"), br#"{"primaryDb":"clinical-workflow.db"}"#).unwrap();
 
         let (path, stem) = effective_db_path(&dir.join("fcontentsearch.db"), true);
         assert_eq!(path.file_name().unwrap(), "fcontentsearch.db");
@@ -1540,7 +1540,7 @@ mod register_path_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// End-to-end for the VisualDX layout: a folder whose manifest declares one
+    /// End-to-end for the clinical-workflow layout: a folder whose manifest declares one
     /// primaryDb while shipping a second, explicitly registered DB. The register
     /// must open the named file, and the pool must resolve the id to that file.
     ///
@@ -1553,7 +1553,7 @@ mod register_path_tests {
         let dir = base.join(&folder_name);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let main = dir.join("VisualDX.db");
+        let main = dir.join("clinical-workflow.db");
         let search = dir.join("fcontentsearch.db");
         let conn = rusqlite::Connection::open(&main).unwrap();
         conn.execute_batch("CREATE TABLE Diagnoses (id INTEGER PRIMARY KEY);")
@@ -1563,7 +1563,7 @@ mod register_path_tests {
         conn.execute_batch("CREATE TABLE Search (Text TEXT);")
             .unwrap();
         drop(conn);
-        std::fs::write(dir.join("manifest.json"), br#"{"primaryDb":"VisualDX.db"}"#).unwrap();
+        std::fs::write(dir.join("manifest.json"), br#"{"primaryDb":"clinical-workflow.db"}"#).unwrap();
 
         let pool = crate::db_pool::DbPool::new(4);
         let db_id = format!("fcontentsearch-test-{}", std::process::id());
@@ -1577,7 +1577,7 @@ mod register_path_tests {
         assert_eq!(registered, format!("local:{db_id}"));
         let known = pool.known_path(&registered).unwrap();
         assert!(known.ends_with("fcontentsearch.db"));
-        assert!(!known.ends_with("VisualDX.db"));
+        assert!(!known.ends_with("clinical-workflow.db"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

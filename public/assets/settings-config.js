@@ -16,9 +16,9 @@ import { _ as I } from "./vendor.js";
 
 import { getRuntime, initRuntime } from './runtime-bridge.js';
 import { getProgressScopeId } from './platform.js';
-import { PLATFORM, DB_TYPE, ADAPTER_KEY, isLibraryType, familyForAdapterKey, familiesForMethod, legacyPlatformFromName, legacyDbTypeFromName } from './platform-keys.js';
+import { PLATFORM, DB_TYPE, ADAPTER_KEY, isLibraryType, familyForAdapterKey, familiesForMethod, legacyPlatformFromName, legacyDbTypeFromName, normalizePlatform, normalizeAdapterKey } from './platform-keys.js';
 
-const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = ["./vendor.js", "./ImageCacheService.js", "./deviceDisplay.js", "./ConfirmationModal.js", "./HomeScreen.js", "./SessionSetup.js", "./subjectDatabaseUtils.js", "./favoritesService.js", "./idUtils.js", "./SessionSetupWrapper.js", "./imageInterceptor.js", "./ImageViewer.js", "./progressService.js", "./ArticleMode.js", "./DatabaseReaderAdapter.js", "./shared-components.js", "./button.js", "./geminiService.js", "./FlashcardViewer.js", "./flashcardProgressService.js", "./dropdown-menu.js", "./switch.js", "./DatabaseReaderAdapter.css", "./LexiDrugsDatabaseAdapter.js", "./ArticleMode.css", "./UserSettings.js", "./qbank.js", "./qbankSessionService.js", "./crossBankAnalysisService.js", "./qbank.css", "./FlashcardModeWrapper.js", "./notebook-screen.js", "./resource-manager-screen.js"])) => i.map(i => d[i]);
+const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = ["./vendor.js", "./ImageCacheService.js", "./deviceDisplay.js", "./ConfirmationModal.js", "./HomeScreen.js", "./SessionSetup.js", "./subjectDatabaseUtils.js", "./favoritesService.js", "./idUtils.js", "./SessionSetupWrapper.js", "./imageInterceptor.js", "./ImageViewer.js", "./progressService.js", "./ArticleMode.js", "./DatabaseReaderAdapter.js", "./shared-components.js", "./button.js", "./geminiService.js", "./FlashcardViewer.js", "./flashcardProgressService.js", "./dropdown-menu.js", "./switch.js", "./DatabaseReaderAdapter.css", "./DrugReferenceAdapter.js", "./ArticleMode.css", "./UserSettings.js", "./qbank.js", "./qbankSessionService.js", "./crossBankAnalysisService.js", "./qbank.css", "./FlashcardModeWrapper.js", "./notebook-screen.js", "./resource-manager-screen.js"])) => i.map(i => d[i]);
 
 // Logger
 import { logger as Xe } from "./logger.js";
@@ -31,8 +31,8 @@ import { safeLocalStorage as at, runStorageCanary, base64ToBytes, sanitizeSqlIde
 // Cache keys
 import { LS_KEYS as He } from "./constants.js";
 
-// Database adapter classes (article, uworld, amboss, nbme, access-medicine)
-import { ArticleDatabaseAdapter as Mn, AccessMedicineAdapter as Nn, QuestionBankAdapter as Pn, resolveDbId } from "./session-services.js";
+// Database adapter classes (article, textbook, generic/study/exam qbank)
+import { ArticleDatabaseAdapter as Mn, TextbookAdapter as Nn, QuestionBankAdapter as Pn, resolveDbId } from "./session-services.js";
 import { dbInvoke } from "./db-invoke.js";
 
 // Cluster-1 resource-model helpers (canonical home: unified-resource-manager.js).
@@ -173,38 +173,43 @@ const databaseRegistry = (() => {
 // Precedence (order is load-bearing — see docs/ADAPTER_AND_SESSION_MODE_AUDIT.md):
     //   0. v0.15 (approved 2026-11-01): the manifest decides routing when it
     //      says so — `resource.manifest.adapter` wins outright. The library
-    //      opening UI is the adapter (article / uptodate / lexi-drugs); a
+    //      opening UI is the adapter (article / article-parts / drug-reference); a
     //      qbank's skin is decided later by `publisher`, not here. The three
     //      name-keyed qbank rows only serve the no-manifest fallback now.
-    //      visualdx keeps its bespoke pre-registry data path (ArticleMode's
-    //      _isVisualDX checks, unchanged) - the wrong registry row is
-    //      deliberately unreachable for it.
-    //   1. Lexi-Drugs and AccessMedicine are checked FIRST, before the type test.
+    //      clinical-workflow keeps its bespoke pre-registry data path (its own
+    //      data service in the article reader, unchanged) - the wrong registry
+    //      row is deliberately unreachable for it.
+    //   1. drug-reference and textbook are checked FIRST, before the type test.
     //      Both are libraries, but they have their own bespoke data shapes, so
     //      they must not fall through to the generic article adapter.
     //   2. `type: book|library` selects the article adapter for everything else.
     //      This is what gives libraries getTOC/getTOCChildren/getDocument, and it
-    //      deliberately wins over platform: uworld-library and amboss-library are
-    //      reference content that happens to be branded by a question-bank vendor.
-    //   3. Remaining question banks select by vendor platform.
+    //      deliberately wins over platform: a library filed under a qbank
+    //      platform is reference content, not a question bank.
+    //   3. Remaining question banks select by platform family.
     //   4. Default to article.
+    //   Manifest adapter and platform values are normalised first, so a
+    //   persisted legacy value routes exactly as its canonical member does.
     function adapterKeyFor(config) {
-        const manifestAdapter = config?.manifest?.adapter;
-        if (manifestAdapter === "qbank") return ADAPTER_KEY.QBANK;
-        if (manifestAdapter === "article") return ADAPTER_KEY.ARTICLE;
-        if (manifestAdapter === "uptodate") return ADAPTER_KEY.UPTODATE;
-        if (manifestAdapter === "lexi-drugs") return ADAPTER_KEY.LEXI_DRUGS;
-        if (manifestAdapter === "access-medicine") return ADAPTER_KEY.ACCESS_MEDICINE;
-        if (manifestAdapter === "flashcard") return ADAPTER_KEY.QBANK; // deprecated mapping: no registry row
-        if (manifestAdapter === "ccs") return ADAPTER_KEY.CCS;
-        if (manifestAdapter === "visualdx") return ADAPTER_KEY.ARTICLE;
+        const manifestAdapter = normalizeAdapterKey(config?.manifest?.adapter);
+        const platform = normalizePlatform(config?.platform);
+        if (manifestAdapter === ADAPTER_KEY.QBANK) return ADAPTER_KEY.QBANK;
+        if (manifestAdapter === ADAPTER_KEY.STUDY_QBANK) return ADAPTER_KEY.STUDY_QBANK;
+        if (manifestAdapter === ADAPTER_KEY.EXAM_QBANK) return ADAPTER_KEY.EXAM_QBANK;
+        if (manifestAdapter === ADAPTER_KEY.ARTICLE) return ADAPTER_KEY.ARTICLE;
+        if (manifestAdapter === ADAPTER_KEY.ARTICLE_PARTS) return ADAPTER_KEY.ARTICLE_PARTS;
+        if (manifestAdapter === ADAPTER_KEY.DRUG_REFERENCE) return ADAPTER_KEY.DRUG_REFERENCE;
+        if (manifestAdapter === ADAPTER_KEY.TEXTBOOK) return ADAPTER_KEY.TEXTBOOK;
+        if (manifestAdapter === ADAPTER_KEY.FLASHCARD) return ADAPTER_KEY.QBANK; // deprecated mapping: no registry row
+        if (manifestAdapter === ADAPTER_KEY.CCS) return ADAPTER_KEY.CCS;
+        if (manifestAdapter === ADAPTER_KEY.CLINICAL_WORKFLOW) return ADAPTER_KEY.ARTICLE;
         if (config.type === "ccs") return ADAPTER_KEY.CCS;
-        if (config.platform === PLATFORM.LEXI_DRUGS) return ADAPTER_KEY.LEXI_DRUGS;
-        if (config.platform === PLATFORM.ACCESS_MEDICINE) return ADAPTER_KEY.ACCESS_MEDICINE;
+        if (platform === PLATFORM.DRUG_REFERENCE) return ADAPTER_KEY.DRUG_REFERENCE;
+        if (platform === PLATFORM.TEXTBOOK) return ADAPTER_KEY.TEXTBOOK;
         if (isLibraryType(config.type)) return ADAPTER_KEY.ARTICLE;
-        if (config.platform === PLATFORM.UWORLD) return ADAPTER_KEY.UWORLD;
-        if (config.platform === PLATFORM.NBME) return ADAPTER_KEY.NBME;
-        if (config.platform === PLATFORM.AMBOSS) return ADAPTER_KEY.AMBOSS;
+        if (platform === PLATFORM.QBANK) return ADAPTER_KEY.QBANK;
+        if (platform === PLATFORM.EXAM_QBANK) return ADAPTER_KEY.EXAM_QBANK;
+        if (platform === PLATFORM.STUDY_QBANK) return ADAPTER_KEY.STUDY_QBANK;
         return ADAPTER_KEY.ARTICLE;
     }
 
@@ -281,33 +286,32 @@ const databaseRegistry = (() => {
                     Xe.warn("[databaseRegistry] initRuntime() failed", err, "databaseRegistry");
                 }
             }
-            const { ArticleDatabaseAdapter: Mn, AccessMedicineAdapter: Nn,
+            const { ArticleDatabaseAdapter: Mn, TextbookAdapter: Nn,
                     QuestionBankAdapter: Pn } =
                 await import("./session-services.js");
             adapters.set(ADAPTER_KEY.ARTICLE, new Mn());
-            adapters.set(ADAPTER_KEY.ACCESS_MEDICINE, new Nn());
+            adapters.set(ADAPTER_KEY.TEXTBOOK, new Nn());
             // One question-bank reader serves all three keys. The three
             // per-bank classes were deleted 2026-10-17 - see
             // docs/ADAPTER_AND_SESSION_MODE_AUDIT.md S2.6. Separate instances so
             // one bank's cached column map can never be read for another.
-            adapters.set(ADAPTER_KEY.UWORLD, new Pn());
-            adapters.set(ADAPTER_KEY.AMBOSS, new Pn());
-            adapters.set(ADAPTER_KEY.NBME, new Pn());
-            // v0.15 manifest vocabulary keys. QBANK serves manifest-routed
-            // question banks (same class, fresh instance: cached column maps
-            // are per-bank). UPTODATE serves the article family with the
-            // UpToDate UI mode. ADAPTER_KEY.FLASHCARD gets NO registry row on
+            // QBANK is both the generic-platform key and the manifest key, so
+            // these three rows are the whole question-bank registry.
+            adapters.set(ADAPTER_KEY.QBANK, new Pn());
+            adapters.set(ADAPTER_KEY.STUDY_QBANK, new Pn());
+            adapters.set(ADAPTER_KEY.EXAM_QBANK, new Pn());
+            // v0.15 manifest vocabulary keys. ARTICLE_PARTS serves the article
+            // family reader. ADAPTER_KEY.FLASHCARD gets NO registry row on
             // purpose: FlashcardDatabaseAdapter (FlashcardViewer.js) bypasses
             // the registry - flashcards are a separate capability, not a
             // content-DB kind. adapterKeyFor maps a manifest "flashcard"
             // adapter to QBANK only so getAdapter never throws; nothing
             // should open it as a question bank.
-            adapters.set(ADAPTER_KEY.QBANK, new Pn());
-            adapters.set(ADAPTER_KEY.UPTODATE, new Mn());
+            adapters.set(ADAPTER_KEY.ARTICLE_PARTS, new Mn());
             const { CCSAdapter } = await import("./ccs-adapter.js");
             adapters.set(ADAPTER_KEY.CCS, new CCSAdapter());
-            const { LexiDrugsDatabaseAdapter } = await import("./LexiDrugsDatabaseAdapter.js");
-            adapters.set(ADAPTER_KEY.LEXI_DRUGS, new LexiDrugsDatabaseAdapter());
+            const { DrugReferenceAdapter } = await import("./DrugReferenceAdapter.js");
+            adapters.set(ADAPTER_KEY.DRUG_REFERENCE, new DrugReferenceAdapter());
             engineInitialized = true;
         },
 
@@ -348,9 +352,12 @@ const databaseRegistry = (() => {
             // The JS config can outlive the Rust pool entry (db_close on
             // unmount), and the AI read-only handle requires a registered
             // path. Re-register even when the config already exists. The
-            // non-SQLite data service is never registered.
-            const nonSqlite = (manifest && manifest.adapter === "visualdx") ||
-                (!manifest && name.toLowerCase().includes("visualdx"));
+            // non-SQLite clinical-workflow data service is never registered.
+            const manifestAdapterKey = normalizeAdapterKey(manifest?.adapter);
+            const nonSqlite = manifestAdapterKey === ADAPTER_KEY.CLINICAL_WORKFLOW ||
+                (!manifest && (name.toLowerCase().includes("clinical-workflow") ||
+                    name.toLowerCase().includes("clinicalworkflow") ||
+                    name.toLowerCase().includes("visualdx")));
             let registeredPoolId = null;
             if (!nonSqlite) {
                 try {
@@ -358,9 +365,9 @@ const databaseRegistry = (() => {
                         ? `local-databases/${name}/${manifest.primaryDb}`
                         : `local-databases/${name}/${name}.db`;
                     // Explicit db id: Rust would otherwise derive it from the
-                    // primaryDb stem (eg local:uptodate-medical-library) while
-                    // the rest of the app addresses this resource as
-                    // local:<name>. The AI read-only handle needs the exact id.
+                    // primaryDb stem while the rest of the app addresses this
+                    // resource as local:<name>. The AI read-only handle needs
+                    // the exact id.
                     registeredPoolId = await dbInvoke("db_register", { path: registerRel, dbId: name, schema: {} });
                 } catch (e) {
                     Xe.warn("db_register failed, continuing with local id", e, "databaseRegistry");
@@ -393,27 +400,30 @@ const databaseRegistry = (() => {
                 }, "databaseRegistry");
             }
 
-            // VisualDX is deliberately NOT registered here: it is not a SQLite
-            // database at all. It is served by its own data service in
-            // ArticleMode.js (VisualdxDataCache), which bypasses this registry.
-            // Returning the id without a config keeps callers happy while making
-            // the boundary explicit — getAdapter has no "visualdx" row on purpose.
-            // A manifest declares it; the name check is the pre-manifest legacy
-            // path only (folders imported before manifests existed).
-            if ((manifest && manifest.adapter === "visualdx") ||
-                (!manifest && name.toLowerCase().includes("visualdx"))) return id;
+            // Clinical-workflow resources are deliberately NOT registered
+            // here: they are not a SQLite database at all. They are served by
+            // their own data service in ArticleMode.js (ClinicalWorkflow data
+            // cache), which bypasses this registry. Returning the id without a
+            // config keeps callers happy while making the boundary explicit —
+            // getAdapter has no "clinical-workflow" row on purpose. A manifest
+            // declares it; the name check is the pre-manifest legacy path only
+            // (folders imported before manifests existed).
+            if (manifestAdapterKey === ADAPTER_KEY.CLINICAL_WORKFLOW ||
+                (!manifest && (name.toLowerCase().includes("clinical-workflow") ||
+                    name.toLowerCase().includes("clinicalworkflow") ||
+                    name.toLowerCase().includes("visualdx")))) return id;
 
             // One canonical resolver (platform-keys.js). The four substring
             // matchers that used to live here disagreed with the resource
-            // manager's: an imported UpToDate folder was recorded as
-            // platform "other" by one and "uptodate" by the other - two
-            // components disagreeing about the same folder, the same
+            // manager's: the same imported library folder was recorded under
+            // platform "other" by one and its canonical family by the other -
+            // two components disagreeing about the same folder, the same
             // metadata/selection mismatch shape that caused the 0.13.1
-            // regressions. An unrecognised QUESTION BANK still defaults to
-            // "uworld" (that column layout is the de-facto standard across the
-            // banks this app can open: PassMedicine, BoardVitals, USMLE-Rx, ...); that
-            // default is not valid for libraries, which is why the resolver
-            // takes the type into account.
+            // regressions. An unrecognised QUESTION BANK still defaults to the
+            // generic "qbank" platform (that column layout is the de-facto
+            // standard across the banks this app can open); that default is
+            // not valid for libraries, which is why the resolver takes the
+            // type into account.
             // Manifest keys decide identity/routing (no name sniffing). No manifest
             // with a legacy-recognizable name shape keeps the qbank default above;
             // a resource with neither a recognized manifest type/adapter nor a
@@ -426,27 +436,40 @@ const databaseRegistry = (() => {
                 ccs: DB_TYPE.CCS,
             };
             // Fail closed for truly unknown resources. Recognized means: a
-            // manifest declaring a known type or adapter, or (no manifest) a
-            // folder name the legacy sniffers recognize by an explicit token —
-            // derived from their outputs, since their fallthrough defaults
-            // (qbank type / uworld platform) are exactly the guess being
-            // refused here. Legacy-recognizable names keep the defaults below
-            // byte-identical.
+            // manifest declaring a known type or adapter (canonical or legacy
+            // alias), or (no manifest) a folder name the legacy sniffers
+            // recognize by an explicit token — derived from their outputs,
+            // since their fallthrough defaults (qbank type / qbank platform)
+            // are exactly the guess being refused here. Legacy-recognizable
+            // names keep the defaults below byte-identical.
+            const MANIFEST_ADAPTER_TOKENS = new Set([
+                ADAPTER_KEY.QBANK, ADAPTER_KEY.STUDY_QBANK, ADAPTER_KEY.EXAM_QBANK,
+                ADAPTER_KEY.ARTICLE, ADAPTER_KEY.ARTICLE_PARTS,
+                ADAPTER_KEY.DRUG_REFERENCE, ADAPTER_KEY.CLINICAL_WORKFLOW,
+                ADAPTER_KEY.TEXTBOOK, ADAPTER_KEY.FLASHCARD, ADAPTER_KEY.CCS,
+            ]);
             const recognized = manifest
-                ? Boolean(MANIFEST_TYPE_TO_DB_TYPE[manifest.type]) || ["qbank", "article", "uptodate", "lexi-drugs", "access-medicine", "flashcard", "ccs", "visualdx"].includes(manifest.adapter)
+                ? Boolean(MANIFEST_TYPE_TO_DB_TYPE[manifest.type]) || MANIFEST_ADAPTER_TOKENS.has(manifestAdapterKey)
                 : legacyPlatformFromName(name, DB_TYPE.LIBRARY) !== PLATFORM.OTHER || legacyDbTypeFromName(name) !== DB_TYPE.QUESTION_BANK;
             if (!recognized) {
                 Xe.warn("Unrecognized resource: no recognized manifest or legacy shape; refusing to guess its type", { dbId: id }, "databaseRegistry");
                 throw new Error(`Unrecognized resource: ${id}`);
             }
             const type = (manifest && MANIFEST_TYPE_TO_DB_TYPE[manifest.type]) || DB_TYPE.QUESTION_BANK;
-            const PLATFORM_BY_ADAPTER = { "lexi-drugs":"lexi-drugs", "uptodate":"uptodate", "visualdx":"visualdx", "access-medicine":"access-medicine" };
+            const PLATFORM_BY_ADAPTER = {
+                [ADAPTER_KEY.DRUG_REFERENCE]: PLATFORM.DRUG_REFERENCE,
+                [ADAPTER_KEY.ARTICLE_PARTS]: PLATFORM.ARTICLE_PARTS,
+                [ADAPTER_KEY.CLINICAL_WORKFLOW]: PLATFORM.CLINICAL_WORKFLOW,
+                [ADAPTER_KEY.TEXTBOOK]: PLATFORM.TEXTBOOK,
+            };
             // `platform` is optional display metadata and NEVER the adapter key
             // (that conflation is what made every platform-keyed presentation
             // gate dead — plan 2026-11-16 §2.1). A manifest may name a platform
-            // explicitly; the adapter mapping is only a default.
-            const platform = (manifest && (manifest.platform || PLATFORM_BY_ADAPTER[manifest.adapter]))
-                || (manifest ? "other" : "uworld");
+            // explicitly; the adapter mapping is only a default. Legacy
+            // platform values normalise to canonical members.
+            const platform = manifest
+                ? normalizePlatform(manifest.platform || PLATFORM_BY_ADAPTER[manifestAdapterKey] || PLATFORM.OTHER)
+                : PLATFORM.QBANK;
 
             // Schema defaults are a property of the content KIND, not of a
             // publisher: a library opens through the generic library tables,
@@ -628,8 +651,8 @@ const databaseRegistry = (() => {
         },
 
         /**
-         * Linked sets. A shared-context set (UWorld item 1..N, MCC case
-         * question 1..N) is one indivisible unit: if any member is picked for
+         * Linked sets. A shared-context set (item 1..N, case question
+         * 1..N) is one indivisible unit: if any member is picked for
          * a session, every member has to be. So the index is read for the
          * WHOLE bank — never through the session filters.
          * Returns [{ id, parentQId, questionType, itemIndex }].
@@ -1721,7 +1744,7 @@ const LEGACY_LIBRARY_DESCRIPTORS = [ {
     id: "lexi-drugs-2024",
     path: "local:lexi-drugs-2024",
     type: "library",
-    platform: "lexi-drugs",
+    platform: "drug-reference",
     schema: {
         tables: {
             document: "document",
@@ -1766,7 +1789,7 @@ const LEGACY_LIBRARY_DESCRIPTORS = [ {
     id: "uworld-library",
     path: "local:uworld-library",
     type: "library",
-    platform: "uworld",
+    platform: "qbank",
     schema: {
         tables: {
             docs: "Docs",
@@ -1800,7 +1823,7 @@ const LEGACY_LIBRARY_DESCRIPTORS = [ {
     id: "uptodate",
     path: "local:uptodate",
     type: "library",
-    platform: "uptodate",
+    platform: "article-parts",
     schema: {
         tables: {
             docs: "Docs",
@@ -1840,32 +1863,32 @@ const QUESTION_BANK_DESCRIPTORS = [ {
     id: "uworld-step1",
     path: "local:uworld-step1",
     type: "question-bank",
-    platform: "uworld",
+    platform: "qbank",
 }, {
     id: "amboss-step1",
     path: "local:amboss-step1",
     type: "question-bank",
-    platform: "amboss",
+    platform: "study-qbank",
 }, {
     id: "uworld-step2",
     path: "local:uworld-step2",
     type: "question-bank",
-    platform: "uworld",
+    platform: "qbank",
 }, {
     id: "uworld-step3",
     path: "local:uworld-step3",
     type: "question-bank",
-    platform: "uworld",
+    platform: "qbank",
 }, {
     id: "uworld-ukmla",
     path: "local:uworld-ukmla",
     type: "question-bank",
-    platform: "uworld",
+    platform: "qbank",
 }, {
     id: "nbme-cbssa-form31",
     path: "local:nbme-cbssa-form31",
     type: "question-bank",
-    platform: "nbme",
+    platform: "exam-qbank",
 } ].map(entry => ({
     ...entry,
     name: legacyDescriptorLabel(entry.id),
@@ -1878,12 +1901,12 @@ const FLASHCARD_DESCRIPTORS = [ {
     id: "step1-flashcards",
     path: "local:step1-flashcards",
     type: "flashcard",
-    platform: "uworld",
+    platform: "qbank",
 }, {
     id: "step2-flashcards",
     path: "local:step2-flashcards",
     type: "flashcard",
-    platform: "uworld",
+    platform: "qbank",
 } ].map(entry => ({
     ...entry,
     name: legacyDescriptorLabel(entry.id),

@@ -33,14 +33,11 @@ const PREF_STORE_KEY = LS_KEYS.QBANK_QUIZ_SETTINGS;
 // highlight can be created.
 const CONTENT_SELECTOR = [
     ".article-content-area",
-    ".uworld-question-content",
-    ".uworld-answer-content",
-    ".uworld-explanation-content",
-    ".nbme-question-content",
-    ".nbme-answer-content",
-    ".nbme-explanation-content",
-    ".amboss-question-content",
-    ".amboss-explanation-content",
+    ".exam-question-content",
+    ".exam-answer-content",
+    ".exam-explanation-content",
+    ".study-question-content",
+    ".study-explanation-content",
     ".explanation-content",
     ".prose"
 ].join(", ");

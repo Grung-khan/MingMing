@@ -95,12 +95,15 @@ test('AI text joins every highlight allowlist the DB explanation uses', () => {
 
   assert.match(
     src,
-    /\.amboss-explanation-content, \.explanation-content, \.prose, \.mm-ai-markdown"\)\) continue;/,
+    /\.study-explanation-content, \.explanation-content, \.prose, \.mm-ai-markdown"\)\) continue;/,
     'collectRangeTextNodes accepts AI text'
   );
-  assert.match(src, /\.amboss-explanation-content, \.mm-ai-markdown", o = a\.closest\(n\)/);
-  assert.match(src, /\.nbme-explanation-content, \.mm-ai-markdown", t = \(\) =>/);
-  assert.match(src, /\.uworld-explanation-content, \.mm-ai-markdown", t = \(\) =>/);
+  assert.match(src, /\.study-explanation-content, \.mm-ai-markdown", o = a\.closest\(n\)/);
+  assert.equal(
+    (src.match(/\.exam-explanation-content, \.mm-ai-markdown", t = \(\) =>/g) || []).length,
+    2,
+    'both session screens accept AI text'
+  );
 });
 
 test('AI highlights are ephemeral and never touch the per-question store', () => {

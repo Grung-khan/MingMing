@@ -225,7 +225,7 @@ test('source: the number column carries the overflow and its rows do not shrink'
   const ui = navigator(readQbank());
 
   // The 60px column is the wide-screen scroll box...
-  assert.match(ui, /className: "w-\[60px\] flex flex-col border-r shrink-0 nbme-sidebar-scroll overflow-y-auto"/);
+  assert.match(ui, /className: "w-\[60px\] flex flex-col border-r shrink-0 exam-sidebar-scroll overflow-y-auto"/);
   // ...and the rows keep their 32px height instead of shrinking to fit, which
   // is what left the column with almost no overflow to follow.
   assert.match(ui, /h-\[32px\] shrink-0 text-sm/);

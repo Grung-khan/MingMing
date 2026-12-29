@@ -47,20 +47,20 @@ test('the divider drags both panes and can be reset or driven from the keyboard'
   assert.match(src, /function SplitPaneDivider/);
 });
 
-test('the NBME skin wires the divider between its two panes', () => {
+test('the Exam skin wires the divider between its two panes', () => {
   const src = readAsset('qbank.js');
 
-  assert.match(src, /function NbmeExplanationPanel\(\{[\s\S]*?showQuestionStats: showQuestionStats = !0, panePercent: panePercent\}\) \{/,
+  assert.match(src, /function ExamExplanationPanel\(\{[\s\S]*?showQuestionStats: showQuestionStats = !0, panePercent: panePercent\}\) \{/,
     'the explanation pane must accept a width');
   assert.match(src, /function QuestionStemAndChoices\(\{[\s\S]*?showQuestionStats: showQuestionStats = !0, panePercent: panePercent, versionYear: versionYear\}\) \{/,
     'the question pane must accept a width');
-  assert.match(src, /panePercent: nbmeSplitPaneVisible \? 100 - nbmeSplitPanePercent : void 0/,
+  assert.match(src, /panePercent: examSplitPaneVisible \? 100 - examSplitPanePercent : void 0/,
     'the question pane takes the remainder, and single-column keeps flex-1');
-  assert.match(src, /\}\), nbmeSplitPaneVisible && s\.jsx\(SplitPaneDivider, \{\s*dividerProps: nbmeSplitPaneDividerProps\s*\}\), nbmeSplitPaneVisible && s\.jsx\(NbmeExplanationPanel, \{/,
+  assert.match(src, /\}\), examSplitPaneVisible && s\.jsx\(SplitPaneDivider, \{\s*dividerProps: examSplitPaneDividerProps\s*\}\), examSplitPaneVisible && s\.jsx\(ExamExplanationPanel, \{/,
     'the divider must sit between the question and explanation panes');
-  assert.match(src, /showQuestionStats: uiSettings\.showQuestionStats,\s*panePercent: nbmeSplitPanePercent/,
+  assert.match(src, /showQuestionStats: uiSettings\.showQuestionStats,\s*panePercent: examSplitPanePercent/,
     'the explanation pane must receive the remembered width');
-  assert.match(src, /nbmeSplitPaneVisible = isAnswered && uiPreferences\.splitScreenExplanations && !isNarrow && !!selectedAnswer && \("exam" !== mode \|\| isReviewMode\);/,
+  assert.match(src, /examSplitPaneVisible = isAnswered && uiPreferences\.splitScreenExplanations && !isNarrow && !!selectedAnswer && \("exam" !== mode \|\| isReviewMode\);/,
     'the split must keep its original visibility rules');
 });
 
@@ -80,7 +80,7 @@ test('the Mingming skin wires the divider between its two panes', () => {
 test('the divider has pointer/touch styling in qbank.css', () => {
   const css = readAsset('qbank.css');
 
-  assert.match(css, /\.mm-split-divider \{[\s\S]*?flex:0 0 1px;[\s\S]*?cursor:col-resize;[\s\S]*?touch-action:none;[\s\S]*?background:var\(--border-color,var\(--nbme-border,#d1d5db\)\);/,
+  assert.match(css, /\.mm-split-divider \{[\s\S]*?flex:0 0 1px;[\s\S]*?cursor:col-resize;[\s\S]*?touch-action:none;[\s\S]*?background:var\(--border-color,var\(--exam-border,#d1d5db\)\);/,
     'the divider is a thin, theme-colored line with a resize cursor and must not scroll the page on touch');
   assert.match(css, /\.mm-split-divider::before \{[\s\S]*?left:-4px;[\s\S]*?right:-4px;/,
     'an invisible hit area keeps the thin divider easy to drag');

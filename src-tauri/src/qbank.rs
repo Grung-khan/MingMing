@@ -25,7 +25,7 @@
 //
 // One deliberate divergence, in qbank_question_meta only: no LIMIT. The meta
 // read feeds a distribution over the whole bank; the JS LIMIT 5000 silently
-// truncated an AMBOSS-sized bank to 5000 rows for it.
+// truncated a large bank to 5000 rows for it.
 
 use crate::db_commands::{json_params_to_rusqlite, resolve_path_with, value_ref_to_json};
 use crate::db_pool::DbPool;
@@ -78,7 +78,7 @@ pub struct QbankQuestionRequest {
     /// Bank name, echoed into every row's `questionBank`.
     #[serde(default)]
     pub name: String,
-    /// Platform key ("uworld" | "amboss" | "nbme" | ...), lowercased. Data
+    /// Platform key ("qbank" | "exam-qbank" | "study-qbank" | ...), lowercased. Data
     /// only: it is echoed back on every row and never branches behaviour.
     #[serde(default)]
     pub platform: String,
@@ -182,8 +182,8 @@ pub struct QbankSetRow {
     pub parent_q_id: i64,
     /// 0/1/4 standalone, 2/3/5 multi-item, 6 locked/sequential.
     pub question_type: i64,
-    /// 1-based position inside the set, parsed from `Item N of M` (UWorld) or
-    /// `Question N of M` (MCC); 0 when the bank ships no marker.
+    /// 1-based position inside the set, parsed from an `Item N of M` or
+    /// `Question N of M` marker; 0 when the bank ships no marker.
     pub item_index: i64,
 }
 
@@ -195,7 +195,7 @@ pub struct QbankAnswerChoicesRequest {
     /// Question IDs to fetch answers for. Empty = no results.
     #[serde(default)]
     pub question_ids: Vec<Value>,
-    /// Platform key ("uworld" | "amboss" | "nbme" | ...). Data only: the media
+    /// Platform key ("qbank" | "exam-qbank" | "study-qbank" | ...). Data only: the media
     /// directory is computed by the renderer and passed in `media_dir`.
     #[serde(default)]
     pub platform: String,
@@ -1406,7 +1406,7 @@ pub async fn qbank_category_map(
 /// - If answer-level correctPercentage sums to > 0, use those percents.
 /// - Else if question-level pplTaken > 0: correct = corrTaken/pplTaken*100,
 ///   incorrect share the remainder equally.
-/// - Text rewrite for non-local: media-e for AMBOSS, media for others.
+/// - Text rewrite for non-local: media-e for study-qbank banks, media for others.
 fn answer_choices_rows(
     pool: &DbPool,
     req: &QbankAnswerChoicesRequest,

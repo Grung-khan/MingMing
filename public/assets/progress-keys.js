@@ -3,7 +3,7 @@
 // ----------------------------------------------------------------
 // Progress stores build row keys by joining ids with "_" (a bank id, a
 // user id, a card id). A plain substring test is wrong there: the bank
-// "uworld" must not match "uworld-step2-2025". This leaf keeps the one
+// "qbank" must not match "qbank-step2-2025". This leaf keeps the one
 // segment matcher every progress store shares.
 //
 // Exports: keyMatchesAnySegment

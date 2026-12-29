@@ -5,12 +5,12 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 
 const ROOT = process.cwd();
-const STRUCTURE = path.join(ROOT, 'public', 'assets', 'lexi-structure.js');
-const ADAPTER = path.join(ROOT, 'public', 'assets', 'LexiDrugsDatabaseAdapter.js');
+const STRUCTURE = path.join(ROOT, 'public', 'assets', 'drug-structure.js');
+const ADAPTER = path.join(ROOT, 'public', 'assets', 'DrugReferenceAdapter.js');
 const adapterSource = fs.readFileSync(ADAPTER, 'utf8');
 
 test('structure defaults have a single source', () => {
-  assert.match(adapterSource, /import \{[^}]*DRUG_STRUCTURE_DEFAULTS[^}]*\} from "\.\/lexi-structure\.js";/);
+  assert.match(adapterSource, /import \{[^}]*DRUG_STRUCTURE_DEFAULTS[^}]*\} from "\.\/drug-structure\.js";/);
   assert.doesNotMatch(adapterSource, /22731/, 'the view id must come from the defaults module');
   assert.doesNotMatch(adapterSource, /chapterId === 2\b/, 'the primary chapter id must come from the defaults module');
   assert.doesNotMatch(adapterSource, /\[2, 3, 5\]/, 'the search chapters must come from the defaults module');

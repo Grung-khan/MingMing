@@ -112,10 +112,10 @@ test('the batched answer-choice read delegates, and falls back without one', asy
   // Skip initialize(): it dynamically imports every adapter, which mounts the
   // app shell. The fake adapter is registered directly instead.
   facade.engineInitialized = true;
-  facade.registerDatabase({ id: "fake-bank", name: "Fake", platform: "uworld", type: "qbank", path: "local:fake-bank" });
+  facade.registerDatabase({ id: "fake-bank", name: "Fake", platform: "qbank", type: "qbank", path: "local:fake-bank" });
 
   const calls = [];
-  facade.registerAdapter(ADAPTER_KEY.UWORLD, {
+  facade.registerAdapter(ADAPTER_KEY.QBANK, {
     async getAnswerChoices(config, id) {
       calls.push([ "single", config.name, id ]);
       return [ { id: Number(id), label: "A", text: "t", isCorrect: true, answerPercent: 50 } ];
@@ -135,7 +135,7 @@ test('the batched answer-choice read delegates, and falls back without one', asy
 
   // A reader that predates the batch method (or a JS fallback runtime) still
   // answers, through the per-question read.
-  facade.registerAdapter(ADAPTER_KEY.UWORLD, {
+  facade.registerAdapter(ADAPTER_KEY.QBANK, {
     async getAnswerChoices(config, id) {
       return [ { id: Number(id), picked: true } ];
     },

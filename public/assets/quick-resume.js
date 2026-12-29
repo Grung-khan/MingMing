@@ -3,7 +3,7 @@
 // ----------------------------------------------------------------
 // One Home card can offer the most recent resumable qbank session and/or
 // the last article read. Only activity from the last five hours counts.
-// Ended sessions are excluded; only article/uptodate libraries qualify.
+// Ended sessions are excluded; only article / article-parts libraries qualify.
 //
 // Exports: QUICK_RESUME_WINDOW_MS, readQuickResume, dismissQuickResume
 // Imports: constants.js, qbankSessionService.js, logger.js
@@ -14,6 +14,7 @@ import { LS_KEYS } from "./constants.js";
 import { qbankSessionService } from "./qbankSessionService.js";
 import { repositoryReady } from "./user-data-repository.js";
 import { logger } from "./logger.js";
+import { ADAPTER_KEY, normalizeAdapterKey } from "./platform-keys.js";
 
 export const QUICK_RESUME_WINDOW_MS = 5 * 60 * 60 * 1000;
 
@@ -81,8 +82,9 @@ export async function readQuickResume() {
     const record = readJSON(LS_KEYS.QUICK_RESUME_ARTICLE, null);
     if (record && record.at && at - record.at <= QUICK_RESUME_WINDOW_MS) {
         const adapter = String(record.adapter || "").toLowerCase();
-        // Article and UpToDate libraries only; Lexi and VisualDX are excluded.
-        const allowed = !adapter || adapter === "article" || adapter === "uptodate";
+        // Article and article-parts libraries only; drug-reference and
+        // clinical-workflow resources are excluded.
+        const allowed = !adapter || normalizeAdapterKey(adapter) === ADAPTER_KEY.ARTICLE || normalizeAdapterKey(adapter) === ADAPTER_KEY.ARTICLE_PARTS;
         if (allowed && skip.article !== String(record.at)) {
             article = {
                 kind: "article",

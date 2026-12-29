@@ -16,7 +16,7 @@
 /* cSpell:disable */
 
 // ---- Vite module dependency map ----
-const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = [ "./vendor.js", "./ImageCacheService.js", "./deviceDisplay.js", "./ConfirmationModal.js", "./HomeScreen.js", "./SessionSetup.js", "./subjectDatabaseUtils.js", "./favoritesService.js", "./idUtils.js", "./SessionSetupWrapper.js", "./imageInterceptor.js", "./ImageViewer.js", "./progressService.js", "./ArticleMode.js", "./DatabaseReaderAdapter.js", "./shared-components.js", "./button.js", "./geminiService.js", "./FlashcardViewer.js", "./flashcardProgressService.js", "./dropdown-menu.js", "./switch.js", "./DatabaseReaderAdapter.css", "./LexiDrugsDatabaseAdapter.js", "./ArticleMode.css", "./UserSettings.js", "./qbank.js", "./qbankSessionService.js", "./crossBankAnalysisService.js", "./qbank.css", "./FlashcardModeWrapper.js", "./notebook-screen.js", "./resource-manager-screen.js"])) => i.map(i => d[i]);
+const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = [ "./vendor.js", "./ImageCacheService.js", "./deviceDisplay.js", "./ConfirmationModal.js", "./HomeScreen.js", "./SessionSetup.js", "./subjectDatabaseUtils.js", "./favoritesService.js", "./idUtils.js", "./SessionSetupWrapper.js", "./imageInterceptor.js", "./ImageViewer.js", "./progressService.js", "./ArticleMode.js", "./DatabaseReaderAdapter.js", "./shared-components.js", "./button.js", "./geminiService.js", "./FlashcardViewer.js", "./flashcardProgressService.js", "./dropdown-menu.js", "./switch.js", "./DatabaseReaderAdapter.css", "./DrugReferenceAdapter.js", "./ArticleMode.css", "./UserSettings.js", "./qbank.js", "./qbankSessionService.js", "./crossBankAnalysisService.js", "./qbank.css", "./FlashcardModeWrapper.js", "./notebook-screen.js", "./resource-manager-screen.js"])) => i.map(i => d[i]);
 
 // ---- Class field decorator ----
 var e = Object.defineProperty, t = (t, r, s) => ((t, r, s) => r in t ? e(t, r, {
@@ -2273,7 +2273,7 @@ const AboutModal = ({onClose, openExternal}) => {
 
     const REPO = "https://github.com/Grung-khan/MingMing";
     const RAW = "https://raw.githubusercontent.com/Grung-khan/MingMing/master";
-    const WEBSITE = "https://grung-khan.github.io/MingMing-pwa/";
+    const WEBSITE = "https://github.com/Grung-khan/MingMing";
     const RELEASES = "https://github.com/Grung-khan/MingMing/releases";
     const ISSUES = "https://github.com/Grung-khan/MingMing/issues";
     const TELEGRAM = "https://t.me/mingming_khan";
@@ -2408,7 +2408,7 @@ const AboutModal = ({onClose, openExternal}) => {
 
     const featureList = [
         ["Content", "Any qbank, library or flashcard database you import"],
-        ["Sessions", "MingMing, NBME and Amboss styles; study or exam mode"],
+        ["Sessions", "MingMing, Exam and Study styles; study or exam mode"],
         ["Notebook", "Notes with topics, subtopics and tags, readable in the library"],
         ["Reader tools", "Highlights, your own content fonts, page colours, keyboard cursor"],
         ["Appearance", "Four app themes and a customisable highlight palette"],

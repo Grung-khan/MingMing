@@ -27,6 +27,7 @@ import { BaseSessionAdapter as d, unifiedDatabaseService as h, LoadingScreen as 
 import { safeLocalStorage as o } from "./helpers.js";
 import { logger as u } from "./logger.js";
 import { LS_KEYS, Z_LAYER } from "./constants.js";
+import { PLATFORM } from "./platform-keys.js";
 import { engineLoad, engineQuery } from "./session-services.js";
 
 import { flashcardProgressService, FlashcardScheduler as p } from "./flashcardProgressService.js";
@@ -441,7 +442,7 @@ const FlashcardBankManager = new class {
                                 name: manifest.displayName || manifest.name || id,
                                 path: manifest.path || `local:${id}`,
                                 type: "question-bank",
-                                platform: manifest.platform || "uworld",
+                                platform: manifest.platform || PLATFORM.QBANK,
                                 schema: schema,
                                 manifest: manifest
                             },
@@ -450,7 +451,7 @@ const FlashcardBankManager = new class {
                                 name: manifest.displayName || manifest.name || id,
                                 path: manifest.path || `local:${demoId}`,
                                 type: "question-bank",
-                                platform: manifest.platform || "uworld",
+                                platform: manifest.platform || PLATFORM.QBANK,
                                 schema: schema,
                                 manifest: manifest
                             }

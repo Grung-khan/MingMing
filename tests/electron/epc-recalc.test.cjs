@@ -129,7 +129,7 @@ async function boot(seed = {}) {
 test('B1: session completion invokes EPC recalculation with bank/platform/session args', async () => {
   const { service } = await boot();
   const sessionId = await service.startSession({
-    title: 'S1', platform: 'uworld', questionBank: 'bank-123', mode: 'tutor',
+    title: 'S1', platform: 'qbank', questionBank: 'bank-123', mode: 'tutor',
     questionCount: 10, filters: {}
   });
   await service.completeSession(sessionId, 321);
@@ -138,7 +138,7 @@ test('B1: session completion invokes EPC recalculation with bank/platform/sessio
   const [bankId, bankName, platform, sid] = globalThis.__MM_EPC_CALLS__[0];
   assert.equal(bankId, 'bank-123');
   assert.equal(bankName, 'bank-123');
-  assert.equal(platform, 'uworld');
+  assert.equal(platform, 'qbank');
   assert.equal(sid, sessionId, 'fourth arg must be the completed session id');
 });
 
@@ -146,7 +146,7 @@ test('B1: EPC recalculation failure is logged, not swallowed', async () => {
   const { service } = await boot();
   globalThis.__MM_EPC_IMPL__ = () => { throw new Error('boom'); };
   const sessionId = await service.startSession({
-    title: 'S2', platform: 'amboss', questionBank: 'bank-err', mode: 'tutor',
+    title: 'S2', platform: 'study', questionBank: 'bank-err', mode: 'tutor',
     questionCount: 5, filters: {}
   });
 

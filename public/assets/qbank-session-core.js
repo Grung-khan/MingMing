@@ -266,7 +266,7 @@ export function wipeQbankDataKeys(storage) {
 //
 // Invariant: the maps only ever hold stringified values, and the first option
 // that claims a key keeps it, so a duplicated label cannot shadow an earlier
-// answer. The Amboss skin stores option ids while NBME and MingMing store
+// answer. The study skin stores option ids while exam and mingming store
 // answer keys, so this is the common vocabulary between them.
 export function answerKeys(options) {
     const byId = new Map();

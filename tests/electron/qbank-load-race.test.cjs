@@ -16,11 +16,11 @@ function sliceBetween(start, end, label) {
   return src.slice(a, b);
 }
 
-// Two major loader surfaces cited by plan: UWorld-like (~16005) and MingMing (~21469).
-const uworldLoader = sliceBetween(
+// Two major loader surfaces cited by plan: Exam-style (~16005) and MingMing (~21469).
+const examLoader = sliceBetween(
   "}, [ aiWalkthrough, currentQuestion, currentAnswerOptions, selectedAnswer ]), loadQuestions = async (t = 0, s = !1) => {",
   "i.useEffect(() => {\n        questionLoadTokenRef.current++;\n        questionLoadGuardRef.current = !1, loadQuestions();\n    }, [ dbPath, totalQuestions, filters ]), i.useEffect(() => {\n        questionsPerBlock || !isLoadingQuestions",
-  "uworld loader + effect"
+  "exam loader + effect"
 );
 
 const mingmingLoader = sliceBetween(
@@ -35,11 +35,11 @@ const mingmingEffect = sliceBetween(
   "mingming load effect"
 );
 
-test("UWorld loader: token guard exists and gates stale writes", () => {
-  assert.match(uworldLoader, /const __qLoadTok = \+\+questionLoadTokenRef\.current;/);
-  const checks = uworldLoader.match(/if \(__qLoadTok !== questionLoadTokenRef\.current\) return;/g) || [];
+test("Exam loader: token guard exists and gates stale writes", () => {
+  assert.match(examLoader, /const __qLoadTok = \+\+questionLoadTokenRef\.current;/);
+  const checks = examLoader.match(/if \(__qLoadTok !== questionLoadTokenRef\.current\) return;/g) || [];
   assert.ok(checks.length >= 4, `expected >=4 stale checks, got ${checks.length}`);
-  assert.match(uworldLoader, /finally \{\s*if \(__qLoadTok === questionLoadTokenRef\.current\) \{\s*setIsLoadingQuestions\(!1\), setIsLoadingMore\(!1\), questionLoadGuardRef\.current = !1;\s*\}\s*\}/);
+  assert.match(examLoader, /finally \{\s*if \(__qLoadTok === questionLoadTokenRef\.current\) \{\s*setIsLoadingQuestions\(!1\), setIsLoadingMore\(!1\), questionLoadGuardRef\.current = !1;\s*\}\s*\}/);
 });
 
 test("MingMing loader: token guard exists and gates stale writes", () => {
@@ -51,25 +51,25 @@ test("MingMing loader: token guard exists and gates stale writes", () => {
   assert.match(mingmingEffect, /questionLoadTokenRef\.current\+\+;\n\s*questionLoadGuardRef\.current = !1, loadQuestions\(\);/);
 });
 
-const ambossLoader = sliceBetween(
+const studyLoader = sliceBetween(
   "    const questionLoadGuardRef = i.useRef(!1), questionLoadTokenRef = i.useRef(0), loadQuestions = async (e = 0, t = !1) => {",
   "    }, currentQuestion = questions[currentQuestionIndex], currentAnswerOptions = currentQuestion && answersByQuestionId[currentQuestion.id] || [], selectedAnswerId = selectedAnswerByIndex[currentQuestionIndex], isAnswered = answeredByIndex[currentQuestionIndex], attemptHistory = i.useMemo(() => attemptHistoryForQuestion({",
-  "amboss loader"
+  "study loader"
 );
 
-const ambossEffect = sliceBetween(
+const studyEffect = sliceBetween(
   "    }, []), i.useEffect(() => {\n        questionLoadTokenRef.current++;\n        questionLoadGuardRef.current = !1, loadQuestions();\n    }, [ dbPath, totalQuestions, filters ]), i.useEffect(() => {\n        const payload = transientStateRef.current;\n        if (!payload || 0 === questions.length) return;\n        restoreTransientSession(payload, {\n            resolveAnswers: answers => resolveTransientAnswers(answers, questions, answersByQuestionId, answerIdForSkin),",
   "setElapsedTime: value => {",
-  "amboss load effect"
+  "study load effect"
 );
 
-test("Amboss loader: token guard exists and gates stale writes", () => {
-  assert.match(ambossLoader, /const __qLoadTok = \+\+questionLoadTokenRef\.current;/);
-  const checks = ambossLoader.match(/if \(__qLoadTok !== questionLoadTokenRef\.current\) return;/g) || [];
+test("Study loader: token guard exists and gates stale writes", () => {
+  assert.match(studyLoader, /const __qLoadTok = \+\+questionLoadTokenRef\.current;/);
+  const checks = studyLoader.match(/if \(__qLoadTok !== questionLoadTokenRef\.current\) return;/g) || [];
   assert.ok(checks.length >= 4, `expected >=4 stale checks, got ${checks.length}`);
-  // Amboss finally clears only isLoadingMore (original surface shape), conditionally on token.
-  assert.match(ambossLoader, /finally \{\s*if \(__qLoadTok === questionLoadTokenRef\.current\) \{\s*setIsLoadingMore\(!1\), questionLoadGuardRef\.current = !1;\s*\}\s*\}/);
-  assert.match(ambossEffect, /questionLoadTokenRef\.current\+\+;\n\s*questionLoadGuardRef\.current = !1, loadQuestions\(\);/);
+  // Study finally clears only isLoadingMore (original surface shape), conditionally on token.
+  assert.match(studyLoader, /finally \{\s*if \(__qLoadTok === questionLoadTokenRef\.current\) \{\s*setIsLoadingMore\(!1\), questionLoadGuardRef\.current = !1;\s*\}\s*\}/);
+  assert.match(studyEffect, /questionLoadTokenRef\.current\+\+;\n\s*questionLoadGuardRef\.current = !1, loadQuestions\(\);/);
 });
 
 test("all three question-load effects bump token before forced reload", () => {
@@ -77,19 +77,19 @@ test("all three question-load effects bump token before forced reload", () => {
   assert.equal(bumps.length, 3, `expected 3 token-bump+guard-reset effects, got ${bumps.length}`);
 });
 
-test("Amboss start effect resets sessionStartedRef on failure (retry possible)", () => {
+test("Study start effect resets sessionStartedRef on failure (retry possible)", () => {
   const start = src.indexOf('if (s) {\n                        setActiveSessionId(s);\n                        try {\n                            safeLocalStorage.setItem(`qbank_quiz_sid_${sessionId}`, s) || at.error("Failed to save session id", {');
-  assert.ok(start >= 0, "amboss start success block anchor missing");
+  assert.ok(start >= 0, "study start success block anchor missing");
   // find the catch after this block
-  const catchIdx = src.indexOf('} catch (s) {\n                    at.error("Failed to initialize session", {\n                        platform: "amboss",', start);
-  assert.ok(catchIdx > start, "amboss start catch anchor missing");
+  const catchIdx = src.indexOf('} catch (s) {\n                    at.error("Failed to initialize session", {\n                        platform: Pv.STUDY_QBANK,', start);
+  assert.ok(catchIdx > start, "study start catch anchor missing");
   const catchBlock = src.slice(catchIdx, catchIdx + 260);
   assert.match(catchBlock, /sessionStartedRef\.current = !1;/);
 });
 
-test("UWorld start effect still resets sessionStartedRef on failure (regression guard)", () => {
+test("Exam start effect still resets sessionStartedRef on failure (regression guard)", () => {
   const idx = src.indexOf('platform: platform,\n                        error: s\n                    }), sessionStartedRef.current = !1;');
-  assert.ok(idx >= 0, "uworld/mingming-style sessionStartedRef reset missing");
+  assert.ok(idx >= 0, "exam/mingming-style sessionStartedRef reset missing");
 });
 
 test("behavioral: stale deferred load cannot overwrite newer load (token pattern)", async () => {
@@ -144,7 +144,7 @@ test("behavioral: stale deferred load cannot overwrite newer load (token pattern
 });
 
 test("behavioral: failed start resets ref so retry can run (token/ref pattern)", async () => {
-  // Mirrors Amboss start effect: sessionStartedRef guards, reset on failure.
+  // Mirrors Study start effect: sessionStartedRef guards, reset on failure.
   let startedRef = false;
   let activeSessionId = null;
   const attempts = [];

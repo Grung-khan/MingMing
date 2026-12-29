@@ -9,19 +9,19 @@
 // reset effect, the bank-detail preview, and the root router). They had already
 // drifted: the preview site additionally honoured a `viewer-pref-<platform>`
 // localStorage override that the live route never read, and carried a dead
-// `if (platform === "amboss") return "mingming"` branch. One function now.
+// vendor-specific skin branch. One function now.
 //
 // Naming rules (please read before renaming anything):
 //
-//  * PLATFORM  = the content vendor / data source. This is a DATA-layer concept
-//                and appears in database file names and resource ids, so these
-//                strings are load-bearing on disk — do not "tidy" them.
+//  * PLATFORM  = the content schema family a resource conforms to. This is a
+//                DATA-layer concept. Canonical values are generic schema
+//                names; persisted legacy values are accepted on read through
+//                the alias table below and normalised to canonical members.
 //  * APPEARANCE = the quiz UI skin shown to the user. This is a PRESENTATION
 //                concept and is named after what the UI looks like, not which
-//                bank supplies the questions. UWorld and NBME banks both render
-//                with the NBME-style UI (that is the whole point: the skin is
-//                modelled on NBME exams), so APPEARANCE has "nbme" and NOT
-//                "uworld". That is deliberate, not an inconsistency.
+//                bank supplies the questions. Every bank can render with any
+//                skin by user choice, so APPEARANCE has exactly the skin
+//                names ("study", "exam", "mingming").
 //  * ADAPTER_KEY = the session-services adapter registry key. Distinct from both
 //                PLATFORM and APPEARANCE; it is a code-level lookup.
 //  * DB_TYPE = what kind of content the config describes; drives adapter
@@ -32,15 +32,15 @@
 // can import this without creating a cycle.
 // ----------------------------------------------------------------
 
-/** Content vendor / data source. Appears in DB paths + resource ids. */
+/** Content schema family. Generic canonical vocabulary, persisted verbatim. */
 export const PLATFORM = {
-    AMBOSS: "amboss",
-    NBME: "nbme",
-    UWORLD: "uworld",
-    ACCESS_MEDICINE: "access-medicine",
-    LEXI_DRUGS: "lexi-drugs",
-    UPTODATE: "uptodate",
-    VISUALDX: "visualdx",
+    STUDY_QBANK: "study-qbank",
+    EXAM_QBANK: "exam-qbank",
+    QBANK: "qbank",
+    TEXTBOOK: "textbook",
+    DRUG_REFERENCE: "drug-reference",
+    ARTICLE_PARTS: "article-parts",
+    CLINICAL_WORKFLOW: "clinical-workflow",
     OTHER: "other",
 };
 
@@ -57,15 +57,14 @@ export const DB_TYPE = {
 /** session-services.js adapter registry keys (settings-config.js adapters Map). */
 export const ADAPTER_KEY = {
     ARTICLE: "article",
-    ACCESS_MEDICINE: "access-medicine",
-    UWORLD: "uworld",
-    AMBOSS: "amboss",
-    NBME: "nbme",
-    LEXI_DRUGS: "lexi-drugs",
-    /** v0.15 manifest vocabulary: QBANK serves every vendor via the manifest. */
+    TEXTBOOK: "textbook",
     QBANK: "qbank",
-    /** Article-family reader with the UpToDate UI mode (parts, audience, Graphics db). */
-    UPTODATE: "uptodate",
+    STUDY_QBANK: "study-qbank",
+    EXAM_QBANK: "exam-qbank",
+    DRUG_REFERENCE: "drug-reference",
+    /** Article-family reader (parts, audience, external-graphics db). */
+    ARTICLE_PARTS: "article-parts",
+    CLINICAL_WORKFLOW: "clinical-workflow",
     /** Flashcards: FlashcardDatabaseAdapter, registry key added for manifest routing. */
     FLASHCARD: "flashcard",
     /** CCS clinical case simulations: CCSAdapter, manifest type/adapter "ccs". */
@@ -74,13 +73,74 @@ export const ADAPTER_KEY = {
 
 /**
  * Quiz UI skins. Named for what the UI resembles, not for the bank platform.
- * There is deliberately no UWorld skin — UWorld banks reuse the NBME skin.
+ * There is deliberately no generic-banks skin name — every bank can use any
+ * skin by user choice, and the unchosen default is the mingming skin.
  */
 export const APPEARANCE = {
-    AMBOSS: "amboss",
-    NBME: "nbme",
+    STUDY: "study",
+    EXAM: "exam",
     MINGMING: "mingming",
 };
+
+/**
+ * Legacy persisted values, accepted on read only. This alias table (plus the
+ * folder-name sniffer patterns below) is the only place legacy brand strings
+ * remain in this module; every consumer normalises through it to a canonical
+ * member before comparing, keying, or persisting. Delete an entry only when
+ * no persisted resource can still carry that value.
+ */
+export const LEGACY_VALUE_ALIASES = {
+    PLATFORM: {
+        amboss: PLATFORM.STUDY_QBANK,
+        nbme: PLATFORM.EXAM_QBANK,
+        uworld: PLATFORM.QBANK,
+        "access-medicine": PLATFORM.TEXTBOOK,
+        "lexi-drugs": PLATFORM.DRUG_REFERENCE,
+        uptodate: PLATFORM.ARTICLE_PARTS,
+        visualdx: PLATFORM.CLINICAL_WORKFLOW,
+    },
+    ADAPTER: {
+        amboss: ADAPTER_KEY.STUDY_QBANK,
+        nbme: ADAPTER_KEY.EXAM_QBANK,
+        uworld: ADAPTER_KEY.QBANK,
+        "access-medicine": ADAPTER_KEY.TEXTBOOK,
+        "lexi-drugs": ADAPTER_KEY.DRUG_REFERENCE,
+        uptodate: ADAPTER_KEY.ARTICLE_PARTS,
+        visualdx: ADAPTER_KEY.CLINICAL_WORKFLOW,
+    },
+    APPEARANCE: {
+        amboss: APPEARANCE.STUDY,
+        nbme: APPEARANCE.EXAM,
+    },
+};
+
+const PLATFORM_VALUES = new Set(Object.values(PLATFORM));
+const ADAPTER_KEY_VALUES = new Set(Object.values(ADAPTER_KEY));
+const APPEARANCE_VALUES = new Set(Object.values(APPEARANCE));
+
+function normalizeWithAliases(value, aliases, canonicalValues) {
+    if (typeof value !== "string") return value;
+    const key = value.trim().toLowerCase();
+    if (!key) return value;
+    if (Object.prototype.hasOwnProperty.call(aliases, key)) return aliases[key];
+    if (canonicalValues.has(key)) return key;
+    return value;
+}
+
+/** Legacy platform value -> canonical PLATFORM member. Unknown values pass through unchanged. */
+export function normalizePlatform(value) {
+    return normalizeWithAliases(value, LEGACY_VALUE_ALIASES.PLATFORM, PLATFORM_VALUES);
+}
+
+/** Legacy adapter key -> canonical ADAPTER_KEY member. Unknown values pass through unchanged. */
+export function normalizeAdapterKey(value) {
+    return normalizeWithAliases(value, LEGACY_VALUE_ALIASES.ADAPTER, ADAPTER_KEY_VALUES);
+}
+
+/** Legacy appearance value -> canonical APPEARANCE member. Unknown values pass through unchanged. */
+export function normalizeAppearance(value) {
+    return normalizeWithAliases(value, LEGACY_VALUE_ALIASES.APPEARANCE, APPEARANCE_VALUES);
+}
 
 /** True when the type means "reference content" (article adapter handles it). */
 export function isLibraryType(type) {
@@ -92,43 +152,36 @@ export function isLibraryType(type) {
  * content is it?
  *
  * Five modules used to answer these questions with their own substring
- * matchers, and they had drifted:
- *
- *   | name contains   | registerLocalDatabase | platformFromId | vite.config |
- *   |-----------------|-----------------------|---------------|-------------|
- *   | uptodate        | uptodate              | other         | other       |
- *   | usmlerx         | uworld                | usmlerx       | usmlerx     |
- *   | unrecognised    | uworld                | other         | other       |
- *
- * An imported UpToDate folder was therefore recorded as platform "other" by
- * the resource manager while the registry called it "uptodate" - two
- * components disagreeing about the same folder, which is the same
- * metadata/selection mismatch shape that caused the 0.13.1 regressions.
+ * matchers, and they had drifted: the same folder could be recorded under
+ * one platform string by the resource manager and another by the registry —
+ * the metadata/selection mismatch shape that caused the 0.13.1 regressions.
+ * One resolver now, returning canonical members only. Legacy folder-name
+ * substrings are kept (pre-manifest folders still carry them); canonical
+ * substrings are recognised alongside them.
  *
  * The default depends on the TYPE, and that is the whole point:
  *
  *   - a LIBRARY we do not recognise stays "other" - there is no default
- *     library reader, and the "uworld" default is not valid for libraries
- *     (that is what mis-routed Lexi);
- *   - a QUESTION BANK we do not recognise is "uworld" - UWorld's question
- *     schema is the de-facto standard for the banks we ship (PassMedicine,
- *     BoardVitals, USMLE-Rx, ...).
+ *     library reader, and the "qbank" default is not valid for libraries
+ *     (that is what mis-routed the drug-reference library);
+ *   - a QUESTION BANK we do not recognise is "qbank" - the generic qbank
+ *     schema is the de-facto standard for the banks this app can open.
  *
  * `type` is the DB_TYPE of the resource. Pass the best known type; the
  * resolver falls back to the name when it is not given.
  */
 export function legacyPlatformFromName(name, type) {
     const v = String(name || "").toLowerCase();
-    if (v.includes("uptodate")) return PLATFORM.UPTODATE;
-    if (v.includes("lexi")) return PLATFORM.LEXI_DRUGS;
-    if (v.includes("visualdx")) return PLATFORM.VISUALDX;
-    if (v.includes("amboss")) return PLATFORM.AMBOSS;
-    if (v.includes("nbme")) return PLATFORM.NBME;
-    // USMLE-Rx and the other generic banks ship a UWorld-schema question
-    // set, so they read through the UWorld adapter. The old "usmlerx"
-    // platform string was not a PLATFORM value and had no adapter row.
-    if (v.includes("uworld") || v.includes("usmlerx") || v.includes("passmedicine") || v.includes("boardvitals")) return PLATFORM.UWORLD;
-    return isLibraryType(type) ? PLATFORM.OTHER : PLATFORM.UWORLD;
+    if (v.includes("uptodate") || v.includes("article-parts") || v.includes("articleparts")) return PLATFORM.ARTICLE_PARTS;
+    if (v.includes("lexi") || v.includes("drug-reference") || v.includes("drugreference")) return PLATFORM.DRUG_REFERENCE;
+    if (v.includes("visualdx") || v.includes("clinical-workflow") || v.includes("clinicalworkflow")) return PLATFORM.CLINICAL_WORKFLOW;
+    if (v.includes("access-medicine") || v.includes("textbook")) return PLATFORM.TEXTBOOK;
+    if (v.includes("amboss") || v.includes("study-qbank") || v.includes("studyqbank")) return PLATFORM.STUDY_QBANK;
+    if (v.includes("nbme") || v.includes("exam-qbank") || v.includes("examqbank")) return PLATFORM.EXAM_QBANK;
+    // The other generic banks ship a generic qbank-schema question set, so
+    // they read through the generic qbank adapter.
+    if (v.includes("uworld") || v.includes("usmlerx") || v.includes("passmedicine") || v.includes("boardvitals") || v.includes("qbank")) return PLATFORM.QBANK;
+    return isLibraryType(type) ? PLATFORM.OTHER : PLATFORM.QBANK;
 }
 
 /**
@@ -150,7 +203,7 @@ export function legacyDbTypeFromName(name, type) {
     if (explicit === DB_TYPE.LIBRARY || explicit === DB_TYPE.BOOK || explicit === DB_TYPE.FLASHCARD || explicit === DB_TYPE.QUESTION_BANK) return explicit;
     const v = String(name || "").toLowerCase();
     if (v.includes("flashcard") || v.includes("deck") || v.includes("anki")) return DB_TYPE.FLASHCARD;
-    if (v.includes("library") || v.includes("lexi") || v.includes("visualdx") || v.includes("uptodate") || v.includes("radref") || v.includes("textbook")) return DB_TYPE.LIBRARY;
+    if (v.includes("library") || v.includes("lexi") || v.includes("drug-reference") || v.includes("drugreference") || v.includes("visualdx") || v.includes("clinical-workflow") || v.includes("clinicalworkflow") || v.includes("uptodate") || v.includes("article-parts") || v.includes("articleparts") || v.includes("radref") || v.includes("textbook")) return DB_TYPE.LIBRARY;
     return DB_TYPE.QUESTION_BANK;
 }
 
@@ -162,8 +215,8 @@ export const dbTypeFromName = legacyDbTypeFromName;
 /**
  * Resolve the quiz UI skin for a content platform.
  *
- * Publisher/platform no longer hardcode a skin: the user chooses a default per
- * publisher in Preferences, and unchosen defaults to the MingMing skin. So this
+ * Platform no longer hardcodes a skin: the user chooses a default per bank
+ * identity in Preferences, and unchosen defaults to the MingMing skin. So this
  * is the baseline default — MingMing for everyone. `appearanceForBank` in
  * qbank.js applies the preference (and a manifest-declared `appearance`, when a
  * resource ships one) on top of this.
@@ -172,9 +225,9 @@ export function appearanceForPlatform(_platform) {
     return APPEARANCE.MINGMING;
 }
 
-/** All appearance values, for validating user-supplied overrides. */
+/** All appearance values, for validating user-supplied overrides. Legacy values are accepted via normalisation. */
 export function isAppearance(value) {
-    return value === APPEARANCE.AMBOSS || value === APPEARANCE.NBME || value === APPEARANCE.MINGMING;
+    return typeof value === "string" && APPEARANCE_VALUES.has(normalizeAppearance(value));
 }
 
 /**
@@ -195,7 +248,7 @@ export function appearanceForPublisher(_publisher, _fallbackPlatform) {
  */
 export function appearanceForManifest(config) {
     const m = config && config.manifest;
-    if (m && isAppearance(m.appearance)) return m.appearance;
+    if (m && isAppearance(m.appearance)) return normalizeAppearance(m.appearance);
     return null;
 }
 /**
@@ -210,17 +263,17 @@ export const ADAPTER_FAMILY = {
     CCS: "ccs",
 };
 
-/** Which contract a registry key belongs to. Lexi-Drugs is library content. */
+/** Which contract a registry key belongs to. Drug-reference content is library content. */
 const FAMILY_BY_KEY = {
     [ADAPTER_KEY.ARTICLE]: ADAPTER_FAMILY.LIBRARY,
-    [ADAPTER_KEY.ACCESS_MEDICINE]: ADAPTER_FAMILY.LIBRARY,
-    [ADAPTER_KEY.LEXI_DRUGS]: ADAPTER_FAMILY.LIBRARY,
-    [ADAPTER_KEY.UWORLD]: ADAPTER_FAMILY.QUESTION_BANK,
-    [ADAPTER_KEY.AMBOSS]: ADAPTER_FAMILY.QUESTION_BANK,
-    [ADAPTER_KEY.NBME]: ADAPTER_FAMILY.QUESTION_BANK,
-    /** v0.15 manifest keys. uptodate/lexi/visualdx are library content. */
+    [ADAPTER_KEY.TEXTBOOK]: ADAPTER_FAMILY.LIBRARY,
+    [ADAPTER_KEY.DRUG_REFERENCE]: ADAPTER_FAMILY.LIBRARY,
+    [ADAPTER_KEY.STUDY_QBANK]: ADAPTER_FAMILY.QUESTION_BANK,
+    [ADAPTER_KEY.EXAM_QBANK]: ADAPTER_FAMILY.QUESTION_BANK,
+    /** Manifest vocabulary keys. article-parts/drug-reference/clinical-workflow are library content. */
     [ADAPTER_KEY.QBANK]: ADAPTER_FAMILY.QUESTION_BANK,
-    [ADAPTER_KEY.UPTODATE]: ADAPTER_FAMILY.LIBRARY,
+    [ADAPTER_KEY.ARTICLE_PARTS]: ADAPTER_FAMILY.LIBRARY,
+    [ADAPTER_KEY.CLINICAL_WORKFLOW]: ADAPTER_FAMILY.LIBRARY,
     [ADAPTER_KEY.FLASHCARD]: ADAPTER_FAMILY.QUESTION_BANK,
     [ADAPTER_KEY.CCS]: ADAPTER_FAMILY.CCS,
 };
@@ -233,15 +286,17 @@ export const MANIFEST_TYPES = [
     "ccs",
 ];
 
-/** vocabularies the manifest `adapter` / `type` fields may use (Rust mirrors this). */
+/** vocabularies the manifest `adapter` / `type` fields may use (Rust mirrors this; legacy aliases are normalised on read). */
 export const MANIFEST_ADAPTER_KEYS = [
     ADAPTER_KEY.QBANK,
+    ADAPTER_KEY.STUDY_QBANK,
+    ADAPTER_KEY.EXAM_QBANK,
     ADAPTER_KEY.ARTICLE,
-    ADAPTER_KEY.UPTODATE,
-    ADAPTER_KEY.LEXI_DRUGS,
-    "visualdx",
+    ADAPTER_KEY.ARTICLE_PARTS,
+    ADAPTER_KEY.DRUG_REFERENCE,
+    ADAPTER_KEY.CLINICAL_WORKFLOW,
     ADAPTER_KEY.FLASHCARD,
-    ADAPTER_KEY.ACCESS_MEDICINE,
+    ADAPTER_KEY.TEXTBOOK,
     ADAPTER_KEY.CCS,
 ];
 

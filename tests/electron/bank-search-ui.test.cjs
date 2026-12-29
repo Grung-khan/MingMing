@@ -4,7 +4,7 @@
 // The "Filter Questions" tab of a bank has had a "Search questions..." field
 // for a long time, and it was broken in a way nobody could see: the list it
 // filtered holds 500 questions (LIMIT 500) and the filter was a substring
-// match over their question text. So 3 589 of uworld-step2-2025's 4 089
+// match over their question text. So 3 589 of qbank-step2-2025's 4 089
 // questions could never be found, and only the question stem was searched -
 // never the topic, never the explanation.
 //

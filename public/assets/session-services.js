@@ -2,7 +2,7 @@
 // session-services.js — Session adapter classes and helpers (Phase 2)
 // ----------------------------------------------------------------
 // Refactored to use Rust SQLite via dbInvoke commands instead of sql.js WASM.
-// Exports: BaseSessionAdapter, AccessMedicineAdapter,
+// Exports: BaseSessionAdapter, TextbookAdapter,
 //          ArticleDatabaseAdapter.
 //          decodeHtmlEntities, processQbankHtml
 // ----------------------------------------------------------------
@@ -113,9 +113,9 @@ export class BaseSessionAdapter {
 // getQuestionIds, which it should never have. The surface is really two disjoint
 // contracts, so it is now declared as two base classes.
 //
-//   LibraryAdapter       reference content: books, medical libraries, UpToDate,
-//                        Lexi-Drugs, AccessMedicine.
-//   QuestionBankAdapter  graded content: UWorld, AMBOSS, NBME question banks.
+//   LibraryAdapter       reference content: books, medical libraries, article-parts,
+//                        drug-reference, textbook.
+//   QuestionBankAdapter  graded content: qbank, study-qbank, exam-qbank question banks.
 //
 // Only getMetadata belongs to both families. Every registry call site was audited
 // (70 sites) and the split has zero leakage in either direction.
@@ -123,7 +123,7 @@ export class BaseSessionAdapter {
 
 // ---------------------------------------------------------------------------
 // LibraryAdapter — contract for reference content. NO shared implementation:
-// ArticleDatabaseAdapter and AccessMedicineAdapter share no byte-identical code
+// ArticleDatabaseAdapter and TextbookAdapter share no byte-identical code
 // (method similarity 0.11-0.53), so this base deliberately carries no bodies.
 // Its value is that the registry can type-check the family boundary.
 // ---------------------------------------------------------------------------
@@ -139,7 +139,7 @@ export class LibraryAdapter extends BaseSessionAdapter {
     //   getExternalGraphic(config, graphicId)
     //   findTocEntryByDocPath(config, docPath)
     //
-    // Lexi-Drugs satisfies getMetadata + search and exposes its own vocabulary
+    // drug-reference satisfies getMetadata + search and exposes its own vocabulary
     // (getChapters / getDrugsByLetter / getDrugDetail / getViewFieldMap /
     // checkAudioExists / getMediaBlob / getAllDrugs) which ArticleMode calls
     // directly. It intentionally has no getTOC/getDocument.
@@ -148,7 +148,7 @@ export class LibraryAdapter extends BaseSessionAdapter {
 // ---------------------------------------------------------------------------
 // QuestionBankAdapter — contract for graded content. Unlike LibraryAdapter this
 // base DOES carry shared implementation: the five byte-identical methods that
-// UWorld/AMBOSS/NBME each used to copy-paste live here once.
+// qbank/study-qbank/exam-qbank each used to copy-paste live here once.
 // ---------------------------------------------------------------------------
 export class QuestionBankAdapter extends BaseSessionAdapter {
     // --- contract (graded content) ---
@@ -165,8 +165,8 @@ export class QuestionBankAdapter extends BaseSessionAdapter {
     //   getQuestionCategoryMap(config)
 
     // --- shared question-bank implementation (hoisted 2026-10-16) ---
-    // These five were byte-identical in UWorld/Amboss/Nbme; Phase B of
-    // the contract split moved them here verbatim so the Amboss/Nbme clone
+    // These five were byte-identical in qbank/study-qbank/exam-qbank; Phase B of
+    // the contract split moved them here verbatim so the study-qbank/exam-qbank clone
     // no longer exists.
 
     // Column introspection (2026-10-17, Phase 1).
@@ -208,17 +208,17 @@ export class QuestionBankAdapter extends BaseSessionAdapter {
 
     // One difficulty calculator for every question bank (2026-10-17, Phase 2).
     // This was
-    // byte-identical in UWorld and AMBOSS; it now lives here so NBME computes it
+    // byte-identical in qbank and study-qbank; it now lives here so exam-qbank computes it
     // too instead of hardcoding a constant.
     //
     // Buckets follow the app's own 5-level hammer scale (qbank.js:13525-13541):
     // 1 least difficult ... 5 most difficult. `pplTaken`/`corrTaken` are the
     // per-question pass-rate pair present in every bank schema.
     //
-    // NBME's own statistics are placeholders (pplTaken uniformly 100, one distinct
-    // corrTaken), so every NBME question lands in bucket 5. That is deliberate and
+    // exam-qbank's own statistics are placeholders (pplTaken uniformly 100, one distinct
+    // corrTaken), so every exam-qbank question lands in bucket 5. That is deliberate and
     // accepted: a single bucket is indistinguishable from any other single bucket,
-    // and the alternative - special-casing NBME to report a constant - would be
+    // and the alternative - special-casing exam-qbank to report a constant - would be
     // asserting a difficulty the data does not support.
     calculateDifficulty(e, t) {
         if (0 === t) return 3;
@@ -240,8 +240,8 @@ export class QuestionBankAdapter extends BaseSessionAdapter {
     // -------------------------------------------------------------------------
     // Merged question reader (2026-10-17, Phase 3)
     //
-    // Replaces three near-identical copies that were 96% similar (UWorld,
-    // AMBOSS, NBME). All four installed banks carry the same Questions schema,
+    // Replaces three near-identical copies that were 96% similar (qbank,
+    // study-qbank, exam-qbank). All four installed banks carry the same Questions schema,
     // verified with PRAGMA table_info, so the reader selects the intersection of
     // the columns it wants and the columns the database actually has.
     //
@@ -299,10 +299,10 @@ export class QuestionBankAdapter extends BaseSessionAdapter {
     // its text needs no rewriting.
     //
     // This is a genuine per-platform difference, measured on the installed banks:
-    // AMBOSS ships its images under `media/` and its local question text carries
-    // relative src= that must be prefixed; UWorld and NBME local text is passed
+    // study-qbank ships its images under `media/` and its local question text carries
+    // relative src= that must be prefixed; qbank and exam-qbank local text is passed
     // through untouched and imageInterceptor.js normalises the path at render
-    // time instead. For non-local (bundled) databases AMBOSS uses `media-e/` and
+    // time instead. For non-local (bundled) databases study-qbank uses `media-e/` and
     // Media directory for src rewriting. Driven by manifest data
     // (reader.assets.mediaDir / reader.assets.localMediaDir) with generic
     // defaults (remote: "media", local: none) so no publisher name is branched.
@@ -364,14 +364,14 @@ export class QuestionBankAdapter extends BaseSessionAdapter {
     // Answer choices, merged from three copies. Two behaviour fixes ride along:
     //
     // 1. Labels are generated, not looked up. The shared 8-entry array (A-H)
-    //    overflowed on real UWorld data - question 4471 has 11 choices and fell
-    //    through to a bare number. AMBOSS's 15-entry override masked this by
+    //    overflowed on real qbank data - question 4471 has 11 choices and fell
+    //    through to a bare number. study-qbank's 15-entry override masked this by
     //    existing at all.
     // 2. answerPercent is always COMPUTED from pplTaken/corrTaken. The stored
-    //    correctPercentage column is zero on 10381 of 10381 AMBOSS rows and on
-    //    both NBME banks, and nothing in the repo ever writes it - so reading it
-    //    meant AMBOSS and NBME showed no answer percentages at all even though
-    //    the underlying pass-rate data is present. UWorld already computed a
+    //    correctPercentage column is zero on 10381 of 10381 study-qbank rows and on
+    //    both exam-qbank banks, and nothing in the repo ever writes it - so reading it
+    //    meant study-qbank and exam-qbank showed no answer percentages at all even though
+    //    the underlying pass-rate data is present. qbank already computed a
     //    per-answer distribution as a fallback; that formula is kept and is now
     //    the single path.
     async getAnswerChoices(e, t) {
@@ -399,7 +399,7 @@ export class QuestionBankAdapter extends BaseSessionAdapter {
                 label: this.getAnswerLabel(e[2]),
                 // Local text is passed through untouched (the interceptor
                 // normalises at render). Non-local is rewritten to the bank's
-                // own directory - media-e for AMBOSS, media for the rest.
+                // own directory - media-e for study-qbank, media for the rest.
                 text: decodeHtmlEntities(c ? e[3] || "" : this.rewriteMediaSrc(e[3] || "", this.mediaDirFor(e, false) || "media")),
                 isCorrect: r2,
                 answerPercent: s2
@@ -408,7 +408,7 @@ export class QuestionBankAdapter extends BaseSessionAdapter {
     }
 
     // Answer labels generated from the index so a bank with more than 8 choices
-    // is not silently truncated (UWorld ships real 11-choice questions).
+    // is not silently truncated (qbank ships real 11-choice questions).
     getAnswerLabel(e) {
         return e >= 1 && e <= 26 ? String.fromCharCode(64 + e) : `${e}`;
     }
@@ -528,7 +528,7 @@ export class QuestionBankAdapter extends BaseSessionAdapter {
     //
     // Grouping keys on parentQId ALONE. questionType is carried for the UI
     // (6 = locked/sequential, 2/3/5 = other multi-item variants, 0/1/4 =
-    // standalone). itemIndex is the "Item N of M" (UWorld) / "Question N of M"
+    // standalone). itemIndex is the "Item N of M" (qbank) / "Question N of M"
     // (MCC) marker in the question HTML — the id order is NOT the item order.
     async getQuestionSets(e) {
         const key = this.cacheKey(e.id, "question-sets"), cached = this.getCached(key);
@@ -759,8 +759,8 @@ export class QuestionBankAdapter extends BaseSessionAdapter {
         return this.setCached(n, u), u;
     }
 
-    // Mandatory since Phase D: previously only the UWorld class implemented this and
-    // Amboss/Nbme fell back to getQuestions().map(q => q.id) in the registry.
+    // Mandatory since Phase D: previously only the qbank class implemented this and
+    // study-qbank/exam-qbank fell back to getQuestions().map(q => q.id) in the registry.
     // The body is vendor-agnostic (Questions/Subjects/Systems + this.buildCsvFieldCondition),
     // and both paths were verified to return identical sets for every filter shape,
     // so all three adapters now share this one implementation.
@@ -831,9 +831,9 @@ export class QuestionBankAdapter extends BaseSessionAdapter {
     }
     // Shared metadata. The one genuinely per-bank difference - which media
     // columns count as image-bearing - lives here as data rather than as an
-    // override. Measured: AMBOSS has 0 mediaName and 414 otherMedias, so the
-    // base rule alone would report no images at all for that bank. UWorld and
-    // NBME count mediaName only.
+    // override. Measured: study-qbank has 0 mediaName and 414 otherMedias, so the
+    // base rule alone would report no images at all for that bank. qbank and
+    // exam-qbank count mediaName only.
 
     async getMetadata(config) {
         const t = await engineLoad(config.path);
@@ -985,9 +985,9 @@ export class QuestionBankAdapter extends BaseSessionAdapter {
     }}
 
 // ---------------------------------------------------------------------------
-// AccessMedicineAdapter — AccessMedicine adapter
+// TextbookAdapter — textbook adapter
 // ---------------------------------------------------------------------------
-export class AccessMedicineAdapter extends LibraryAdapter {
+export class TextbookAdapter extends LibraryAdapter {
     constructor() {
         super();
     }
@@ -1031,7 +1031,7 @@ export class AccessMedicineAdapter extends LibraryAdapter {
         const s = this.cacheKey(e.id, "toc-root-page", t == null ? "0" : String(t)), a = this.getCached(s);
         if (a) return a;
         if ("harrisons-internal-medicine" === e.id) {
-            const parts = await this.getHarrisonsParts(e);
+            const parts = await this.getTextbookParts(e);
             const page = { nodes: parts, nextCursor: null };
             return this.setCached(s, page), page;
         }
@@ -1056,10 +1056,10 @@ export class AccessMedicineAdapter extends LibraryAdapter {
             const page = { nodes, nextCursor };
             return this.setCached(s, page), page;
         } catch (s) {
-            throw Xe.error("[AccessMedicineAdapter] Error loading TOC page:", s), s;
+            throw Xe.error("[TextbookAdapter] Error loading TOC page:", s), s;
         }
     }
-    async getHarrisonsParts(e) {
+    async getTextbookParts(e) {
         return [ {
             id: 1,
             name: "Part 1: The Profession of Medicine",
@@ -1141,7 +1141,7 @@ export class AccessMedicineAdapter extends LibraryAdapter {
             }));
             return this.setCached(s, d), d;
         } catch (n) {
-            return Xe.error("[AccessMedicineAdapter] Error loading paginated TOC:", n), [];
+            return Xe.error("[TextbookAdapter] Error loading paginated TOC:", n), [];
         }
     }
     async getTotalChapterCount(e) {
@@ -1151,14 +1151,14 @@ export class AccessMedicineAdapter extends LibraryAdapter {
             const r = await engineLoad(e.path), s = `SELECT COUNT(*) as count FROM ${e.schema.tables.docs || "document"}`, a = await engineQuery(r, s), n = a[0]?.values[0]?.[0] || 0;
             return this.setCached(t, n), n;
         } catch (s) {
-            return Xe.error("[AccessMedicineAdapter] Error getting chapter count:", s), 0;
+            return Xe.error("[TextbookAdapter] Error getting chapter count:", s), 0;
         }
     }
     async searchTOC(e, t, r = 0) {
         const q = String(t || "").trim().toLowerCase();
         if (!q) return [];
         if ("harrisons-internal-medicine" === e.id) {
-            const parts = await this.getHarrisonsParts(e);
+            const parts = await this.getTextbookParts(e);
             return parts.filter(p => String(p.name || "").toLowerCase().includes(q));
         }
         try {
@@ -1185,7 +1185,7 @@ export class AccessMedicineAdapter extends LibraryAdapter {
                 isExpanded: !1
             }));
         } catch (s) {
-            return Xe.error("[AccessMedicineAdapter] Error searching TOC:", s), [];
+            return Xe.error("[TextbookAdapter] Error searching TOC:", s), [];
         }
     }
     async getTOCChildren(e, t) {
@@ -1196,7 +1196,7 @@ export class AccessMedicineAdapter extends LibraryAdapter {
             const s = await engineLoad(e.path), a = e.schema.tables.docs || "document", n = e.schema.columns.docs || {}, o = n.id || "id", i = n.title || "title", c = await this.getChaptersForPart(s, a, o, i, Number(t));
             return this.setCached(r, c), c;
         } catch (a) {
-            return Xe.error("[AccessMedicineAdapter] Error loading TOC children:", a), [];
+            return Xe.error("[TextbookAdapter] Error loading TOC children:", a), [];
         }
     }
     async getChaptersForPart(e, t, r, s, a) {
@@ -1264,7 +1264,7 @@ export class AccessMedicineAdapter extends LibraryAdapter {
         if (s) return s;
         try {
             const s = await engineLoad(e.path), a = e.schema.tables.docs || "document", n = e.schema.tables.fields || "field", o = e.schema.columns.docs || {}, i = e.schema.columns.fields || {}, c = o.id || "id", l = o.title || "title", d = i.documentId || "document_id", u = i.fieldType || "fieldtype_id", m = i.content || "content";
-            Xe.info("[AccessMedicineAdapter] Column mappings:", {
+            Xe.info("[TextbookAdapter] Column mappings:", {
                 docIdCol: c,
                 titleCol: l,
                 fieldDocIdCol: d,
@@ -1273,14 +1273,14 @@ export class AccessMedicineAdapter extends LibraryAdapter {
                 fieldsTable: n
             });
             const h = `\n        SELECT ${c}, ${l}\n        FROM ${a}\n        WHERE ${c} = ?\n      `, p = await engineQuery(s, h, [ t ]);
-            if (!p.length || !p[0].values.length) return Xe.warn("[AccessMedicineAdapter] Document not found:", t),
+            if (!p.length || !p[0].values.length) return Xe.warn("[TextbookAdapter] Document not found:", t),
             null;
             const g = p[0].values[0][1], f = e.schema.fieldTypes || {
                 mainContent: 885,
                 resources: 882,
                 relatedContent: 883
             }, y = `\n        SELECT ${m}\n        FROM ${n}\n        WHERE ${d} = ?\n        AND ${u} = ${f.mainContent}\n        LIMIT 1\n      `;
-            Xe.info("[AccessMedicineAdapter] Content query:", y), Xe.info("[AccessMedicineAdapter] Query params:", {
+            Xe.info("[TextbookAdapter] Content query:", y), Xe.info("[TextbookAdapter] Query params:", {
                 docId: t,
                 mainContentType: f.mainContent
             });
@@ -1294,7 +1294,7 @@ export class AccessMedicineAdapter extends LibraryAdapter {
             };
             return this.setCached(r, b), b;
         } catch (a) {
-            return Xe.error("[AccessMedicineAdapter] Error loading document:", a), null;
+            return Xe.error("[TextbookAdapter] Error loading document:", a), null;
         }
     }
     async search(e, t, r = 50) {
@@ -1310,7 +1310,7 @@ export class AccessMedicineAdapter extends LibraryAdapter {
                 relevance: 1
             })) : [];
         } catch (s) {
-            return Xe.error("[AccessMedicineAdapter] Search error:", s), [];
+            return Xe.error("[TextbookAdapter] Search error:", s), [];
         }
     }
 }
@@ -1436,13 +1436,13 @@ export class ArticleDatabaseAdapter extends LibraryAdapter {
     /**
      * The root of the table of contents.
      *
-     * A library can have tens of thousands of top level entries: uptodate
+     * A library can have tens of thousands of top level entries: article-parts
      * has 20 676 - 28 categories and 20 648 articles. The categories are
      * the navigation and are always returned in full; the articles are
      * paged with a keyset cursor over the id.
      *
      * A category is a row without a document (docId is null or 0). The
-     * `leaf` column cannot be used for this: the amboss and uworld
+     * `leaf` column cannot be used for this: the study-qbank and qbank
      * libraries mark their categories as leaf=1.
      */
     async getTOCPage(e, t = null, r = 200) {
@@ -1503,7 +1503,7 @@ export class ArticleDatabaseAdapter extends LibraryAdapter {
      * The children of one table-of-contents node.
      *
      * The old query stopped at 200 rows. The widest node that is not the
-     * root holds 673 children (uptodate), so the cap was hiding 46 223
+     * root holds 673 children (article-parts), so the cap was hiding 46 223
      * entries across 304 nodes for no reason - a level is at most a few
      * hundred rows. The cap is kept as a guard against a pathological
      * database, not as a page size.
@@ -1788,7 +1788,7 @@ export class ArticleDatabaseAdapter extends LibraryAdapter {
         e = e.replace(/&#(\d+);/g, (e, t) => String.fromCharCode(parseInt(t)));
         // Both branches below are `src` rewrites (up to five full-document scans)
         // and two `<img ... width/height>` strips. A document with no `src` and no
-        // `<img>` - UpToDate articles carry neither - paid all of them for nothing.
+        // `<img>` - article-parts articles carry neither - paid all of them for nothing.
         // Tested on the document, so an image-carrying library is unaffected.
         const hasSrc = e.includes("src="), hasImg = /<img/i.test(e);
         // Asset rewrites are pattern-driven (keyed off src shapes found in the
@@ -1835,7 +1835,7 @@ export class ArticleDatabaseAdapter extends LibraryAdapter {
         // plain Search table, or the FTS index over Docs. The renderer used
         // to hardcode "WHERE content MATCH ?" against the table named by the
         // schema, which silently returned nothing for a library without an
-        // FTS Search table (amboss-library) or with a plain one (uptodate).
+        // FTS Search table (study-qbank-library) or with a plain one (article-parts).
         try {
             const s = await dbInvoke("db_search", {
                 dbId: resolveDbId(e.path),

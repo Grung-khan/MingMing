@@ -98,7 +98,7 @@ function discoverResources() {
     // adapter, `platform` is optional display metadata. Mirrors
     // src-tauri/src/commands.rs::list_local_databases and vite.config.js.
     const adapter = (manifest && manifest.adapter) || null;
-    const platform = manifest ? (manifest.platform || 'other') : 'uworld';
+    const platform = manifest ? (manifest.platform || 'other') : 'qbank';
     const outFiles = (manifest && manifest.files) || metadata.files || dbFiles;
     const tags = (manifest && manifest.tags) || metadata.tags || [platform, type, 'local'].filter(Boolean);
 

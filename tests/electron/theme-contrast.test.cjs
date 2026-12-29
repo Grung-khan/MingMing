@@ -284,11 +284,11 @@ const PAGE_LIGHT = {
     '--nav-bg': '#f6f1e7',
     '--content-link': '#1a56db',
     '--content-link-hover': '#1e40af',
-    '--nbme-bg': '#f6f1e7',
-    '--nbme-fg': '#1f1a12',
-    '--nbme-content-bg': '#f6f1e7',
-    '--nbme-content-text': '#2a241b',
-    '--nbme-border': '#ddd3c2'
+    '--exam-bg': '#f6f1e7',
+    '--exam-fg': '#1f1a12',
+    '--exam-content-bg': '#f6f1e7',
+    '--exam-content-text': '#2a241b',
+    '--exam-border': '#ddd3c2'
 };
 const PAGE_DARK = {
     '--primary-foreground': '#17191d',
@@ -306,11 +306,11 @@ const PAGE_DARK = {
     '--nav-bg': '#17191d',
     '--content-link': '#79b8ff',
     '--content-link-hover': '#a8cfff',
-    '--nbme-bg': '#17191d',
-    '--nbme-fg': '#e7e9ec',
-    '--nbme-content-bg': '#17191d',
-    '--nbme-content-text': '#d3d7dd',
-    '--nbme-border': '#343841'
+    '--exam-bg': '#17191d',
+    '--exam-fg': '#e7e9ec',
+    '--exam-content-bg': '#17191d',
+    '--exam-content-text': '#d3d7dd',
+    '--exam-border': '#343841'
 };
 const AI_CONTEXTS = [
     [ 'app', {} ],
@@ -511,14 +511,14 @@ test('the AI surfaces pin their accent foreground', () => {
 });
 
 test('the classic light session skin keeps its blue accent readable', () => {
-    // The base .nbme-quiz block is the light palette; the generic
-    // non-classic block later re-points --nbme-primary at --accent-primary.
-    const base = qbankCss.match(/\.nbme-quiz\s*\{([\s\S]*?)\n\s*\}/);
-    assert.ok(base, 'qbank.css must define the base .nbme-quiz palette');
-    const nbme = collectVars(`.nbme-quiz {${base[1]}\n}`, '\\.nbme-quiz', {});
-    const ratio = contrast(color(nbme, '--nbme-primary'), color(nbme, '--nbme-primary-fg'));
-    assert.ok(ratio >= 4.5, `nbme-primary vs nbme-primary-fg is ${ratio.toFixed(2)}:1`);
-    assert.match(css, /:root\[data-theme='light'\] \.nbme-quiz \.mm-explanation-tabs \{\s*--mm-exp-accent-ink: var\(--nbme-primary-fg/,
+    // The base .exam-quiz block is the light palette; the generic
+    // non-classic block later re-points --exam-primary at --accent-primary.
+    const base = qbankCss.match(/\.exam-quiz\s*\{([\s\S]*?)\n\s*\}/);
+    assert.ok(base, 'qbank.css must define the base .exam-quiz palette');
+    const exam = collectVars(`.exam-quiz {${base[1]}\n}`, '\\.exam-quiz', {});
+    const ratio = contrast(color(exam, '--exam-primary'), color(exam, '--exam-primary-fg'));
+    assert.ok(ratio >= 4.5, `exam-primary vs exam-primary-fg is ${ratio.toFixed(2)}:1`);
+    assert.match(css, /:root\[data-theme='light'\] \.exam-quiz \.mm-explanation-tabs \{\s*--mm-exp-accent-ink: var\(--exam-primary-fg/,
         'the light session skin must keep its own accent foreground');
 });
 

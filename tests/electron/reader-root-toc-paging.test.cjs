@@ -5,7 +5,7 @@
 // (1) A synthetic library with 300 category rows + 5000 article rows at the root
 //     is paged by keyset cursor (id > ?) until exhausted. Every row is returned,
 //     no page overlaps, and no query uses OFFSET / a full-tree scan.
-// (2) AccessMedicineAdapter.getTOCPage pages the flat document table by keyset
+// (2) TextbookAdapter.getTOCPage pages the flat document table by keyset
 //     cursor (no LIMIT 50 truncation), getTOC returns the first page via getTOCPage,
 //     searchTOC finds entries by name, and the corrupt merged label is gone.
 
@@ -162,7 +162,7 @@ test('generic root TOC pages 300 categories + 5000 articles completely by keyset
   assert.ok(keysetQueries.length >= 1, 'article pages must use keyset cursor (id > ?)');
 });
 
-test('legacy AccessMedicineAdapter pages TOC by keyset cursor (no fixed LIMIT 50 truncation) and exposes search', async () => {
+test('legacy TextbookAdapter pages TOC by keyset cursor (no fixed LIMIT 50 truncation) and exposes search', async () => {
   // 120 flat docs — old code returned only 50.
   const docs = [];
   for (let i = 1; i <= 120; i++) docs.push({ id: i, title: `Chapter ${i}: Topic ${i}` });
@@ -192,15 +192,15 @@ test('legacy AccessMedicineAdapter pages TOC by keyset cursor (no fixed LIMIT 50
   });
 
   const mod = await loadSessionServices();
-  const Adapter = mod.AccessMedicineAdapter;
-  assert.equal(typeof Adapter, 'function', 'AccessMedicineAdapter must be exported');
+  const Adapter = mod.TextbookAdapter;
+  assert.equal(typeof Adapter, 'function', 'TextbookAdapter must be exported');
   const adapter = new Adapter();
   const cfg = {
-    id: 'accessmed',
-    path: 'local:accessmed',
-    platform: 'accessmedicine',
+    id: 'textbook',
+    path: 'local:textbook',
+    platform: 'textbook',
     type: 'library',
-    name: 'AccessMedicine',
+    name: 'Textbook',
     schema: { tables: { docs: 'document' }, columns: { docs: { id: 'id', title: 'title' } } },
   };
 
@@ -240,7 +240,7 @@ test('legacy AccessMedicineAdapter pages TOC by keyset cursor (no fixed LIMIT 50
   assert.ok(hits.every((h) => h.docId != null), 'search hits must carry docId');
 
   // The corrupt merged label is gone from the hardcoded parts.
-  const parts = await adapter.getHarrisonsParts(cfg);
+  const parts = await adapter.getTextbookParts(cfg);
   assert.ok(Array.isArray(parts) && parts.length >= 9);
   const part4 = parts.find((p) => p.id === 4);
   assert.ok(part4, 'part 4 exists');

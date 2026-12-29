@@ -44,7 +44,7 @@ test('click and quick-resume share one adapter-aware open resolver', () => {
   assert.doesNotMatch(articleMode, /\bge\(item\)/, 'old bespoke handler call must be gone');
 });
 
-test('the shared resolver reaches the drug-reference and topic-screen homes', () => {
+test('the shared resolver reaches the drug-reference and article-parts homes', () => {
   // Extract the resolver body so we prove the branches live inside it (and
   // therefore are reachable from any caller, including quick-resume).
   const start = articleMode.indexOf('openReaderFor = e => {');
@@ -57,22 +57,22 @@ test('the shared resolver reaches the drug-reference and topic-screen homes', ()
   // Drug-reference adapter -> drug-search home.
   assert.match(
     resolver,
-    /"lexi-drugs" === _adapter\) return void K\(!0\)/,
+    /_adapter === ADAPTER_KEY\.DRUG_REFERENCE\) return void K\(!0\)/,
     'drug-reference adapter must route to its home screen'
   );
 
-  // Topic-screen adapter -> topic home.
+  // Article-parts adapter -> topic home.
   assert.match(
     resolver,
-    /"uptodate" === _adapter\) return void g\(!0\)/,
-    'topic-screen adapter must route to its topic screen'
+    /_adapter === ADAPTER_KEY\.ARTICLE_PARTS\) return void g\(!0\)/,
+    'article-parts adapter must route to its topic screen'
   );
 
-  // VisualDx is still handled by the same resolver.
+  // Clinical workflow is still handled by the same resolver.
   assert.match(
     resolver,
-    /e\._isVisualDX\) re\(!0\)/,
-    'visual resource must still route to its viewer'
+    /e\._isClinicalWorkflow\) re\(!0\)/,
+    'clinical workflow resource must still route to its viewer'
   );
 });
 

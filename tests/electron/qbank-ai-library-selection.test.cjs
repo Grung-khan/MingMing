@@ -48,8 +48,8 @@ test('all three session screens mount the shared selection hook once', () => {
   );
 
   const screens = [
-    src.slice(src.indexOf('const AmbossSessionScreen'), src.indexOf('function UWorldSessionScreen')),
-    src.slice(src.indexOf('function UWorldSessionScreen'), src.indexOf('function MingmingSessionScreen')),
+    src.slice(src.indexOf('const StudySessionScreen'), src.indexOf('function ExamSessionScreen')),
+    src.slice(src.indexOf('function ExamSessionScreen'), src.indexOf('function MingmingSessionScreen')),
     src.slice(src.indexOf('function MingmingSessionScreen')),
   ];
   for (const screen of screens) {

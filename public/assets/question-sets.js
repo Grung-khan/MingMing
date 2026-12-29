@@ -1,6 +1,6 @@
 // Linked question sets — pure helpers, no imports and no DOM.
 //
-// UWorld-family banks (and MCC) export a shared-context group as rows that
+// Question banks (and MCC) export a shared-context group as rows that
 // carry the same `parentQId`:
 //   * the first item repeats the vignette (and, for questionType 6, the
 //     "must be answered in sequential order" banner),
@@ -10,7 +10,7 @@
 //
 // The item's position inside the set is NOT the id order and NOT the row
 // order — it is written in the question HTML:
-//   * UWorld:  <strong>Item 2 of 2</strong>
+//   * qbank:   <strong>Item 2 of 2</strong>
 //   * MCC:     <h4>Question 2 of 3</h4>
 // Hence `parseQuestionItemIndex`; id order is only the fallback when a bank
 // ships no marker.

@@ -341,18 +341,18 @@ test('a normal bank key still round-trips through cacheKey and clear', async () 
     removeWindow();
     const cache = await freshModule();
     const key = cache.cacheKey({
-        bankKey: 'uworld-step2-2025',
+        bankKey: 'qbank-step2-2025',
         questionId: 7,
         promptHash: 'h',
         model: 'm',
         contextHash: 'c'
     });
 
-    assert.equal(key, 'uworld-step2-2025::7::h::m::c');
+    assert.equal(key, 'qbank-step2-2025::7::h::m::c');
     cache.putCachedExplanation(key, entry('7'));
     assert.ok(cache.getCachedExplanation(key));
 
-    await cache.clearBankCache('uworld-step2-2025');
+    await cache.clearBankCache('qbank-step2-2025');
     assert.equal(cache.getCachedExplanation(key), null);
 });
 

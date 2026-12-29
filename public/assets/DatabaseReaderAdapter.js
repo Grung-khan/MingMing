@@ -39,6 +39,7 @@ import { userDataRepository as Ud } from "./user-data-repository.js";
 import { base64ToBytes, safeLocalStorage as De } from "./helpers.js";
 import { logger as Se } from "./logger.js";
 import { LS_KEYS as ze } from "./constants.js";
+import { PLATFORM, ADAPTER_KEY, APPEARANCE, normalizePlatform, normalizeAdapterKey, normalizeAppearance } from "./platform-keys.js";
 import { unifiedResourceManager as Ce } from "./unified-resource-manager.js";
 import { resourceEventEmitter as Ne } from "./resource-event-emitter.js";
 import { toastApi as Ee } from "./toast.js";
@@ -46,7 +47,7 @@ import { globalOffsetOf, textNodeEntries } from "./highlight-anchor.js";
 import { NotesEditor } from "./notes-editor.js";
 import { resolveReaderProfile, applyReaderMarkup, clearReaderMarkup, defaultToggleState } from "./reader-profile.js";
 import { resolveReaderCapabilities, READER_CAPABILITY, dataOriginalDir } from "./reader-capabilities.js";
-import { prepareArticleHtml, collectExternalGraphics, isExternalGraphicMediaIdx, scrollToGraphicReference, externalRedirectTarget, isTableReferenceLink, resolveTableReference, GraphicThumb, activationProps } from "./article-format-support.js";
+import { prepareArticleHtml, rewriteLegacyContentClasses, collectExternalGraphics, isExternalGraphicMediaIdx, scrollToGraphicReference, externalRedirectTarget, isTableReferenceLink, resolveTableReference, GraphicThumb, activationProps } from "./article-format-support.js";
 
 import { useReaderAiChat } from "./reader-ai-chat.js";
 import { ReaderAiPane } from "./reader-ai-pane.js";
@@ -459,15 +460,17 @@ async function buildCatalogItems() {
                 if (!0 !== s.isDownloaded && "downloaded" !== s.downloadStatus && "installed" !== s.downloadStatus) continue;
                 // Manifest keys drive classification/routing (no name/id hardcoding).
                 const _mtype = (s.manifest && s.manifest.adapter) || s.type || s.category;
-                const _madapter = s.manifest && s.manifest.adapter;
-                const o = "lexi-drugs" === _madapter || "lexi-drugs" === s.platform;
-                const a = "visualdx" === _madapter || "visualdx" === s.platform;
-                const t = !a && !o && ("library" === s.type || "libraries" === s.category || "library" === (s.manifest && s.manifest.type) || ["article","uptodate","access-medicine"].includes(String(_madapter || "")));
+                const _madapter = normalizeAdapterKey(s.manifest && s.manifest.adapter);
+                const _mplatform = normalizePlatform(s.platform || (s.manifest && s.manifest.platform));
+                const o = _madapter === ADAPTER_KEY.DRUG_REFERENCE || _mplatform === PLATFORM.DRUG_REFERENCE;
+                const a = _madapter === ADAPTER_KEY.CLINICAL_WORKFLOW || _mplatform === PLATFORM.CLINICAL_WORKFLOW;
+                const t = !a && !o && ("library" === s.type || "libraries" === s.category || "library" === (s.manifest && s.manifest.type) || [ ADAPTER_KEY.ARTICLE, ADAPTER_KEY.ARTICLE_PARTS, ADAPTER_KEY.TEXTBOOK ].includes(String(_madapter || "")));
                 const n = !1;
                 if (!(t || o || a)) continue;
                 // Platform is resource metadata, not behaviour: whatever the
-                // manifest declares (or the folder supplied) is used verbatim.
-                const i = (s.platform || (s.manifest && s.manifest.platform) || "other").toLowerCase();
+                // manifest declares (or the folder supplied) is normalized to
+                // the canonical vocabulary used verbatim thereafter.
+                const i = String(normalizePlatform(s.platform || (s.manifest && s.manifest.platform) || "other")).toLowerCase();
                 if (a) {
                     r.push({
                         id: s.id,
@@ -485,13 +488,13 @@ async function buildCatalogItems() {
                         chapters: 0,
                         itemCount: 0,
                         _isDatabaseItem: !0,
-                        _isVisualDX: !0,
+                        _isClinicalWorkflow: !0,
                         _databaseConfig: {
                             id: s.id,
                             name: s.name,
                             path: `local:${s.id}`,
                             type: "library",
-                            platform: "visualdx",
+                            platform: PLATFORM.CLINICAL_WORKFLOW,
                             author: manifestAttribution(s.manifest, "Local resource"),
                             description: s.description || "Local diagnostic workflow resource.",
                             tables: {
@@ -559,7 +562,7 @@ async function buildCatalogItems() {
                             docId: "docId",
                             parentId: "parentId",
                             leaf: "leaf",
-                            ..."uptodate" !== i ? {
+                            ...PLATFORM.ARTICLE_PARTS !== i ? {
                                 section: "section"
                             } : {}
                         },
@@ -618,7 +621,7 @@ async function buildCatalogItems() {
                                 docId: "docId",
                                 parentId: "parentId",
                                 leaf: "leaf",
-                                ..."uptodate" !== i ? {
+                                ...PLATFORM.ARTICLE_PARTS !== i ? {
                                     section: "section"
                                 } : {}
                             },
@@ -2801,7 +2804,7 @@ const ARTICLE_HIGHLIGHTS_PREFIX = "article_highlights_", articleHighlightsStore 
         const t = Math.max(1, Math.floor(.2 * e.length));
         for (let r = 0; r < t; r++) this.clearHighlights(e[r].articleId);
     }
-}, tr = new Set([ "medscape.com", "mayoclinic.org", "webmd.com", "nih.gov", "ncbi.nlm.nih.gov", "pubmed.ncbi.nlm.nih.gov", "who.int", "cdc.gov", "fda.gov", "nejm.org", "thelancet.com", "bmj.com", "jamanetwork.com", "nature.com", "cell.com", "springer.com", "wiley.com", "elsevier.com", "sciencedirect.com", "khanacademy.org", "osmosis.org", "lecturio.com", "amboss.com", "ama-assn.org", "aafp.org", "acc.org", "heart.org", "cancer.org", "diabetes.org", "drugs.com", "rxlist.com", "epocrates.com", "radiopaedia.org", "pathologyoutlines.com", "wikipedia.org", "google.com", "scholar.google.com" ]), rr = new Set([]);
+}, tr = new Set([ "medscape.com", "mayoclinic.org", "webmd.com", "nih.gov", "ncbi.nlm.nih.gov", "pubmed.ncbi.nlm.nih.gov", "who.int", "cdc.gov", "fda.gov", "nejm.org", "thelancet.com", "bmj.com", "jamanetwork.com", "nature.com", "cell.com", "springer.com", "wiley.com", "elsevier.com", "sciencedirect.com", "khanacademy.org", "osmosis.org", "lecturio.com", "ama-assn.org", "aafp.org", "acc.org", "heart.org", "cancer.org", "diabetes.org", "drugs.com", "rxlist.com", "epocrates.com", "radiopaedia.org", "pathologyoutlines.com", "wikipedia.org", "google.com", "scholar.google.com" ]), rr = new Set([]);
 
 const HIGHLIGHT_COLOR_PRESETS = HIGHLIGHT_COLORS.map(c => ({ ...c, textColor: "#000000" }));
 
@@ -2815,8 +2818,8 @@ function SelectionToolbar({position: e, selectedText: t, onHighlight: onHighligh
     const askAiEnabled = !!(i && i.aiChatbot) && "function" == typeof askAi;
     // The toolbar is centred with translateX(-50%). Clamp its anchor to its
     // measured half-width so the first (default Yellow) colour button never
-    // lands off-screen for selections near the left edge — Lexi's article
-    // column sits right beside the TOC, where this happened every time.
+    // lands off-screen for selections near the left edge — the drug-reference
+    // article column sits right beside the TOC, where this happened every time.
     const toolbarRef = r.useRef(null);
     const [mmLeft, setMmLeft] = r.useState(() => Math.max(16, Math.min(e.x, "undefined" != typeof window ? window.innerWidth - 16 : e.x)));
     r.useLayoutEffect(() => {
@@ -3436,7 +3439,7 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
             if (m && !a) {
                 r.preventDefault(), r.stopPropagation();
                 const {url: t, title: n} = (e => {
-                    const t = e.querySelector("img"), r = t?.getAttribute("video-title") || t?.getAttribute("title") || "AMBOSS video", n = e.getAttribute("data-host"), o = e.getAttribute("data-key"), a = t?.getAttribute("miamed-video") || e.getAttribute("miamed-video");
+                    const t = e.querySelector("img"), r = t?.getAttribute("video-title") || t?.getAttribute("title") || "Video", n = e.getAttribute("data-host"), o = e.getAttribute("data-key"), a = t?.getAttribute("miamed-video") || e.getAttribute("miamed-video");
                     if ("youtube" === n && o) return {
                         url: `https://www.youtube.com/watch?v=${o}`,
                         title: r
@@ -3466,7 +3469,7 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
                     };
                 })(m);
                 return void (t ? e(t, n) : Ee.info("Video unavailable", {
-                    description: "This AMBOSS video link is not available in the current article data.",
+                    description: "This video link is not available in the current article data.",
                     duration: 3e3
                 }));
             }
@@ -3485,7 +3488,7 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
                         const r = e(t.getAttribute("data-title")), n = e(t.getAttribute("data-description")), o = [ e(t.getAttribute("data-author")), e(t.getAttribute("data-copyright")) ].filter(Boolean).join(" · ");
                         setMediaCaption(r || n || o ? {
                             title: r,
-                            desc: n,
+                            desc: rewriteLegacyContentClasses(n),
                             meta: o
                         } : null);
                     } else setMediaCaption(null);
@@ -3552,7 +3555,7 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
                 if (e) try {
                     const r = (new TextDecoder).decode(base64ToBytes(e)), n = h.getBoundingClientRect();
                     setBonusCard({
-                        content: r,
+                        content: rewriteLegacyContentClasses(r),
                         x: n.left + n.width / 2,
                         y: n.bottom + window.scrollY
                     });
@@ -3589,19 +3592,19 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
                                     }
                                     setMediaCaption(t || r || n ? {
                                         title: t,
-                                        desc: r,
+                                        desc: rewriteLegacyContentClasses(r),
                                         meta: n
                                     } : null), setZoomMediaSrc(`data:image/jpeg;base64,${e.base64Image}`);
                                 } else e.imageHtml ? setGraphicViewer({
                                     title: e.title,
-                                    content: e.imageHtml
+                                    content: rewriteLegacyContentClasses(e.imageHtml)
                                 }) : Ee.error(`Graphic ${t} not available`); else Ee.error(`Graphic ${t} not available`);
                             }).catch(() => {
                                 setGraphicLoading(!1), Ee.error("Couldn't load graphic");
                             })) : void (databaseConfig ? (setGraphicLoading(!0), readerService.getGraphic(databaseConfig, e).then(r => {
                                 setGraphicLoading(!1), r ? setGraphicViewer({
                                     title: String(r.title || t),
-                                    content: r.content
+                                    content: rewriteLegacyContentClasses(r.content)
                                 }) : (Se.warn("ArticleContent", `Graphic not found in database: ${e}`), Ee.error("Figure not found", {
                                     description: `Graphic "${d(t)}" is not available in this database.`,
                                     duration: 4e3
@@ -3710,7 +3713,7 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
                     return void (databaseConfig && (setGraphicLoading(!0), readerService.getGraphic(databaseConfig, o).then(e => {
                         setGraphicLoading(!1), e ? setGraphicViewer({
                             title: String(e.title || "Figure"),
-                            content: e.content
+                            content: rewriteLegacyContentClasses(e.content)
                         }) : Ee.error("Figure not found", {
                             description: "This figure is not available in the current library.",
                             duration: 4e3
@@ -3765,7 +3768,7 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
                         databaseConfig && r ? (setGraphicLoading(!0), readerService.getGraphic(databaseConfig, r).then(t => {
                             setGraphicLoading(!1), t ? setGraphicViewer({
                                 title: String(t.title || "Figure"),
-                                content: t.content
+                                content: rewriteLegacyContentClasses(t.content)
                             }) : Se.warn("ArticleContent", `Target element not found for ID: ${e}`);
                         }).catch(() => {
                             setGraphicLoading(!1), Se.warn("ArticleContent", `Target element not found for ID: ${e}`);
@@ -3854,7 +3857,9 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
             t && t.startsWith("local:") && (e.setAttribute("data-local-src", t), e.setAttribute("src", localImagePlaceholder));
         }), t.innerHTML;
     }, [ databaseConfig?.path, localImagePlaceholder ]), prepareSectionHtml = r.useCallback(e => {
-        const needsFormat = readerCaps.has(READER_CAPABILITY.APP_ACTION_LINKS) || readerCaps.has(READER_CAPABILITY.HTML_NORMALIZATION), t = needsFormat ? prepareArticleHtml(e, readerCaps) : e, base = noteViewer ? t : collapseBoldParagraphs(t);
+        // prepareArticleHtml always rewrites legacy content-class prefixes to the
+        // canonical vocabulary, then applies only the declared format capabilities.
+        const t = prepareArticleHtml(e, readerCaps), base = noteViewer ? t : collapseBoldParagraphs(t);
         // Section collapsing is a structural capability (probed / profile-driven),
         // not publisher-gated. The same collapsible DOM structure is applied when
         // the content qualifies (≥2 section+h2/h3 groups).
@@ -4168,7 +4173,7 @@ function ArticleReaderPane({article: article, isHighlightsVisible: isHighlightsV
     // Section bodies are immutable for the life of a loaded article - highlights
     // are applied to the DOM afterwards, never written back into `content` - so
     // one transform per distinct body is enough. The cache is rebuilt whenever
-    // `prepareSectionHtml` itself changes (it closes over the platform and the amboss mode)
+    // `prepareSectionHtml` itself changes (it closes over the platform and the study skin mode)
     // and for every new article id.
     const sectionHtmlCache = r.useMemo(() => new Map(), [ prepareSectionHtml, article.id ]);
     const htmlFor = r.useCallback(e => {
@@ -4795,7 +4800,7 @@ function extractArticleMedia({articleContent: articleContent, databaseConfig: da
             const r = e.querySelector("caption"), o = Array.from(e.querySelectorAll("th")).map(e => e.textContent?.trim()).filter(Boolean).slice(0, 4);
             n.push({ type: "table", mediaIdx: t, caption: r?.textContent?.trim() || "", tableHeaders: o });
         });
-        // UpToDate: figures/tables/algorithms are appAction-linked Graphics, not inline.
+        // External graphics: figures/tables/algorithms are appAction-linked Graphics, not inline.
         if (resolveReaderCapabilities(cfg).has(READER_CAPABILITY.EXTERNAL_GRAPHICS)) collectExternalGraphics(t, a, n, o);
         return { images: r, tables: n, figures: o };
     }(articleContent, databaseConfig), [ articleContent, databaseConfig ]), totalMediaCount = images.length + tables.length + figures.length;
@@ -5364,32 +5369,32 @@ function ReaderSettingsModal({isOpen: isOpen, onClose: onClose, settings: settin
                             }), n.jsxs("div", {
                                 className: "flex gap-2",
                                 children: [ n.jsx("button", {
-                                    onClick: () => onAppearanceChange?.("nbme"),
+                                    onClick: () => onAppearanceChange?.(APPEARANCE.EXAM),
                                     className: "flex-1 py-1.5 px-2.5 rounded-md text-sm font-medium transition-all border",
                                     style: {
-                                        backgroundColor: "nbme" === appearance ? "var(--accent-primary, #2563eb)" : "transparent",
-                                        color: "nbme" === appearance ? "var(--mm-accent-ink, var(--primary-foreground, #ffffff))" : activePalette.text,
-                                        borderColor: "nbme" === appearance ? "var(--accent-primary, #2563eb)" : activePalette.border
+                                        backgroundColor: normalizeAppearance(appearance) === APPEARANCE.EXAM ? "var(--accent-primary, #2563eb)" : "transparent",
+                                        color: normalizeAppearance(appearance) === APPEARANCE.EXAM ? "var(--mm-accent-ink, var(--primary-foreground, #ffffff))" : activePalette.text,
+                                        borderColor: normalizeAppearance(appearance) === APPEARANCE.EXAM ? "var(--accent-primary, #2563eb)" : activePalette.border
                                     },
-                                    children: "NBME"
+                                    children: "Exam"
                                 }), n.jsx("button", {
-                                    onClick: () => onAppearanceChange?.("mingming"),
+                                    onClick: () => onAppearanceChange?.(APPEARANCE.MINGMING),
                                     className: "flex-1 py-1.5 px-2.5 rounded-md text-sm font-medium transition-all border",
                                     style: {
-                                        backgroundColor: "mingming" === appearance ? "var(--accent-primary, #2563eb)" : "transparent",
-                                        color: "mingming" === appearance ? "var(--mm-accent-ink, var(--primary-foreground, #ffffff))" : activePalette.text,
-                                        borderColor: "mingming" === appearance ? "var(--accent-primary, #2563eb)" : activePalette.border
+                                        backgroundColor: normalizeAppearance(appearance) === APPEARANCE.MINGMING ? "var(--accent-primary, #2563eb)" : "transparent",
+                                        color: normalizeAppearance(appearance) === APPEARANCE.MINGMING ? "var(--mm-accent-ink, var(--primary-foreground, #ffffff))" : activePalette.text,
+                                        borderColor: normalizeAppearance(appearance) === APPEARANCE.MINGMING ? "var(--accent-primary, #2563eb)" : activePalette.border
                                     },
                                     children: "MingMing"
                                 }), n.jsx("button", {
-                                    onClick: () => onAppearanceChange?.("amboss"),
+                                    onClick: () => onAppearanceChange?.(APPEARANCE.STUDY),
                                     className: "flex-1 py-1.5 px-2.5 rounded-md text-sm font-medium transition-all border",
                                     style: {
-                                        backgroundColor: "amboss" === appearance ? "var(--accent-primary, #2563eb)" : "transparent",
-                                        color: "amboss" === appearance ? "var(--mm-accent-ink, var(--primary-foreground, #ffffff))" : activePalette.text,
-                                        borderColor: "amboss" === appearance ? "var(--accent-primary, #2563eb)" : activePalette.border
+                                        backgroundColor: normalizeAppearance(appearance) === APPEARANCE.STUDY ? "var(--accent-primary, #2563eb)" : "transparent",
+                                        color: normalizeAppearance(appearance) === APPEARANCE.STUDY ? "var(--mm-accent-ink, var(--primary-foreground, #ffffff))" : activePalette.text,
+                                        borderColor: normalizeAppearance(appearance) === APPEARANCE.STUDY ? "var(--accent-primary, #2563eb)" : activePalette.border
                                     },
-                                    children: "AMBOSS"
+                                    children: "Study"
                                 }) ]
                             }) ]
                         }), pageColorBlock, questionNavSideOption && n.jsxs(n.Fragment, {
@@ -6496,7 +6501,7 @@ function MedicalLibraryViewer({article: article, categories: categories, tocEntr
         if (!t) return;
         const el = t.querySelector(`main.article-reader-container [data-media-idx="${CSS.escape(e)}"]`) || t.querySelector(`[data-media-idx="${CSS.escape(e)}"]`);
         if (!el) return;
-        // UpToDate graphics are referenced via appAction links (not inline).
+        // External graphics are referenced via appAction links (not inline).
         // Scroll to the hyperlinked reference and flash it instead of opening.
         if (isExternalGraphicMediaIdx(e)) { scrollToGraphicReference(el); return; }
         const n = el.closest(".overflow-y-auto");
@@ -7488,10 +7493,10 @@ function DatabaseReaderAdapter({config: config, onBack: onBack, initialTocId: in
                     r = r.replace(/<h1[^>]*class="[^"]*headerTitle[^"]*"[^>]*>[\s\S]*?<\/h1>/gi, ""), 
                     r = r.replace(/<\/?(?:html|head|body)\b[^>]*>/gi, "");
                     // Every pass below matches `<img` (or a src that only an image
-                    // carries). UpToDate's library has no image in a single one of
-                    // its 22 214 documents, but uworld-library carries them in
-                    // 1 041 of 1 176, so the test is on the document, never on the
-                    // platform - a library that ships pictures keeps its pictures.
+                    // carries). One library has no image in a single one of its
+                    // 22 214 documents, another carries them in 1 041 of 1 176, so
+                    // the test is on the document, never on the platform - a
+                    // library that ships pictures keeps its pictures.
                     // Skipping the ~15 full-document scans when there is nothing to
                     // match saves ~12 ms on an 860 KB article.
                     const hasImg = /<img/i.test(r);
@@ -7586,7 +7591,7 @@ function DatabaseReaderAdapter({config: config, onBack: onBack, initialTocId: in
                         let doc = null;
                         try { if ("undefined" != typeof DOMParser) doc = (new DOMParser).parseFromString(e, "text/html"); } catch (_) {}
                         if (doc) {
-                            // 1) article-body-header spans (UWorld-style)
+                            // 1) article-body-header spans
                             doc.querySelectorAll("span.article-body-header[id], span[id].article-body-header").forEach(el => {
                                 if (/\barticle-body-subheader\b/i.test(el.className || "")) return;
                                 push(el.id, el.textContent, 0);

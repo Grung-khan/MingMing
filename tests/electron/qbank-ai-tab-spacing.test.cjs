@@ -83,9 +83,9 @@ test('the Explanation tab content uses the same pad as the AI tab', () => {
     'the DB explanation wrapper carries the shared pad'
   );
 
-  const nbme = src.slice(src.indexOf('function NbmeExplanationPanel('), src.indexOf('function QuestionStemAndChoices('));
-  assert.match(nbme, /className: "py-6 leading-relaxed"/);
-  assert.match(nbme, /paddingInline: "var\(--mm-exp-pad, 24px\)"/, 'the plain NBME fallback keeps its 24px gutter');
+  const exam = src.slice(src.indexOf('function ExamExplanationPanel('), src.indexOf('function QuestionStemAndChoices('));
+  assert.match(exam, /className: "py-6 leading-relaxed"/);
+  assert.match(exam, /paddingInline: "var\(--mm-exp-pad, 24px\)"/, 'the plain Exam fallback keeps its 24px gutter');
 });
 
 test('every flex chain in the AI tab can shrink', () => {

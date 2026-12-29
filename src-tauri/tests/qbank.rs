@@ -23,8 +23,8 @@ fn installed(id: &str) -> bool {
 fn req(db_id: &str) -> QbankQuestionRequest {
     QbankQuestionRequest {
         db_id: db_id.to_string(),
-        name: "uworld-step2-2025".to_string(),
-        platform: "uworld".to_string(),
+        name: "qbank-step2-2025".to_string(),
+        platform: "qbank".to_string(),
         is_local: true,
         media_dir: None,
         question_ids: vec![],
@@ -171,8 +171,8 @@ fn the_full_read_matches_the_javascript_object_shape() {
             < 1e-9,
         "{id}: correctPercentage formula"
     );
-    assert_eq!(obj["platform"], json!("uworld"));
-    assert_eq!(obj["questionBank"], json!("uworld-step2-2025"));
+    assert_eq!(obj["platform"], json!("qbank"));
+    assert_eq!(obj["questionBank"], json!("qbank-step2-2025"));
 }
 
 #[test]
@@ -286,29 +286,29 @@ fn a_discipline_name_that_matches_nothing_returns_an_empty_page() {
     assert!(rows.is_empty(), "{id}: an unknown discipline name must yield nothing");
 }
 
-// AMBOSS behaves differently on two axes (measured in the reader's own
+// A study bank behaves differently on two axes (measured in the reader's own
 // comments): otherMedias counts as an image column, and local text carries
 // relative src= that the reader rewrites with `media`.
 #[test]
-fn the_amboss_read_counts_othermedias_and_rewrites_local_text() {
+fn the_study_read_counts_othermedias_and_rewrites_local_text() {
     let pool = DbPool::new(2);
-    let id = "local:amboss-internal-medicine";
+    let id = "local:study-internal-medicine";
     if !installed(id) {
         eprintln!("skip {id} (not installed)");
         return;
     }
     let mut r = req(id);
-    r.name = "amboss-internal-medicine".to_string();
-    r.platform = "amboss".to_string();
+    r.name = "study-internal-medicine".to_string();
+    r.platform = "study".to_string();
     r.is_local = true;
     r.media_dir = Some("media".to_string());
     r.limit = Some(50);
     let rows = questions_database(&pool, &r).unwrap();
-    assert!(!rows.is_empty(), "{id}: the AMBOSS meta-style read returned nothing");
+    assert!(!rows.is_empty(), "{id}: the study meta-style read returned nothing");
     let rewrote = rows
         .iter()
         .any(|q| q.question_text.contains("src=\"media/"));
-    assert!(rewrote, "{id}: no question carried a relative src= for AMBOSS");
+    assert!(rewrote, "{id}: no question carried a relative src= for study");
     for q in &rows {
         let om = q.metadata.other_medias.as_ref();
         let carries = om
@@ -536,16 +536,16 @@ fn the_export_rewrite_matches_process_qbank_html_rules() {
     use mingming_lib::qbank::process_qbank_html as process;
 
     // The JS truthiness guard: only "" is falsy for a string.
-    assert_eq!(process("", Some("/databases/uworld")), "");
+    assert_eq!(process("", Some("/databases/qbank")), "");
     // No dir, empty dir, local dir → untouched.
     assert_eq!(process("<p>x</p>", None), "<p>x</p>");
     assert_eq!(process("<p>x</p>", Some("")), "<p>x</p>");
-    assert_eq!(process("src=\"a.png\"", Some("local:uworld")), "src=\"a.png\"");
+    assert_eq!(process("src=\"a.png\"", Some("local:qbank")), "src=\"a.png\"");
     let html = "<img src=\"a.png\"><img src='b.png'>";
     // The rewrite emits double quotes exactly like the JS template.
     assert_eq!(
-        process(html, Some("/databases/uworld")),
-        "<img src=\"/databases/uworld/media/a.png\"><img src=\"/databases/uworld/media/b.png\">"
+        process(html, Some("/databases/qbank")),
+        "<img src=\"/databases/qbank/media/a.png\"><img src=\"/databases/qbank/media/b.png\">"
     );
     // Remote, blob and already-absolute database paths keep themselves.
     for keep in [
@@ -555,21 +555,21 @@ fn the_export_rewrite_matches_process_qbank_html_rules() {
         "src=\"blob:abc\"",
         "src=\"/databases/other/y.png\"",
     ] {
-        assert_eq!(process(keep, Some("/databases/uworld")), keep);
+        assert_eq!(process(keep, Some("/databases/qbank")), keep);
     }
     // A leading "/" keeps its value but is re-quoted, as in the JS.
     assert_eq!(
-        process("src=\"/abs/x.png\"", Some("/databases/uworld")),
+        process("src=\"/abs/x.png\"", Some("/databases/qbank")),
         "src=\"/abs/x.png\""
     );
     // A dir WITHOUT the /databases prefix gains it (JS: `/databases${t}`).
     assert_eq!(
-        process("src=\"a.png\"", Some("/uworld")),
-        "src=\"/databases/uworld/media/a.png\""
+        process("src=\"a.png\"", Some("/qbank")),
+        "src=\"/databases/qbank/media/a.png\""
     );
     // Idempotent — a rewritten src starts with /databases/ and is left alone.
-    let once = process("src=\"a.png\"", Some("/databases/uworld"));
-    assert_eq!(process(&once, Some("/databases/uworld")), once);
+    let once = process("src=\"a.png\"", Some("/databases/qbank"));
+    assert_eq!(process(&once, Some("/databases/qbank")), once);
 }
 
 // Cross-referenced qbank HTML tables: a relative `.html` href gets the
@@ -581,7 +581,7 @@ fn the_html_table_marker_targets_relative_html_links_only() {
 
     let marked = process(
         "<p>Following <a href=\"31561.html\">acute management</a> of NSTEMI</p>",
-        Some("local:uworld-step2-2025"),
+        Some("local:qbank-step2-2025"),
     );
     assert!(
         marked.contains("data-qbank-html-table=\"31561.html\""),
@@ -596,14 +596,14 @@ fn the_html_table_marker_targets_relative_html_links_only() {
         "<a href=\"#section\">x</a>",
         "<a href=\"image.png\">x</a>",
     ] {
-        assert_eq!(process(keep, Some("local:uworld-step2-2025")), keep);
+        assert_eq!(process(keep, Some("local:qbank-step2-2025")), keep);
     }
 
-    assert_eq!(process(&marked, Some("local:uworld-step2-2025")), marked);
+    assert_eq!(process(&marked, Some("local:qbank-step2-2025")), marked);
 }
 
 // The real session read must carry the marker for a bank question whose
-// explanation cross-references a table file (uworld-step2-2025 qid 4298).
+// explanation cross-references a table file (qbank fixture, qid 4298).
 #[test]
 fn the_session_read_marks_cross_referenced_table_links() {
     use mingming_lib::qbank::questions_database;
@@ -679,7 +679,7 @@ fn the_batched_answer_choices_match_getanswerchoices() {
     let req = QbankAnswerChoicesRequest {
         db_id: id.to_string(),
         question_ids: qids.iter().map(|i| json!(i)).collect(),
-        platform: "uworld".to_string(),
+        platform: "qbank".to_string(),
         is_local: true,
         media_dir: None,
     };
@@ -761,11 +761,11 @@ fn the_batched_answer_choices_match_getanswerchoices() {
     }
 }
 
-/// The AMBOSS media-e rewrite for non-local answers.
+/// The study media-e rewrite for non-local answers.
 #[test]
-fn the_batched_amboss_rewrites_with_media_e() {
+fn the_batched_study_rewrites_with_media_e() {
     let pool = DbPool::new(2);
-    let id = "local:amboss-internal-medicine";
+    let id = "local:study-internal-medicine";
     if !installed(id) {
         eprintln!("skip {id} (not installed)");
         return;
@@ -786,20 +786,20 @@ fn the_batched_amboss_rewrites_with_media_e() {
     let req = QbankAnswerChoicesRequest {
         db_id: id.to_string(),
         question_ids: qids.iter().map(|i| json!(i)).collect(),
-        platform: "amboss".to_string(),
+        platform: "study".to_string(),
         is_local: true,
         media_dir: Some("media".to_string()),
     };
     let choices = answer_choices_database(&pool, &req).unwrap();
     assert!(!choices.is_empty(), "{id}: batched read returned nothing");
 
-    // Local AMBOSS: text is decoded, never rewritten (the interceptor
+    // Local study bank: text is decoded, never rewritten (the interceptor
     // normalises at render). Check the raw DB text decoded matches.
     let conn2 = rusqlite::Connection::open(resolve_path_for_test(id).unwrap()).unwrap();
     let local_req = QbankAnswerChoicesRequest {
         db_id: id.to_string(),
         question_ids: qids.iter().map(|i| json!(i)).collect(),
-        platform: "amboss".to_string(),
+        platform: "study".to_string(),
         is_local: true,
         media_dir: None,
     };
@@ -811,16 +811,16 @@ fn the_batched_amboss_rewrites_with_media_e() {
         assert_eq!(
             c.text,
             mingming_lib::qbank::decode_html_entities(&raw),
-            "{id}: local AMBOSS text must only be entity-decoded"
+            "{id}: local study text must only be entity-decoded"
         );
     }
 
-    // Non-local AMBOSS: the JS default dir is media-e (mediaDirFor(cfg,false)),
+    // Non-local study bank: the JS default dir is media-e (mediaDirFor(cfg,false)),
     // used when the renderer passes no explicit media_dir.
     let remote_req = QbankAnswerChoicesRequest {
         db_id: id.to_string(),
         question_ids: qids.iter().map(|i| json!(i)).collect(),
-        platform: "amboss".to_string(),
+        platform: "study".to_string(),
         is_local: false,
         media_dir: None,
     };
@@ -832,7 +832,7 @@ fn the_batched_amboss_rewrites_with_media_e() {
         assert_eq!(
             c.text,
             mingming_lib::qbank::rewrite_media_src(&raw, "media-e"),
-            "{id}: non-local AMBOSS text must be rewritten into media-e"
+            "{id}: non-local study text must be rewritten into media-e"
         );
     }
 
@@ -856,7 +856,7 @@ fn the_batched_empty_question_ids_returns_empty() {
     let req = QbankAnswerChoicesRequest {
         db_id: id.to_string(),
         question_ids: vec![],
-        platform: "uworld".to_string(),
+        platform: "qbank".to_string(),
         is_local: true,
         media_dir: None,
     };
@@ -885,7 +885,7 @@ fn the_entity_decode_matches_the_javascript_rules() {
 
 // ---- Linked question sets (parentQId / questionType) --------------------
 //
-// A shared-context set (UWorld "Item N of M", MCC "Question N of M") is ONE
+// A shared-context set (qbank "Item N of M", MCC "Question N of M") is ONE
 // session unit: the vignette lives on the first item only, so a member shown
 // alone is a stem with no context. Grouping keys on parentQId alone; the
 // position inside the set comes from the in-text marker, never from the id
@@ -899,7 +899,7 @@ fn the_item_marker_parser_handles_both_bank_flavours() {
     assert_eq!(idx("<h4>Question 3 of 3</h4><p>stem</p>"), 3);
     assert_eq!(idx("item 10 of 12"), 10);
     assert_eq!(idx("ITEM 1 OF 4"), 1);
-    // A bank without markers (AMBOSS, NBME, PassMedicine) must read 0, which
+    // A bank without markers (study, exam-qbank, and other banks) must read 0, which
     // makes the JS side fall back to id order.
     assert_eq!(idx("<p>no marker here</p>"), 0);
     assert_eq!(idx(""), 0);

@@ -1,11 +1,11 @@
-.lexi-drugs-viewer {
-  --lexi-bg-primary:var(--bg-primary);
-  --lexi-bg-secondary:var(--bg-secondary);
-  --lexi-bg-tertiary:var(--bg-tertiary);
-  --lexi-text-primary:var(--text-primary);
-  --lexi-text-secondary:var(--text-secondary);
-  --lexi-border-color:var(--border-color);
-  --lexi-accent:var(--accent-primary);
+.drug-viewer {
+  --drug-bg-primary:var(--bg-primary);
+  --drug-bg-secondary:var(--bg-secondary);
+  --drug-bg-tertiary:var(--bg-tertiary);
+  --drug-text-primary:var(--text-primary);
+  --drug-text-secondary:var(--text-secondary);
+  --drug-border-color:var(--border-color);
+  --drug-accent:var(--accent-primary);
   --font-serif:"Merriweather", "Georgia", "Cambria", "Times New Roman", serif;
   --font-sans:"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", sans-serif;
   --font-mono:"SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
@@ -13,40 +13,40 @@
   -moz-osx-font-smoothing:grayscale;
   text-rendering:optimizeLegibility;
 }
-.lexi-section-header {
+.drug-section-header {
   font-family:var(--font-sans);
   font-weight:600;
   letter-spacing:.01em;
   transition:background-color .15s ease;
 }
-.lexi-section-header:hover {
-  background-color:var(--lexi-bg-secondary) !important;
+.drug-section-header:hover {
+  background-color:var(--drug-bg-secondary) !important;
 }
-.lexi-section-header[aria-expanded=true] {
-  border-left:3px solid var(--lexi-accent);
+.drug-section-header[aria-expanded=true] {
+  border-left:3px solid var(--drug-accent);
 }
-.lexi-drug-content {
+.drug-content {
   font-family:var(--font-sans);
   font-size:1.05rem;
   line-height:1.8;
-  color:var(--lexi-text-primary);
+  color:var(--drug-text-primary);
   letter-spacing:.005em;
   word-wrap:break-word;
   overflow-wrap:anywhere;
 }
 /*Highlights keep their inline background and always paint their text with the
    shared highlight ink token, like every other highlight surface in the app.*/
-.lexi-drug-content mark[data-highlight] {
+.drug-content mark[data-highlight] {
   color:var(--mm-ai-highlight-fg) !important;
 }
 /*Neutralise inline colours from the source database at zero specificity, so the
-   semantic Lexi rules below (headings, links, tables, code…) still win. Never
+   semantic drug rules below (headings, links, tables, code…) still win. Never
    touch the <mark data-highlight> elements the highlight service injects —
    those carry the user's highlight colour inline and must stay visible.*/
-.lexi-drug-content h1,
-.lexi-drug-content h2,
-.lexi-drug-content h3,
-.lexi-drug-content h4 {
+.drug-content h1,
+.drug-content h2,
+.drug-content h3,
+.drug-content h4 {
   font-family:var(--font-serif);
   color:var(--content-bold) !important;
   margin-top:1.6em;
@@ -54,251 +54,251 @@
   line-height:1.3;
   letter-spacing:-.01em;
 }
-.lexi-drug-content h1 {
+.drug-content h1 {
   font-size:1.6rem;
   font-weight:700;
 }
-.lexi-drug-content h2 {
+.drug-content h2 {
   font-size:1.35rem;
   font-weight:700;
 }
-.lexi-drug-content h3 {
+.drug-content h3 {
   font-size:1.15rem;
   font-weight:600;
 }
-.lexi-drug-content h4 {
+.drug-content h4 {
   font-size:1.05rem;
   font-weight:600;
   font-family:var(--font-sans);
 }
-.lexi-drug-content p {
+.drug-content p {
   margin-bottom:.9em;
-  color:var(--lexi-text-primary) !important;
+  color:var(--drug-text-primary) !important;
 }
-.lexi-drug-content strong,
-.lexi-drug-content b {
+.drug-content strong,
+.drug-content b {
   font-weight:700;
   color:var(--content-bold) !important;
 }
-.lexi-drug-content p>strong:first-child,
-.lexi-drug-content p>b:first-child {
+.drug-content p>strong:first-child,
+.drug-content p>b:first-child {
   color:var(--content-bold) !important;
 }
-.lexi-drug-content em,
-.lexi-drug-content i {
+.drug-content em,
+.drug-content i {
   font-style:italic;
 }
-.lexi-drug-content a {
+.drug-content a {
   color:var(--content-link) !important;
   text-decoration:underline;
   text-decoration-thickness:1px;
   text-underline-offset:2px;
   cursor:pointer;
 }
-.lexi-drug-content a:hover {
+.drug-content a:hover {
   color:var(--content-link-hover) !important;
 }
-.lexi-drug-content ul,
-.lexi-drug-content ol {
+.drug-content ul,
+.drug-content ol {
   margin-bottom:1em;
   padding-left:1.4em;
 }
-.lexi-drug-content li {
+.drug-content li {
   margin-bottom:.35em;
   padding-left:.35em;
   line-height:1.7;
 }
-.lexi-drug-content li::marker {
-  color:var(--lexi-accent);
+.drug-content li::marker {
+  color:var(--drug-accent);
 }
-.lexi-drug-content li>ul,
-.lexi-drug-content li>ol {
+.drug-content li>ul,
+.drug-content li>ol {
   margin-top:.3em;
   margin-bottom:.3em;
 }
-.lexi-drug-content table {
+.drug-content table {
   width:100% !important;
   border-collapse:collapse;
   margin:1.5em 0;
   font-family:var(--font-sans);
   font-size:.92rem;
   line-height:1.55;
-  border:1px solid var(--lexi-border-color);
+  border:1px solid var(--drug-border-color);
   border-radius:8px;
   overflow:hidden;
 }
-.lexi-table-wrapper {
+.drug-table-wrapper {
   width:100%;
   overflow-x:auto;
   -webkit-overflow-scrolling:touch;
   margin:1.5em 0;
   border-radius:8px;
-  border:1px solid var(--lexi-border-color);
+  border:1px solid var(--drug-border-color);
 }
-.lexi-table-wrapper table {
+.drug-table-wrapper table {
   margin:0 !important;
   border:none !important;
   border-radius:0 !important;
   min-width:100%;
 }
-.lexi-drug-content th,
-.lexi-drug-content td {
+.drug-content th,
+.drug-content td {
   padding:12px 16px;
   border:none;
-  border-bottom:1px solid var(--lexi-border-color);
+  border-bottom:1px solid var(--drug-border-color);
   text-align:left;
   vertical-align:top;
 }
-.lexi-drug-content th {
+.drug-content th {
   font-weight:600;
-  background-color:var(--lexi-bg-tertiary) !important;
-  color:var(--lexi-text-primary) !important;
+  background-color:var(--drug-bg-tertiary) !important;
+  color:var(--drug-text-primary) !important;
   font-size:.88rem;
   letter-spacing:.02em;
 }
-.lexi-drug-content td {
-  background-color:var(--lexi-bg-primary) !important;
+.drug-content td {
+  background-color:var(--drug-bg-primary) !important;
 }
-.lexi-drug-content tr:nth-child(2n) td {
-  background-color:var(--lexi-bg-secondary) !important;
+.drug-content tr:nth-child(2n) td {
+  background-color:var(--drug-bg-secondary) !important;
 }
-.lexi-drug-content img {
+.drug-content img {
   max-width:min(100%,600px) !important;
   height:auto !important;
   display:block;
   margin:1.5em auto;
   border-radius:8px;
-  box-shadow:0 8px 20px -8px color-mix(in srgb, var(--lexi-text-primary) 15%, transparent);
-  border:2px solid var(--lexi-accent);
-  background-color:var(--lexi-bg-secondary);
+  box-shadow:0 8px 20px -8px color-mix(in srgb, var(--drug-text-primary) 15%, transparent);
+  border:2px solid var(--drug-accent);
+  background-color:var(--drug-bg-secondary);
   padding:3px;
 }
-.lexi-drug-content blockquote {
+.drug-content blockquote {
   margin:1.5em 0;
   padding:1em 1.25em;
-  border-left:3px solid var(--lexi-accent);
-  background-color:var(--lexi-bg-secondary);
+  border-left:3px solid var(--drug-accent);
+  background-color:var(--drug-bg-secondary);
   font-family:var(--font-serif);
   font-style:italic;
   font-size:1rem;
   line-height:1.7;
-  color:var(--lexi-text-primary) !important;
+  color:var(--drug-text-primary) !important;
   border-radius:0 8px 8px 0;
 }
-.lexi-drug-content code {
+.drug-content code {
   font-family:var(--font-mono);
   font-size:.88em;
-  background-color:var(--lexi-bg-tertiary) !important;
+  background-color:var(--drug-bg-tertiary) !important;
   padding:.15em .35em;
   border-radius:4px;
-  color:var(--lexi-accent) !important;
-  border:1px solid var(--lexi-border-color);
+  color:var(--drug-accent) !important;
+  border:1px solid var(--drug-border-color);
 }
-.lexi-drug-content .warn,
-.lexi-drug-content .warning,
-.lexi-drug-content .black-box {
+.drug-content .warn,
+.drug-content .warning,
+.drug-content .black-box {
   font-weight:700;
-  color:var(--lexi-text-primary) !important;
+  color:var(--drug-text-primary) !important;
 }
-.lexi-section-content {
+.drug-section-content {
   overflow:hidden;
   transition:max-height .35s cubic-bezier(.25,.8,.25,1),opacity .25s ease;
 }
-.lexi-section-content.collapsed {
+.drug-section-content.collapsed {
   max-height:0;
   opacity:0;
 }
-.lexi-section-content.expanded {
+.drug-section-content.expanded {
   max-height:none;
   opacity:1;
 }
-.lexi-drug-content :where([style*=color]:not(.lexi-badge):not(mark[data-highlight])) {
-  color:var(--lexi-text-primary) !important;
+.drug-content :where([style*=color]:not(.drug-badge):not(mark[data-highlight])) {
+  color:var(--drug-text-primary) !important;
 }
-.lexi-drug-content :where([style*=background]:not(.lexi-badge):not(mark[data-highlight])) {
+.drug-content :where([style*=background]:not(.drug-badge):not(mark[data-highlight])) {
   background-color:transparent !important;
 }
-.lexi-drug-content [style*=width] {
+.drug-content [style*=width] {
   width:auto !important;
   max-width:100% !important;
 }
-.lexi-browser .lexi-drug-item {
+.drug-browser .drug-item {
   transition:background-color .15s ease,transform .1s ease;
 }
-.lexi-browser .lexi-drug-item:active {
+.drug-browser .drug-item:active {
   transform:scale(.99);
 }
 @media (max-width:1024px) {
-  .lexi-drug-content {
+  .drug-content {
     font-size:1rem;
     line-height:1.75;
   }
-  .lexi-drug-content th,
-  .lexi-drug-content td {
+  .drug-content th,
+  .drug-content td {
     padding:10px 12px;
     font-size:.88rem;
   }
-  .lexi-drug-content h1 {
+  .drug-content h1 {
     font-size:1.4rem;
   }
-  .lexi-drug-content h2 {
+  .drug-content h2 {
     font-size:1.2rem;
   }
-  .lexi-drug-content h3 {
+  .drug-content h3 {
     font-size:1.08rem;
   }
 }
 @media (max-width:768px) {
-  .lexi-drug-content {
+  .drug-content {
     font-size:.95rem;
     line-height:1.7;
     padding:0;
   }
-  .lexi-drug-content h1 {
+  .drug-content h1 {
     font-size:1.25rem;
     margin-top:1.2em;
   }
-  .lexi-drug-content h2 {
+  .drug-content h2 {
     font-size:1.12rem;
     margin-top:1.1em;
   }
-  .lexi-drug-content h3 {
+  .drug-content h3 {
     font-size:1.02rem;
     margin-top:1em;
   }
-  .lexi-drug-content ul,
-  .lexi-drug-content ol {
+  .drug-content ul,
+  .drug-content ol {
     padding-left:1.1em;
   }
-  .lexi-drug-content li {
+  .drug-content li {
     padding-left:.2em;
   }
-  .lexi-drug-content table {
+  .drug-content table {
     font-size:.82rem;
   }
-  .lexi-drug-content th,
-  .lexi-drug-content td {
+  .drug-content th,
+  .drug-content td {
     padding:8px 10px;
   }
-  .lexi-drug-content img {
+  .drug-content img {
     margin:1em auto;
     border-radius:6px;
   }
-  .lexi-drug-content blockquote {
+  .drug-content blockquote {
     padding:.75em 1em;
     font-size:.92rem;
   }
 }
 @media (max-width:480px) {
-  .lexi-drug-content {
+  .drug-content {
     font-size:.9rem;
     line-height:1.65;
   }
-  .lexi-drug-content table {
+  .drug-content table {
     font-size:.78rem;
   }
-  .lexi-drug-content th,
-  .lexi-drug-content td {
+  .drug-content th,
+  .drug-content td {
     padding:6px 8px;
   }
 }

@@ -18,7 +18,7 @@ export const QUIZ_SHORTCUTS = [
 ];
 
 export const READER_SHORTCUTS = [
-    [ "S", "Open / close reader settings (article, AMBOSS and Lexi)" ]
+    [ "S", "Open / close reader settings (article, study and drug reference)" ]
 ];
 
 export const KEYBOARD_CURSOR_SHORTCUTS = [
@@ -48,7 +48,7 @@ export const NAVIGATION_SHORTCUTS = [
 
 export const SHORTCUT_SECTIONS = [
     { title: "Quiz session", items: QUIZ_SHORTCUTS },
-    { title: "Reader & Lexi", items: READER_SHORTCUTS },
+    { title: "Reader & Drug Reference", items: READER_SHORTCUTS },
     { title: "Keyboard cursor", items: KEYBOARD_CURSOR_SHORTCUTS },
     { title: "Navigation", items: NAVIGATION_SHORTCUTS, desktopOnly: !0 }
 ];

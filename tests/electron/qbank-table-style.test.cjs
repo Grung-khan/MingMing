@@ -11,19 +11,19 @@ function readAsset(name) {
 // treatment, taken from the article reader: a rounded single frame, a shaded
 // header row, zebra body rows and no inner grid, with the app accent (orange)
 // on the header rule and the row hover.
-const NBME_SELECTORS = [
-  '.nbme-quiz .nbme-question-content table',
-  '.nbme-quiz .nbme-explanation-content table',
+const EXAM_SELECTORS = [
+  '.exam-quiz .exam-question-content table',
+  '.exam-quiz .exam-explanation-content table',
 ];
 const MINGMING_SELECTORS = [
-  '.uworld-question-content table',
-  '.uworld-explanation-content table',
+  '.exam-question-content table',
+  '.exam-explanation-content table',
 ];
 
 test('both skins draw the article-style table frame', () => {
   const css = readAsset('qbank.css');
 
-  for (const selector of [ ...NBME_SELECTORS, ...MINGMING_SELECTORS ]) {
+  for (const selector of [ ...EXAM_SELECTORS, ...MINGMING_SELECTORS ]) {
     assert.ok(
       css.includes(selector + ',') || css.includes(selector + ' {'),
       `${selector} must share the table block`
@@ -31,7 +31,7 @@ test('both skins draw the article-style table frame', () => {
   }
   assert.match(
     css,
-    /\.uworld-explanation-content table \{\s*display:block !important;[\s\S]*?border:1px solid var\(--qb-table-border\) !important;[\s\S]*?border-radius:10px !important;/,
+    /\.exam-explanation-content table \{\s*display:block !important;[\s\S]*?border:1px solid var\(--qb-table-border\) !important;[\s\S]*?border-radius:10px !important;/,
     'the table must render as one rounded, bordered frame'
   );
   assert.match(css, /border-collapse:separate !important;/, 'a separate model lets the frame clip the cells');
@@ -41,8 +41,8 @@ test('both skins draw the article-style table frame', () => {
 test('header rows use the app accent and drop the inner grid', () => {
   const css = readAsset('qbank.css');
 
-  assert.match(css, /--qb-table-header-bg:color-mix\(in srgb,var\(--nbme-primary\) 12%,var\(--nbme-bg\)\);/,
-    'the NBME header must be tinted with the skin accent');
+  assert.match(css, /--qb-table-header-bg:color-mix\(in srgb,var\(--exam-primary\) 12%,var\(--exam-bg\)\);/,
+    'the Exam header must be tinted with the skin accent');
   assert.match(css, /--qb-table-header-bg:color-mix\(in srgb,var\(--accent-primary\) 12%,var\(--bg-primary,#ffffff\)\);/,
     'the Mingming header must be tinted with the app accent');
   assert.match(css, /border-bottom:2px solid var\(--qb-table-header-rule\) !important;/,
@@ -78,7 +78,7 @@ test('the Mingming session no longer injects its own table grid', () => {
     'the injected grid-border rules were removed so qbank.css owns the table look'
   );
   assert.ok(
-    !/\.uworld-question-content table table td,\\n/.test(src),
+    !/\.exam-question-content table table td,\\n/.test(src),
     'the injected nested-table border rule must be gone'
   );
 });

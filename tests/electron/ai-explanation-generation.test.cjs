@@ -267,12 +267,12 @@ test('all three session screens wire the explanation hook into the gated AI tab'
   assert.equal(
     hookMounts.filter(block => /references: referencesByQuestionId\[currentQuestionKey\] \|\| \[\]/.test(block)).length,
     2,
-    'UWorld and Mingming pass the panel references'
+    'qbank and Mingming pass the panel references'
   );
   assert.equal(
     hookMounts.filter(block => /references: \[\]/.test(block)).length,
     1,
-    'Amboss has no reference list and passes an empty one'
+    'study has no reference list and passes an empty one'
   );
 
   assert.equal(

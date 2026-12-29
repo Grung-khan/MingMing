@@ -2,7 +2,7 @@
 // page-themes.js — shared MingMing page colour themes
 // ----------------------------------------------------------------
 // Single source of truth for page-colour palettes used by qbank
-// session skins (NBME, Mingming) and the article reader.
+// session skins (exam, Mingming) and the article reader.
 //
 // Storage: canonical LS_KEYS.PAGE_THEME ("MM_page_theme"). For
 // read-compat we also read legacy mingmingPageTheme from
@@ -298,24 +298,24 @@ function getPageThemeCssVars(pageThemeColors) {
         "--reader-tag-bg": c.hoverBg,
         "--reader-code-bg": c.hoverBg,
         "--reader-quote-bg": c.contentBg,
-        "--nbme-bg": c.bg,
-        "--nbme-fg": c.text,
-        "--nbme-content-bg": c.contentBg,
-        "--nbme-content-text": c.contentText,
-        "--nbme-border": c.border,
-        "--nbme-question-border": c.border,
-        "--nbme-hover-bg": c.hoverBg,
-        "--nbme-muted": c.hoverBg,
-        "--nbme-muted-fg": c.contentText,
-        "--nbme-sidebar-bg": c.bg,
-        "--nbme-sidebar-fg": c.contentText,
-        "--nbme-sidebar-active": dark ? "#58a6ff" : "hsl(205, 79%, 36%)",
-        "--nbme-sidebar-active-fg": "#ffffff",
-        "--nbme-selected-bg": c.selectedAnswerBg,
-        "--nbme-correct-bg": c.correctAnswerBg,
-        "--nbme-incorrect-bg": c.wrongAnswerBg,
-        "--nbme-correct": dark ? "#3fb950" : "#16a34a",
-        "--nbme-incorrect": dark ? "#f85149" : "hsl(0, 100%, 42%)",
+        "--exam-bg": c.bg,
+        "--exam-fg": c.text,
+        "--exam-content-bg": c.contentBg,
+        "--exam-content-text": c.contentText,
+        "--exam-border": c.border,
+        "--exam-question-border": c.border,
+        "--exam-hover-bg": c.hoverBg,
+        "--exam-muted": c.hoverBg,
+        "--exam-muted-fg": c.contentText,
+        "--exam-sidebar-bg": c.bg,
+        "--exam-sidebar-fg": c.contentText,
+        "--exam-sidebar-active": dark ? "#58a6ff" : "hsl(205, 79%, 36%)",
+        "--exam-sidebar-active-fg": "#ffffff",
+        "--exam-selected-bg": c.selectedAnswerBg,
+        "--exam-correct-bg": c.correctAnswerBg,
+        "--exam-incorrect-bg": c.wrongAnswerBg,
+        "--exam-correct": dark ? "#3fb950" : "#16a34a",
+        "--exam-incorrect": dark ? "#f85149" : "hsl(0, 100%, 42%)",
         "--content-link": pageThemeColors.link,
         "--content-link-hover": pageThemeColors.linkHover,
         // The shadcn-style token set. Settings menus and modals that live inside
