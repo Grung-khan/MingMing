@@ -20,8 +20,9 @@ released under the same license.
 
 - Read the [README](README.md) for build requirements and the dev commands.
 - For user-facing questions (installing, importing databases, using the app),
-  use the [releases repo](https://github.com/Grung-khan/MingMing-releases) or the
+  use the [Releases page](https://github.com/Grung-khan/MingMing/releases) or the
   [Telegram community](https://t.me/mingming_khan) instead of the issue tracker.
+  Database schema docs for building resource packages live in [`schema/`](schema/).
 - Never commit content databases, signing keys or API keys. `public/local-databases/`
   is gitignored on purpose.
 

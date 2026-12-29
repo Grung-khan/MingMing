@@ -9,7 +9,7 @@ body:
         Thanks for reporting a bug. Every required field below is needed to investigate -
         reports without a version and platform usually cannot be reproduced.
         Questions about installing or using the app belong in the
-        [releases repo](https://github.com/Grung-khan/MingMing-releases) or the
+        [Releases page](https://github.com/Grung-khan/MingMing/releases) or the
         [Telegram group](https://t.me/mingming_khan).
 
   - type: checkboxes

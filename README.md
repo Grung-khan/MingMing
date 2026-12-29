@@ -10,13 +10,13 @@ flashcards. It ships no content of its own — you import your own SQLite databa
 This repository is the **source code**. Downloads and release notes live in
 its [Releases](https://github.com/Grung-khan/MingMing/releases) (mirrored to
 [MingMing-releases](https://github.com/Grung-khan/MingMing-releases) when
-available). User documentation and database schema docs live in
-MingMing-releases:
+available). Database schema docs live in this repo under
+[`schema/`](schema/):
 
 - [Latest releases](https://github.com/Grung-khan/MingMing/releases)
-- [User guide](https://github.com/Grung-khan/MingMing-releases#readme)
-- [Database schema docs](https://github.com/Grung-khan/MingMing-releases/tree/master/docs)
-  (qbank, article, flashcard, Lexi, UpToDate, VisualDX)
+- [Database schema docs](schema/)
+  (question bank, article, supplemental article, drug reference, clinical
+  workflow, flashcard, CCS case bank, manifest template)
 
 ## Contents
 

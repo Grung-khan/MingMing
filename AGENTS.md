@@ -146,7 +146,7 @@
 - `RELEASE.md` has the release checklist (Tauri-only).
 
 ## Release Workflow
-- Code repo (public): `Grung-khan/MingMing` — **primary release target** since the MingMing-releases DMCA block. `Grung-khan/MingMing-releases` is a best-effort mirror (README documents DB schema); `scripts/create-release.cjs` publishes primary first, mirror failures warn only. Override with `MM_RELEASE_REPO`.
+- Code repo (public): `Grung-khan/MingMing` — **primary release target** since the MingMing-releases DMCA block. `Grung-khan/MingMing-releases` is a best-effort mirror; `scripts/create-release.cjs` publishes primary first, mirror failures warn only. Override with `MM_RELEASE_REPO`. **Database schema docs are published in this repo under `schema/`** (moved from the releases repo after its takedown) — generalized terms only, literal routing tokens/filenames kept verbatim.
 - Release workflow reads `secrets.ACTIONS_TOKEN` for `GH_TOKEN`; `RELEASE.md` still says `GH_TOKEN` — the workflow file wins. Android: `ANDROID_KEYSTORE_BASE64` + store/key passwords.
 - Build artifacts (Tauri): Windows NSIS + Linux deb/rpm under `src-tauri/target/release/bundle/`; Android APK/AAB via `tauri:android:build*`.
 - `npm run release:public` creates the public GitHub Release via `scripts/create-release.cjs` — sources Windows NSIS, Linux deb/rpm, and the Tauri Android APK from `src-tauri/target/` + `src-tauri/gen/android/`.

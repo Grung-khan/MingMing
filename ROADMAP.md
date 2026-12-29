@@ -42,7 +42,7 @@ Updated 2026-10-17. Companion docs: `CHANGELOG.md` (history), `docs/ARCHITECTURE
 - [x] Update `CHANGELOG.md` / `ROADMAP.md` for 0.14.4.
 - [x] `npm run gate` green.
 - [ ] Build artifacts (`tauri:build:win` / `tauri:build:linux` / Android as needed).
-- [ ] Publish: `npm run release:public` (uploads to `Grung-khan/MingMing-releases`) + tag/push as per `RELEASE.md`.
+- [ ] Publish: `npm run release:public` (primary: code repo `Grung-khan/MingMing`, best-effort mirror: `Grung-khan/MingMing-releases`) + tag/push as per `RELEASE.md`.
 
 **v0.14.0–0.14.3** — shipped (see `CHANGELOG.md` §[0.14.3]/[0.14.2]/[0.14.1]/[0.14.0]).
 
