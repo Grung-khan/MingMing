@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ---
 
 ## [0.16.5] - 2026-12-29
+>
+> ⚠️ **Before updating, export a backup of your progress** (Settings → Data export) and keep the exported file somewhere safe. This release renames internal routing/skin identifiers and migrates legacy values on read, but backing up first is the safe move before any update.
+>
+> **Release/distribution notice (DMCA):** the separate releases repository received a DMCA takedown notice from AMBOSS; until that is resolved, releases for this version are published from this code repository. The app does not ship any databases and does not promote or encourage using copyrighted material with this app — users supply their own schema-conforming resources and are responsible for them. As a precaution after the takedown, code identifiers that should not have been a problem were also renamed to generic schema names; the releases repository may be reinstated once the copyrighted content is removed.
 
 ### Fixed
 
@@ -25,6 +29,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 | Linux arm64 (deb) | `MingMing_0.16.5_arm64.deb` | [Download](https://github.com/Grung-khan/MingMing/releases/download/v0.16.5/MingMing_0.16.5_arm64.deb) |
 
 ## [0.16.4] - 2026-12-29
+>
+> ⚠️ **Before updating, export a backup of your progress** (Settings → Data export) and keep the exported file somewhere safe. This release renames internal routing/skin identifiers and migrates legacy values on read, but backing up first is the safe move before any update.
+>
+> **Release/distribution notice (DMCA):** the separate releases repository received a DMCA takedown notice from AMBOSS; until that is resolved, releases for this version are published from this code repository. The app does not ship any databases and does not promote or encourage using copyrighted material with this app — users supply their own schema-conforming resources and are responsible for them. As a precaution after the takedown, code identifiers that should not have been a problem were also renamed to generic schema names; the releases repository may be reinstated once the copyrighted content is removed.
 
 ### Fixed
 
